@@ -551,7 +551,11 @@ export class PlayLayer {
     if (this.images.has(id)) return this.images.get(id) ?? null;
     this.images.set(id, null);
     void getImage(id).then(async (blob) => {
-      if (!blob) return;
+      if (!blob) {
+        // (Not there yet, or the ask failed: asked again later.)
+        setTimeout(() => this.images.get(id) === null && this.images.delete(id), 15_000);
+        return;
+      }
       const bmp = await createImageBitmap(blob);
       const n = 128;
       const cv = document.createElement('canvas');

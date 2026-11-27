@@ -30,7 +30,7 @@ import { drawBreakwaterArmour, drawCog, drawLantern, drawQuayCoping } from './ha
 import { caveScale, drawCaveMark, drawFall, drawFallCave, drawFallCaveThrough, mistScale, sheetRun } from './fallShapes';
 import type { GenFall } from '../gen/protocol';
 import { drawBastion, drawDitchBank, drawDrawbridge, drawDrawbridgeSill, drawGravelWalk, drawRaisedDrawbridge, topGrid } from './walls';
-import { customTexture, onLoaded } from './customAtlas';
+import { customReady, customTexture, onLoaded } from './customAtlas';
 import { noiseSource } from './noise';
 import { SQUARE_FT } from './scale';
 import { bridgeCells, bridgeKey, drawDais, drawStructures } from './battlemap/structures';
@@ -1379,6 +1379,9 @@ export class BattlemapLayer {
     });
     this.dropPreview(id, epoch);
     const view = this.chunks.get(id)!;
+    // (A picture that arrived while this chunk was being laid out told no one: it is built again.)
+    // (Unless a newer chunk is already waiting to replace it.)
+    if (waiting && (this.received.get(id)?.epoch ?? -1) <= view.epoch && c.sprites.some((s) => customReady(s.asset))) this.received.set(id, { x: view.x, y: view.y, chunk: c, epoch: view.epoch });
     for (const s of drawbridges) this.bridgeReg.set(bridgeKey(s, cx, cy), { cells: bridgeCells(s, cx, cy), owner: view });
     if (this.bridgeReg.size) this.refreshBridges();
   }

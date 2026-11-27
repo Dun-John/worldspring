@@ -18,6 +18,9 @@ export function onLoaded(f: (id: string) => void): () => void {
   return () => listeners.delete(f);
 }
 
+/** Whether a sprite's texture is ready (a stand-in counts). */
+export const customReady = (id: string) => textures.has(id);
+
 /** A sprite's texture, or null while it loads (`onLoaded` says when it is ready). */
 export function customTexture(id: string): Texture | null {
   const t = textures.get(id);

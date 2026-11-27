@@ -273,7 +273,7 @@ export class PlayController implements PointerTool {
   ) {
     this.layer = new PlayLayer(view, this);
     this.channel = makeLink(role);
-    this.channel.onMessage = (m, from) => void this.receive(m, from);
+    this.channel.onMessage = (m, from) => this.arrived(m, from);
     view.onFrame = (now) => this.frame(now);
     if (role === 'dm') {
       // (A players' window left open while this one reloaded makes itself known.)
@@ -2244,6 +2244,18 @@ export class PlayController implements PointerTool {
       });
     }
     this.channel.send({ t: 'picture', id, data });
+  }
+
+  /** Messages are handled in the order they came: a snapshot takes seconds to apply (the world is
+   * drawn anew), and what follows it must not be overtaken by it. Pictures bypass the line (the
+   * snapshot itself may be waiting for one); the DM's window handles all at once. */
+  private inbox: Promise<void> = Promise.resolve();
+  private arrived(m: Msg, from: From) {
+    if (this.role === 'dm' || m.t === 'picture') {
+      void this.receive(m, from);
+      return;
+    }
+    this.inbox = this.inbox.then(() => this.receive(m, from)).catch((e) => console.error('play message', m.t, e));
   }
 
   private async receive(m: Msg, from: From) {
