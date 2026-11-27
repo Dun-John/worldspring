@@ -653,6 +653,7 @@
     const q = new URLSearchParams();
     if (params.has('bench')) q.set('bench', params.get('bench') || '1');
     if (params.has('mapd')) q.set('mapd', params.get('mapd') ?? '');
+    if (params.has('room')) q.set('room', params.get('room') ?? '');
     const t = q.toString();
     return t ? `?${t}` : '';
   })();

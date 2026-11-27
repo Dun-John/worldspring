@@ -1,7 +1,7 @@
 // Play sessions kept in this browser (IndexedDB): each world's play state (tokens, fog, doors,
 // shapes, settings), keyed by the world's hash, and token pictures. The player window reads
 // pictures from here too (same origin), so only their ids travel between windows.
-import { fitPicture } from '../world/assets';
+import { fitPicture, remoteImage } from '../world/assets';
 import { openDb } from '../world/library';
 import { emptyState, normalize, type PlayState } from './state';
 
@@ -60,7 +60,8 @@ export async function putImage(picture: Blob, id?: string): Promise<string> {
 
 export async function getImage(id: string): Promise<Blob | null> {
   try {
-    return (await run<Blob | undefined>('images', 'readonly', (st) => st.get(id))) ?? null;
+    const own = (await run<Blob | undefined>('images', 'readonly', (st) => st.get(id))) ?? null;
+    return own ?? (await remoteImage(id));
   } catch {
     return null;
   }

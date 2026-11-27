@@ -64,6 +64,16 @@ export async function putAsset(picture: Blob, name = ''): Promise<string> {
   return id;
 }
 
+/** Where this browser can ask for pictures it lacks (a players' window in an online room asks the DM). */
+type Fetcher = (id: string) => Promise<Blob | null>;
+let imageSource: Fetcher | null = null;
+let assetSource: Fetcher | null = null;
+export function setPictureSource(image: Fetcher, asset: Fetcher) {
+  imageSource = image;
+  assetSource = asset;
+}
+export const remoteImage = (id: string) => imageSource?.(id) ?? Promise.resolve(null);
+
 /** A picture by id: from this browser, else from mapd (then kept here). */
 export function getAsset(id: string): Promise<Asset | null> {
   let p = memo.get(id);
@@ -76,7 +86,10 @@ export function getAsset(id: string): Promise<Asset | null> {
         // No IndexedDB (private mode): mapd may still have it.
       }
       const base = mapdHttp();
-      if (!base) return null;
+      if (!base) {
+        const b = assetSource ? await assetSource(id) : null;
+        return b ? { blob: b, name: '' } : null;
+      }
       try {
         const r = await fetch(`${base}/assets/${id}`);
         if (!r.ok) return null;

@@ -56,20 +56,49 @@ export type Msg =
   | { t: 'mode'; on: boolean }
   /** The DM shows business and place pins (the players see those in sight). */
   | { t: 'places'; on: boolean }
-  | { t: 'bye' };
+  | { t: 'bye' }
+  /** Over a socket, a player window's heartbeat (the DM drops a player that goes quiet). */
+  | { t: 'alive' }
+  /** A picture the sender lacks (a token's `img-…` id or a world asset id): the DM answers. */
+  | { t: 'picture?'; id: string }
+  /** A picture by id, as a data URL (null: the DM has none by that id). */
+  | { t: 'picture'; id: string; data: string | null };
 
 export type Role = 'dm' | 'player';
 
+/** Who sent a message that came over the link (a local window has the peer 'local'). */
+export interface From {
+  role: Role;
+  peer: string;
+}
+
+/** One end of the link between the DM's window and the players': the same window, another
+ * window of this browser (`PlayChannel`), or a room on a server (`SocketLink`). */
+export interface PlayLink {
+  onMessage: (m: Msg, from: From) => void;
+  /** The link (re)opened (a socket connected): say hello again, or announce the DM. */
+  onOpen?: () => void;
+  /** Whether messages can go out now. */
+  readonly open: boolean;
+  /** Whether pictures can only come over this link (a socket) and not from this browser's store. */
+  readonly remote: boolean;
+  send(m: Msg): void;
+  close(): void;
+}
+
 /** One end of the link. Messages from the same role are ignored (a second DM tab). */
-export class PlayChannel {
-  onMessage: (m: Msg) => void = () => {};
+export class PlayChannel implements PlayLink {
+  onMessage: (m: Msg, from: From) => void = () => {};
+  onOpen?: () => void;
+  readonly open = true;
+  readonly remote = false;
   private readonly ch: BroadcastChannel | null;
 
   constructor(readonly role: Role) {
     this.ch = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('fantasy-map-play');
     if (this.ch) {
       this.ch.onmessage = (e: MessageEvent<{ from: Role; m: Msg }>) => {
-        if (e.data?.from && e.data.from !== role) this.onMessage(e.data.m);
+        if (e.data?.from && e.data.from !== role) this.onMessage(e.data.m, { role: e.data.from, peer: 'local' });
       };
     }
   }
@@ -81,4 +110,155 @@ export class PlayChannel {
   close() {
     this.ch?.close();
   }
+}
+
+// ---------------------------------------------------------------------------------------
+// A room on a server.
+
+const rand = () => Math.random().toString(36).slice(2, 10);
+
+function toB64(b: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function fromB64(t: string): Uint8Array {
+  const s = atob(t);
+  const b = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+  return b;
+}
+
+/** A message as JSON: byte arrays (`fogbits.bits`) travel as `{ $u8: base64 }`. */
+export function encodeMsg(env: unknown): string {
+  return JSON.stringify(env, (_k, v) => (v instanceof Uint8Array ? { $u8: toB64(v) } : v));
+}
+
+export function decodeMsg(text: string): unknown {
+  return JSON.parse(text, (_k, v) => (v && typeof v === 'object' && typeof v.$u8 === 'string' ? fromB64(v.$u8) : v));
+}
+
+const HEARTBEAT_MS = 10_000;
+
+/** The wire form of a message over a socket: who, which end of the link, and the message. */
+interface Envelope {
+  from: Role;
+  peer: string;
+  m: Msg;
+}
+
+/** One end of the link over a WebSocket to a room (`ws://host/r/<room>`): every message goes to every
+ * other end in the room. Reconnects with backoff; each (re)connect calls `onOpen`.
+ * (Everything is sent to every end: the server (roomd, later) filters what players may see; until then
+ * the relay does not, so a room is for players the DM trusts with the whole picture.) */
+export class SocketLink implements PlayLink {
+  onMessage: (m: Msg, from: From) => void = () => {};
+  onOpen?: () => void;
+  readonly remote = true;
+  readonly peer = rand() + rand();
+  private ws: WebSocket | null = null;
+  private tries = 0;
+  private closed = false;
+  private retry: ReturnType<typeof setTimeout> | null = null;
+  private beat: ReturnType<typeof setInterval> | null = null;
+
+  constructor(
+    readonly role: Role,
+    readonly url: string,
+  ) {
+    this.connect();
+  }
+
+  get open() {
+    return this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  private connect() {
+    if (this.closed) return;
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(this.url);
+    } catch {
+      return;
+    }
+    this.ws = ws;
+    ws.onopen = () => {
+      this.tries = 0;
+      if (this.beat) clearInterval(this.beat);
+      if (this.role === 'player') this.beat = setInterval(() => this.send({ t: 'alive' }), HEARTBEAT_MS);
+      this.onOpen?.();
+    };
+    ws.onmessage = (e: MessageEvent) => {
+      if (typeof e.data !== 'string') return;
+      let env: Envelope;
+      try {
+        env = decodeMsg(e.data) as Envelope;
+      } catch {
+        return;
+      }
+      if (!env || typeof env !== 'object' || !env.m || typeof env.peer !== 'string' || env.peer === this.peer) return;
+      if (env.from !== 'dm' && env.from !== 'player') return;
+      // (Same role is ignored, as on the local channel, except what players show each other.)
+      if (env.from === this.role && !(env.from === 'player' && (env.m.t === 'ping' || env.m.t === 'ruler'))) return;
+      this.onMessage(env.m, { role: env.from, peer: env.peer });
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.beat) clearInterval(this.beat);
+      this.beat = null;
+      if (this.closed) return;
+      const wait = Math.min(15_000, 500 * 2 ** this.tries++) * (0.75 + Math.random() * 0.5);
+      this.retry = setTimeout(() => this.connect(), wait);
+    };
+    ws.onerror = () => ws.close();
+  }
+
+  send(m: Msg) {
+    if (!this.open) return;
+    const env: Envelope = { from: this.role, peer: this.peer, m };
+    this.ws!.send(encodeMsg(env));
+  }
+
+  close() {
+    this.closed = true;
+    if (this.retry) clearTimeout(this.retry);
+    if (this.beat) clearInterval(this.beat);
+    this.ws?.close();
+    this.ws = null;
+  }
+}
+
+/** Several links as one: sends to each, hears from each. */
+export class LinkSet implements PlayLink {
+  onMessage: (m: Msg, from: From) => void = () => {};
+  onOpen?: () => void;
+  constructor(private readonly links: PlayLink[]) {
+    for (const l of links) {
+      l.onMessage = (m, from) => this.onMessage(m, from);
+      l.onOpen = () => this.onOpen?.();
+    }
+  }
+  get open() {
+    return this.links.some((l) => l.open);
+  }
+  get remote() {
+    return this.links.some((l) => l.remote);
+  }
+  send(m: Msg) {
+    for (const l of this.links) l.send(m);
+  }
+  close() {
+    for (const l of this.links) l.close();
+  }
+}
+
+/** The link this page uses: the local channel, with a room's socket as well if the address names one
+ * (`?room=ws://host/r/<name>`), or for a players' window the socket alone. */
+export function makeLink(role: Role): PlayLink {
+  const room = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('room');
+  if (!room || !/^wss?:\/\//.test(room)) return new PlayChannel(role);
+  const sock = new SocketLink(role, room);
+  return role === 'dm' ? new LinkSet([new PlayChannel(role), sock]) : sock;
 }

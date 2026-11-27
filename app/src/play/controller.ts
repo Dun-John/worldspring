@@ -10,11 +10,12 @@ import { hexAt, hexFrame, hexKey, hexRing, parseHexKey, type HexFrame, type HexS
 import { drawnDoorsOf } from '../render/roomShapes';
 import { SECTION_N, type Sewers } from '../render/Sewers';
 import { lavaShorePoints } from '../render/underField';
-import { PlayChannel, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type Vision } from './channel';
+import { makeLink, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type Vision } from './channel';
 import { PIN, PlayLayer } from './PlayLayer';
 import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
-import { hasImage, loadSession, putImage, saveSession } from './session';
+import { getAsset, keepAsset, MAX_PICTURE_BYTES, setPictureSource } from '../world/assets';
+import { getImage, hasImage, loadSession, putImage, saveSession } from './session';
 import { apply, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
 import { BLOCKS, bitAt, computeVision, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SIGHT, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
 import { floorOf } from '../gen/floor';
@@ -173,7 +174,12 @@ export class PlayController implements PointerTool {
   /** Players' window: the tokens its view is on (drawn with a ring). */
   readonly followedIds = new Set<string>();
   /** A player window is open. */
-  players = false;
+  /** DM: the players' windows heard from (peer id → when last), so one leaving leaves the others. */
+  private readonly peers = new Map<string, number>();
+  /** DM: whether any players' window is open. */
+  get players() {
+    return this.peers.size > 0;
+  }
   /** Player window: the DM shows business and place pins (the players see those in sight). */
   dmPlaces = false;
   /** Something the panel shows changed. */
@@ -193,7 +199,7 @@ export class PlayController implements PointerTool {
   onEdits: (w: WorldFile) => void = () => {};
 
   readonly layer: PlayLayer;
-  private readonly channel: PlayChannel;
+  private readonly channel: PlayLink;
   private world: WorldFile | null = null;
   private worldHash = '';
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -266,13 +272,22 @@ export class PlayController implements PointerTool {
     readonly role: Role,
   ) {
     this.layer = new PlayLayer(view, this);
-    this.channel = new PlayChannel(role);
-    this.channel.onMessage = (m) => void this.receive(m);
+    this.channel = makeLink(role);
+    this.channel.onMessage = (m, from) => void this.receive(m, from);
     view.onFrame = (now) => this.frame(now);
     if (role === 'dm') {
       // (A players' window left open while this one reloaded makes itself known.)
       this.channel.send({ t: 'dm' });
+      if (this.channel.remote) {
+        // (A socket opening again: the players there say hello again. A player gone quiet is dropped.)
+        this.channel.onOpen = () => this.channel.send({ t: 'dm' });
+        setInterval(() => this.dropQuiet(), 10_000);
+      }
     } else {
+      this.channel.onOpen = () => this.connect();
+      if (this.channel.remote) {
+        this.pictureAsker();
+      }
       view.tool = this;
       // (From the first frame of every label set: a secret site's name never shows.)
       view.labelConceal = this.concealFn;
@@ -2156,20 +2171,96 @@ export class PlayController implements PointerTool {
 
   /** Say hello to the DM's window (it answers with everything). */
   connect() {
+    // (A socket opening and the window starting both ask: once.)
+    const now = performance.now();
+    if (this.channel.remote && now - this.lastHello < 1500) return;
+    this.lastHello = now;
     this.channel.send({ t: 'hello' });
   }
+  private lastHello = -1e9;
 
-  private async receive(m: Msg) {
+  /** DM: drop the players' windows over a socket not heard from for a while (no goodbye came). */
+  private dropQuiet() {
+    const now = performance.now();
+    let dropped = false;
+    for (const [peer, t] of this.peers) {
+      if (peer !== 'local' && now - t > 35_000) dropped = this.peers.delete(peer) || dropped;
+    }
+    if (dropped) this.onChange();
+  }
+
+  /** Players' window over a socket: pictures this browser lacks are asked of the DM. */
+  private readonly asked = new Map<string, ((data: string | null) => void)[]>();
+  private pictureAsker() {
+    const ask = (id: string) =>
+      new Promise<Blob | null>((resolve) => {
+        const waiting = this.asked.get(id);
+        const done = async (data: string | null) => {
+          try {
+            resolve(data ? await (await fetch(data)).blob() : null);
+          } catch {
+            resolve(null);
+          }
+        };
+        if (waiting) waiting.push((d) => void done(d));
+        else {
+          this.asked.set(id, [(d) => void done(d)]);
+          this.channel.send({ t: 'picture?', id });
+          setTimeout(() => this.answered(id, null), 20_000);
+        }
+      });
+    setPictureSource(async (id) => {
+      const blob = await ask(id);
+      if (blob) await putImage(blob, id).catch(() => {});
+      return blob;
+    }, async (id) => {
+      const blob = await ask(id);
+      if (blob) await keepAsset(id, blob);
+      return blob;
+    });
+  }
+  private answered(id: string, data: string | null) {
+    const w = this.asked.get(id);
+    if (!w) return;
+    this.asked.delete(id);
+    for (const f of w) f(data);
+  }
+
+  /** DM: a picture a players' window asks for (a token's, or a world asset). */
+  private async sendPicture(id: string) {
+    let blob: Blob | null = null;
+    try {
+      blob = id.startsWith('img-') ? await getImage(id) : ((await getAsset(id))?.blob ?? null);
+    } catch {
+      blob = null;
+    }
+    let data: string | null = null;
+    if (blob && blob.size <= MAX_PICTURE_BYTES) {
+      data = await new Promise<string | null>((resolve) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result));
+        r.onerror = () => resolve(null);
+        r.readAsDataURL(blob!);
+      });
+    }
+    this.channel.send({ t: 'picture', id, data });
+  }
+
+  private async receive(m: Msg, from: From) {
     if (this.role === 'dm') {
-      if (m.t === 'hello') {
-        this.players = true;
+      if (m.t === 'hello' || (m.t === 'alive' && !this.peers.has(from.peer))) {
+        this.peers.set(from.peer, performance.now());
         this.snapshot();
         this.onChange();
+      } else if (m.t === 'alive') {
+        this.peers.set(from.peer, performance.now());
       } else if (m.t === 'bye') {
-        this.players = false;
+        this.peers.delete(from.peer);
         this.onChange();
       } else if (m.t === 'ping') {
         this.pings.push({ loc: m.loc, x: m.x, y: m.y, t: performance.now(), color: PING_PLAYER });
+      } else if (m.t === 'picture?' && typeof m.id === 'string') {
+        void this.sendPicture(m.id);
       }
       return;
     }
@@ -2229,7 +2320,7 @@ export class PlayController implements PointerTool {
         if (!this.camTarget) this.flyCamera(m.camera);
         break;
       case 'ping':
-        this.pings.push({ loc: m.loc, x: m.x, y: m.y, t: performance.now(), color: PING_DM });
+        this.pings.push({ loc: m.loc, x: m.x, y: m.y, t: performance.now(), color: from.role === 'player' ? PING_PLAYER : PING_DM });
         break;
       case 'ruler':
         this.ruler = m.ruler;
@@ -2252,6 +2343,9 @@ export class PlayController implements PointerTool {
         break;
       case 'dm':
         this.connect();
+        break;
+      case 'picture':
+        this.answered(m.id, m.data);
         break;
       case 'bye':
         break;
