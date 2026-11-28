@@ -15,6 +15,8 @@ export interface RoomInfo {
   id: string;
   name: string;
   created: number;
+  /** The world held in the room's stored play, when it has one. */
+  hash?: string;
 }
 export interface SeatInfo {
   id: string;

@@ -64,8 +64,6 @@ pub const COMPACT_BYTES: usize = 16 << 20;
 const PLAYER_MAX: usize = 64 << 10;
 /// Ops written at once at most (more: flushed at once).
 const FLUSH_OPS: usize = 256;
-/// Wrong GM keys before a connection is closed.
-const WRONG_KEYS: u32 = 5;
 /// A room with nobody in it is put away after this long.
 const IDLE: Duration = Duration::from_secs(60);
 /// The GM is asked again for a snapshot after this long.
@@ -80,7 +78,6 @@ struct Conn {
     player: Option<Who>,
     peer: Option<String>,
     bye: bool,
-    wrong: u32,
 }
 
 /// The GM's last snapshot: the world file, the play state, and the message's other fields
@@ -200,7 +197,6 @@ impl Room {
                         player,
                         peer: None,
                         bye: false,
-                        wrong: 0,
                     },
                 );
             }
@@ -314,10 +310,8 @@ impl Room {
         }
         let c = self.conns.get_mut(&conn).unwrap();
         if !ok {
-            c.wrong += 1;
-            if c.wrong >= WRONG_KEYS {
-                self.kick.push(conn);
-            }
+            // (A refused key closes the socket, after the `ok: false` above.)
+            self.kick.push(conn);
             return self.drop_one();
         }
         if c.gm {

@@ -103,7 +103,8 @@ export function joinSpec(ref: RoomRef): JoinSpec | null {
       clearInvite();
     },
     refused(reason) {
-      if (reason === 'seat' || reason === 'kicked') store(() => localStorage.removeItem(seatKey(key)));
+      // (A kicked seat stays stored: a reload is told so again, not that the invite is gone.)
+      if (reason === 'seat') store(() => localStorage.removeItem(seatKey(key)));
       joinUi.refused(reason);
     },
   };

@@ -128,6 +128,13 @@ impl Db {
             .optional()
     }
 
+    /// The `hash` of the world in the room's stored snapshot (None: no snapshot, or none stamped).
+    pub fn snapshot_hash(&self, id: &str) -> Option<String> {
+        let extra: String = self.conn().query_row("SELECT extra FROM snapshots WHERE room = ?1", [id], |r| r.get(0)).optional().ok()??;
+        let v: serde_json::Value = serde_json::from_str(&extra).ok()?;
+        v.get("hash")?.as_str().map(str::to_string)
+    }
+
     pub fn rooms_of(&self, owner: i64) -> rusqlite::Result<Vec<RoomRow>> {
         let c = self.conn();
         let mut q = c.prepare("SELECT id, owner, name, created FROM rooms WHERE owner = ?1 ORDER BY created, id")?;

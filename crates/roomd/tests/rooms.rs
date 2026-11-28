@@ -267,13 +267,17 @@ async fn players_cannot_pass_as_the_gm() {
     a.send_as("dm", snapshot()).await;
     a.send_as("dm", json!({ "t": "edits", "world": world("x") })).await;
     a.send_as("dm", json!({ "t": "mode", "on": false })).await;
-    a.send_as("dm", json!({ "t": "auth", "key": "not-the-key" })).await;
+    // (A wrong key is told so, and its socket closed.)
+    let mut w = Client::connect(srv.addr, &room, "w").await;
+    w.send_as("dm", json!({ "t": "auth", "key": "not-the-key" })).await;
     a.send_as("dm", tok_op("tz", "Forged", false, 9)).await;
     // A ping still goes through, as a player's.
     a.send_as("dm", json!({ "t": "ping", "loc": "surface", "x": 1, "y": 2, "extra": "dropped" })).await;
-    let to_gm = gm.drain().await;
-    let to_b = b.drain().await;
-    let to_a = a.drain().await;
+    // (The wrong key's connection going away says goodbye; that is no forgery.)
+    let not_w = |v: Vec<serde_json::Value>| v.into_iter().filter(|e| e["peer"] != "w").collect::<Vec<_>>();
+    let to_gm = not_w(gm.drain().await);
+    let to_b = not_w(b.drain().await);
+    let to_a = w.drain().await;
     for e in to_gm.iter().chain(&to_b) {
         assert_eq!(e["from"], "player", "forwarded as a player's: {e}");
         assert_eq!(e["m"]["t"], "ping", "only the ping goes on: {e}");

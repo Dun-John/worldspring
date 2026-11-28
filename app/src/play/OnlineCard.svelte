@@ -110,6 +110,13 @@
     rooms = [];
   });
   const host = () => run(async () => {
+    // (A room of yours already holding this world is opened, not made twice.)
+    const key = play.worldKey;
+    const have = key ? rooms.find((x) => x.hash === key) : undefined;
+    if (have) {
+      open(have);
+      return;
+    }
     const r = await createRoom(`World ${play.worldSeed ?? ''}`.trim());
     remember(r.room, r.invite);
     play.host(r.room);
@@ -171,12 +178,12 @@
       <div class="ws-hint">Sign in to host this world for players on other screens.</div>
     {:else}
       <div class="ws-row">
-        <span class="ws-grow">Signed in as <b>{online.user.name}</b></span>
+        <span class="ws-grow cut">Signed in as <b>{online.user.name}</b></span>
         <button class="ws-btn quiet" onclick={() => void signOut()} disabled={busy}>Sign out</button>
       </div>
       {#if hosting}
         <div class="ws-row">
-          <Icon name="users" size={16} /><span class="ws-grow">Hosting <b>{roomName(hosting)}</b></span>
+          <Icon name="users" size={16} /><span class="ws-grow cut">Hosting <b>{roomName(hosting)}</b></span>
           <button class="ws-btn quiet" onclick={() => play.leaveRoom()}>Stop</button>
         </div>
         <div class="ws-row">
@@ -187,7 +194,7 @@
         {#each seats as s (s.id)}
           <div class="ws-row">
             <span class="dot" class:on={s.online || live.has(s.id)} title={s.online || live.has(s.id) ? 'Connected' : 'Not connected'}></span>
-            <span class="ws-grow">{s.name}</span>
+            <span class="ws-grow cut" title={s.name}>{s.name}</span>
             <button class="ws-btn quiet" onclick={() => (ask = { kind: 'kick', id: s.id, label: s.name })} disabled={busy} title="Remove this player">Kick</button>
           </div>
         {:else}
@@ -199,7 +206,7 @@
           <div class="ws-label">Your games</div>
           {#each rooms as r (r.id)}
             <div class="ws-row">
-              <span class="ws-grow">{r.name}</span>
+              <span class="ws-grow cut" title={r.name}>{r.name}</span>
               <button class="ws-btn" onclick={() => open(r)} title="Play with the world you have open now">Open</button>
               <button class="ws-btn quiet danger" onclick={() => (ask = { kind: 'delete', id: r.id, label: r.name })} disabled={busy} aria-label="Delete {r.name}"><Icon name="trash" size={16} /></button>
             </div>
@@ -234,6 +241,18 @@
     border: 1px solid var(--line-soft);
     border-radius: var(--radius);
     background: rgba(255, 255, 255, 0.35);
+  }
+  .cut {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ws-btn.quiet.danger {
+    color: var(--danger);
+  }
+  .ws-btn.quiet.danger:hover:not(:disabled) {
+    background: var(--btn-hover);
   }
   .ws-row :global(svg) {
     flex: none;

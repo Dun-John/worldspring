@@ -42,12 +42,26 @@ impl Server {
     }
 }
 
-/// `GET /api/rooms`: `{rooms: [{id, name, created}]}`.
+/// `GET /api/rooms`: `{rooms: [{id, name, created, hash?}]}` (`hash`: the world in the room's stored play).
 pub async fn list(State(s): State<Arc<Server>>, headers: HeaderMap) -> Res {
     let u = s.user_or_401(&headers).await?;
     let db = s.db.clone();
-    let rooms = blocking(move || db.rooms_of(u.id)).await?;
-    Ok(axum::Json(json!({ "rooms": rooms.iter().map(room_json).collect::<Vec<_>>() })).into_response())
+    let rooms = blocking(move || {
+        let rooms = db.rooms_of(u.id)?;
+        Ok(rooms.into_iter().map(|r| (db.snapshot_hash(&r.id), r)).collect::<Vec<_>>())
+    })
+    .await?;
+    let list: Vec<Value> = rooms
+        .iter()
+        .map(|(hash, r)| {
+            let mut j = room_json(r);
+            if let Some(h) = hash {
+                j["hash"] = h.clone().into();
+            }
+            j
+        })
+        .collect();
+    Ok(axum::Json(json!({ "rooms": list })).into_response())
 }
 
 /// `POST /api/rooms {name}`: `{room, name, invite}`. Without a session, `--open-create` makes an

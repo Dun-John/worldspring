@@ -188,6 +188,10 @@ export class PlayController implements PointerTool {
   private roomLink: SocketLink | null = null;
   /** DM: the room this window hosts (opened from the panel or by the address). */
   hosting: string | null = null;
+  /** The world's hash (empty before one is loaded). */
+  get worldKey() {
+    return this.worldHash;
+  }
   get worldSeed() {
     return this.world?.seed ?? null;
   }
@@ -2269,6 +2273,8 @@ export class PlayController implements PointerTool {
   /** Say hello to the DM's window (it answers with everything). */
   connect() {
     // (A socket opening and the window starting both ask: once.)
+    // (A socket not yet joined drops what is sent: that is no hello made, and none counts for the dedupe.)
+    if (!this.channel.open) return;
     const now = performance.now();
     if (this.channel.remote && now - this.lastHello < 1500) return;
     this.lastHello = now;

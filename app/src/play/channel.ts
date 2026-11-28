@@ -306,6 +306,8 @@ export class SocketLink implements PlayLink {
         if (a.t !== 'auth') return;
         if (!a.ok) {
           console.warn('The room refused the GM key');
+          // (The server closes the socket: not opened again with the same key.)
+          this.closed = true;
           // (A refused key is not kept: a reload with a new one is not shadowed, a stale one not reused.)
           try {
             if (this.gmKey !== true) localStorage.removeItem(`worldspring-gmkey:${this.url}`);
