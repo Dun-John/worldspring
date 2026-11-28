@@ -6,7 +6,8 @@ name, with no account. It never generates
 anything: each browser builds the map from the world file. The server numbers the GM's ops into one
 order, keeps the room's play (the GM's last snapshot and the ops since) in SQLite so players can join
 late and rooms survive a restart, and removes from what players receive everything only the GM may
-see.
+see. Signed-in users also keep their worlds on it (a room plays one of them and keeps it up to date)
+and their pictures (by content hash, served only to the rooms that use them).
 
 ## Running it
 
@@ -14,17 +15,21 @@ see.
 roomd create [--data DIR] [--name NAME]   # prints a room id, its GM key and its invite
 roomd invite ROOM [--data DIR]            # a new invite for a room (the old one stops admitting players)
 roomd set-password [--data DIR]           # stores the admin password, read from stdin
-roomd serve [--listen 127.0.0.1:7782] [--data DIR] [--app DIR] [--origin URL]... [--max-per-ip N] [--trust-proxy] [--open-create]
+roomd serve [--listen 127.0.0.1:7782] [--data DIR] [--app DIR] [--origin URL]... [--max-per-ip N]
+            [--max-picture-mb 5] [--quota-mb 500] [--trust-proxy] [--open-create]
 ```
 
-- `--data DIR` (default `./roomd-data`): the SQLite file `roomd.sqlite` (rooms, play, accounts).
+- `--data DIR` (default `./roomd-data`): the SQLite file `roomd.sqlite` (rooms, play, accounts,
+  worlds) and the pictures (`assets/<id>`).
 - `--listen` defaults to localhost. Put a TLS reverse proxy in front of it (see Deployment).
 - `--app DIR`: serves a built app (`app/dist`) at `/`; a page load of `/r/<room>` (an invite link)
-  gets its `index.html`.
+  gets its `index.html`. It may hold older generators' builds too (see Generator versions).
 - `--origin URL` (repeatable): only pages from these origins may connect (requests without an
   `Origin` header, i.e. not from a browser page, are let through). A page from one of them, or from
   `ROOMD_PUBLIC_URL`, may also act as the signed-in GM.
 - `--max-per-ip N` (default 64): connections one address may hold.
+- `--max-picture-mb N` (default 5): the largest picture taken.
+- `--quota-mb N` (default 500): what one user's pictures may take in all.
 - `--trust-proxy`: the client's address is taken from `CF-Connecting-IP` (else the last
   `X-Forwarded-For` entry), for the per-address limits behind a proxy or tunnel. Only with a proxy
   in front: otherwise clients can name any address.
@@ -67,7 +72,7 @@ lasts 30 days from its last use (`GET /api/me` renews the cookie too).
 
 ### Endpoints
 
-JSON in and out. State-changing requests (`POST`, `DELETE`) need an `X-Requested-With` header (any
+JSON in and out. State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) need an `X-Requested-With` header (any
 value) or an `Origin` that is this host's or a trusted one (`ROOMD_PUBLIC_URL`, `--origin`), else
 403. No CORS headers are sent: the app is served from the same origin.
 
@@ -79,16 +84,96 @@ value) or an `Origin` that is this host's or a trusted one (`ROOMD_PUBLIC_URL`, 
 | `POST /api/logout` | 204, the session ended and the cookie cleared |
 | `GET /auth/<discord\|google>/start?next=/path` | 302 to the provider |
 | `GET /auth/<provider>/callback` | 302 to `next` (a path on this site; default `/`) with the session cookie |
-| `GET /api/rooms` | `{rooms: [{id, name, created}]}`: the user's rooms |
-| `POST /api/rooms {name}` | `{room, name, invite}`: a new room the user owns (at most 100 each) |
+| `GET /api/rooms` | `{rooms: [{id, name, created, world_id, gen, hash?}]}`: the user's rooms (`gen`: the generator version of its world; `hash`: the stored play's world) |
+| `POST /api/rooms {name, world_id?}` | `{room, name, invite, world_id, gen, ...pages}`: a new room the user owns (at most 100 each), playing one of the user's worlds (another's: 404) |
 | `DELETE /api/rooms/<id>` | 204: the room, its play and its seats deleted; its connections closed |
-| `POST /api/rooms/<id>/invite` | `{invite}`: a new invite secret; the old one admits no one new, existing seats keep working |
+| `POST /api/rooms/<id>/invite` | `{invite, ...pages}`: a new invite secret; the old one admits no one new, existing seats keep working |
+| `GET /api/rooms/<id>/link` | `{world_id, ...pages}`: the pages for the room's generator (Generator versions) |
 | `GET /api/rooms/<id>/players` | `{players: [{id, name, created, kicked, online}]}` |
 | `POST /api/rooms/<id>/kick {player}` | 204: the seat's connections closed, the seat refused from now on |
 
 The room endpoints answer 401 without a session and 404 for a room the user doesn't own (rooms made
-by `roomd create` have no owner). The invite link is `<app>/r/<room id>#<invite>`: the secret is in
-the fragment, so it never reaches the server's or a proxy's logs.
+by `roomd create` have no owner). The invite link is `<origin><player>?room=<room id>#invite=<invite>`
+(`player` from the pages; `/r/<room id>#<invite>` still opens the root build): the secret is in the
+fragment, so it never reaches the server's or a proxy's logs.
+
+### Worlds
+
+A signed-in user's world files, owner only (another user's world is a 404). Each has a `revision`
+that every stored change raises by one. A world file is a JSON object with an integer
+`gen_version` (else 400), at most 16 MB (413); 500 worlds per user.
+
+| request | answer |
+|---|---|
+| `GET /api/worlds` | `{worlds: [{id, name, gen, updated, revision}]}`, the last changed first |
+| `GET /api/worlds/<id>` | `{id, name, gen, updated, revision, file}` |
+| `POST /api/worlds {name, file}` | `{id, revision: 1}` |
+| `PUT /api/worlds/<id> {file, base_revision}` | `{revision}`; 409 `{revision, file}` (the current ones, nothing stored) when `base_revision` is not the current revision: the client merges its changes into `file` (the edits travel as `EditOp`s, `app/src/sync/ops.ts`) and puts again over `revision` |
+| `PATCH /api/worlds/<id> {name}` | 204 |
+| `DELETE /api/worlds/<id>` | 204; its rooms keep their play, bound to no world |
+
+A room bound to a world keeps it up to date: when the room writes (about once a second) a GM
+`snapshot` or `edits` whose world differs from the stored file, the world gets that file (as the GM
+sent it, unfiltered) as a new revision, and the room its `gen_version`. So while a GM plays a bound
+room, the app needn't put the world itself; when it does, it may get a 409 for the room's own
+revisions (whose file is its own). The room plays whatever world its GM sends: open the bound one.
+
+### Pictures
+
+Custom sprites, NPC portraits and token pictures, stored once by content: the id is the lowercase
+hex of the first 16 bytes of the picture's SHA-256 (as `app/src/world/assets.ts` makes them; its
+64-bit fallback ids are refused). Files are kept at `<data>/assets/<id>`.
+
+| request | answer |
+|---|---|
+| `PUT /api/assets/<id>` (signed in; the body is the picture's bytes) | `{id, size, used, quota}` (bytes). 400 `{error: "id"\|"hash"}` (not a SHA-256 id, or not these bytes'), 415 `{error: "type"}` (not a PNG, JPEG, WebP or GIF by its first bytes), 413 `{error: "size"}` (over `--max-picture-mb`) or `{error: "quota", used, quota}` |
+| `GET`, `HEAD /api/assets/<id>` | the picture, or 404 to whoever may not see it |
+
+A user's quota counts each distinct picture they uploaded once; one already stored (by anyone) is
+not stored again, but uploading it counts it for that user too (its bytes must still be sent: an
+upload proves the uploader has the picture). A picture is served to:
+
+- its uploaders (by session);
+- the GM of a room (session of the room's owner, and `X-Room: <room id>`) whose world or tokens
+  refer to it;
+- a seated player (`X-Seat: <room id>.<seat id>.<seat token>`, from the `joined` answer; players
+  have no cookie) of a room whose world or tokens *as players receive them* refer to it.
+
+A room refers to a picture when its stored world's edits do (`sprites` keys, objects placed as
+`s:<id>`, and for the GM NPC portraits; `assetIds` in the app) or a token's `image` is
+`img-a-<id>` (or the id itself), not hidden for players. The live room is asked when it runs (so
+a picture just put on a token is served at once), else its stored play is read. Answers carry the
+sniffed `Content-Type`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox` and
+`Cache-Control: private, max-age=31536000, immutable`.
+
+Token pictures in a hosted room are pictures like these: the app stores them under
+`img-a-<asset id>` (the prefix it already uses for pictures copied from the world's) and uploads
+the bytes as that asset, so players fetch them from the server.
+
+### Generator versions
+
+A player's browser must run the generator the room's world was made with, or its map differs. A
+room's `gen` is its world's `gen_version`; the pages for it (`pages` above) are
+`{gen, latest, gm, player, served}`:
+
+- `latest`: the generator the root build of `--app` is for, read on each request from
+  `<app>/versions.json` (`{latest, kept}`, as `scripts/publish.mjs` writes it), else `<app>/gen.json`
+  (`{gen}`); null without either (or without `--app`).
+- `gen` equal to `latest`, or either unknown: `gm` `/`, `player` `/player.html`.
+- Otherwise the build kept for it, when `<app>/v<gen>/player.html` exists: `gm` `/v<gen>/`, `player`
+  `/v<gen>/player.html`. When it doesn't, the root pages with `served: false` (the app should warn
+  that the map may not match).
+
+A self-hoster lays out `--app` as the published site is laid out, with every build's base set for
+where it is served from (`WS_BASE`, and `VITE_SITE_ROOT=/` so each finds the root):
+
+```
+app/                      the newest build (WS_BASE=/), with versions.json {"latest": 66, "kept": [65, 66]}
+app/v65/                  generator 65's build (from that version's source, WS_BASE=/v65/)
+app/v66/                  optional: the newest again under its version
+```
+
+The GitHub Pages site's builds are built for `/worldspring/…` and can't be copied as they are.
 
 ### Deployment
 
@@ -103,7 +188,7 @@ the fragment, so it never reaches the server's or a proxy's logs.
   only the `openid` and `profile` scopes), and copy its id and secret into `ROOMD_GOOGLE_CLIENT_ID`
   and `ROOMD_GOOGLE_CLIENT_SECRET`.
 - Self-hosting for a group: the admin password alone is enough.
-- Back up the data folder (one SQLite file in WAL mode: copy it with `sqlite3 roomd.sqlite .backup`).
+- Back up the data folder: the SQLite file (WAL mode: copy it with `sqlite3 roomd.sqlite .backup`) and `assets/`.
 
 ## Wire format
 
@@ -174,9 +259,9 @@ they are told nothing.
 
 | message | what the server does |
 |---|---|
-| `snapshot` | becomes the room's snapshot (the op log starts again); sent to players filtered, with `seq` |
+| `snapshot` | becomes the room's snapshot (the op log starts again; its world the bound world's); sent to players filtered, with `seq` |
 | `op` | numbered (`seq`), logged, sent to players filtered |
-| `edits` | replaces the snapshot's world; sent to players filtered |
+| `edits` | replaces the snapshot's world (and the bound world's); sent to players filtered |
 | `scene`, `camera`, `vision` | stored in the snapshot's field of that name; forwarded |
 | `mode`, `places` | their `on` stored as the snapshot's `on` / `places`; forwarded |
 | `ping`, `ruler`, `dm`, `bye` | forwarded to players |
@@ -242,14 +327,17 @@ Not hidden from a player who reads the socket or runs the generator:
 - **`camera.target`** can name a hidden token's id (not its place: players don't hold it).
 - **Shapes and doors** have no hidden state: every shape and door state is sent.
 - **Pictures**: the GM's window answers `picture?` only for ids of tokens not hidden and ids that appear in the
-  players' world file; both can still be fetched by a player who names the id.
+  players' world file, as the server serves its stored pictures (Pictures above). A picture is shown to a
+  player as long as the room refers to it: a token's picture is no secret once the token is shown.
 
 ## Storage
 
 One SQLite file in WAL mode: `rooms` (id, key hash, created, next seq, owner, name, invite hash),
 `snapshots` (per room: seq, world, state, the other fields), `ops` (room, seq, op), `users` (id,
 provider, subject, name, created), `sessions` (token hash, user, expires), `players` (seat id, room,
-name, token hash, created, kicked), `settings` (the admin password's hash). Changes to it only add
+name, token hash, created, kicked), `settings` (the admin password's hash), `worlds` (id, owner,
+name, gen, file, revision, updated), `assets` (id, size, media type, created) and `asset_owners`
+(picture, user); rooms also have `world_id` and `gen`. Pictures are files in `<data>/assets/`. Changes to it only add
 tables and columns, so an older data folder opens as it is (its rooms have no invite until `roomd
 invite`). A room loads on its first connection and is
 put away after a minute with nobody in it. Writes are batched: about once a second, or at once after
@@ -258,5 +346,6 @@ every player sees the same order.
 
 ## Limits
 
-32 connections and 256 seats per room, 100 rooms per user, 64 connections per address (`--max-per-ip`), 32 MB per frame (64 KB from a player),
+32 connections and 256 seats per room, 100 rooms and 500 worlds per user, 16 MB per world file,
+pictures of 5 MB (`--max-picture-mb`) and 500 MB in all (`--quota-mb`) per user, 64 connections per address (`--max-per-ip`), 32 MB per frame (64 KB from a player),
 8192 messages queued per connection (a connection that falls further behind is closed).

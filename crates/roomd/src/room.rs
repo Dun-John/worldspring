@@ -38,6 +38,8 @@ pub enum Cmd {
     /// The seats with a connection open.
     Online { reply: oneshot::Sender<Vec<String>> },
     Shutdown { done: oneshot::Sender<()> },
+    /// Whether the room's world or tokens refer to a picture (`filter::refers_to`).
+    Refers { asset: String, player: bool, reply: oneshot::Sender<bool> },
     /// The room was deleted: close everything, write nothing.
     Delete { done: oneshot::Sender<()> },
 }
@@ -240,6 +242,10 @@ impl Room {
                 ids.dedup();
                 let _ = reply.send(ids);
             }
+            Cmd::Refers { asset, player, reply } => {
+                let world = self.snap.as_ref().map_or(&Value::Null, |s| &s.world);
+                let _ = reply.send(filter::refers_to(world, &self.tokens, &asset, player));
+            }
             Cmd::Shutdown { .. } | Cmd::Delete { .. } => {}
         }
         for id in std::mem::take(&mut self.kick) {
@@ -374,6 +380,7 @@ impl Room {
                 self.batch.world = None;
                 self.batch.extra = None;
                 self.batch.ops.clear();
+                self.batch.version = world.get("gen_version").and_then(Value::as_i64);
                 self.shown = filter::shown_tokens(&state);
                 self.tokens = filter::tokens_of(&state);
                 let snap = Snap { seq, world, state, extra };
@@ -416,6 +423,7 @@ impl Room {
                 if let Some(s) = &mut self.snap {
                     s.world = m["world"].take();
                     self.batch.world = Some(s.world.to_string());
+                    self.batch.version = s.world.get("gen_version").and_then(Value::as_i64);
                 }
                 self.send_players(out);
             }

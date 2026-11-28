@@ -3,13 +3,16 @@
 //! room's play (snapshot + ops since) in SQLite so players can join late and rooms survive a
 //! restart. It never generates anything: every browser builds the map from the world file.
 //! Accounts (`auth`): GMs sign in (admin password, Discord, Google) and own rooms (`api`); players
-//! join a room by its invite and keep a seat. Protocol and endpoints: `docs/roomd.md`.
+//! join a room by its invite and keep a seat. Users keep their worlds here (`worlds`), rooms play one
+//! of them, and pictures are stored by content hash (`assets`). Protocol and endpoints: `docs/roomd.md`.
 
 mod api;
+mod assets;
 pub mod auth;
 pub mod db;
 pub mod filter;
 mod room;
+mod worlds;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -19,6 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -69,6 +73,10 @@ pub struct Config {
     pub origins: Vec<String>,
     /// Connections one address may hold.
     pub max_per_ip: usize,
+    /// The largest picture taken (bytes).
+    pub max_picture: usize,
+    /// What one user's pictures may take in all (bytes; each distinct picture counted once).
+    pub quota: u64,
 }
 
 impl Config {
@@ -79,6 +87,8 @@ impl Config {
             app: None,
             origins: Vec::new(),
             max_per_ip: 64,
+            max_picture: 5 << 20,
+            quota: 500 << 20,
             public_url: None,
             providers: Vec::new(),
             admin_password: None,
@@ -126,7 +136,7 @@ pub fn key_hash(key: &str) -> [u8; 32] {
     Sha256::digest(key.as_bytes()).into()
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
@@ -139,8 +149,13 @@ pub struct NewRoom {
 
 /// Makes a room: its id (128 bits), GM key and invite secret (256 bits each).
 pub fn create_room(db: &Db, owner: Option<i64>, name: &str) -> rusqlite::Result<NewRoom> {
+    create_room_in(db, owner, name, None)
+}
+
+/// Makes a room that plays a world (its id and generator version).
+pub fn create_room_in(db: &Db, owner: Option<i64>, name: &str, world: Option<(&str, i64)>) -> rusqlite::Result<NewRoom> {
     let (id, key, invite) = (random_id(16), random_id(32), random_id(32));
-    db.create_room(&id, &key_hash(&key), &key_hash(&invite), owner, name, now_secs())?;
+    db.create_room(&id, &key_hash(&key), &key_hash(&invite), owner, name, now_secs(), world)?;
     Ok(NewRoom { id, key, invite })
 }
 
@@ -515,7 +530,14 @@ pub fn router(s: Arc<Server>) -> Router {
         .route("/api/rooms/{id}", delete(api::delete))
         .route("/api/rooms/{id}/invite", post(api::rotate))
         .route("/api/rooms/{id}/players", get(api::players))
-        .route("/api/rooms/{id}/kick", post(api::kick));
+        .route("/api/rooms/{id}/kick", post(api::kick))
+        .route("/api/rooms/{id}/link", get(api::link))
+        .route("/api/worlds", get(worlds::list).post(worlds::create).layer(DefaultBodyLimit::max(db::MAX_WORLD + 4096)))
+        .route(
+            "/api/worlds/{id}",
+            get(worlds::get).put(worlds::put).patch(worlds::rename).delete(worlds::delete).layer(DefaultBodyLimit::max(db::MAX_WORLD + 4096)),
+        )
+        .route("/api/assets/{id}", get(assets::get).put(assets::put).layer(DefaultBodyLimit::max(s.cfg.max_picture + 1)));
     if let Some(dist) = &s.cfg.app {
         r = r.fallback_service(ServeDir::new(dist).fallback(ServeFile::new(dist.join("index.html"))));
     }

@@ -150,3 +150,24 @@ pub fn from_player(m: &Value) -> Option<Value> {
     }
     Some(Value::Object(out))
 }
+
+/// Whether a room's world or tokens refer to the picture `id`: as the app's `assetIds` (NPC
+/// portraits, uploaded sprites, objects placed as `s:<id>`), and token pictures (`image`, as
+/// `img-a-<id>` or the id itself). For a player only what players receive counts (no NPCs, no
+/// hidden tokens).
+pub fn refers_to(world: &Value, tokens: &Map<String, Value>, id: &str, player: bool) -> bool {
+    let edits = world.get("edits");
+    let sprite = edits.and_then(|e| e.get("sprites")).and_then(Value::as_object).is_some_and(|s| s.contains_key(id));
+    let placed = || {
+        let kind = format!("s:{id}");
+        edits.and_then(|e| e.get("objects")).and_then(Value::as_object).is_some_and(|o| o.values().any(|o| o.get("kind").and_then(Value::as_str) == Some(kind.as_str())))
+    };
+    let portrait = || {
+        !player && edits.and_then(|e| e.get("npcs")).and_then(Value::as_object).is_some_and(|n| n.values().any(|n| n.get("portrait").and_then(Value::as_str) == Some(id)))
+    };
+    let token = || {
+        let img = format!("img-a-{id}");
+        tokens.values().any(|t| (!player || !token_hidden(t)) && t.get("image").and_then(Value::as_str).is_some_and(|i| i == img || i == id))
+    };
+    sprite || placed() || portrait() || token()
+}

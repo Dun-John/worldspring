@@ -1,6 +1,7 @@
 //! Rooms on disk: one SQLite file (`roomd.sqlite` in the data folder). Play writes come in batches
 //! (a room flushes about once a second), in WAL mode without a sync per commit. Also the accounts:
-//! users, sessions (token hashes), players' seats, and settings (the admin password's hash).
+//! users, sessions (token hashes), players' seats, and settings (the admin password's hash). And the
+//! users' worlds (world files with a revision) and pictures (`assets`: their files are on disk).
 //! Migrations only add tables and columns, so older data folders open as they are.
 
 use std::path::Path;
@@ -39,6 +40,8 @@ pub struct Batch {
     pub extra: Option<String>,
     pub ops: Vec<(u64, String)>,
     pub next_seq: u64,
+    /// The generator version of the world just stored (`gen_version`), if it has one.
+    pub version: Option<i64>,
 }
 
 impl Batch {
@@ -56,11 +59,20 @@ CREATE TABLE IF NOT EXISTS sessions (hash BLOB PRIMARY KEY, user INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, token_hash BLOB NOT NULL, created INTEGER NOT NULL, kicked INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS players_room ON players (room);
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS worlds (id TEXT PRIMARY KEY, owner INTEGER NOT NULL, name TEXT NOT NULL, gen INTEGER NOT NULL, file TEXT NOT NULL, revision INTEGER NOT NULL, updated INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS worlds_owner ON worlds (owner);
+CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, size INTEGER NOT NULL, mime TEXT NOT NULL, created INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS asset_owners (asset TEXT NOT NULL, user INTEGER NOT NULL, PRIMARY KEY (asset, user)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS asset_owners_user ON asset_owners (user);
 ";
 
+/// The largest world file stored (bytes); a room's bigger world is not copied to its world.
+pub const MAX_WORLD: usize = 16 << 20;
+
 /// Columns added to `rooms` since the first version: the owner (a user id; none for rooms made by
-/// the command line), a name, and the hash of the invite secret.
-const ROOM_COLUMNS: [(&str, &str); 3] = [("owner", "INTEGER"), ("name", "TEXT NOT NULL DEFAULT ''"), ("invite_hash", "BLOB")];
+/// the command line), a name, the hash of the invite secret, the world it plays (a `worlds` id; none
+/// for older rooms and the command line's) and its generator version (the stored world's).
+const ROOM_COLUMNS: [(&str, &str); 5] = [("owner", "INTEGER"), ("name", "TEXT NOT NULL DEFAULT ''"), ("invite_hash", "BLOB"), ("world_id", "TEXT"), ("gen", "INTEGER")];
 
 /// A room as its owner lists it.
 pub struct RoomRow {
@@ -68,6 +80,34 @@ pub struct RoomRow {
     pub owner: Option<i64>,
     pub name: String,
     pub created: i64,
+    pub world_id: Option<String>,
+    pub version: Option<i64>,
+}
+
+/// A world as its owner lists it.
+pub struct WorldRow {
+    pub id: String,
+    pub owner: i64,
+    pub name: String,
+    pub version: i64,
+    pub revision: i64,
+    pub updated: i64,
+}
+
+/// What a `put_world` did.
+pub enum Put {
+    /// Stored as this revision.
+    Done(i64),
+    /// The base revision isn't the current one: the current revision and file.
+    Stale(i64, String),
+    Missing,
+}
+
+/// What an `add_asset` did.
+pub enum AddAsset {
+    Done,
+    /// It would take the user past the quota: what the user's pictures take now (bytes).
+    Quota(i64),
 }
 
 /// A player's seat in a room.
@@ -99,7 +139,7 @@ impl Db {
                 conn.execute_batch(&format!("ALTER TABLE rooms ADD COLUMN {col} {ty}"))?;
             }
         }
-        conn.execute_batch("CREATE INDEX IF NOT EXISTS rooms_owner ON rooms (owner)")?;
+        conn.execute_batch("CREATE INDEX IF NOT EXISTS rooms_owner ON rooms (owner); CREATE INDEX IF NOT EXISTS rooms_world ON rooms (world_id)")?;
         Ok(Db { conn: Mutex::new(conn) })
     }
 
@@ -107,25 +147,28 @@ impl Db {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn create_room(&self, id: &str, key_hash: &[u8], invite_hash: &[u8], owner: Option<i64>, name: &str, created: i64) -> rusqlite::Result<()> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_room(&self, id: &str, key_hash: &[u8], invite_hash: &[u8], owner: Option<i64>, name: &str, created: i64, world: Option<(&str, i64)>) -> rusqlite::Result<()> {
         self.conn().execute(
-            "INSERT INTO rooms (id, key_hash, invite_hash, owner, name, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![id, key_hash, invite_hash, owner, name, created],
+            "INSERT INTO rooms (id, key_hash, invite_hash, owner, name, created, world_id, gen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![id, key_hash, invite_hash, owner, name, created, world.map(|w| w.0), world.map(|w| w.1)],
         )?;
         Ok(())
     }
 
+    fn room_row(r: &rusqlite::Row) -> rusqlite::Result<RoomRow> {
+        Ok(RoomRow {
+            id: r.get(0)?,
+            owner: r.get(1)?,
+            name: r.get(2)?,
+            created: r.get(3)?,
+            world_id: r.get(4)?,
+            version: r.get(5)?,
+        })
+    }
+
     pub fn room(&self, id: &str) -> rusqlite::Result<Option<RoomRow>> {
-        self.conn()
-            .query_row("SELECT id, owner, name, created FROM rooms WHERE id = ?1", [id], |r| {
-                Ok(RoomRow {
-                    id: r.get(0)?,
-                    owner: r.get(1)?,
-                    name: r.get(2)?,
-                    created: r.get(3)?,
-                })
-            })
-            .optional()
+        self.conn().query_row("SELECT id, owner, name, created, world_id, gen FROM rooms WHERE id = ?1", [id], Self::room_row).optional()
     }
 
     /// The `hash` of the world in the room's stored snapshot (None: no snapshot, or none stamped).
@@ -137,16 +180,8 @@ impl Db {
 
     pub fn rooms_of(&self, owner: i64) -> rusqlite::Result<Vec<RoomRow>> {
         let c = self.conn();
-        let mut q = c.prepare("SELECT id, owner, name, created FROM rooms WHERE owner = ?1 ORDER BY created, id")?;
-        q.query_map([owner], |r| {
-            Ok(RoomRow {
-                id: r.get(0)?,
-                owner: r.get(1)?,
-                name: r.get(2)?,
-                created: r.get(3)?,
-            })
-        })?
-        .collect()
+        let mut q = c.prepare("SELECT id, owner, name, created, world_id, gen FROM rooms WHERE owner = ?1 ORDER BY created, id")?;
+        q.query_map([owner], Self::room_row)?.collect()
     }
 
     /// Removes a room and everything in it.
@@ -311,6 +346,19 @@ impl Db {
         if let Some(e) = &b.extra {
             tx.execute("UPDATE snapshots SET extra = ?2 WHERE room = ?1", params![id, e])?;
         }
+        // (The room's world is its bound world's newest file: a new revision when it changed.)
+        if let Some(w) = b.world.as_ref().or(b.snapshot.as_ref().map(|s| &s.world)) {
+            if let Some(g) = b.version {
+                tx.execute("UPDATE rooms SET gen = ?2 WHERE id = ?1", params![id, g])?;
+            }
+            if w.len() <= MAX_WORLD {
+                tx.execute(
+                    "UPDATE worlds SET file = ?2, gen = COALESCE(?3, gen), revision = revision + 1, updated = ?4
+                     WHERE id = (SELECT world_id FROM rooms WHERE id = ?1) AND file IS NOT ?2",
+                    params![id, w, b.version, crate::now_secs()],
+                )?;
+            }
+        }
         {
             let mut ins = tx.prepare_cached("INSERT OR REPLACE INTO ops (room, seq, op) VALUES (?1, ?2, ?3)")?;
             for (seq, op) in &b.ops {
@@ -318,5 +366,101 @@ impl Db {
             }
         }
         tx.commit()
+    }
+
+    fn world_row(r: &rusqlite::Row) -> rusqlite::Result<WorldRow> {
+        Ok(WorldRow {
+            id: r.get(0)?,
+            owner: r.get(1)?,
+            name: r.get(2)?,
+            version: r.get(3)?,
+            revision: r.get(4)?,
+            updated: r.get(5)?,
+        })
+    }
+
+    pub fn worlds_of(&self, owner: i64) -> rusqlite::Result<Vec<WorldRow>> {
+        let c = self.conn();
+        let mut q = c.prepare("SELECT id, owner, name, gen, revision, updated FROM worlds WHERE owner = ?1 ORDER BY updated DESC, id")?;
+        q.query_map([owner], Self::world_row)?.collect()
+    }
+
+    /// A world and its file.
+    pub fn world(&self, id: &str) -> rusqlite::Result<Option<(WorldRow, String)>> {
+        self.conn()
+            .query_row("SELECT id, owner, name, gen, revision, updated, file FROM worlds WHERE id = ?1", [id], |r| Ok((Self::world_row(r)?, r.get(6)?)))
+            .optional()
+    }
+
+    pub fn add_world(&self, w: &WorldRow, file: &str) -> rusqlite::Result<()> {
+        self.conn().execute(
+            "INSERT INTO worlds (id, owner, name, gen, file, revision, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![w.id, w.owner, w.name, w.version, file, w.revision, w.updated],
+        )?;
+        Ok(())
+    }
+
+    /// Stores the owner's world file over revision `base` (the current one, else `Stale`).
+    pub fn put_world(&self, id: &str, owner: i64, file: &str, version: i64, base: i64, now: i64) -> rusqlite::Result<Put> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        let cur: Option<(i64, String)> = tx.query_row("SELECT revision, file FROM worlds WHERE id = ?1 AND owner = ?2", params![id, owner], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let r = match cur {
+            None => Put::Missing,
+            Some((rev, file)) if rev != base => Put::Stale(rev, file),
+            Some((rev, _)) => {
+                tx.execute("UPDATE worlds SET file = ?2, gen = ?3, revision = ?4, updated = ?5 WHERE id = ?1", params![id, file, version, rev + 1, now])?;
+                Put::Done(rev + 1)
+            }
+        };
+        tx.commit()?;
+        Ok(r)
+    }
+
+    /// Renames the owner's world; false: no such world of theirs.
+    pub fn rename_world(&self, id: &str, owner: i64, name: &str, now: i64) -> rusqlite::Result<bool> {
+        Ok(self.conn().execute("UPDATE worlds SET name = ?3, updated = ?4 WHERE id = ?1 AND owner = ?2", params![id, owner, name, now])? > 0)
+    }
+
+    /// Deletes the owner's world (its rooms keep their play, bound to nothing); false: no such world of theirs.
+    pub fn delete_world(&self, id: &str, owner: i64) -> rusqlite::Result<bool> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        let n = tx.execute("DELETE FROM worlds WHERE id = ?1 AND owner = ?2", params![id, owner])?;
+        tx.execute("UPDATE rooms SET world_id = NULL WHERE world_id = ?1", [id])?;
+        tx.commit()?;
+        Ok(n > 0)
+    }
+
+    /// A stored picture's size and media type.
+    pub fn asset(&self, id: &str) -> rusqlite::Result<Option<(i64, String)>> {
+        self.conn().query_row("SELECT size, mime FROM assets WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()
+    }
+
+    /// The user uploaded this picture.
+    pub fn asset_owned(&self, id: &str, user: i64) -> rusqlite::Result<bool> {
+        Ok(self.conn().query_row("SELECT 1 FROM asset_owners WHERE asset = ?1 AND user = ?2", params![id, user], |_| Ok(())).optional()?.is_some())
+    }
+
+    /// What the user's pictures take (each distinct one once, bytes).
+    pub fn asset_bytes(&self, user: i64) -> rusqlite::Result<i64> {
+        self.conn().query_row("SELECT COALESCE(SUM(a.size), 0) FROM asset_owners o JOIN assets a ON a.id = o.asset WHERE o.user = ?1", [user], |r| r.get(0))
+    }
+
+    /// Counts a picture (stored on disk already) among the user's, within `quota` bytes.
+    pub fn add_asset(&self, id: &str, user: i64, size: i64, mime: &str, quota: i64, now: i64) -> rusqlite::Result<AddAsset> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        if tx.query_row("SELECT 1 FROM asset_owners WHERE asset = ?1 AND user = ?2", params![id, user], |_| Ok(())).optional()?.is_some() {
+            return Ok(AddAsset::Done);
+        }
+        let used: i64 = tx.query_row("SELECT COALESCE(SUM(a.size), 0) FROM asset_owners o JOIN assets a ON a.id = o.asset WHERE o.user = ?1", [user], |r| r.get(0))?;
+        if used + size > quota {
+            return Ok(AddAsset::Quota(used));
+        }
+        tx.execute("INSERT OR IGNORE INTO assets (id, size, mime, created) VALUES (?1, ?2, ?3, ?4)", params![id, size, mime, now])?;
+        tx.execute("INSERT INTO asset_owners (asset, user) VALUES (?1, ?2)", params![id, user])?;
+        tx.commit()?;
+        Ok(AddAsset::Done)
     }
 }
