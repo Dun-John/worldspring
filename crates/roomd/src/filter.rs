@@ -44,6 +44,31 @@ pub fn shown_tokens(state: &Value) -> HashSet<String> {
     tokens.iter().filter(|(_, t)| !token_hidden(t)).map(|(id, _)| id.clone()).collect()
 }
 
+/// Every token of the play state, by id.
+pub fn tokens_of(state: &Value) -> Map<String, Value> {
+    state.get("tokens").and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+/// Keeps `tokens` as the play state's would be after `op`.
+pub fn track_tokens(op: &Value, tokens: &mut Map<String, Value>) {
+    match op.get("t").and_then(Value::as_str) {
+        Some("token") => {
+            if let Some(t) = op.get("token")
+                && let Some(id) = t.get("id").and_then(Value::as_str)
+            {
+                tokens.insert(id.to_string(), t.clone());
+            }
+        }
+        Some("untoken") => {
+            if let Some(id) = op.get("id").and_then(Value::as_str) {
+                tokens.remove(id);
+            }
+        }
+        Some("reset") => tokens.clear(),
+        _ => {}
+    }
+}
+
 /// A play state without its hidden tokens.
 pub fn state_for_players(state: &Value) -> Value {
     let mut s = state.clone();
@@ -106,7 +131,7 @@ pub fn op_for_players(op: &Value, shown: &mut HashSet<String>) -> Option<Value> 
 }
 
 /// A message from a player, rebuilt from the fields its kind has (anything else in it is dropped).
-/// None: players may not send it (`op`, `snapshot`, `edits`, ...).
+/// None: players may not send it (`snapshot`, `edits`, ...).
 pub fn from_player(m: &Value) -> Option<Value> {
     let t = m.get("t").and_then(Value::as_str)?;
     let keep: &[&str] = match t {

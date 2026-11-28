@@ -62,6 +62,9 @@ pub const COMPACT_OPS: usize = 2000;
 pub const COMPACT_BYTES: usize = 16 << 20;
 /// A player's message is small (pings, the ruler, presence).
 const PLAYER_MAX: usize = 64 << 10;
+/// A player's token move: squares from where it stood at most, and moves a second per seat.
+const MOVE_MAX: f64 = 64.0;
+const MOVES_PER_SEC: u32 = 30;
 /// Ops written at once at most (more: flushed at once).
 const FLUSH_OPS: usize = 256;
 /// A room with nobody in it is put away after this long.
@@ -78,6 +81,8 @@ struct Conn {
     player: Option<Who>,
     peer: Option<String>,
     bye: bool,
+    /// Token moves in the current second (its start, the count).
+    moves: (Instant, u32),
 }
 
 /// The GM's last snapshot: the world file, the play state, and the message's other fields
@@ -100,6 +105,8 @@ struct Room {
     op_bytes: usize,
     /// The tokens players hold now (after the snapshot and every op since).
     shown: HashSet<String>,
+    /// Every token now (hidden ones too): the owners and the places a player's move is checked against.
+    tokens: Map<String, Value>,
     next_seq: u64,
     batch: Batch,
     flush_now: bool,
@@ -197,6 +204,7 @@ impl Room {
                         player,
                         peer: None,
                         bye: false,
+                        moves: (Instant::now(), 0),
                     },
                 );
             }
@@ -357,6 +365,7 @@ impl Room {
                 self.batch.extra = None;
                 self.batch.ops.clear();
                 self.shown = filter::shown_tokens(&state);
+                self.tokens = filter::tokens_of(&state);
                 let snap = Snap { seq, world, state, extra };
                 let out = envelope("dm", peer, players_snapshot(&snap), Some(seq));
                 self.snap = Some(snap);
@@ -377,6 +386,7 @@ impl Room {
                 if self.batch.ops.len() >= FLUSH_OPS {
                     self.flush_now = true;
                 }
+                filter::track_tokens(op, &mut self.tokens);
                 if let Some(p) = filter::op_for_players(op, &mut self.shown) {
                     self.send_players(envelope("dm", peer, json!({ "t": "op", "op": p }), Some(seq)));
                 }
@@ -421,6 +431,9 @@ impl Room {
     }
 
     fn on_player(&mut self, conn: u64, peer: &str, m: &Value) {
+        if m.get("t").and_then(Value::as_str) == Some("op") {
+            return self.player_move(conn, peer, m);
+        }
         let Some(m) = filter::from_player(m) else { return self.drop_one() };
         let t = m["t"].as_str().unwrap_or("").to_string();
         let out = player_envelope(peer, self.conns[&conn].player.as_ref(), m);
@@ -439,6 +452,72 @@ impl Room {
             "ping" | "ruler" => self.send_where(out, |id, _| id != conn),
             _ => self.send_gms(out),
         }
+    }
+
+    /// A player moves a token: allowed for the token the GM gave them (`owner` is their seat), and
+    /// only its place. The op that goes on is the stored token with the new `x`, `y`: numbered, logged
+    /// and sent to the GM and the other players. The mover gets nothing when it is taken (its screen
+    /// has the move already) and the stored token back when it is not.
+    fn player_move(&mut self, conn: u64, peer: &str, m: &Value) {
+        let who = self.conns[&conn].player.clone();
+        let id = m.get("op").and_then(|o| o.get("token")).and_then(|t| t.get("id")).and_then(Value::as_str).unwrap_or("").to_string();
+        let new = self.checked_move(conn, who.as_ref(), m, &id);
+        let Some(token) = new else {
+            // (Refused: what the mover holds goes back to what the room has; a hidden or unknown token: nothing.)
+            if let Some(t) = self.tokens.get(&id).filter(|t| !filter::token_hidden(t)) {
+                let out = envelope("dm", SERVER_PEER, json!({ "t": "op", "op": { "t": "token", "token": t } }), None);
+                self.send(conn, out);
+            }
+            return self.drop_one();
+        };
+        let op = json!({ "t": "token", "token": token });
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        let text = op.to_string();
+        self.op_bytes += text.len();
+        self.batch.ops.push((seq, text));
+        if self.batch.ops.len() >= FLUSH_OPS {
+            self.flush_now = true;
+        }
+        filter::track_tokens(&op, &mut self.tokens);
+        let mm = json!({ "t": "op", "op": op });
+        let mut gm = envelope_map("player", peer, mm.clone(), Some(seq));
+        if let Some(w) = &who {
+            gm.insert("player".into(), Value::String(w.id.clone()));
+            gm.insert("name".into(), Value::String(w.name.clone()));
+        }
+        self.send_gms(Utf8Bytes::from(Value::Object(gm).to_string()));
+        // (To the others as the GM's own op: a player window ignores what players say, but for pings.)
+        self.send_where(envelope("dm", peer, mm, Some(seq)), |id, c| !c.gm && id != conn);
+        self.ops.push((seq, op));
+        self.maybe_compact();
+    }
+
+    /// The token a player's move makes, or None: not theirs, hidden, unknown, too far, not numbers, too fast.
+    fn checked_move(&mut self, conn: u64, who: Option<&Who>, m: &Value, id: &str) -> Option<Value> {
+        let who = who?;
+        let old = self.tokens.get(id)?;
+        if filter::token_hidden(old) || old.get("owner").and_then(Value::as_str) != Some(who.id.as_str()) {
+            return None;
+        }
+        let t = m.get("op")?.get("token")?;
+        let (x, y) = (t.get("x")?.as_f64()?, t.get("y")?.as_f64()?);
+        let (ox, oy) = (old.get("x")?.as_f64()?, old.get("y")?.as_f64()?);
+        if !(x.is_finite() && y.is_finite()) || (x - ox).abs() > MOVE_MAX || (y - oy).abs() > MOVE_MAX {
+            return None;
+        }
+        let c = self.conns.get_mut(&conn)?;
+        if c.moves.0.elapsed() >= Duration::from_secs(1) {
+            c.moves = (Instant::now(), 0);
+        }
+        c.moves.1 += 1;
+        if c.moves.1 > MOVES_PER_SEC {
+            return None;
+        }
+        let mut new = old.clone();
+        new["x"] = json!(x);
+        new["y"] = json!(y);
+        Some(new)
     }
 
     /// A player said hello: the stored snapshot as players see it, then the ops since in order (the
@@ -568,6 +647,10 @@ pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<Atomi
     for (_, op) in &ops {
         filter::op_for_players(op, &mut shown);
     }
+    let mut tokens = snap.as_ref().map_or_else(Map::new, |s| filter::tokens_of(&s.state));
+    for (_, op) in &ops {
+        filter::track_tokens(op, &mut tokens);
+    }
     let op_bytes = loaded.ops.iter().map(|(_, o)| o.len()).sum();
     let mut room = Room {
         id,
@@ -579,6 +662,7 @@ pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<Atomi
         ops,
         op_bytes,
         shown,
+        tokens,
         next_seq: loaded.next_seq,
         batch: Batch::default(),
         flush_now: false,

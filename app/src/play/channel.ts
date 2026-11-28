@@ -88,6 +88,8 @@ export interface PlayLink {
   onStored?: (m: StoredMsg) => void;
   /** Whether messages can go out now. */
   readonly open: boolean;
+  /** A players' window over a room: its seat's id. */
+  readonly seat?: string | null;
   /** Whether pictures can only come over this link (a socket) and not from this browser's store. */
   readonly remote: boolean;
   /** `remoteOnly`: leave a local window out (a socket's own business). */
@@ -236,6 +238,7 @@ export class SocketLink implements PlayLink {
 
   /** A players' window: the server has given it its seat. */
   private joined = false;
+  seat: string | null = null;
 
   get open() {
     return this.ws?.readyState === WebSocket.OPEN && (!this.gmKey || this.authed) && (!this.join || this.joined);
@@ -288,6 +291,7 @@ export class SocketLink implements PlayLink {
         if (this.join) {
           if (a.t === 'joined' && !this.joined) {
             this.joined = true;
+            this.seat = String((env.m as { player: string }).player);
             this.join.joined(env.m as { player: string; name: string; token?: string });
             this.started(ws);
           } else if (a.t === 'join' && a.ok === false) {

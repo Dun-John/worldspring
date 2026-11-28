@@ -45,6 +45,10 @@
     void version;
     return one ? play.linkOf(one.id) : null;
   });
+  const seats = $derived.by(() => {
+    void version;
+    return play.seatList();
+  });
   const following = $derived.by(() => {
     void version;
     return play.followTarget;
@@ -116,6 +120,15 @@
     <label class="ws-switchrow"><span class="ws-grow">Hidden <span class="ws-muted">· only you see it</span></span><input type="checkbox" class="ws-switch" checked={!!t.hidden} onchange={(e) => play.updateToken(t.id, { hidden: checked(e) })} /></label>
     {#if t.kind === 'character'}
       <label class="ws-switchrow"><span class="ws-grow">Players see by it</span><input type="checkbox" class="ws-switch" checked={!!t.vision} onchange={(e) => play.updateToken(t.id, { vision: checked(e) })} /></label>
+      {#if play.inRoom}
+        <label class="ws-switchrow" title="The player who can move this token"><span class="ws-grow">Player</span>
+          <select class="ws-input" value={t.owner ?? ''} onchange={(e) => play.updateToken(t.id, { owner: (e.target as HTMLSelectElement).value || undefined })} aria-label="Player">
+            <option value="">Nobody</option>
+            {#each seats as s (s.id)}<option value={s.id}>{s.name || 'Player'}{s.online ? '' : ' (away)'}</option>{/each}
+            {#if t.owner && !seats.some((s) => s.id === t.owner)}<option value={t.owner}>Player</option>{/if}
+          </select>
+        </label>
+      {/if}
       <label class="ws-switchrow" title="The players' window goes where it is and keeps it in the middle"><span class="ws-grow">Players’ view follows</span><input type="checkbox" class="ws-switch" checked={following === t.id} onchange={(e) => play.setFollowTarget(checked(e) ? t.id : null)} /></label>
       <button class="ws-btn item" role="menuitem" onclick={() => onPicture([t.id])}><Icon name="image" size={16} /> Picture…</button>
     {/if}

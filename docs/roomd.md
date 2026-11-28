@@ -185,9 +185,18 @@ they are told nothing.
 
 ### From a player
 
-From a joined connection only `hello`, `alive`, `bye`, `ping`, `ruler` and `picture?` are accepted, each rebuilt from the
-fields its kind has (`ping`: `loc`, `x`, `y`; `ruler`: `ruler`; `picture?`: `id`). Anything else
-(`op`, `snapshot`, `edits`, a wrong key…) is dropped and counted.
+From a joined connection only `hello`, `alive`, `bye`, `ping`, `ruler`, `picture?` and a token move (below) are
+accepted, each rebuilt from the fields its kind has (`ping`: `loc`, `x`, `y`; `ruler`: `ruler`; `picture?`: `id`).
+Anything else (other `op`s, `snapshot`, `edits`, a wrong key…) is dropped and counted.
+
+- `op` `{ "t": "token", "token": { "id", "x", "y" } }`: a move of a token the GM gave that player (`owner` on the
+  token is the seat's player id). The room tracks every token (hidden ones too) through the snapshot and the ops.
+  Taken only when the token exists, is not hidden, is owned by that seat, `x` and `y` are finite numbers
+  at most 64 squares from where it stands, and the seat sends at most 30 moves a second. The op that goes on
+  is the stored token with only the new `x`, `y` (every other field of the message is ignored): numbered
+  (`seq`), logged, sent to the GM (from `player`, with the seat's `player` and `name`) and to the other players
+  (as an op from `dm`). The mover gets nothing (its screen has the move). A refused move is dropped and
+  counted, and the mover is sent the stored token back as an op without `seq`, unless it is hidden or unknown.
 
 - `hello`: the server answers that player itself with the stored snapshot (filtered) and then every
   logged op since (filtered, in order, with their `seq`), so a player can join while the GM is away.

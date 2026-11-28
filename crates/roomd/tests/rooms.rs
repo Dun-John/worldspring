@@ -340,3 +340,89 @@ async fn late_joiners_get_no_trace_of_hidden_tokens_and_a_fresh_gm_gets_the_room
     assert!(late.drain().await.iter().all(|e| e["m"]["t"] == "dm"));
     stop(srv).await;
 }
+
+fn mv(id: &str, x: f64, y: f64) -> Value {
+    json!({ "t": "op", "op": { "t": "token", "token": { "id": id, "x": x, "y": y } } })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_player_moves_only_the_token_the_gm_gave_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(dir.path()).await;
+    let r = roomd::create_room(srv.server.db(), None, "").unwrap();
+    let (room, key, invite) = (r.id, r.key, r.invite);
+    let mut gm = Client::connect(srv.addr, &room, "gm").await;
+    gm.send_as("dm", json!({ "t": "auth", "key": key })).await;
+    gm.send_as("dm", snapshot()).await;
+    let mut a = Client::connect(srv.addr, &room, "pa").await;
+    a.send_as("player", json!({ "t": "join", "invite": invite, "name": "Ann" })).await;
+    let a_id = a.next().await["m"]["player"].as_str().unwrap().to_string();
+    let mut b = Client::player(srv.addr, &room, "pb", &invite).await;
+    // t1 is Ann's; t2 (hidden) too, t3 nobody's.
+    let mut own = token("t1", "Hero", false, 1);
+    own["owner"] = json!(a_id);
+    let mut own_hidden = token("t2", "Ambusher", true, 2);
+    own_hidden["owner"] = json!(a_id);
+    for t in [own, own_hidden, token("t3", "Scout", false, 3)] {
+        gm.send_as("dm", json!({ "t": "op", "op": { "t": "token", "token": t } })).await;
+    }
+    a.send_as("player", json!({ "t": "hello" })).await;
+    b.send_as("player", json!({ "t": "hello" })).await;
+    gm.drain().await;
+    a.drain().await;
+    b.drain().await;
+
+    // Moves of her own token: the GM and Bob get them in order, Ann (who has it on screen) nothing.
+    a.send_as("player", mv("t1", 4.0, 5.0)).await;
+    a.send_as("player", mv("t1", 6.0, 5.5)).await;
+    let (to_gm, to_b, to_a) = (gm.drain().await, b.drain().await, a.drain().await);
+    assert!(to_a.is_empty(), "{to_a:?}");
+    for got in [&to_gm, &to_b] {
+        assert_eq!(got.len(), 2, "{got:?}");
+        let seqs: Vec<u64> = got.iter().map(|e| e["seq"].as_u64().unwrap()).collect();
+        assert!(seqs[0] < seqs[1]);
+        let t = &got[1]["m"]["op"]["token"];
+        assert_eq!((t["x"].as_f64(), t["y"].as_f64()), (Some(6.0), Some(5.5)));
+        // (The rest is what the room holds.)
+        assert_eq!((t["name"].as_str(), t["owner"].as_str(), t["size"].as_i64()), (Some("Hero"), Some(a_id.as_str()), Some(1)));
+    }
+    assert_eq!(to_gm[0]["from"], "player");
+    assert_eq!(to_gm[0]["player"], a_id.as_str());
+
+    // Refused: someone else's, hidden, unowned, unknown; far, not a number; forged fields change nothing.
+    b.send_as("player", mv("t1", 7.0, 7.0)).await;
+    a.send_as("player", mv("t2", 7.0, 7.0)).await;
+    a.send_as("player", mv("t3", 7.0, 7.0)).await;
+    a.send_as("player", mv("nope", 7.0, 7.0)).await;
+    a.send_as("player", mv("t1", 600.0, 5.5)).await;
+    a.send_as("player", json!({ "t": "op", "op": { "t": "token", "token": { "id": "t1", "x": "7", "y": 1 } } })).await;
+    let mut forged = token("t1", "Mine now", true, 6);
+    forged["owner"] = json!("someone");
+    forged["size"] = json!(9);
+    forged["y"] = json!(5.5);
+    a.send_as("player", json!({ "t": "op", "op": { "t": "token", "token": forged } })).await;
+    a.send_as("player", json!({ "t": "op", "op": { "t": "untoken", "id": "t1" } })).await;
+    let (to_gm, to_b, to_a) = (gm.drain().await, b.drain().await, a.drain().await);
+    // (The forged one is a move to where it stands: taken, but nothing else of it.)
+    assert_eq!(to_b.iter().filter(|e| e.get("seq").is_some()).count(), 1);
+    assert_eq!(to_b.iter().filter(|e| e.get("seq").is_none()).count(), 1);
+    for got in [&to_gm, &to_b] {
+        for e in got {
+            let t = &e["m"]["op"]["token"];
+            assert_eq!(e["m"]["op"]["t"], "token", "{e}");
+            assert_eq!((t["name"].as_str(), t["owner"].as_str(), t["size"].as_i64(), t["hidden"].as_bool()), (Some("Hero"), Some(a_id.as_str()), Some(1), None), "{e}");
+        }
+    }
+    assert_eq!(to_gm.len(), 1, "{}", serde_json::to_string(&to_gm).unwrap());
+    // Bob's refused move: he gets the room's token back, with no number (his own screen); Ann's refused ones too, but no hidden token.
+    assert!(to_a.iter().all(|e| e["m"]["op"]["token"]["id"] == "t1" || e["m"]["op"]["token"]["id"] == "t3" || e["m"]["op"]["token"]["id"].is_null()), "{to_a:?}");
+    assert!(!to_a.iter().chain(&to_b).any(|e| e.to_string().contains("t2")), "hidden token leaked");
+
+    // The room kept the moves: a late player sees the last one.
+    let mut c = Client::player(srv.addr, &room, "pc", &invite).await;
+    c.send_as("player", json!({ "t": "hello" })).await;
+    let late = c.drain().await;
+    let last = late.iter().rev().find(|e| e["m"]["op"]["token"]["id"] == "t1").expect("t1 op");
+    assert_eq!(last["m"]["op"]["token"]["x"].as_f64(), Some(6.0));
+    stop(srv).await;
+}

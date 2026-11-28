@@ -37,6 +37,8 @@ export interface Token {
   image?: string;
   /** Only the DM sees it. */
   hidden?: boolean;
+  /** Over a room: the seat (a player's id) that may move it. */
+  owner?: string;
   /** The players see what it sees (line of sight). */
   vision?: boolean;
   /** Light it gives: radius in squares (the panel shows it in the grid's unit). */

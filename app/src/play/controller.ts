@@ -184,6 +184,14 @@ export class PlayController implements PointerTool {
   seatsOnline(): { id: string; name: string }[] {
     return [...this.seats].filter(([, s]) => s.peers.size > 0).map(([id, s]) => ({ id, name: s.name }));
   }
+  /** DM, over a room: every seat heard from this session (connected or not), by name. */
+  seatList(): { id: string; name: string; online: boolean }[] {
+    return [...this.seats].map(([id, s]) => ({ id, name: s.name, online: s.peers.size > 0 }));
+  }
+  /** Whether a room's socket is open (the DM can give a token to a seat). */
+  get inRoom(): boolean {
+    return this.channel.remote;
+  }
   private readonly links: LinkSet | null = null;
   private roomLink: SocketLink | null = null;
   /** DM: the room this window hosts (opened from the panel or by the address). */
@@ -1073,7 +1081,7 @@ export class PlayController implements PointerTool {
     const made: Token[] = [];
     for (const t of src) {
       const [x, y] = snap(cx + t.x - mx, cy + t.y - my, t.size);
-      made.push({ ...t, id: newId(), loc, x, y, name: this.copyName(t.name, made) });
+      made.push({ ...t, id: newId(), loc, x, y, name: this.copyName(t.name, made), owner: undefined });
     }
     this.selection.clear();
     for (const t of made) {
@@ -1414,7 +1422,8 @@ export class PlayController implements PointerTool {
       this.press = { kind: 'ping', x: gx, y: gy };
       return true;
     }
-    if (this.role === 'player' || !this.on) return false;
+    if (this.role === 'player') return e.button === 0 && this.pressOwn(x, y, gx, gy);
+    if (!this.on) return false;
     if (e.button === 2) return this.rightClick(place, gx, gy, x, y, e);
     if (e.button !== 0) return false;
     // A PC's pin (zoomed out), or a party's: its PCs.
@@ -1544,6 +1553,24 @@ export class PlayController implements PointerTool {
     this.onChange();
     return true;
   }
+
+  /** Players' window: a press on a token the DM gave this seat picks it up (it moves as the DM's do). */
+  private pressOwn(x: number, y: number, gx: number, gy: number): boolean {
+    const seat = this.channel.seat;
+    const hit = seat ? this.tokenAt(x, y) : null;
+    if (!hit || hit.where !== 'here' || hit.t.owner !== seat || hit.t.hidden) return false;
+    const [wx, wy] = hit.place.toWorld(hit.t.x, hit.t.y);
+    this.selection.clear();
+    this.selection.add(hit.t.id);
+    this.dragging.clear();
+    this.dragging.add(hit.t.id);
+    this.owned = { ...hit.t };
+    this.press = { kind: 'token', x: gx, y: gy, group: [{ id: hit.t.id, dx: wx - x, dy: wy - y }] };
+    this.onChange();
+    return true;
+  }
+  /** Players' window: the token being moved as it stood (a refused move puts it back). */
+  private owned: Token | null = null;
 
   move(x: number, y: number, e: PointerEvent) {
     const place = this.place;
@@ -1675,6 +1702,16 @@ export class PlayController implements PointerTool {
    * floor comes out (or into the building it lands on).
    */
   private drop(t: Token, here: Place, pinned = false) {
+    if (this.role === 'player') {
+      // (A player's token stays where it is: it lands on its square, and the room says if that is allowed.)
+      const [x, y] = snap(t.x, t.y, t.size);
+      t.x = x;
+      t.y = y;
+      this.visionDirty = true;
+      this.channel.send({ t: 'op', op: { t: 'token', token: { ...t } } });
+      this.owned = null;
+      return;
+    }
     const tp = this.placeOf(t.loc) ?? here;
     const [wx, wy] = tp.toWorld(t.x, t.y);
     const it = here.it;
@@ -2390,6 +2427,15 @@ export class PlayController implements PointerTool {
   private async receive(m: Msg, from: From) {
     if (this.role === 'dm') {
       if (from.player) this.seen(from, m);
+      if (m.t === 'op' && from.player && typeof from.seq === 'number' && m.op.t === 'token') {
+        // (A player's move of the token it was given, as the room checked and numbered it.)
+        this.applyOp(m.op);
+        this.state.changed = Date.now();
+        this.partyExplores([m.op.token]);
+        this.scheduleSave();
+        this.onChange();
+        return;
+      }
       if (m.t === 'hello' && from.peer === 'roomd') {
         // (The room's server wants a fresh snapshot to compact its log with: it is no player.)
         this.snapshot(true);
