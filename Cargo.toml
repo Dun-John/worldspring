@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/worldgen-core", "crates/worldgen-model", "crates/worldgen-terrain", "crates/worldgen-town", "crates/worldgen-battlemap", "crates/worldgen", "crates/worldgen-wasm", "crates/mapd"]
+members = ["crates/worldgen-core", "crates/worldgen-model", "crates/worldgen-terrain", "crates/worldgen-town", "crates/worldgen-battlemap", "crates/worldgen", "crates/worldgen-wasm", "crates/mapd", "crates/roomd"]
 
 [workspace.package]
 edition = "2024"

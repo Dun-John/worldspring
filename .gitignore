@@ -5,6 +5,7 @@ node_modules
 .DS_Store
 *.log
 /worlds
+roomd-data/
 
 # Local notes.
 /docs/authoring-handoff.md

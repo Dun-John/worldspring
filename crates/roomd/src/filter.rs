@@ -1,0 +1,127 @@
+//! What players may see: the one place that decides it. Everything a player receives from the GM
+//! passes through here first. Messages are the app's JSON (`play/channel.ts` `Msg`, `play/state.ts`
+//! `Op`); byte arrays inside (`{ "$u8": base64 }`) are left as they are.
+
+use std::collections::HashSet;
+
+use serde_json::{Map, Value, json};
+
+/// The world's edits only the GM sees (as the app's `forPlayers` drops them).
+pub const GM_EDITS: [&str; 3] = ["notes", "npcs", "plots"];
+
+/// JavaScript truthiness of a JSON value (the app tests `if (t.hidden)`).
+pub fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_none_or(|f| f != 0.0 && !f.is_nan()),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+/// Whether a token is for the GM's eyes only.
+pub fn token_hidden(token: &Value) -> bool {
+    token.get("hidden").is_some_and(truthy)
+}
+
+/// A world file without the GM's notes, NPCs and plots.
+pub fn world_for_players(world: &Value) -> Value {
+    let mut w = world.clone();
+    if let Some(edits) = w.get_mut("edits").and_then(Value::as_object_mut) {
+        for k in GM_EDITS {
+            edits.remove(k);
+        }
+    }
+    w
+}
+
+/// The tokens players hold: those of the play state that are not hidden.
+pub fn shown_tokens(state: &Value) -> HashSet<String> {
+    let Some(tokens) = state.get("tokens").and_then(Value::as_object) else {
+        return HashSet::new();
+    };
+    tokens.iter().filter(|(_, t)| !token_hidden(t)).map(|(id, _)| id.clone()).collect()
+}
+
+/// A play state without its hidden tokens.
+pub fn state_for_players(state: &Value) -> Value {
+    let mut s = state.clone();
+    if let Some(tokens) = s.get_mut("tokens").and_then(Value::as_object_mut) {
+        tokens.retain(|_, t| !token_hidden(t));
+    }
+    s
+}
+
+/// A GM `snapshot` message as players get it.
+pub fn snapshot_for_players(m: &Value) -> Value {
+    let mut out = Map::new();
+    if let Some(o) = m.as_object() {
+        for (k, v) in o {
+            let v = match k.as_str() {
+                "world" => world_for_players(v),
+                "state" => state_for_players(v),
+                _ => v.clone(),
+            };
+            out.insert(k.clone(), v);
+        }
+    }
+    Value::Object(out)
+}
+
+/// A GM `edits` message as players get it.
+pub fn edits_for_players(m: &Value) -> Value {
+    let mut out = m.clone();
+    if let Some(w) = m.get("world") {
+        out["world"] = world_for_players(w);
+    }
+    out
+}
+
+/// A play op as players get it, given the tokens they hold (`shown`, kept up to date): a token
+/// hidden now leaves them (`untoken`), one shown again arrives as a plain token, and a hidden one's
+/// moves and removal don't reach them at all. None: nothing for players.
+pub fn op_for_players(op: &Value, shown: &mut HashSet<String>) -> Option<Value> {
+    match op.get("t").and_then(Value::as_str)? {
+        "token" => {
+            let token = op.get("token")?;
+            let id = token.get("id").and_then(Value::as_str)?;
+            if token_hidden(token) {
+                shown.remove(id).then(|| json!({ "t": "untoken", "id": id }))
+            } else {
+                shown.insert(id.to_string());
+                Some(op.clone())
+            }
+        }
+        "untoken" => {
+            let id = op.get("id").and_then(Value::as_str)?;
+            shown.remove(id).then(|| op.clone())
+        }
+        "reset" => {
+            shown.clear();
+            Some(op.clone())
+        }
+        _ => Some(op.clone()),
+    }
+}
+
+/// A message from a player, rebuilt from the fields its kind has (anything else in it is dropped).
+/// None: players may not send it (`op`, `snapshot`, `edits`, ...).
+pub fn from_player(m: &Value) -> Option<Value> {
+    let t = m.get("t").and_then(Value::as_str)?;
+    let keep: &[&str] = match t {
+        "hello" | "alive" | "bye" => &[],
+        "ping" => &["loc", "x", "y"],
+        "ruler" => &["ruler"],
+        "picture?" => &["id"],
+        _ => return None,
+    };
+    let mut out = Map::new();
+    out.insert("t".into(), Value::String(t.into()));
+    for k in keep {
+        if let Some(v) = m.get(*k) {
+            out.insert((*k).into(), v.clone());
+        }
+    }
+    Some(Value::Object(out))
+}

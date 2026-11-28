@@ -1,0 +1,267 @@
+//! The room server's vital guarantees, through real sockets: players never receive what only the GM
+//! may see; everyone gets ops in one order; a late player (or one after a restart) catches up to
+//! the same state; a player can't pass off messages as the GM's.
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use roomd::{Config, Server};
+use serde_json::{Value, json};
+use tokio::net::TcpStream;
+use tokio::sync::oneshot;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+struct Srv {
+    server: Arc<Server>,
+    addr: SocketAddr,
+    stop: oneshot::Sender<()>,
+    task: tokio::task::JoinHandle<std::io::Result<()>>,
+}
+
+async fn start(dir: &std::path::Path) -> Srv {
+    let server = Server::open(Config::new(dir.to_path_buf())).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop, rx) = oneshot::channel::<()>();
+    let task = tokio::spawn(roomd::serve(server.clone(), listener, async move {
+        let _ = rx.await;
+    }));
+    Srv { server, addr, stop, task }
+}
+
+async fn stop(s: Srv) {
+    let _ = s.stop.send(());
+    tokio::time::timeout(Duration::from_secs(10), s.task).await.expect("server stops").unwrap().unwrap();
+}
+
+struct Client {
+    ws: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    peer: String,
+}
+
+impl Client {
+    async fn connect(addr: SocketAddr, room: &str, peer: &str) -> Client {
+        let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/r/{room}")).await.unwrap();
+        Client { ws, peer: peer.into() }
+    }
+
+    async fn send_as(&mut self, from: &str, m: Value) {
+        let env = json!({ "from": from, "peer": self.peer, "m": m });
+        self.ws.send(Message::Text(env.to_string().into())).await.unwrap();
+    }
+
+    /// Everything that arrives until the socket is quiet for a moment.
+    async fn drain(&mut self) -> Vec<Value> {
+        let mut out = Vec::new();
+        while let Ok(Some(Ok(msg))) = tokio::time::timeout(Duration::from_millis(400), self.ws.next()).await {
+            if let Message::Text(t) = msg {
+                out.push(serde_json::from_str(t.as_str()).unwrap());
+            }
+        }
+        out
+    }
+}
+
+fn token(id: &str, name: &str, hidden: bool, x: i32) -> Value {
+    let mut t = json!({ "id": id, "loc": "surface", "x": x, "y": 1, "name": name, "kind": "character", "size": 1, "color": 0 });
+    if hidden {
+        t["hidden"] = json!(true);
+    }
+    t
+}
+
+fn tok_op(id: &str, name: &str, hidden: bool, x: i32) -> Value {
+    json!({ "t": "op", "op": { "t": "token", "token": token(id, name, hidden, x) } })
+}
+
+fn world(note: &str) -> Value {
+    json!({ "gen_version": 1, "seed": 7, "params": {}, "edits": {
+        "renames": { "s:1": "Brindle" },
+        "notes": { "s:1": { "text": note } },
+        "npcs": { "n:1": { "name": "SECRET-npc" } },
+        "plots": { "p:1": { "title": "SECRET-plot" } },
+    } })
+}
+
+fn snapshot() -> Value {
+    let mut tokens = serde_json::Map::new();
+    for t in [token("t1", "Hero", false, 1), token("t2", "Ambusher", true, 2), token("t5", "SECRET-5", true, 5)] {
+        tokens.insert(t["id"].as_str().unwrap().into(), t);
+    }
+    json!({ "t": "snapshot", "world": world("SECRET-note"),
+        "state": { "tokens": tokens, "shapes": {}, "fog": { "surface": { "0,0": { "$u8": "AAEC" } } }, "doors": {}, "locs": {},
+                   "los": false, "grid": { "scale": 5, "unit": "ft", "measure": "chebyshev" }, "hexMode": "off", "hexRing": false, "hexAll": false, "hexSeen": [] },
+        "scene": { "interior": null, "level": 0 }, "camera": null, "vision": null, "on": true, "places": false })
+}
+
+/// The GM's ops after the snapshot (and what the players' tokens are after them all: t1 hidden,
+/// t2 shown, t3 new, t4 and t5 hidden throughout).
+fn ops() -> Vec<Value> {
+    vec![
+        tok_op("t3", "Scout", false, 3),
+        tok_op("t1", "Hero", true, 1),
+        tok_op("t2", "Ambusher", false, 2),
+        tok_op("t4", "SECRET-4", true, 4),
+        tok_op("t5", "SECRET-5", true, 6),
+        json!({ "t": "op", "op": { "t": "untoken", "id": "t4" } }),
+        json!({ "t": "op", "op": { "t": "fogbits", "loc": "surface", "reveal": true, "x0": 0, "y0": 0, "w": 2, "h": 1, "bits": { "$u8": "Aw==" } } }),
+        tok_op("t3", "Scout", false, 4),
+    ]
+}
+
+/// What a player holds after these messages: token ids and names, the last snapshot's seq onward.
+#[derive(Debug, PartialEq, Default)]
+struct Seen {
+    tokens: BTreeMap<String, Value>,
+    seqs: Vec<u64>,
+    fog_ops: usize,
+}
+
+fn replay(msgs: &[Value], into: &mut Seen) {
+    for e in msgs {
+        assert_ne!(e["from"], "player", "a GM message only: {e}");
+        let m = &e["m"];
+        match m["t"].as_str().unwrap() {
+            "snapshot" => {
+                into.tokens = m["state"]["tokens"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                into.seqs.clear();
+                into.fog_ops = 0;
+            }
+            "op" => {
+                into.seqs.push(e["seq"].as_u64().unwrap());
+                let op = &m["op"];
+                match op["t"].as_str().unwrap() {
+                    "token" => drop(into.tokens.insert(op["token"]["id"].as_str().unwrap().into(), op["token"].clone())),
+                    "untoken" => drop(into.tokens.remove(op["id"].as_str().unwrap())),
+                    _ => into.fog_ops += 1,
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn assert_clean(msgs: &[Value]) {
+    for e in msgs {
+        let s = e.to_string();
+        assert!(!s.contains("SECRET"), "a player got something secret: {s}");
+        assert!(!s.contains("\"hidden\":true"), "a player got a hidden token: {s}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn players_see_no_secrets_and_agree() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(dir.path()).await;
+    let (room, key) = roomd::create_room(srv.server.db()).unwrap();
+
+    let mut gm = Client::connect(srv.addr, &room, "gm").await;
+    gm.send_as("dm", json!({ "t": "auth", "key": key })).await;
+    let got = gm.drain().await;
+    assert_eq!(got[0]["m"], json!({ "t": "auth", "ok": true }));
+
+    // A player live from the start (nothing stored yet: its hello reaches the GM).
+    let mut a = Client::connect(srv.addr, &room, "pa").await;
+    a.send_as("player", json!({ "t": "hello" })).await;
+    let got = gm.drain().await;
+    assert!(got.iter().any(|e| e["m"]["t"] == "hello" && e["from"] == "player" && e["peer"] == "pa"));
+    let mut seen_a = Seen::default();
+    let mut all_a = a.drain().await;
+
+    gm.send_as("dm", snapshot()).await;
+    let ops = ops();
+    for op in &ops[..4] {
+        gm.send_as("dm", op.clone()).await;
+    }
+    gm.send_as("dm", json!({ "t": "edits", "world": world("SECRET-note-2") })).await;
+    all_a.extend(a.drain().await);
+
+    // A second player joins mid-way, then the rest of the ops.
+    let mut b = Client::connect(srv.addr, &room, "pb").await;
+    b.send_as("player", json!({ "t": "hello" })).await;
+    let mut all_b = b.drain().await;
+    for op in &ops[4..] {
+        gm.send_as("dm", op.clone()).await;
+    }
+    all_a.extend(a.drain().await);
+    all_b.extend(b.drain().await);
+    assert_clean(&all_a);
+    assert_clean(&all_b);
+    // (The edits came through, without the notes.)
+    assert!(all_a.iter().any(|e| e["m"]["t"] == "edits" && e["m"]["world"]["edits"]["renames"]["s:1"] == "Brindle"));
+
+    replay(&all_a, &mut seen_a);
+    let mut seen_b = Seen::default();
+    replay(&all_b, &mut seen_b);
+    let names: Vec<_> = seen_a.tokens.keys().cloned().collect();
+    assert_eq!(names, ["t2", "t3"]);
+    assert_eq!(seen_a.tokens["t3"]["x"], 4);
+    assert_eq!(seen_a.fog_ops, 1);
+    // One order: the seqs climb, and both players end the same.
+    assert!(seen_a.seqs.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(seen_a.seqs.len(), 5);
+    assert_eq!(seen_a, seen_b);
+
+    // After a restart, with the GM away, a new player catches up to the same.
+    drop((gm, a, b));
+    stop(srv).await;
+    let srv = start(dir.path()).await;
+    let mut c = Client::connect(srv.addr, &room, "pc").await;
+    c.send_as("player", json!({ "t": "hello" })).await;
+    let all_c = c.drain().await;
+    assert_clean(&all_c);
+    let mut seen_c = Seen::default();
+    replay(&all_c, &mut seen_c);
+    assert_eq!(seen_c.tokens, seen_a.tokens);
+    assert_eq!(seen_c.fog_ops, seen_a.fog_ops);
+    // (The edits sent after the snapshot are what it holds now.)
+    let snap = all_c.iter().find(|e| e["m"]["t"] == "snapshot").unwrap();
+    assert_eq!(snap["m"]["world"]["edits"]["renames"]["s:1"], "Brindle");
+    assert!(snap["m"]["world"]["edits"].get("notes").is_none());
+    stop(srv).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn players_cannot_pass_as_the_gm() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(dir.path()).await;
+    let (room, key) = roomd::create_room(srv.server.db()).unwrap();
+    let mut gm = Client::connect(srv.addr, &room, "gm").await;
+    gm.send_as("dm", json!({ "t": "auth", "key": key })).await;
+    gm.send_as("dm", snapshot()).await;
+    let mut a = Client::connect(srv.addr, &room, "pa").await;
+    let mut b = Client::connect(srv.addr, &room, "pb").await;
+    a.send_as("player", json!({ "t": "hello" })).await;
+    b.send_as("player", json!({ "t": "hello" })).await;
+    gm.drain().await;
+    a.drain().await;
+    b.drain().await;
+
+    // A player's op, snapshot, edits and forged GM messages, and a wrong key.
+    a.send_as("dm", tok_op("tx", "Forged", false, 9)).await;
+    a.send_as("player", tok_op("ty", "Forged", false, 9)).await;
+    a.send_as("dm", snapshot()).await;
+    a.send_as("dm", json!({ "t": "edits", "world": world("x") })).await;
+    a.send_as("dm", json!({ "t": "mode", "on": false })).await;
+    a.send_as("dm", json!({ "t": "auth", "key": "not-the-key" })).await;
+    a.send_as("dm", tok_op("tz", "Forged", false, 9)).await;
+    // A ping still goes through, as a player's.
+    a.send_as("dm", json!({ "t": "ping", "loc": "surface", "x": 1, "y": 2, "extra": "dropped" })).await;
+    let to_gm = gm.drain().await;
+    let to_b = b.drain().await;
+    let to_a = a.drain().await;
+    for e in to_gm.iter().chain(&to_b) {
+        assert_eq!(e["from"], "player", "forwarded as a player's: {e}");
+        assert_eq!(e["m"]["t"], "ping", "only the ping goes on: {e}");
+        assert!(e["m"].get("extra").is_none());
+    }
+    assert_eq!(to_b.len(), 1);
+    assert_eq!(to_gm.len(), 1);
+    assert_eq!(to_a, [json!({ "from": "server", "peer": "roomd", "m": { "t": "auth", "ok": false } })]);
+    assert!(srv.server.dropped.load(std::sync::atomic::Ordering::Relaxed) >= 6);
+    stop(srv).await;
+}

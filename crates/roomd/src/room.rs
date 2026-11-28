@@ -1,0 +1,522 @@
+//! One room: a task that owns its play (the GM's last snapshot and the ops since, numbered), its
+//! connections, and what its players hold (`shown`). Every message in the room goes through it, one
+//! at a time, so everyone sees one order.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::extract::ws::Utf8Bytes;
+use serde_json::{Map, Value, json};
+use tokio::sync::{mpsc, oneshot};
+
+use crate::db::{Batch, Db, Parts};
+use crate::filter;
+
+/// To one connection: a text frame, or close it.
+pub enum Out {
+    Text(Utf8Bytes),
+    Close,
+}
+
+pub enum Cmd {
+    Join { conn: u64, tx: mpsc::Sender<Out> },
+    Frame { conn: u64, text: Utf8Bytes },
+    Leave { conn: u64 },
+    Shutdown { done: oneshot::Sender<()> },
+}
+
+/// The live rooms by id (each one's inbox); `closing`: the server is stopping, no more joins.
+#[derive(Default)]
+pub struct Rooms {
+    pub map: HashMap<String, mpsc::Sender<Cmd>>,
+    pub closing: bool,
+}
+
+pub type Registry = Arc<Mutex<Rooms>>;
+
+pub fn lock(r: &Registry) -> std::sync::MutexGuard<'_, Rooms> {
+    r.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Connections per room.
+pub const MAX_CONNS: usize = 32;
+/// The op log asks the GM for a new snapshot past this many ops or bytes.
+pub const COMPACT_OPS: usize = 2000;
+pub const COMPACT_BYTES: usize = 16 << 20;
+/// A player's message is small (pings, the ruler, presence).
+const PLAYER_MAX: usize = 64 << 10;
+/// Ops written at once at most (more: flushed at once).
+const FLUSH_OPS: usize = 256;
+/// Wrong GM keys before a connection is closed.
+const WRONG_KEYS: u32 = 5;
+/// A room with nobody in it is put away after this long.
+const IDLE: Duration = Duration::from_secs(60);
+/// The GM is asked again for a snapshot after this long.
+const ASK_AGAIN: Duration = Duration::from_secs(30);
+/// The peer name messages from the server itself carry.
+pub const SERVER_PEER: &str = "roomd";
+
+struct Conn {
+    tx: mpsc::Sender<Out>,
+    gm: bool,
+    peer: Option<String>,
+    bye: bool,
+    wrong: u32,
+}
+
+/// The GM's last snapshot: the world file, the play state, and the message's other fields
+/// (`t`, `scene`, `camera`, `vision`, `on`, `places`); `seq`: the last op before it.
+struct Snap {
+    seq: u64,
+    world: Value,
+    state: Value,
+    extra: Map<String, Value>,
+}
+
+struct Room {
+    id: String,
+    key_hash: Vec<u8>,
+    db: Arc<Db>,
+    dropped: Arc<AtomicU64>,
+    conns: HashMap<u64, Conn>,
+    snap: Option<Snap>,
+    ops: Vec<(u64, Value)>,
+    op_bytes: usize,
+    /// The tokens players hold now (after the snapshot and every op since).
+    shown: HashSet<String>,
+    next_seq: u64,
+    batch: Batch,
+    flush_now: bool,
+    asked: Option<Instant>,
+    /// Connections whose queue overflowed: closed after the message at hand.
+    kick: Vec<u64>,
+}
+
+/// An envelope as it goes out (`from` and `peer` set by the server).
+fn envelope(from: &str, peer: &str, m: Value, seq: Option<u64>) -> Utf8Bytes {
+    let mut o = Map::new();
+    o.insert("from".into(), Value::String(from.into()));
+    o.insert("peer".into(), Value::String(peer.into()));
+    o.insert("m".into(), m);
+    if let Some(s) = seq {
+        o.insert("seq".into(), s.into());
+    }
+    Utf8Bytes::from(Value::Object(o).to_string())
+}
+
+fn valid_peer(p: &str) -> bool {
+    !p.is_empty() && p.len() <= 64 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+}
+
+fn players_snapshot(s: &Snap) -> Value {
+    let mut m = s.extra.clone();
+    m.insert("t".into(), "snapshot".into());
+    m.insert("world".into(), filter::world_for_players(&s.world));
+    m.insert("state".into(), filter::state_for_players(&s.state));
+    Value::Object(m)
+}
+
+pub fn key_matches(hash: &[u8], key: &str) -> bool {
+    let h = crate::key_hash(key);
+    hash.len() == h.len() && hash.iter().zip(h.iter()).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
+}
+
+impl Room {
+    fn send(&mut self, conn: u64, out: Utf8Bytes) {
+        if let Some(c) = self.conns.get(&conn)
+            && c.tx.try_send(Out::Text(out)).is_err()
+        {
+            self.kick.push(conn);
+        }
+    }
+
+    fn send_where(&mut self, out: Utf8Bytes, who: impl Fn(u64, &Conn) -> bool) {
+        let ids: Vec<u64> = self.conns.iter().filter(|(id, c)| who(**id, c)).map(|(id, _)| *id).collect();
+        for id in ids {
+            self.send(id, out.clone());
+        }
+    }
+
+    fn send_players(&mut self, out: Utf8Bytes) {
+        self.send_where(out, |_, c| !c.gm);
+    }
+
+    fn send_gms(&mut self, out: Utf8Bytes) {
+        self.send_where(out, |_, c| c.gm);
+    }
+
+    fn drop_one(&self) {
+        self.dropped.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn handle(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::Join { conn, tx } => {
+                if self.conns.len() >= MAX_CONNS {
+                    let _ = tx.try_send(Out::Close);
+                    return;
+                }
+                self.conns.insert(
+                    conn,
+                    Conn {
+                        tx,
+                        gm: false,
+                        peer: None,
+                        bye: false,
+                        wrong: 0,
+                    },
+                );
+            }
+            Cmd::Frame { conn, text } => self.frame(conn, text.as_str()),
+            Cmd::Leave { conn } => self.leave(conn),
+            Cmd::Shutdown { .. } => {}
+        }
+        for id in std::mem::take(&mut self.kick) {
+            if let Some(c) = self.conns.get(&id) {
+                let _ = c.tx.try_send(Out::Close);
+            }
+            self.leave(id);
+        }
+    }
+
+    fn leave(&mut self, conn: u64) {
+        let Some(c) = self.conns.remove(&conn) else { return };
+        // (A player gone without a word: the GM hears it left.)
+        if !c.gm
+            && !c.bye
+            && let Some(p) = &c.peer
+        {
+            self.send_gms(envelope("player", p, json!({ "t": "bye" }), None));
+        }
+    }
+
+    /// The connection's peer name: the one it gave, unless another connection has it (or it is not
+    /// a plain name), then made unique.
+    fn assign_peer(&mut self, conn: u64, want: Option<&str>) -> String {
+        let base = match want {
+            Some(p) if valid_peer(p) && p != SERVER_PEER => p.to_string(),
+            _ => crate::random_id(9),
+        };
+        let taken = |p: &str| self.conns.iter().any(|(id, c)| *id != conn && c.peer.as_deref() == Some(p));
+        let mut peer = base.clone();
+        let mut n = 2;
+        while taken(&peer) {
+            peer = format!("{base}~{n}");
+            n += 1;
+        }
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.peer = Some(peer.clone());
+        }
+        peer
+    }
+
+    fn frame(&mut self, conn: u64, text: &str) {
+        let Some(c) = self.conns.get(&conn) else { return };
+        let gm = c.gm;
+        if !gm && text.len() > PLAYER_MAX {
+            return self.drop_one();
+        }
+        let Ok(mut env) = serde_json::from_str::<Value>(text) else { return self.drop_one() };
+        let m = env.get_mut("m").map(Value::take).unwrap_or(Value::Null);
+        let Some(t) = m.get("t").and_then(Value::as_str).map(str::to_string) else {
+            return self.drop_one();
+        };
+        let peer = match self.conns[&conn].peer.clone() {
+            Some(p) => p,
+            None => self.assign_peer(conn, env.get("peer").and_then(Value::as_str)),
+        };
+        if t == "auth" {
+            self.auth(conn, &m);
+        } else if gm {
+            self.on_gm(&peer, &t, m);
+        } else {
+            self.on_player(conn, &peer, &m);
+        }
+    }
+
+    fn auth(&mut self, conn: u64, m: &Value) {
+        let ok = self.conns[&conn].gm || m.get("key").and_then(Value::as_str).is_some_and(|k| key_matches(&self.key_hash, k));
+        let reply = envelope("server", SERVER_PEER, json!({ "t": "auth", "ok": ok }), None);
+        self.send(conn, reply);
+        let c = self.conns.get_mut(&conn).unwrap();
+        if !ok {
+            c.wrong += 1;
+            if c.wrong >= WRONG_KEYS {
+                self.kick.push(conn);
+            }
+            return self.drop_one();
+        }
+        if c.gm {
+            return;
+        }
+        c.gm = true;
+        let peer = c.peer.clone().unwrap_or_default();
+        self.send_players(envelope("dm", &peer, json!({ "t": "dm" }), None));
+        self.asked = None;
+        self.maybe_compact();
+    }
+
+    /// Asks the GM for a new snapshot when the op log has grown long.
+    fn maybe_compact(&mut self) {
+        if self.ops.len() < COMPACT_OPS && self.op_bytes < COMPACT_BYTES {
+            return;
+        }
+        if self.asked.is_some_and(|t| t.elapsed() < ASK_AGAIN) || !self.conns.values().any(|c| c.gm) {
+            return;
+        }
+        self.asked = Some(Instant::now());
+        self.send_gms(envelope("player", SERVER_PEER, json!({ "t": "hello" }), None));
+    }
+
+    fn on_gm(&mut self, peer: &str, t: &str, mut m: Value) {
+        match t {
+            "snapshot" => {
+                let Some(o) = m.as_object_mut() else { return self.drop_one() };
+                if !o.get("world").is_some_and(Value::is_object) || !o.get("state").is_some_and(Value::is_object) {
+                    return self.drop_one();
+                }
+                let world = o.remove("world").unwrap();
+                let state = o.remove("state").unwrap();
+                let extra = std::mem::take(o);
+                let seq = self.next_seq - 1;
+                self.batch.snapshot = Some(Parts {
+                    seq,
+                    world: world.to_string(),
+                    state: state.to_string(),
+                    extra: Value::Object(extra.clone()).to_string(),
+                });
+                self.batch.world = None;
+                self.batch.extra = None;
+                self.batch.ops.clear();
+                self.shown = filter::shown_tokens(&state);
+                let snap = Snap { seq, world, state, extra };
+                let out = envelope("dm", peer, players_snapshot(&snap), Some(seq));
+                self.snap = Some(snap);
+                self.ops.clear();
+                self.op_bytes = 0;
+                self.asked = None;
+                self.send_players(out);
+            }
+            "op" => {
+                let Some(op) = m.get("op").filter(|o| o.get("t").is_some_and(Value::is_string)) else {
+                    return self.drop_one();
+                };
+                let seq = self.next_seq;
+                self.next_seq += 1;
+                let text = op.to_string();
+                self.op_bytes += text.len();
+                self.batch.ops.push((seq, text));
+                if self.batch.ops.len() >= FLUSH_OPS {
+                    self.flush_now = true;
+                }
+                if let Some(p) = filter::op_for_players(op, &mut self.shown) {
+                    self.send_players(envelope("dm", peer, json!({ "t": "op", "op": p }), Some(seq)));
+                }
+                self.ops.push((seq, m["op"].take()));
+                self.maybe_compact();
+            }
+            "edits" => {
+                if !m.get("world").is_some_and(Value::is_object) {
+                    return self.drop_one();
+                }
+                let out = envelope("dm", peer, filter::edits_for_players(&m), None);
+                if let Some(s) = &mut self.snap {
+                    s.world = m["world"].take();
+                    self.batch.world = Some(s.world.to_string());
+                }
+                self.send_players(out);
+            }
+            "scene" | "camera" | "vision" | "mode" | "places" => {
+                // (`mode` and `places` carry `on`; in the snapshot they are `on` and `places`.)
+                let (from, field) = match t {
+                    "mode" => ("on", "on"),
+                    "places" => ("on", "places"),
+                    f => (f, f),
+                };
+                if let Some(s) = &mut self.snap {
+                    s.extra.insert(field.into(), m.get(from).cloned().unwrap_or(Value::Null));
+                    self.batch.extra = Some(Value::Object(s.extra.clone()).to_string());
+                }
+                self.send_players(envelope("dm", peer, m, None));
+            }
+            "ping" | "ruler" | "dm" | "bye" => self.send_players(envelope("dm", peer, m, None)),
+            "picture" => {
+                let to = m.get("to").and_then(Value::as_str).map(str::to_string);
+                let out = envelope("dm", peer, m, None);
+                match to {
+                    Some(to) => self.send_where(out, |_, c| !c.gm && c.peer.as_deref() == Some(to.as_str())),
+                    None => self.send_players(out),
+                }
+            }
+            _ => self.drop_one(),
+        }
+    }
+
+    fn on_player(&mut self, conn: u64, peer: &str, m: &Value) {
+        let Some(m) = filter::from_player(m) else { return self.drop_one() };
+        let t = m["t"].as_str().unwrap_or("").to_string();
+        let out = envelope("player", peer, m, None);
+        match t.as_str() {
+            "hello" | "alive" => {
+                self.conns.get_mut(&conn).unwrap().bye = false;
+                if t == "hello" {
+                    self.catch_up(conn);
+                }
+                self.send_gms(out);
+            }
+            "bye" => {
+                self.conns.get_mut(&conn).unwrap().bye = true;
+                self.send_gms(out);
+            }
+            "ping" | "ruler" => self.send_where(out, |id, _| id != conn),
+            _ => self.send_gms(out),
+        }
+    }
+
+    /// A player said hello: the stored snapshot as players see it, then the ops since in order (the
+    /// same filtering as live, from the snapshot on).
+    fn catch_up(&mut self, conn: u64) {
+        let mut outs = Vec::new();
+        let mut shown = HashSet::new();
+        if let Some(s) = &self.snap {
+            outs.push(envelope("dm", SERVER_PEER, players_snapshot(s), Some(s.seq)));
+            shown = filter::shown_tokens(&s.state);
+        }
+        for (seq, op) in &self.ops {
+            if let Some(p) = filter::op_for_players(op, &mut shown) {
+                outs.push(envelope("dm", SERVER_PEER, json!({ "t": "op", "op": p }), Some(*seq)));
+            }
+        }
+        for o in outs {
+            self.send(conn, o);
+        }
+    }
+
+    async fn flush(&mut self) {
+        self.flush_now = false;
+        if self.batch.is_empty() {
+            return;
+        }
+        self.batch.next_seq = self.next_seq;
+        let b = std::mem::take(&mut self.batch);
+        let (db, id) = (self.db.clone(), self.id.clone());
+        let r = tokio::task::spawn_blocking(move || {
+            let r = db.save(&id, &b);
+            (r, b)
+        })
+        .await;
+        match r {
+            Ok((Ok(()), _)) => {}
+            Ok((Err(e), b)) => {
+                eprintln!("roomd: room {}: save failed ({e}); trying again", self.id);
+                self.batch = b;
+            }
+            Err(e) => eprintln!("roomd: room {}: save failed ({e})", self.id),
+        }
+    }
+
+    fn close_all(&mut self) {
+        for c in self.conns.values() {
+            let _ = c.tx.try_send(Out::Close);
+        }
+        self.conns.clear();
+    }
+}
+
+/// Runs a room until it is empty for a while (or the server stops): loads it, then handles its
+/// inbox one command at a time and writes what changed about once a second.
+pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<AtomicU64>, mut rx: mpsc::Receiver<Cmd>) {
+    let (db2, id2) = (db.clone(), id.clone());
+    let loaded = tokio::task::spawn_blocking(move || Ok::<_, rusqlite::Error>((db2.room_key(&id2)?, db2.load(&id2)?))).await;
+    let (key_hash, loaded) = match loaded {
+        Ok(Ok((Some(k), l))) => (k, l),
+        other => {
+            if let Ok(Err(e)) = other {
+                eprintln!("roomd: room {id}: load failed ({e})");
+            }
+            let mut rooms = lock(&registry);
+            rooms.map.remove(&id);
+            drop(rooms);
+            while let Ok(cmd) = rx.try_recv() {
+                match cmd {
+                    Cmd::Join { tx, .. } => drop(tx.try_send(Out::Close)),
+                    Cmd::Shutdown { done } => drop(done.send(())),
+                    _ => {}
+                }
+            }
+            return;
+        }
+    };
+    let parse = |s: &str| serde_json::from_str::<Value>(s).unwrap_or(Value::Null);
+    let snap = loaded.snapshot.map(|p| Snap {
+        seq: p.seq,
+        world: parse(&p.world),
+        state: parse(&p.state),
+        extra: match parse(&p.extra) {
+            Value::Object(o) => o,
+            _ => Map::new(),
+        },
+    });
+    let ops: Vec<(u64, Value)> = loaded.ops.iter().map(|(s, o)| (*s, parse(o))).collect();
+    let mut shown = snap.as_ref().map_or_else(HashSet::new, |s| filter::shown_tokens(&s.state));
+    for (_, op) in &ops {
+        filter::op_for_players(op, &mut shown);
+    }
+    let op_bytes = loaded.ops.iter().map(|(_, o)| o.len()).sum();
+    let mut room = Room {
+        id,
+        key_hash,
+        db,
+        dropped,
+        conns: HashMap::new(),
+        snap,
+        ops,
+        op_bytes,
+        shown,
+        next_seq: loaded.next_seq,
+        batch: Batch::default(),
+        flush_now: false,
+        asked: None,
+        kick: Vec::new(),
+    };
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    let mut empty_since = Some(Instant::now());
+    loop {
+        tokio::select! {
+            cmd = rx.recv() => match cmd {
+                Some(Cmd::Shutdown { done }) => {
+                    room.flush().await;
+                    room.close_all();
+                    let _ = done.send(());
+                    return;
+                }
+                Some(cmd) => room.handle(cmd),
+                None => {
+                    room.flush().await;
+                    return;
+                }
+            },
+            _ = tick.tick() => {
+                room.flush().await;
+                room.maybe_compact();
+                if room.conns.is_empty() && empty_since.is_some_and(|t| t.elapsed() >= IDLE) {
+                    let mut rooms = lock(&registry);
+                    if rx.is_empty() {
+                        rooms.map.remove(&room.id);
+                        return;
+                    }
+                }
+            }
+        }
+        if room.flush_now {
+            room.flush().await;
+        }
+        if room.conns.is_empty() {
+            empty_since.get_or_insert_with(Instant::now);
+        } else {
+            empty_since = None;
+        }
+    }
+}
