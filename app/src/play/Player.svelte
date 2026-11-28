@@ -8,6 +8,25 @@
   import { linked } from '../world/library';
   import { GEN_VERSION, readLink, sameWorld } from '../world/world';
   import { PlayController } from './controller';
+  import { joinUi, refusalText } from './joinroom';
+
+  /** The dialog asking for a name (first time in a room), and what the room said if it refused. */
+  let nameAsk = $state<{ value: string; resolve: (n: string | null) => void } | null>(null);
+  let refusal = $state('');
+  joinUi.askName = (prefill) => new Promise((resolve) => (nameAsk = { value: prefill, resolve }));
+  joinUi.refused = (reason) => {
+    refusal = refusalText(reason);
+    status = '';
+    hint = false;
+  };
+  function giveName(e: Event) {
+    e.preventDefault();
+    const a = nameAsk;
+    const n = a?.value.trim();
+    if (!a || !n) return;
+    nameAsk = null;
+    a.resolve(n);
+  }
 
   const view = new MapView('player');
   const play = new PlayController(view, 'player');
@@ -85,7 +104,16 @@
 </script>
 
 <div class="map" bind:this={container}></div>
-{#if status}
+{#if nameAsk}
+  <form class="ask" onsubmit={giveName}>
+    <label for="player-name">Your name at the table</label>
+    <!-- svelte-ignore a11y_autofocus -->
+    <input id="player-name" class="ws-input" maxlength="32" autocomplete="nickname" autofocus bind:value={nameAsk.value} />
+    <button class="ws-btn primary" type="submit" disabled={!nameAsk.value.trim()}>Join</button>
+  </form>
+{:else if refusal}
+  <div class="status refusal" role="alert">{refusal}</div>
+{:else if status}
   <div class="status">{status}</div>
 {/if}
 {#if hint}
@@ -115,6 +143,27 @@
   }
   .status {
     top: 40%;
+  }
+  .refusal {
+    max-width: min(420px, 90vw);
+    text-align: center;
+  }
+  .ask {
+    position: fixed;
+    top: 36%;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(320px, 90vw);
+    padding: 14px;
+    background: rgba(243, 236, 216, 0.97);
+    border: 1px solid #3a322a;
+    border-radius: 6px;
+    color: #2b241d;
+    font: 15px/1.4 Georgia, 'Times New Roman', serif;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   }
   .full {
     position: fixed;

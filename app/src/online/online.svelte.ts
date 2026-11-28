@@ -1,0 +1,73 @@
+// Online play: the site that serves this app may also run the room server (roomd). The app asks its
+// own origin for `/api/config`; only a JSON answer turns the online features on (GitHub Pages and the dev
+// server answer something else, and nothing shows).
+
+export interface OnlineConfig {
+  modes: string[];
+  providers: string[];
+}
+export interface OnlineUser {
+  id: string;
+  name: string;
+  provider: string;
+}
+export interface RoomInfo {
+  id: string;
+  name: string;
+  created: number;
+}
+export interface SeatInfo {
+  id: string;
+  name: string;
+  online: boolean;
+  kicked: boolean;
+}
+
+export const online = $state<{ checked: boolean; config: OnlineConfig | null; user: OnlineUser | null }>({ checked: false, config: null, user: null });
+
+const base = () => `${location.origin}/`;
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch(base() + path.replace(/^\//, ''), {
+    method,
+    credentials: 'same-origin',
+    headers: { 'X-Requested-With': 'roomd', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) throw Object.assign(new Error(`${r.status}`), { status: r.status });
+  return r.status === 204 ? (undefined as T) : ((await r.json()) as T);
+}
+
+let probing: Promise<void> | null = null;
+/** Ask the origin once whether it serves rooms, and who is signed in. */
+export function probeOnline(): Promise<void> {
+  return (probing ??= (async () => {
+    try {
+      const r = await fetch(base() + 'api/config', { credentials: 'same-origin' });
+      if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) {
+        const c = (await r.json()) as Partial<OnlineConfig>;
+        if (Array.isArray(c.modes)) online.config = { modes: c.modes, providers: Array.isArray(c.providers) ? c.providers : [] };
+      }
+      if (online.config) online.user = (await call<{ user: OnlineUser | null }>('GET', 'api/me')).user;
+    } catch {
+      online.config = null;
+    }
+    online.checked = true;
+  })());
+}
+
+export const login = async (password: string) => {
+  online.user = (await call<{ user: OnlineUser }>('POST', 'api/login', { password })).user;
+};
+export const logout = async () => {
+  await call<void>('POST', 'api/logout');
+  online.user = null;
+};
+/** Where a provider's sign-in starts (it comes back to this page). */
+export const signInUrl = (provider: string) => `${base()}auth/${provider}/start?next=${encodeURIComponent(location.pathname + location.search)}`;
+export const listRooms = async () => (await call<{ rooms: RoomInfo[] }>('GET', 'api/rooms')).rooms;
+export const createRoom = (name: string) => call<{ room: string; name: string; invite: string }>('POST', 'api/rooms', { name });
+export const deleteRoom = (id: string) => call<void>('DELETE', `api/rooms/${id}`);
+export const rotateInvite = async (id: string) => (await call<{ invite: string }>('POST', `api/rooms/${id}/invite`)).invite;
+export const listSeats = async (id: string) => (await call<{ players: SeatInfo[] }>('GET', `api/rooms/${id}/players`)).players;
+export const kickSeat = (id: string, player: string) => call<void>('POST', `api/rooms/${id}/kick`, { player });

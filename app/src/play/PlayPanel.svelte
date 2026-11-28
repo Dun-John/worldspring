@@ -6,6 +6,7 @@
   import { ROLE_COLORS, SHAPE_COLORS, TOKEN_COLORS, type PlayController, type Tool } from './controller';
   import { formatDistance } from './vision';
   import Icon from '../ui/Icon.svelte';
+  import OnlineCard from './OnlineCard.svelte';
   import { WAY_ICONS, type IconName } from '../ui/icons';
   import { remember, remembered } from '../ui/shell/layout.svelte';
 
@@ -314,6 +315,8 @@
         </div>
       {/if}
     </section>
+
+    <OnlineCard {play} {version} />
 
     <section>
       <div class="ws-label">Hexes for players</div>

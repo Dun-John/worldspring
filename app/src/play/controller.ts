@@ -10,7 +10,7 @@ import { hexAt, hexFrame, hexKey, hexRing, parseHexKey, type HexFrame, type HexS
 import { drawnDoorsOf } from '../render/roomShapes';
 import { SECTION_N, type Sewers } from '../render/Sewers';
 import { lavaShorePoints } from '../render/underField';
-import { makeLink, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type StoredMsg, type Vision } from './channel';
+import { makeDmLink, makeLink, SocketLink, type LinkSet, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type StoredMsg, type Vision } from './channel';
 import { PIN, PlayLayer } from './PlayLayer';
 import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
@@ -178,6 +178,38 @@ export class PlayController implements PointerTool {
   /** A player window is open. */
   /** DM: the players' windows heard from (peer id → when last), so one leaving leaves the others. */
   private readonly peers = new Map<string, number>();
+  /** DM, over a room: the seats heard from (seat id → its name and the peers of its windows). */
+  private readonly seats = new Map<string, { name: string; peers: Set<string> }>();
+  /** DM: the seats with a window open now (over a room). */
+  seatsOnline(): { id: string; name: string }[] {
+    return [...this.seats].filter(([, s]) => s.peers.size > 0).map(([id, s]) => ({ id, name: s.name }));
+  }
+  private readonly links: LinkSet | null = null;
+  private roomLink: SocketLink | null = null;
+  /** DM: the room this window hosts (opened from the panel or by the address). */
+  hosting: string | null = null;
+  get worldSeed() {
+    return this.world?.seed ?? null;
+  }
+  /** DM: play over this room (the signed-in GM: the server knows the cookie). */
+  host(room: string) {
+    if (!this.links) return;
+    this.leaveRoom();
+    this.hosting = room;
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    this.roomLink = new SocketLink('dm', `${proto}://${location.host}/r/${room}`, true);
+    this.links.add(this.roomLink);
+    this.onChange();
+  }
+  /** DM: stop playing over the room (its players are left to the server's). */
+  leaveRoom() {
+    if (this.links && this.roomLink) this.links.remove(this.roomLink);
+    this.roomLink = null;
+    this.hosting = null;
+    this.seats.clear();
+    for (const k of [...this.peers.keys()]) if (k !== 'local') this.peers.delete(k);
+    this.onChange();
+  }
   /** DM: whether any players' window is open. */
   get players() {
     return this.peers.size > 0;
@@ -274,23 +306,21 @@ export class PlayController implements PointerTool {
     readonly role: Role,
   ) {
     this.layer = new PlayLayer(view, this);
-    this.channel = makeLink(role);
+    this.channel = role === 'dm' ? (this.links = makeDmLink()) : makeLink(role);
     this.channel.onMessage = (m, from) => this.arrived(m, from);
     view.onFrame = (now) => this.frame(now);
     if (role === 'dm') {
       // (A players' window left open while this one reloaded makes itself known.)
       this.channel.send({ t: 'dm' });
-      if (this.channel.remote) {
-        // (A socket opening again: the players there say hello again. A player gone quiet is dropped.)
-        // (A room's server keeps the play for players who join while this window is away: it gets it all
-        // afresh, to it alone.)
-        this.channel.onStored = (m) => this.roomStored(m);
-        this.channel.onOpen = () => {
-          this.channel.send({ t: 'dm' });
-          this.snapshot(true);
-        };
-        setInterval(() => this.dropQuiet(), 10_000);
-      }
+      // (A socket opening again: the players there say hello again. A player gone quiet is dropped.)
+      // (A room's server keeps the play for players who join while this window is away: it gets it all
+      // afresh, to it alone.) Only sockets call these: a room may be opened from the panel later.
+      this.channel.onStored = (m) => this.roomStored(m);
+      this.channel.onOpen = () => {
+        this.channel.send({ t: 'dm' });
+        this.snapshot(true);
+      };
+      setInterval(() => this.dropQuiet(), 10_000);
     } else {
       this.channel.onOpen = () => this.connect();
       if (this.channel.remote) {
@@ -2246,12 +2276,25 @@ export class PlayController implements PointerTool {
   }
   private lastHello = -1e9;
 
+  /** DM: a seat's windows come and go (from `hello`, `alive` and `bye` in the room's envelopes). */
+  private seen(from: From, m: Msg) {
+    const id = from.player!;
+    let s = this.seats.get(id);
+    if (!s) this.seats.set(id, (s = { name: from.name ?? '', peers: new Set() }));
+    if (from.name) s.name = from.name;
+    if (m.t === 'bye') s.peers.delete(from.peer);
+    else if (m.t === 'hello' || m.t === 'alive') s.peers.add(from.peer);
+  }
+
   /** DM: drop the players' windows over a socket not heard from for a while (no goodbye came). */
   private dropQuiet() {
     const now = performance.now();
     let dropped = false;
     for (const [peer, t] of this.peers) {
-      if (peer !== 'local' && now - t > 35_000) dropped = this.peers.delete(peer) || dropped;
+      if (peer !== 'local' && now - t > 35_000) {
+        dropped = this.peers.delete(peer) || dropped;
+        for (const s of this.seats.values()) s.peers.delete(peer);
+      }
     }
     if (dropped) this.onChange();
   }
@@ -2340,6 +2383,7 @@ export class PlayController implements PointerTool {
 
   private async receive(m: Msg, from: From) {
     if (this.role === 'dm') {
+      if (from.player) this.seen(from, m);
       if (m.t === 'hello' && from.peer === 'roomd') {
         // (The room's server wants a fresh snapshot to compact its log with: it is no player.)
         this.snapshot(true);

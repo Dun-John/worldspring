@@ -4,6 +4,7 @@
 import type { WorldFile } from '../gen/protocol';
 import type { Bitmap } from './vision';
 import type { Op, PlayState } from './state';
+import { joinSpec, roomRef } from './joinroom';
 
 /** Where the DM is playing: the surface, or a level of a building or site. */
 export interface Scene {
@@ -72,6 +73,9 @@ export interface From {
   peer: string;
   /** Over a room server: the op's number in the room (a snapshot's: the last op in it). */
   seq?: number;
+  /** Over a room server: the seat (and its name) of a player the server let in. */
+  player?: string;
+  name?: string;
 }
 
 /** One end of the link between the DM's window and the players': the same window, another
@@ -160,8 +164,21 @@ export interface StoredMsg {
 interface Envelope {
   from: Role | 'server';
   peer: string;
-  m: Msg | { t: 'auth'; ok: boolean; stored?: boolean } | StoredMsg;
+  m: Msg | { t: 'auth'; ok: boolean; stored?: boolean } | { t: 'joined'; player: string; name: string; token?: string } | { t: 'join'; ok: false; reason: string } | StoredMsg;
   seq?: number;
+  player?: string;
+  name?: string;
+}
+
+/** What a player sends first over a room: an invite and a name (a new seat), or its seat and token. */
+export type JoinCred = { invite: string; name: string } | { player: string; token: string };
+
+/** How a players' window gets into a room (see `joinroom.ts`). */
+export interface JoinSpec {
+  /** What to send first (asked before each connect; null: nothing to join with). */
+  credentials(): Promise<JoinCred | null>;
+  joined(j: { player: string; name: string; token?: string }): void;
+  refused(reason: string): void;
 }
 
 /** The GM key of a room: `?gmkey=` (taken once: stored under the room's address, and gone from the
@@ -208,17 +225,36 @@ export class SocketLink implements PlayLink {
   constructor(
     readonly role: Role,
     readonly url: string,
-    /** The GM's key for the room (sent first on every connect; nothing else goes before the server's yes). */
-    private readonly gmKey: string | null = null,
+    /** The GM's key for the room (sent first on every connect; nothing else goes before the server's yes);
+     * `true`: the GM signed in on this site (the server knows the cookie). */
+    private readonly gmKey: string | true | null = null,
+    /** A players' window over a server that asks for a seat. */
+    private readonly join: JoinSpec | null = null,
   ) {
     this.connect();
   }
 
+  /** A players' window: the server has given it its seat. */
+  private joined = false;
+
   get open() {
-    return this.ws?.readyState === WebSocket.OPEN && (!this.gmKey || this.authed);
+    return this.ws?.readyState === WebSocket.OPEN && (!this.gmKey || this.authed) && (!this.join || this.joined);
   }
 
   private connect() {
+    if (this.closed) return;
+    if (!this.join) return this.dial(null);
+    // (The name is asked before the socket opens: the server gives a silent one a minute.)
+    void this.join.credentials().then((c) => {
+      if (this.closed) return;
+      if (!c) {
+        this.closed = true;
+        this.join?.refused('invite');
+      } else this.dial(c);
+    });
+  }
+
+  private dial(cred: JoinCred | null) {
     if (this.closed) return;
     let ws: WebSocket;
     try {
@@ -232,10 +268,11 @@ export class SocketLink implements PlayLink {
       this.authed = false;
       this.awaitStored = false;
       this.queue = [];
+      this.joined = false;
       if (this.beat) clearInterval(this.beat);
-      if (this.role === 'player') this.beat = setInterval(() => this.send({ t: 'alive' }), HEARTBEAT_MS);
-      if (this.gmKey) ws.send(encodeMsg({ from: this.role, peer: this.peer, m: { t: 'auth', key: this.gmKey } }));
-      else this.onOpen?.();
+      this.beat = null;
+      if (cred) ws.send(encodeMsg({ from: this.role, peer: this.peer, m: { t: 'join', ...cred } }));
+      else this.started(ws);
     };
     ws.onmessage = (e: MessageEvent) => {
       if (typeof e.data !== 'string') return;
@@ -247,7 +284,18 @@ export class SocketLink implements PlayLink {
       }
       if (!env || typeof env !== 'object' || !env.m || typeof env.peer !== 'string' || env.peer === this.peer) return;
       if (env.from === 'server') {
-        const a = env.m as { t: string; ok?: boolean; stored?: boolean };
+        const a = env.m as { t: string; ok?: boolean; stored?: boolean; reason?: string };
+        if (this.join) {
+          if (a.t === 'joined' && !this.joined) {
+            this.joined = true;
+            this.join.joined(env.m as { player: string; name: string; token?: string });
+            this.started(ws);
+          } else if (a.t === 'join' && a.ok === false) {
+            this.closed = true;
+            this.join.refused(String(a.reason ?? 'join'));
+          }
+          return;
+        }
         if (!this.gmKey || this.authed) return;
         if (a.t === 'stored' && this.awaitStored) {
           this.awaitStored = false;
@@ -260,7 +308,7 @@ export class SocketLink implements PlayLink {
           console.warn('The room refused the GM key');
           // (A refused key is not kept: a reload with a new one is not shadowed, a stale one not reused.)
           try {
-            localStorage.removeItem(`worldspring-gmkey:${this.url}`);
+            if (this.gmKey !== true) localStorage.removeItem(`worldspring-gmkey:${this.url}`);
           } catch {
             /* no storage */
           }
@@ -273,7 +321,12 @@ export class SocketLink implements PlayLink {
       if (env.from !== 'dm' && env.from !== 'player') return;
       // (Same role is ignored, as on the local channel, except what players show each other.)
       if (env.from === this.role && !(env.from === 'player' && (env.m.t === 'ping' || env.m.t === 'ruler'))) return;
-      this.onMessage(env.m as Msg, { role: env.from, peer: env.peer, ...(typeof env.seq === 'number' ? { seq: env.seq } : {}) });
+      this.onMessage(env.m as Msg, {
+        role: env.from,
+        peer: env.peer,
+        ...(typeof env.seq === 'number' ? { seq: env.seq } : {}),
+        ...(typeof env.player === 'string' ? { player: env.player, name: String(env.name ?? '') } : {}),
+      });
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
@@ -289,6 +342,15 @@ export class SocketLink implements PlayLink {
     ws.onerror = () => ws.close();
   }
 
+  /** The connection is usable for this end: a player has its seat, a GM sends its key, others are done. */
+  private started(ws: WebSocket) {
+    if (this.role === 'player') this.beat = setInterval(() => this.send({ t: 'alive' }), HEARTBEAT_MS);
+    if (this.gmKey) {
+      const m = this.gmKey === true ? { t: 'auth' } : { t: 'auth', key: this.gmKey };
+      ws.send(encodeMsg({ from: this.role, peer: this.peer, m }));
+    } else this.onOpen?.();
+  }
+
   /** The server has accepted the key (and the GM has had what the room holds). */
   private ready(ws: WebSocket) {
     this.authed = true;
@@ -297,7 +359,7 @@ export class SocketLink implements PlayLink {
   }
 
   send(m: Msg) {
-    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    if (this.ws?.readyState !== WebSocket.OPEN || (this.join && !this.joined)) return;
     const text = encodeMsg({ from: this.role, peer: this.peer, m });
     if (this.gmKey && !this.authed) {
       // (Held until the server has said yes; a message not worth keeping if it never does.)
@@ -321,12 +383,21 @@ export class LinkSet implements PlayLink {
   onMessage: (m: Msg, from: From) => void = () => {};
   onOpen?: () => void;
   onStored?: (m: StoredMsg) => void;
-  constructor(private readonly links: PlayLink[]) {
-    for (const l of links) {
-      l.onMessage = (m, from) => this.onMessage(m, from);
-      l.onOpen = () => this.onOpen?.();
-      l.onStored = (m) => this.onStored?.(m);
-    }
+  private readonly links: PlayLink[] = [];
+  constructor(links: PlayLink[]) {
+    for (const l of links) this.add(l);
+  }
+  add(l: PlayLink) {
+    l.onMessage = (m, from) => this.onMessage(m, from);
+    l.onOpen = () => this.onOpen?.();
+    l.onStored = (m) => this.onStored?.(m);
+    this.links.push(l);
+  }
+  remove(l: PlayLink) {
+    const i = this.links.indexOf(l);
+    if (i < 0) return;
+    this.links.splice(i, 1);
+    l.close();
   }
   get open() {
     return this.links.some((l) => l.open);
@@ -343,10 +414,22 @@ export class LinkSet implements PlayLink {
 }
 
 /** The link this page uses: the local channel, with a room's socket as well if the address names one
- * (`?room=ws://host/r/<name>`), or for a players' window the socket alone. */
+ * (`?room=ws://host/r/<name>`, or `?room=<id>` on the site that serves the rooms), or for a players'
+ * window the socket alone. The DM's window can open a room later (`LinkSet.add`). */
 export function makeLink(role: Role): PlayLink {
-  const room = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('room');
-  if (!room || !/^wss?:\/\//.test(room)) return new PlayChannel(role);
-  const sock = new SocketLink(role, room, role === 'dm' ? gmKeyFor(room) : null);
-  return role === 'dm' ? new LinkSet([new PlayChannel(role), sock]) : sock;
+  const ref = roomRef();
+  if (!ref) return new PlayChannel(role);
+  if (role === 'dm') {
+    const set = new LinkSet([new PlayChannel(role)]);
+    set.add(new SocketLink(role, ref.url, gmKeyFor(ref.url) ?? (ref.byId ? true : null)));
+    return set;
+  }
+  const join = joinSpec(ref);
+  return new SocketLink(role, ref.url, null, join);
+}
+
+/** The DM's window's link: always a set, so a room can be opened from the panel. */
+export function makeDmLink(): LinkSet {
+  const l = makeLink('dm');
+  return l instanceof LinkSet ? l : new LinkSet([l]);
 }

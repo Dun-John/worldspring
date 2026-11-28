@@ -1,0 +1,110 @@
+// How a players' window gets into a room on a server (roomd): the room from the address, the invite
+// from the link's fragment (it never goes to the server in a request), a name asked once, and the seat
+// kept in this browser so a reload comes back to it.
+import type { JoinCred, JoinSpec } from './channel';
+
+export interface RoomRef {
+  /** The room's id, when the address gives one. */
+  id: string | null;
+  /** Its WebSocket address. */
+  url: string;
+  /** The address named only the id: the room is on the site this page came from. */
+  byId: boolean;
+}
+
+/** The room the address names: `?room=<id>` (on the site serving the rooms) or `?room=ws://host/r/<id>`. */
+export function roomRef(): RoomRef | null {
+  if (typeof location === 'undefined') return null;
+  const room = new URLSearchParams(location.search).get('room');
+  if (!room) return null;
+  if (/^wss?:\/\//.test(room)) return { id: /\/r\/([A-Za-z0-9_-]+)\/?$/.exec(room)?.[1] ?? null, url: room, byId: false };
+  if (/^[A-Za-z0-9_-]{8,}$/.test(room)) return { id: room, url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/r/${room}`, byId: true };
+  return null;
+}
+
+/** The invite link of a room: `<origin>/player.html?room=<id>#invite=<secret>`. */
+export function inviteLink(room: string, invite: string): string {
+  return `${location.origin}${import.meta.env.BASE_URL}player.html?room=${encodeURIComponent(room)}#invite=${encodeURIComponent(invite)}`;
+}
+
+/** What the players' window shows while it joins (set by `Player.svelte`). */
+export const joinUi = {
+  /** Ask for a name (null: the player gave up). */
+  askName: async (_prefill: string): Promise<string | null> => null,
+  refused: (_reason: string) => {},
+};
+
+export const REFUSALS: Record<string, string> = {
+  invite: 'This invite link no longer works. Ask your GM for a new one.',
+  name: 'A name is needed to join.',
+  seat: 'Your seat in this game was not found. Open the invite link again.',
+  kicked: 'The GM has removed you from this game.',
+  full: 'This game is full.',
+};
+export const refusalText = (reason: string) => REFUSALS[reason] ?? 'Could not join the game. Try again in a moment.';
+
+const NAME_KEY = 'worldspring-player-name';
+const seatKey = (room: string) => `worldspring-seat:${room}`;
+
+function store<T>(f: () => T): T | null {
+  try {
+    return f();
+  } catch {
+    return null;
+  }
+}
+
+/** The invite in the address's fragment (`#invite=…`), read once. */
+let invite: string | null | undefined;
+function readInvite(): string | null {
+  if (invite === undefined) invite = store(() => new URLSearchParams(location.hash.slice(1)).get('invite')) || null;
+  return invite;
+}
+
+/** Take the invite out of the address bar (the rest of the fragment stays). */
+function clearInvite() {
+  invite = null;
+  store(() => {
+    const h = new URLSearchParams(location.hash.slice(1));
+    h.delete('invite');
+    const rest = h.toString();
+    history.replaceState(history.state, '', location.pathname + location.search + (rest ? `#${rest}` : ''));
+  });
+}
+
+function seatOf(room: string): { player: string; token: string } | null {
+  const t = store(() => localStorage.getItem(seatKey(room)));
+  if (!t) return null;
+  try {
+    const s = JSON.parse(t) as { player?: unknown; token?: unknown };
+    return typeof s.player === 'string' && typeof s.token === 'string' ? { player: s.player, token: s.token } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The join for this room, or null for a room that takes anyone (a plain relay, a script). */
+export function joinSpec(ref: RoomRef): JoinSpec | null {
+  const key = ref.id ?? ref.url;
+  if (!ref.byId && !readInvite() && !seatOf(key)) return null;
+  return {
+    async credentials(): Promise<JoinCred | null> {
+      const seat = seatOf(key);
+      if (seat) return seat;
+      const inv = readInvite();
+      if (!inv) return null;
+      const prefill = store(() => localStorage.getItem(NAME_KEY)) ?? '';
+      const name = (await joinUi.askName(prefill))?.trim();
+      return name ? { invite: inv, name } : null;
+    },
+    joined(j) {
+      if (j.token) store(() => localStorage.setItem(seatKey(key), JSON.stringify({ player: j.player, token: j.token })));
+      store(() => localStorage.setItem(NAME_KEY, j.name));
+      clearInvite();
+    },
+    refused(reason) {
+      if (reason === 'seat' || reason === 'kicked') store(() => localStorage.removeItem(seatKey(key)));
+      joinUi.refused(reason);
+    },
+  };
+}
