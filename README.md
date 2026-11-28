@@ -139,7 +139,8 @@ Worldspring stands on the shoulders of two wonderful map makers. Go and try them
 
 ## License
 
-© 2026 Dun-John. All rights reserved. The source is published so that it can be read; no license is granted to
-copy, modify or redistribute it. You're welcome to use the website and the worlds you make with it.
+[PolyForm Noncommercial 1.0.0](LICENSE.md): free to read, run, self-host and modify for noncommercial use
+(personal games, clubs, non-profits). You may not sell it or run it as a paid service. Self-hosting guide:
+[docs/selfhost.md](docs/selfhost.md).
 
-Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Third-party code keeps its own notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

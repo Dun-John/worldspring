@@ -1,0 +1,16 @@
+.git
+target*
+node_modules
+**/node_modules
+app/dist
+app/src/gen/pkg
+worlds
+roomd-data
+docs/*.bundle
+wm
+wp
+/*.py
+/*.txt
+/*.log
+/*.out
+.env

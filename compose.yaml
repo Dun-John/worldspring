@@ -1,0 +1,39 @@
+# docker compose up -d --build     (see docs/selfhost.md)
+services:
+  roomd:
+    build: .
+    image: worldspring-roomd
+    restart: unless-stopped
+    env_file: .env
+    # --trust-proxy: the client address comes from the tunnel or proxy in front.
+    command: ["--trust-proxy"]
+    ports:
+      # Localhost only; a tunnel or reverse proxy reaches it from there.
+      - "127.0.0.1:7782:7782"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - roomd-data:/data
+    networks: [rooms]
+
+  # Cloudflare Tunnel: no ports open on your network. Create the tunnel in the Cloudflare
+  # dashboard, point its public hostname at http://roomd:7782, put its token in .env, then
+  # uncomment this and remove the `ports:` entry above.
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   restart: unless-stopped
+  #   command: tunnel --no-autoupdate run
+  #   environment:
+  #     TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+  #   read_only: true
+  #   networks: [rooms]
+
+volumes:
+  roomd-data:
+
+networks:
+  rooms:

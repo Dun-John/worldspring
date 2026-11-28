@@ -188,7 +188,7 @@ The GitHub Pages site's builds are built for `/worldspring/…` and can't be cop
   only the `openid` and `profile` scopes), and copy its id and secret into `ROOMD_GOOGLE_CLIENT_ID`
   and `ROOMD_GOOGLE_CLIENT_SECRET`.
 - Self-hosting for a group: the admin password alone is enough.
-- Back up the data folder: the SQLite file (WAL mode: copy it with `sqlite3 roomd.sqlite .backup`) and `assets/`.
+- Docker image, compose file, backups, hardening and upgrades: [selfhost.md](selfhost.md).
 
 ## Wire format
 

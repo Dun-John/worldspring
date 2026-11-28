@@ -5,7 +5,7 @@ members = ["crates/worldgen-core", "crates/worldgen-model", "crates/worldgen-ter
 [workspace.package]
 edition = "2024"
 version = "0.1.0"
-license = "UNLICENSED"
+license = "PolyForm-Noncommercial-1.0.0"
 
 [workspace.dependencies]
 worldgen-core = { path = "crates/worldgen-core" }
