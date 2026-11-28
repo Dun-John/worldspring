@@ -1,6 +1,7 @@
-// An initiative tracker. The order lives in the room's data for this extension (every player sees
-// it): { order: [{ id, n }], turn, round }, token ids only. Names come from the tokens this window
-// has, so a player never sees a hidden token listed. Rolls go round as messages, not kept.
+// An initiative tracker. Each token in the order keeps its number on itself, in this extension's data
+// on the token: { n, cur } (cur: its turn now). A token's data travels only with the token, so a
+// player never learns a hidden token is in the order, or whose hidden turn it is. The room's data
+// holds only { round }. Rolls go round as messages, not kept.
 (function () {
   'use strict';
   var W = window.Worldspring;
@@ -9,82 +10,78 @@
   };
   var me = null;
   var tokens = [];
-  var data = { order: [], turn: 0, round: 1 };
+  var round = 1;
   var rolls = [];
 
-  function clean(v) {
-    var d = v && typeof v === 'object' ? v : {};
-    return {
-      order: Array.isArray(d.order) ? d.order.filter(function (e) { return e && typeof e.id === 'string'; }) : [],
-      turn: Number(d.turn) || 0,
-      round: Number(d.round) || 1,
-    };
-  }
-
-  function byId(id) {
-    for (var i = 0; i < tokens.length; i++) if (tokens[i].id === id) return tokens[i];
-    return null;
-  }
-
-  function save() {
-    W.room.setMeta(data).catch(function (e) {
-      W.notify(e.message);
+  var inOrder = function (t) {
+    return !!t.meta && typeof t.meta.n === 'number';
+  };
+  /** Highest first; ties by name, then id, so every window agrees. */
+  function order() {
+    return tokens.filter(inOrder).sort(function (a, b) {
+      return b.meta.n - a.meta.n || String(a.name).localeCompare(String(b.name)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     });
-    render();
+  }
+  function fail(e) {
+    W.notify(e.message);
+  }
+  function setMeta(t, v) {
+    t.meta = v;
+    return W.tokens.setMeta(t.id, v).catch(fail);
+  }
+  function setRound(r) {
+    round = r;
+    W.room.setMeta({ round: r }).catch(fail);
   }
 
   function render() {
     var gm = me && me.role === 'gm';
     document.querySelector('.gm').hidden = !gm;
-    $('round').textContent = 'Round ' + data.round;
+    $('round').textContent = 'Round ' + round;
     var list = $('order');
     list.textContent = '';
-    var current = data.order[data.turn];
-    var shown = 0;
-    data.order.forEach(function (e, i) {
-      var t = byId(e.id);
-      // (A token this window lacks: hidden from the players, or gone.)
-      if (!t && !gm) return;
-      shown++;
+    var all = order();
+    var current = null;
+    all.forEach(function (t) {
       var li = document.createElement('li');
-      if (i === data.turn) li.className = 'on';
+      if (t.meta.cur) {
+        li.className = 'on';
+        current = t;
+      }
       var name = document.createElement('span');
       name.className = 'name';
-      name.textContent = t ? t.name || 'Token' : '(gone)';
-      if (t && t.hidden) name.textContent += ' (hidden)';
+      name.textContent = (t.name || 'Token') + (t.hidden ? ' (hidden)' : '');
       li.appendChild(name);
       if (gm) {
         var n = document.createElement('input');
         n.type = 'number';
-        n.value = e.n;
+        n.value = t.meta.n;
         n.setAttribute('aria-label', 'Initiative');
         n.onchange = function () {
-          e.n = Number(n.value) || 0;
-          save();
+          setMeta(t, { n: Number(n.value) || 0, cur: !!t.meta.cur });
+          render();
         };
         li.appendChild(n);
         var x = document.createElement('button');
         x.textContent = '×';
         x.title = 'Take out of the order';
         x.onclick = function () {
-          data.order.splice(i, 1);
-          if (data.turn >= data.order.length) data.turn = 0;
-          save();
+          setMeta(t, null);
+          render();
         };
         li.appendChild(x);
       } else {
         var num = document.createElement('span');
         num.className = 'muted';
-        num.textContent = e.n;
+        num.textContent = t.meta.n;
         li.appendChild(num);
       }
       list.appendChild(li);
     });
-    $('empty').hidden = shown > 0;
-    var ct = current && byId(current.id);
-    $('who').textContent = ct ? '· ' + (ct.name || 'Token') + '’s turn' : '';
-    ['sort', 'next', 'clear'].forEach(function (id) {
-      $(id).disabled = !data.order.length;
+    $('empty').hidden = all.length > 0;
+    $('who').textContent = current ? '· ' + (current.name || 'Token') + '’s turn' : '';
+    ['next', 'clear'].forEach(function (id) {
+      $(id).disabled = !all.length;
     });
     var rl = $('rolls');
     rl.textContent = '';
@@ -98,42 +95,39 @@
   $('add').onclick = function () {
     W.scene().then(function (s) {
       tokens.forEach(function (t) {
-        if (t.hidden || t.kind !== 'character' || t.loc !== s.loc) return;
-        if (data.order.some(function (e) { return e.id === t.id; })) return;
-        data.order.push({ id: t.id, n: 0 });
+        if (t.kind !== 'character' || t.loc !== s.loc || inOrder(t)) return;
+        setMeta(t, { n: 0 });
       });
-      save();
+      render();
     });
-  };
-  $('sort').onclick = function () {
-    var cur = data.order[data.turn];
-    data.order.sort(function (a, b) {
-      return b.n - a.n;
-    });
-    data.turn = Math.max(0, data.order.indexOf(cur));
-    save();
   };
   $('next').onclick = function () {
-    if (!data.order.length) return;
-    data.turn++;
-    if (data.turn >= data.order.length) {
-      data.turn = 0;
-      data.round++;
+    var all = order();
+    if (!all.length) return;
+    var i = -1;
+    for (var k = 0; k < all.length; k++) if (all[k].meta.cur) i = k;
+    if (i >= 0) setMeta(all[i], { n: all[i].meta.n });
+    var j = i + 1;
+    if (j >= all.length) {
+      j = 0;
+      if (i >= 0) setRound(round + 1);
     }
-    save();
+    setMeta(all[j], { n: all[j].meta.n, cur: true });
+    render();
   };
   $('clear').onclick = function () {
-    data = { order: [], turn: 0, round: 1 };
-    save();
+    order().forEach(function (t) {
+      setMeta(t, null);
+    });
+    setRound(1);
+    render();
   };
   $('roll').onclick = function () {
     var roll = 1 + Math.floor(Math.random() * 20);
     var who = me && me.role === 'gm' ? 'GM' : (me && me.player && me.player.name) || 'Player';
     rolls.push({ who: 'You', roll: roll });
     render();
-    W.broadcast({ roll: roll, who: who }).catch(function (e) {
-      W.notify(e.message);
-    });
+    W.broadcast({ roll: roll, who: who }).catch(fail);
   };
 
   W.on('tokens', function (list) {
@@ -141,8 +135,10 @@
     render();
   });
   W.on('meta', function (m) {
-    if (m.token || m.shape) return;
-    data = clean(m.value);
+    if (m.shape) return;
+    if (m.token) {
+      for (var i = 0; i < tokens.length; i++) if (tokens[i].id === m.token) tokens[i].meta = m.value;
+    } else round = Number(m.value && m.value.round) || 1;
     render();
   });
   W.on('message', function (m) {
@@ -160,7 +156,7 @@
     })
     .then(function (got) {
       tokens = got[0];
-      data = clean(got[1]);
+      round = Number(got[1] && got[1].round) || 1;
       render();
     })
     .catch(function (e) {

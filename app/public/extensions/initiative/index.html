@@ -6,23 +6,13 @@
     <title>Initiative</title>
     <style>
       :root {
-        color-scheme: light dark;
+        color-scheme: light;
         --bg: #f6f1e4;
         --ink: #2b241d;
         --muted: #6b5f52;
         --line: #d6ccb6;
         --on: #f1dca7;
         --btn: #fffaf0;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #1f1c18;
-          --ink: #ece4d4;
-          --muted: #a89c8a;
-          --line: #3d372f;
-          --on: #4a3d22;
-          --btn: #2a2620;
-        }
       }
       * {
         box-sizing: border-box;
@@ -106,8 +96,7 @@
       <span class="muted" id="who"></span>
     </div>
     <div class="row gm" hidden>
-      <button id="add" title="Add the tokens in your view that the players can see">Add visible tokens</button>
-      <button id="sort">Sort</button>
+      <button id="add" title="Add the character tokens in your view, hidden ones too (players never see those)">Add tokens here</button>
       <button id="next">Next turn</button>
       <button id="clear">Clear</button>
     </div>

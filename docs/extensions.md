@@ -112,7 +112,9 @@ The sample in `app/public/extensions/initiative/` is a fuller one.
 - A value is anything JSON can hold, at most 16 KB (16384 characters of JSON). Setting null deletes it.
 - Data is saved with the session and sent like the rest of play. Room data and shape data are seen by
   every player: keep anything only the GM should know out of them (on a hidden token, or in the GM's own
-  page). A token's data reaches a player only while that token is shown to them.
+  page). A token's data reaches a player only while that token is shown to them. Even a hidden token's id in
+  room data tells players it exists: the sample keeps each initiative number, and whose turn it is, on the
+  token itself, and only the round in the room.
 - A player's extension sees what that player's window has: never a hidden token, nor the GM's notes.
 - Messages (`broadcast`) are not kept: only the windows open now get them. At most 16 KB each and 10 a
   second; more are refused. Changes are limited to 20 a second.
