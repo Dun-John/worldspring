@@ -53,7 +53,15 @@ at most 32 MB; a player's at most 64 KB.
 
 A connection becomes the GM by sending `{ "t": "auth", "key": "<gm key>" }` (as `m`). The server
 answers it with `{ "from": "server", "peer": "roomd", "m": { "t": "auth", "ok": true|false } }`.
-Five wrong keys close the connection. Several GM connections may be open at once (they don't hear
+Five wrong keys close the connection.
+When the room holds play (a stored snapshot), the answer is `{ "t": "auth", "ok": true, "stored": true }`
+and is followed, to that GM only, by `{ "t": "stored", "world", "state", "ops": [...], "hash"?, ...the
+snapshot's other fields }` (unfiltered: the snapshot and the ops since, not yet applied). A GM window
+whose own session for the same world (`hash`, which the app puts in its snapshots) is empty adopts it
+and saves it locally instead of pushing its own state, so a fresh browser profile cannot wipe the
+room; otherwise the GM's snapshot wins as before. For another world the GM's replaces the room's
+(with a console warning). The app holds its own first snapshot until the `stored` message is handled.
+A refused key is removed from the browser's storage. Several GM connections may be open at once (they don't hear
 each other). When a GM authenticates, the players are sent `{ "t": "dm" }` (from `dm`); when it goes,
 they are told nothing.
 
@@ -78,6 +86,9 @@ fields its kind has (`ping`: `loc`, `x`, `y`; `ruler`: `ruler`; `picture?`: `id`
 
 - `hello`: the server answers that player itself with the stored snapshot (filtered) and then every
   logged op since (filtered, in order, with their `seq`), so a player can join while the GM is away.
+  A token hidden *now* leaves no trace in it: its earlier `token` ops (name, old positions) are
+  dropped, and one `untoken` is sent only if the snapshot as players see it had the token. One shown
+  again after hiding arrives as a plain token, so the catch-up ends with the shown state.
   The hello is also passed to the GM.
 - `alive`, `bye`, `picture?`: to the GM only.
 - `ping`, `ruler`: to everyone else in the room (the GM and the other players).

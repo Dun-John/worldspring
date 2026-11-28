@@ -43,7 +43,7 @@ export type Msg =
   | { t: 'hello' }
   /** The DM's window (re)opened: a players' window open says hello again. */
   | { t: 'dm' }
-  | { t: 'snapshot'; world: WorldFile; state: PlayState; scene: Scene; camera: CameraMsg | null; vision: Vision | null; on: boolean; places: boolean }
+  | { t: 'snapshot'; world: WorldFile; state: PlayState; scene: Scene; camera: CameraMsg | null; vision: Vision | null; on: boolean; places: boolean; hash?: string }
   /** The world's edits changed (names, created sites). */
   | { t: 'edits'; world: WorldFile }
   | { t: 'op'; op: Op }
@@ -80,6 +80,8 @@ export interface PlayLink {
   onMessage: (m: Msg, from: From) => void;
   /** The link (re)opened (a socket connected): say hello again, or announce the DM. */
   onOpen?: () => void;
+  /** A room's server handed this GM what it holds (before `onOpen`, which then pushes the GM's own). */
+  onStored?: (m: StoredMsg) => void;
   /** Whether messages can go out now. */
   readonly open: boolean;
   /** Whether pictures can only come over this link (a socket) and not from this browser's store. */
@@ -144,11 +146,21 @@ export function decodeMsg(text: string): unknown {
 
 const HEARTBEAT_MS = 10_000;
 
+/** What a room holds of its GM's play (sent to a GM that authenticates; unfiltered): the last snapshot
+ * (`hash`: the world hash the GM put in it) and the ops since. */
+export interface StoredMsg {
+  t: 'stored';
+  world: WorldFile;
+  state: PlayState;
+  ops: Op[];
+  hash?: string;
+}
+
 /** The wire form of a message over a socket: who, which end of the link, and the message. */
 interface Envelope {
   from: Role | 'server';
   peer: string;
-  m: Msg | { t: 'auth'; ok: boolean };
+  m: Msg | { t: 'auth'; ok: boolean; stored?: boolean } | StoredMsg;
   seq?: number;
 }
 
@@ -178,6 +190,7 @@ export function gmKeyFor(room: string): string | null {
 export class SocketLink implements PlayLink {
   onMessage: (m: Msg, from: From) => void = () => {};
   onOpen?: () => void;
+  onStored?: (m: StoredMsg) => void;
   readonly remote = true;
   readonly peer = rand() + rand();
   private ws: WebSocket | null = null;
@@ -187,6 +200,8 @@ export class SocketLink implements PlayLink {
   private beat: ReturnType<typeof setInterval> | null = null;
   /** The GM over a room: the server has accepted the key on this connection. */
   private authed = false;
+  /** The server said it holds the room's play: `onOpen` waits for it (the GM may adopt it first). */
+  private awaitStored = false;
   /** What the GM sent between opening and the server's answer. */
   private queue: string[] = [];
 
@@ -215,6 +230,7 @@ export class SocketLink implements PlayLink {
     ws.onopen = () => {
       this.tries = 0;
       this.authed = false;
+      this.awaitStored = false;
       this.queue = [];
       if (this.beat) clearInterval(this.beat);
       if (this.role === 'player') this.beat = setInterval(() => this.send({ t: 'alive' }), HEARTBEAT_MS);
@@ -231,15 +247,27 @@ export class SocketLink implements PlayLink {
       }
       if (!env || typeof env !== 'object' || !env.m || typeof env.peer !== 'string' || env.peer === this.peer) return;
       if (env.from === 'server') {
-        const a = env.m as { t: string; ok?: boolean };
-        if (a.t !== 'auth' || !this.gmKey || this.authed) return;
-        if (!a.ok) {
-          console.warn('The room refused the GM key');
+        const a = env.m as { t: string; ok?: boolean; stored?: boolean };
+        if (!this.gmKey || this.authed) return;
+        if (a.t === 'stored' && this.awaitStored) {
+          this.awaitStored = false;
+          this.onStored?.(env.m as StoredMsg);
+          this.ready(ws);
           return;
         }
-        this.authed = true;
-        for (const t of this.queue.splice(0)) ws.send(t);
-        this.onOpen?.();
+        if (a.t !== 'auth') return;
+        if (!a.ok) {
+          console.warn('The room refused the GM key');
+          // (A refused key is not kept: a reload with a new one is not shadowed, a stale one not reused.)
+          try {
+            localStorage.removeItem(`worldspring-gmkey:${this.url}`);
+          } catch {
+            /* no storage */
+          }
+          return;
+        }
+        if (a.stored) this.awaitStored = true;
+        else this.ready(ws);
         return;
       }
       if (env.from !== 'dm' && env.from !== 'player') return;
@@ -259,6 +287,13 @@ export class SocketLink implements PlayLink {
       this.retry = setTimeout(() => this.connect(), wait);
     };
     ws.onerror = () => ws.close();
+  }
+
+  /** The server has accepted the key (and the GM has had what the room holds). */
+  private ready(ws: WebSocket) {
+    this.authed = true;
+    for (const t of this.queue.splice(0)) ws.send(t);
+    this.onOpen?.();
   }
 
   send(m: Msg) {
@@ -285,10 +320,12 @@ export class SocketLink implements PlayLink {
 export class LinkSet implements PlayLink {
   onMessage: (m: Msg, from: From) => void = () => {};
   onOpen?: () => void;
+  onStored?: (m: StoredMsg) => void;
   constructor(private readonly links: PlayLink[]) {
     for (const l of links) {
       l.onMessage = (m, from) => this.onMessage(m, from);
       l.onOpen = () => this.onOpen?.();
+      l.onStored = (m) => this.onStored?.(m);
     }
   }
   get open() {

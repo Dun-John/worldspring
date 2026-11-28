@@ -238,8 +238,21 @@ impl Room {
 
     fn auth(&mut self, conn: u64, m: &Value) {
         let ok = self.conns[&conn].gm || m.get("key").and_then(Value::as_str).is_some_and(|k| key_matches(&self.key_hash, k));
-        let reply = envelope("server", SERVER_PEER, json!({ "t": "auth", "ok": ok }), None);
+        let first = ok && !self.conns[&conn].gm;
+        let stored = first && self.snap.is_some();
+        let reply = envelope("server", SERVER_PEER, if stored { json!({ "t": "auth", "ok": true, "stored": true }) } else { json!({ "t": "auth", "ok": ok }) }, None);
         self.send(conn, reply);
+        if stored {
+            // (The GM alone, unfiltered: its own window may be a fresh browser that holds nothing.)
+            let s = self.snap.as_ref().unwrap();
+            let mut m = s.extra.clone();
+            m.insert("t".into(), "stored".into());
+            m.insert("world".into(), s.world.clone());
+            m.insert("state".into(), s.state.clone());
+            m.insert("ops".into(), Value::Array(self.ops.iter().map(|(_, o)| o.clone()).collect()));
+            let out = envelope("server", SERVER_PEER, Value::Object(m), Some(s.seq));
+            self.send(conn, out);
+        }
         let c = self.conns.get_mut(&conn).unwrap();
         if !ok {
             c.wrong += 1;
@@ -380,12 +393,50 @@ impl Room {
     fn catch_up(&mut self, conn: u64) {
         let mut outs = Vec::new();
         let mut shown = HashSet::new();
+        // The tokens hidden at the end of the log: nothing of them may reach a late joiner (their
+        // earlier `token` ops carry names and old positions); one `untoken` stands for all of it.
+        let mut hidden_now: HashSet<String> = HashSet::new();
         if let Some(s) = &self.snap {
             outs.push(envelope("dm", SERVER_PEER, players_snapshot(s), Some(s.seq)));
             shown = filter::shown_tokens(&s.state);
+            if let Some(ts) = s.state.get("tokens").and_then(Value::as_object) {
+                hidden_now.extend(ts.iter().filter(|(_, t)| filter::token_hidden(t)).map(|(id, _)| id.clone()));
+            }
+        }
+        for (_, op) in &self.ops {
+            match op.get("t").and_then(Value::as_str) {
+                Some("token") => {
+                    if let Some(t) = op.get("token") {
+                        if let Some(id) = t.get("id").and_then(Value::as_str) {
+                            if filter::token_hidden(t) {
+                                hidden_now.insert(id.to_string());
+                            } else {
+                                hidden_now.remove(id);
+                            }
+                        }
+                    }
+                }
+                Some("untoken") => {
+                    if let Some(id) = op.get("id").and_then(Value::as_str) {
+                        hidden_now.remove(id);
+                    }
+                }
+                Some("reset") => hidden_now.clear(),
+                _ => {}
+            }
         }
         for (seq, op) in &self.ops {
-            if let Some(p) = filter::op_for_players(op, &mut shown) {
+            let p = match op.get("t").and_then(Value::as_str) {
+                Some("token") => {
+                    let id = op.get("token").and_then(|t| t.get("id")).and_then(Value::as_str);
+                    match id {
+                        Some(id) if hidden_now.contains(id) => shown.remove(id).then(|| json!({ "t": "untoken", "id": id })),
+                        _ => filter::op_for_players(op, &mut shown),
+                    }
+                }
+                _ => filter::op_for_players(op, &mut shown),
+            };
+            if let Some(p) = p {
                 outs.push(envelope("dm", SERVER_PEER, json!({ "t": "op", "op": p }), Some(*seq)));
             }
         }

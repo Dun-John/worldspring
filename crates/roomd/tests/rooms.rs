@@ -265,3 +265,53 @@ async fn players_cannot_pass_as_the_gm() {
     assert!(srv.server.dropped.load(std::sync::atomic::Ordering::Relaxed) >= 6);
     stop(srv).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn late_joiners_get_no_trace_of_hidden_tokens_and_a_fresh_gm_gets_the_room_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(dir.path()).await;
+    let (room, key) = roomd::create_room(srv.server.db()).unwrap();
+    let mut gm = Client::connect(srv.addr, &room, "gm").await;
+    gm.send_as("dm", json!({ "t": "auth", "key": key })).await;
+    // (A room with nothing stored says nothing of it.)
+    assert_eq!(gm.drain().await[0]["m"], json!({ "t": "auth", "ok": true }));
+    let mut snap = snapshot();
+    snap["hash"] = json!("w-hash");
+    gm.send_as("dm", snap).await;
+    for op in [
+        tok_op("g1", "Ghost", false, 8),
+        tok_op("g1", "Ghost", true, 9), // seen, then hidden
+        tok_op("g2", "Flicker", false, 1),
+        tok_op("g2", "Flicker", true, 2),
+        tok_op("g2", "Flicker", false, 3), // seen, hidden, shown again
+        tok_op("t1", "Hero", true, 1),     // in the snapshot, then hidden
+    ] {
+        gm.send_as("dm", op).await;
+    }
+    gm.drain().await;
+    let mut late = Client::connect(srv.addr, &room, "late").await;
+    late.send_as("player", json!({ "t": "hello" })).await;
+    let got = late.drain().await;
+    for e in &got {
+        let s = e.to_string();
+        assert!(!s.contains("Ghost") && !s.contains("SECRET"), "a late joiner got a hidden token: {s}");
+    }
+    let mut seen = Seen::default();
+    replay(&got, &mut seen);
+    assert_eq!(seen.tokens.keys().cloned().collect::<Vec<_>>(), ["g2"]);
+    assert_eq!(seen.tokens["g2"]["x"], 3);
+
+    // A GM from a fresh browser authenticates: it is told the room holds state, and gets it whole.
+    let mut fresh = Client::connect(srv.addr, &room, "gm2").await;
+    fresh.send_as("dm", json!({ "t": "auth", "key": key })).await;
+    let got = fresh.drain().await;
+    assert_eq!(got[0]["m"], json!({ "t": "auth", "ok": true, "stored": true }));
+    let m = &got[1]["m"];
+    assert_eq!(m["t"], "stored");
+    assert_eq!(m["hash"], "w-hash");
+    assert!(m["state"]["tokens"]["t5"]["hidden"] == true);
+    assert!(m["world"]["edits"]["notes"].is_object());
+    assert_eq!(m["ops"].as_array().unwrap().len(), 6);
+    assert!(late.drain().await.iter().all(|e| e["m"]["t"] == "dm"));
+    stop(srv).await;
+}

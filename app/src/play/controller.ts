@@ -10,7 +10,7 @@ import { hexAt, hexFrame, hexKey, hexRing, parseHexKey, type HexFrame, type HexS
 import { drawnDoorsOf } from '../render/roomShapes';
 import { SECTION_N, type Sewers } from '../render/Sewers';
 import { lavaShorePoints } from '../render/underField';
-import { makeLink, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type Vision } from './channel';
+import { makeLink, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type StoredMsg, type Vision } from './channel';
 import { PIN, PlayLayer } from './PlayLayer';
 import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
@@ -284,6 +284,7 @@ export class PlayController implements PointerTool {
         // (A socket opening again: the players there say hello again. A player gone quiet is dropped.)
         // (A room's server keeps the play for players who join while this window is away: it gets it all
         // afresh, to it alone.)
+        this.channel.onStored = (m) => this.roomStored(m);
         this.channel.onOpen = () => {
           this.channel.send({ t: 'dm' });
           this.snapshot(true);
@@ -670,6 +671,11 @@ export class PlayController implements PointerTool {
       const stored = await loadSession(hash);
       if (carried) ({ state: this.state, how } = settle(carried, stored, hash));
       else this.state = stored;
+      const room = this.takeRoomState(hash);
+      if (room) {
+        this.state = room;
+        void saveSession(hash, room);
+      }
       if (how === 'carried') void saveSession(hash, this.state);
       this.interiors.clear();
       this.places.clear();
@@ -691,6 +697,51 @@ export class PlayController implements PointerTool {
     this.snapshot();
     this.onChange();
     return how;
+  }
+
+  /** What a room's server holds of this GM's play (it authenticated): kept until the world is known. */
+  private roomHeld: StoredMsg | null = null;
+
+  private roomStored(m: StoredMsg) {
+    this.roomHeld = m;
+    // (A world already loaded and an empty session: the room's play comes back now.)
+    if (!this.worldHash) return;
+    const room = this.takeRoomState(this.worldHash);
+    if (!room) return;
+    const before = this.fogKeys();
+    this.state = room;
+    void saveSession(this.worldHash, room);
+    this.layer.fogChanged([...before, ...this.fogKeys()]);
+    this.selection.clear();
+    this.vision = this.sentVision = null;
+    this.visionDirty = true;
+    for (const t of Object.values(this.state.tokens)) {
+      const id = parseLoc(t.loc).interior;
+      if (id) void this.fetchInterior(id);
+    }
+    this.hexesChanged();
+    this.onChange();
+  }
+
+  /**
+   * The room's own play for this world, if this window has none of its own (a fresh browser must not
+   * wipe the room by pushing an empty snapshot): the stored snapshot with its ops applied. A room of
+   * another world is replaced by this one (as before), with a warning. Taken once.
+   */
+  private takeRoomState(hash: string): PlayState | null {
+    const m = this.roomHeld;
+    if (!m) return null;
+    if (m.hash !== undefined && m.hash !== hash) {
+      this.roomHeld = null;
+      console.warn('[room] the room holds play for another world; this world replaces it');
+      return null;
+    }
+    if (m.hash === undefined) return null;
+    this.roomHeld = null;
+    if (hasSession(this.state)) return null;
+    const state = normalize(m.state);
+    for (const op of m.ops) apply(state, op);
+    return state;
   }
 
   /** The world's edits changed (DM): the player window takes them too. */
@@ -1295,6 +1346,7 @@ export class PlayController implements PointerTool {
       vision: this.sentVision,
       on: this.on,
       places: this.view.places,
+      hash: this.worldHash || undefined,
     });
     if (this.followVision && this.followVision.loc !== this.vision?.loc) send({ t: 'vision', vision: this.followVision });
   }
