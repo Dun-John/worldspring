@@ -67,6 +67,8 @@ const PLAYER_MAX: usize = 64 << 10;
 /// A player's token move: squares from where it stood at most, and moves a second per seat.
 const MOVE_MAX: f64 = 64.0;
 const MOVES_PER_SEC: u32 = 30;
+/// `ext` messages a second per connection.
+const EXTS_PER_SEC: u32 = 10;
 /// Ops written at once at most (more: flushed at once).
 const FLUSH_OPS: usize = 256;
 /// A room with nobody in it is put away after this long.
@@ -85,6 +87,8 @@ struct Conn {
     bye: bool,
     /// Token moves in the current second (its start, the count).
     moves: (Instant, u32),
+    /// `ext` messages in the current second.
+    exts: (Instant, u32),
 }
 
 /// The GM's last snapshot: the world file, the play state, and the message's other fields
@@ -217,6 +221,7 @@ impl Room {
                         peer: None,
                         bye: false,
                         moves: (Instant::now(), 0),
+                        exts: (Instant::now(), 0),
                     },
                 );
             }
@@ -441,6 +446,12 @@ impl Room {
                 self.send_players(envelope("dm", peer, m, None));
             }
             "ping" | "ruler" | "dm" | "bye" => self.send_players(envelope("dm", peer, m, None)),
+            "ext" => {
+                if m.get("data").is_some_and(|d| d.to_string().len() > filter::EXT_MAX) {
+                    return self.drop_one();
+                }
+                self.send_where(envelope("dm", peer, m, None), |id, _| id != conn);
+            }
             "picture" => {
                 let to = m.get("to").and_then(Value::as_str).map(str::to_string);
                 let out = envelope("dm", peer, m, None);
@@ -455,10 +466,14 @@ impl Room {
 
     fn on_player(&mut self, conn: u64, peer: &str, m: &Value) {
         if m.get("t").and_then(Value::as_str) == Some("op") {
-            return self.player_move(conn, peer, m);
+            return match m.get("op").and_then(|o| o.get("t")).and_then(Value::as_str) {
+                Some("meta") => self.player_meta(conn, peer, m),
+                _ => self.player_move(conn, peer, m),
+            };
         }
         let Some(m) = filter::from_player(m) else { return self.drop_one() };
         let t = m["t"].as_str().unwrap_or("").to_string();
+        let ext_bad = t == "ext" && (m.get("data").is_some_and(|d| d.to_string().len() > filter::EXT_MAX) || !m.get("ext").is_some_and(Value::is_string));
         let out = player_envelope(peer, self.conns[&conn].player.as_ref(), m);
         match t.as_str() {
             "hello" | "alive" => {
@@ -473,6 +488,17 @@ impl Room {
                 self.send_gms(out);
             }
             "ping" | "ruler" => self.send_where(out, |id, _| id != conn),
+            "ext" => {
+                let c = self.conns.get_mut(&conn).unwrap();
+                if c.exts.0.elapsed() >= Duration::from_secs(1) {
+                    c.exts = (Instant::now(), 0);
+                }
+                c.exts.1 += 1;
+                if ext_bad || c.exts.1 > EXTS_PER_SEC {
+                    return self.drop_one();
+                }
+                self.send_where(out, |id, _| id != conn);
+            }
             _ => self.send_gms(out),
         }
     }
@@ -492,6 +518,39 @@ impl Room {
             return self.drop_one();
         };
         let op = json!({ "t": "token", "token": token });
+        self.publish_player_op(conn, peer, who.as_ref(), op, &id);
+    }
+
+    /// A player's `meta` op for a token of theirs: the same checks as a move (owner, not hidden), the
+    /// size capped, nothing but `t`, `ext`, `value`, `token` kept. Numbered, acked and sent like a move.
+    fn player_meta(&mut self, conn: u64, peer: &str, m: &Value) {
+        let who = self.conns[&conn].player.clone();
+        let op = m.get("op").and_then(filter::player_meta);
+        let id = op.as_ref().and_then(|o| o["token"].as_str()).or_else(|| m.get("op")?.get("token")?.as_str()).unwrap_or("").to_string();
+        let ok = op.is_some()
+            && who.as_ref().is_some_and(|w| self.tokens.get(&id).is_some_and(|t| !filter::token_hidden(t) && t.get("owner").and_then(Value::as_str) == Some(w.id.as_str())))
+            && self.move_allowed(conn);
+        let Some(op) = op.filter(|_| ok) else {
+            let stored = self.tokens.get(&id).filter(|t| !filter::token_hidden(t)).cloned();
+            self.send(conn, ack(&id, stored));
+            return self.drop_one();
+        };
+        self.publish_player_op(conn, peer, who.as_ref(), op, &id);
+    }
+
+    /// Counts a token op against the connection's moves a second.
+    fn move_allowed(&mut self, conn: u64) -> bool {
+        let Some(c) = self.conns.get_mut(&conn) else { return false };
+        if c.moves.0.elapsed() >= Duration::from_secs(1) {
+            c.moves = (Instant::now(), 0);
+        }
+        c.moves.1 += 1;
+        c.moves.1 <= MOVES_PER_SEC
+    }
+
+    /// Numbers, logs and sends a checked player op: to the GMs (with the seat), the mover gets an ack,
+    /// the other players hear it as the GM's own.
+    fn publish_player_op(&mut self, conn: u64, peer: &str, who: Option<&Who>, op: Value, id: &str) {
         let seq = self.next_seq;
         self.next_seq += 1;
         let text = op.to_string();
@@ -503,12 +562,12 @@ impl Room {
         filter::track_tokens(&op, &mut self.tokens);
         let mm = json!({ "t": "op", "op": op });
         let mut gm = envelope_map("player", peer, mm.clone(), Some(seq));
-        if let Some(w) = &who {
+        if let Some(w) = who {
             gm.insert("player".into(), Value::String(w.id.clone()));
             gm.insert("name".into(), Value::String(w.name.clone()));
         }
         self.send_gms(Utf8Bytes::from(Value::Object(gm).to_string()));
-        self.send(conn, ack(&id, None));
+        self.send(conn, ack(id, None));
         // (To the others as the GM's own op: a player window ignores what players say, but for pings.)
         self.send_where(envelope("dm", peer, mm, Some(seq)), |id, c| !c.gm && id != conn);
         self.ops.push((seq, op));
@@ -588,6 +647,7 @@ impl Room {
                         _ => filter::op_for_players(op, &mut shown),
                     }
                 }
+                Some("meta") if op.get("token").and_then(Value::as_str).is_some_and(|id| hidden_now.contains(id)) => None,
                 _ => filter::op_for_players(op, &mut shown),
             };
             if let Some(p) = p {

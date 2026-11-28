@@ -477,3 +477,93 @@ async fn token_ops_of_the_gm_and_a_player_end_on_the_servers_last() {
     assert_eq!(end(&to_a, &[10.0, 12.0], &|_| false), last, "{to_a:?}");
     stop(srv).await;
 }
+
+fn meta_op(token: Option<&str>, ext: &str, value: Value) -> Value {
+    let mut op = json!({ "t": "meta", "ext": ext, "value": value });
+    if let Some(t) = token {
+        op["token"] = json!(t);
+    }
+    json!({ "t": "op", "op": op })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_data_never_reaches_players_for_hidden_tokens() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(dir.path()).await;
+    let r = roomd::create_room(srv.server.db(), None, "").unwrap();
+    let (room, key, invite) = (r.id, r.key, r.invite);
+    let mut gm = Client::connect(srv.addr, &room, "gm").await;
+    gm.send_as("dm", json!({ "t": "auth", "key": key })).await;
+    gm.send_as("dm", snapshot()).await;
+    let mut p = Client::player(srv.addr, &room, "pa", &invite).await;
+    gm.send_as("dm", tok_op("s", "Shown", false, 1)).await;
+    gm.send_as("dm", tok_op("h", "Hidden", true, 2)).await;
+    p.send_as("player", json!({ "t": "hello" })).await;
+    p.drain().await;
+    gm.send_as("dm", meta_op(Some("h"), "x", json!("secret"))).await;
+    gm.send_as("dm", meta_op(Some("s"), "x", json!("open"))).await;
+    gm.send_as("dm", meta_op(None, "x", json!("room"))).await;
+    let live = p.drain().await;
+    assert_eq!(live.len(), 2, "{live:?}");
+    assert!(!serde_json::to_string(&live).unwrap().contains("secret"));
+    // A late joiner, and one when the token was shown and hidden again later.
+    gm.send_as("dm", meta_op(Some("s"), "x", json!("late-secret"))).await;
+    gm.send_as("dm", tok_op("s", "Shown", true, 1)).await;
+    let mut q = Client::player(srv.addr, &room, "pq", &invite).await;
+    q.send_as("player", json!({ "t": "hello" })).await;
+    let late = serde_json::to_string(&q.drain().await).unwrap();
+    assert!(!late.contains("secret") && !late.contains("open"), "{late}");
+    stop(srv).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_player_sets_meta_on_their_own_token_and_sends_ext_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(dir.path()).await;
+    let r = roomd::create_room(srv.server.db(), None, "").unwrap();
+    let (room, key, invite) = (r.id, r.key, r.invite);
+    let mut gm = Client::connect(srv.addr, &room, "gm").await;
+    gm.send_as("dm", json!({ "t": "auth", "key": key })).await;
+    gm.send_as("dm", snapshot()).await;
+    let mut a = Client::connect(srv.addr, &room, "pa").await;
+    a.send_as("player", json!({ "t": "join", "invite": invite, "name": "Ann" })).await;
+    let a_id = a.next().await["m"]["player"].as_str().unwrap().to_string();
+    let mut b = Client::player(srv.addr, &room, "pb", &invite).await;
+    let mut own = token("t1", "Hero", false, 1);
+    own["owner"] = json!(a_id);
+    gm.send_as("dm", json!({ "t": "op", "op": { "t": "token", "token": own } })).await;
+    gm.send_as("dm", tok_op("t3", "Scout", false, 3)).await;
+    a.send_as("player", json!({ "t": "hello" })).await;
+    b.send_as("player", json!({ "t": "hello" })).await;
+    gm.drain().await;
+    a.drain().await;
+    b.drain().await;
+
+    // Own token: numbered, to the GM and Bob, acked; extra fields stripped.
+    let mut op = meta_op(Some("t1"), "dice", json!({ "n": 3 }));
+    op["op"]["name"] = json!("forged");
+    a.send_as("player", op).await;
+    let (to_gm, to_b, to_a) = (gm.drain().await, b.drain().await, a.drain().await);
+    assert!(to_a.len() == 1 && to_a[0]["m"]["t"] == "ack" && to_a[0]["m"]["token"].is_null(), "{to_a:?}");
+    for got in [&to_gm, &to_b] {
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0]["seq"].is_u64());
+        assert_eq!(got[0]["m"]["op"], json!({ "t": "meta", "ext": "dice", "value": { "n": 3 }, "token": "t1" }));
+    }
+    // Refused: another's token, the room, a shape, the extension list, too big.
+    a.send_as("player", meta_op(Some("t3"), "dice", json!(1))).await;
+    a.send_as("player", meta_op(None, "dice", json!(1))).await;
+    a.send_as("player", json!({ "t": "op", "op": { "t": "meta", "ext": "dice", "value": 1, "shape": "s1" } })).await;
+    a.send_as("player", json!({ "t": "op", "op": { "t": "exts", "exts": [] } })).await;
+    a.send_as("player", meta_op(Some("t1"), "dice", json!("x".repeat(20000)))).await;
+    assert!(gm.drain().await.is_empty());
+    assert!(b.drain().await.is_empty());
+    // Ephemeral `ext`: to the GM and the other player, not back to the sender.
+    a.drain().await;
+    a.send_as("player", json!({ "t": "ext", "ext": "dice", "data": { "roll": 17 } })).await;
+    for got in [gm.drain().await, b.drain().await] {
+        assert!(got.len() == 1 && got[0]["m"]["data"]["roll"] == 17 && got[0]["peer"] == "pa" && got[0]["from"] == "player", "{got:?}");
+    }
+    assert!(a.drain().await.is_empty());
+    stop(srv).await;
+}

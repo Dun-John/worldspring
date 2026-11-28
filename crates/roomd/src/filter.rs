@@ -65,6 +65,25 @@ pub fn track_tokens(op: &Value, tokens: &mut Map<String, Value>) {
             }
         }
         Some("reset") => tokens.clear(),
+        Some("meta") => {
+            if let Some(id) = op.get("token").and_then(Value::as_str)
+                && let Some(ext) = op.get("ext").and_then(Value::as_str)
+                && let Some(t) = tokens.get_mut(id).and_then(Value::as_object_mut)
+            {
+                let value = op.get("value").cloned().unwrap_or(Value::Null);
+                if value.is_null() {
+                    if let Some(m) = t.get_mut("meta").and_then(Value::as_object_mut) {
+                        m.remove(ext);
+                    }
+                } else {
+                    let m = t.entry("meta").or_insert_with(|| Value::Object(Map::new()));
+                    if !m.is_object() {
+                        *m = Value::Object(Map::new());
+                    }
+                    m[ext] = value;
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -126,6 +145,12 @@ pub fn op_for_players(op: &Value, shown: &mut HashSet<String>) -> Option<Value> 
             shown.clear();
             Some(op.clone())
         }
+        // (A token's `meta` travels with the token; a `meta` op for it only while players hold it. Shapes
+        // are all sent to players, so their `meta` is too, as the room's.)
+        "meta" => match op.get("token").and_then(Value::as_str) {
+            Some(id) => shown.contains(id).then(|| op.clone()),
+            None => Some(op.clone()),
+        },
         _ => Some(op.clone()),
     }
 }
@@ -138,6 +163,7 @@ pub fn from_player(m: &Value) -> Option<Value> {
         "hello" | "alive" | "bye" => &[],
         "ping" => &["loc", "x", "y"],
         "ruler" => &["ruler"],
+        "ext" => &["ext", "data"],
         "picture?" => &["id"],
         _ => return None,
     };
@@ -170,4 +196,16 @@ pub fn refers_to(world: &Value, tokens: &Map<String, Value>, id: &str, player: b
         tokens.values().any(|t| (!player || !token_hidden(t)) && t.get("image").and_then(Value::as_str).is_some_and(|i| i == img || i == id))
     };
     sprite || placed() || portrait() || token()
+}
+
+/// Longest JSON an extension's `meta` value or `ext` data may be.
+pub const EXT_MAX: usize = 16384;
+
+/// A player's `meta` op as it goes on, rebuilt from `t`, `ext`, `value`, `token` (the value's size capped).
+/// None: not a token's meta, or too big.
+pub fn player_meta(op: &Value) -> Option<Value> {
+    let ext = op.get("ext").and_then(Value::as_str)?;
+    let token = op.get("token").and_then(Value::as_str)?;
+    let value = op.get("value").cloned().unwrap_or(Value::Null);
+    (value.to_string().len() <= EXT_MAX).then(|| json!({ "t": "meta", "ext": ext, "value": value, "token": token }))
 }

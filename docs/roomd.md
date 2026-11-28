@@ -265,13 +265,14 @@ they are told nothing.
 | `scene`, `camera`, `vision` | stored in the snapshot's field of that name; forwarded |
 | `mode`, `places` | their `on` stored as the snapshot's `on` / `places`; forwarded |
 | `ping`, `ruler`, `dm`, `bye` | forwarded to players |
+| `ext` | ephemeral extension message, to everyone else in the room (GMs and players); `data` at most 16384 chars of JSON, else dropped |
 | `picture` | to the player whose peer is its `to` field, if it has one; else to every player |
 | anything else | dropped |
 
 ### From a player
 
-From a joined connection only `hello`, `alive`, `bye`, `ping`, `ruler`, `picture?` and a token move (below) are
-accepted, each rebuilt from the fields its kind has (`ping`: `loc`, `x`, `y`; `ruler`: `ruler`; `picture?`: `id`).
+From a joined connection only `hello`, `alive`, `bye`, `ping`, `ruler`, `picture?`, `ext` and a token move or
+token `meta` (below) are accepted, each rebuilt from the fields its kind has (`ping`: `loc`, `x`, `y`; `ruler`: `ruler`; `picture?`: `id`).
 Anything else (other `op`s, `snapshot`, `edits`, a wrong key…) is dropped and counted.
 
 - `op` `{ "t": "token", "token": { "id", "x", "y" } }`: a move of a token the GM gave that player (`owner` on the
@@ -286,6 +287,14 @@ Anything else (other `op`s, `snapshot`, `edits`, a wrong key…) is dropped and 
   on the server's last token op. A refused player move is dropped and counted, and its `ack` carries the stored
   token (`token`), unless it is hidden or unknown.
 
+- `op` `{ "t": "meta", "ext", "value", "token" }`: an extension's data on a token (`value` null deletes it; at
+  most 16384 chars of JSON). Taken only for a token the seat owns and that is not hidden (the move checks, and
+  the same 30 a second), and only these four fields are kept. Numbered, logged, sent and acked exactly like a
+  move; a refusal is dropped and counted, its `ack` carrying the stored token. A `meta` without `token` (the
+  room's or a shape's) and `exts` are refused.
+- `ext` `{ "t": "ext", "ext", "data" }`: ephemeral, never stored; `ext` a string, `data` at most 16384 chars of
+  JSON, at most 10 a second per connection (extra dropped and counted). Sent to everyone else in the room
+  (GMs and players) in the player's envelope, as a ping. See [extensions.md](extensions.md).
 - `hello`: the server answers that player itself with the stored snapshot (filtered) and then every
   logged op since (filtered, in order, with their `seq`), so a player can join while the GM is away.
   A token hidden *now* leaves no trace in it: its earlier `token` ops (name, old positions) are
@@ -295,6 +304,14 @@ Anything else (other `op`s, `snapshot`, `edits`, a wrong key…) is dropped and 
 - `alive`, `bye`, `picture?`: to the GM only.
 - `ping`, `ruler`: to everyone else in the room (the GM and the other players).
 - A player whose connection ends without a `bye` is announced to the GM with a `bye` in its name.
+
+### Extension data
+
+GM ops `meta` (token, shape or, with neither, room) and `exts` are numbered and logged like other ops; the room
+tracks a token's `meta` so owner checks and catch-up stay right. Players receive `meta` with `token` only
+while they hold that token (a hidden token's `meta` never reaches them, live or in catch-up; a token's `meta`
+travels inside the token object in snapshots and `token` ops, which are filtered as before). `meta` with
+`shape`, room `meta` and `exts` go to every player: extensions keep GM-only data out of room meta.
 
 ### Compaction
 
