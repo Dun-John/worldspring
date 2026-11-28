@@ -24,7 +24,13 @@ export interface Link {
   revision: number;
   base: WorldFile;
 }
-export const server = $state.raw<{ link: Link | null; list: ServerWorld[]; room: string | null }>({ link: null, list: [], room: null });
+/** Each field is reactive when reassigned; the values themselves aren't proxied (world files are big). */
+class ServerState {
+  link = $state.raw<Link | null>(null);
+  list = $state.raw<ServerWorld[]>([]);
+  room = $state.raw<string | null>(null);
+}
+export const server = new ServerState();
 /** Set by the app: the world open now, and how to open another (true once it is shown). */
 export const hooks = {
   current: (): WorldFile | null => null,

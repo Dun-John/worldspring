@@ -85,11 +85,14 @@ export async function serverPut(id: string, blob: Blob) {
   try {
     const r = await fetch(`${location.origin}/api/assets/${id}`, { method: 'PUT', credentials: 'same-origin', headers: { 'X-Requested-With': 'roomd' }, body: blob });
     if (r.ok) return;
-    sent.delete(id);
+    // Too big, no room left or a refused type won't change by asking again; anything else may.
+    if (r.status !== 413 && r.status !== 415) sent.delete(id);
     const e = (await r.json().catch(() => null)) as { error?: string } | null;
+    // The server's body limit answers in plain text before its own size check runs.
+    const why = e?.error ?? (r.status === 413 ? 'size' : undefined);
     if (r.status === 415 || !toldOnce) {
       toldOnce = true;
-      online.notice = e?.error === 'quota' ? 'The server has no room left for your pictures. Players will ask you for them instead.' : e?.error === 'size' ? 'A picture is too big for the server. Players will ask you for it instead.' : e?.error === 'type' ? '' : 'A picture could not be kept on the server. Players will ask you for it instead.';
+      online.notice = why === 'quota' ? 'The server has no room left for your pictures. Players will ask you for them instead.' : why === 'size' ? 'A picture is too big for the server. Players will ask you for it instead.' : why === 'type' ? '' : 'A picture could not be kept on the server. Players will ask you for it instead.';
     }
   } catch {
     sent.delete(id);
