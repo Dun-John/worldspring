@@ -62,7 +62,7 @@ export type Msg =
   /** A picture the sender lacks (a token's `img-…` id or a world asset id): the DM answers. */
   | { t: 'picture?'; id: string }
   /** A picture by id, as a data URL (null: the DM has none by that id). */
-  | { t: 'picture'; id: string; data: string | null };
+  | { t: 'picture'; id: string; data: string | null; /** Over a room: the player (its peer) who asked. */ to?: string };
 
 export type Role = 'dm' | 'player';
 
@@ -70,6 +70,8 @@ export type Role = 'dm' | 'player';
 export interface From {
   role: Role;
   peer: string;
+  /** Over a room server: the op's number in the room (a snapshot's: the last op in it). */
+  seq?: number;
 }
 
 /** One end of the link between the DM's window and the players': the same window, another
@@ -82,7 +84,8 @@ export interface PlayLink {
   readonly open: boolean;
   /** Whether pictures can only come over this link (a socket) and not from this browser's store. */
   readonly remote: boolean;
-  send(m: Msg): void;
+  /** `remoteOnly`: leave a local window out (a socket's own business). */
+  send(m: Msg, remoteOnly?: boolean): void;
   close(): void;
 }
 
@@ -103,8 +106,8 @@ export class PlayChannel implements PlayLink {
     }
   }
 
-  send(m: Msg) {
-    this.ch?.postMessage({ from: this.role, m });
+  send(m: Msg, remoteOnly?: boolean) {
+    if (!remoteOnly) this.ch?.postMessage({ from: this.role, m });
   }
 
   close() {
@@ -143,9 +146,29 @@ const HEARTBEAT_MS = 10_000;
 
 /** The wire form of a message over a socket: who, which end of the link, and the message. */
 interface Envelope {
-  from: Role;
+  from: Role | 'server';
   peer: string;
-  m: Msg;
+  m: Msg | { t: 'auth'; ok: boolean };
+  seq?: number;
+}
+
+/** The GM key of a room: `?gmkey=` (taken once: stored under the room's address, and gone from the
+ * address bar), else what an earlier load stored. */
+export function gmKeyFor(room: string): string | null {
+  const k = `worldspring-gmkey:${room}`;
+  try {
+    const u = new URL(location.href);
+    const given = u.searchParams.get('gmkey');
+    if (given) {
+      localStorage.setItem(k, given);
+      u.searchParams.delete('gmkey');
+      history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+      return given;
+    }
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
 }
 
 /** One end of the link over a WebSocket to a room (`ws://host/r/<room>`): every message goes to every
@@ -162,16 +185,22 @@ export class SocketLink implements PlayLink {
   private closed = false;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private beat: ReturnType<typeof setInterval> | null = null;
+  /** The GM over a room: the server has accepted the key on this connection. */
+  private authed = false;
+  /** What the GM sent between opening and the server's answer. */
+  private queue: string[] = [];
 
   constructor(
     readonly role: Role,
     readonly url: string,
+    /** The GM's key for the room (sent first on every connect; nothing else goes before the server's yes). */
+    private readonly gmKey: string | null = null,
   ) {
     this.connect();
   }
 
   get open() {
-    return this.ws?.readyState === WebSocket.OPEN;
+    return this.ws?.readyState === WebSocket.OPEN && (!this.gmKey || this.authed);
   }
 
   private connect() {
@@ -185,9 +214,12 @@ export class SocketLink implements PlayLink {
     this.ws = ws;
     ws.onopen = () => {
       this.tries = 0;
+      this.authed = false;
+      this.queue = [];
       if (this.beat) clearInterval(this.beat);
       if (this.role === 'player') this.beat = setInterval(() => this.send({ t: 'alive' }), HEARTBEAT_MS);
-      this.onOpen?.();
+      if (this.gmKey) ws.send(encodeMsg({ from: this.role, peer: this.peer, m: { t: 'auth', key: this.gmKey } }));
+      else this.onOpen?.();
     };
     ws.onmessage = (e: MessageEvent) => {
       if (typeof e.data !== 'string') return;
@@ -198,14 +230,28 @@ export class SocketLink implements PlayLink {
         return;
       }
       if (!env || typeof env !== 'object' || !env.m || typeof env.peer !== 'string' || env.peer === this.peer) return;
+      if (env.from === 'server') {
+        const a = env.m as { t: string; ok?: boolean };
+        if (a.t !== 'auth' || !this.gmKey || this.authed) return;
+        if (!a.ok) {
+          console.warn('The room refused the GM key');
+          return;
+        }
+        this.authed = true;
+        for (const t of this.queue.splice(0)) ws.send(t);
+        this.onOpen?.();
+        return;
+      }
       if (env.from !== 'dm' && env.from !== 'player') return;
       // (Same role is ignored, as on the local channel, except what players show each other.)
       if (env.from === this.role && !(env.from === 'player' && (env.m.t === 'ping' || env.m.t === 'ruler'))) return;
-      this.onMessage(env.m, { role: env.from, peer: env.peer });
+      this.onMessage(env.m as Msg, { role: env.from, peer: env.peer, ...(typeof env.seq === 'number' ? { seq: env.seq } : {}) });
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
+      this.authed = false;
+      this.queue = [];
       if (this.beat) clearInterval(this.beat);
       this.beat = null;
       if (this.closed) return;
@@ -216,9 +262,14 @@ export class SocketLink implements PlayLink {
   }
 
   send(m: Msg) {
-    if (!this.open) return;
-    const env: Envelope = { from: this.role, peer: this.peer, m };
-    this.ws!.send(encodeMsg(env));
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    const text = encodeMsg({ from: this.role, peer: this.peer, m });
+    if (this.gmKey && !this.authed) {
+      // (Held until the server has said yes; a message not worth keeping if it never does.)
+      if (this.queue.length < 256) this.queue.push(text);
+      return;
+    }
+    this.ws.send(text);
   }
 
   close() {
@@ -246,8 +297,8 @@ export class LinkSet implements PlayLink {
   get remote() {
     return this.links.some((l) => l.remote);
   }
-  send(m: Msg) {
-    for (const l of this.links) l.send(m);
+  send(m: Msg, remoteOnly?: boolean) {
+    for (const l of this.links) l.send(m, remoteOnly);
   }
   close() {
     for (const l of this.links) l.close();
@@ -259,6 +310,6 @@ export class LinkSet implements PlayLink {
 export function makeLink(role: Role): PlayLink {
   const room = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('room');
   if (!room || !/^wss?:\/\//.test(room)) return new PlayChannel(role);
-  const sock = new SocketLink(role, room);
+  const sock = new SocketLink(role, room, role === 'dm' ? gmKeyFor(room) : null);
   return role === 'dm' ? new LinkSet([new PlayChannel(role), sock]) : sock;
 }
