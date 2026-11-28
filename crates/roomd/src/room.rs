@@ -20,11 +20,26 @@ pub enum Out {
     Close,
 }
 
+/// A player's seat as the room knows it: its id and name.
+#[derive(Clone)]
+pub struct Who {
+    pub id: String,
+    pub name: String,
+}
+
 pub enum Cmd {
-    Join { conn: u64, tx: mpsc::Sender<Out> },
+    /// A connection enters: `owner`, its session's user owns the room (it may `auth` with no key);
+    /// `player`, the seat it joined with (None: it can only `auth` as the GM).
+    Join { conn: u64, tx: mpsc::Sender<Out>, owner: bool, player: Option<Who> },
     Frame { conn: u64, text: Utf8Bytes },
     Leave { conn: u64 },
+    /// A seat was kicked: its connections are closed and it can't come back.
+    Kick { player: String },
+    /// The seats with a connection open.
+    Online { reply: oneshot::Sender<Vec<String>> },
     Shutdown { done: oneshot::Sender<()> },
+    /// The room was deleted: close everything, write nothing.
+    Delete { done: oneshot::Sender<()> },
 }
 
 /// The live rooms by id (each one's inbox); `closing`: the server is stopping, no more joins.
@@ -61,6 +76,8 @@ pub const SERVER_PEER: &str = "roomd";
 struct Conn {
     tx: mpsc::Sender<Out>,
     gm: bool,
+    owner: bool,
+    player: Option<Who>,
     peer: Option<String>,
     bye: bool,
     wrong: u32,
@@ -92,16 +109,32 @@ struct Room {
     asked: Option<Instant>,
     /// Connections whose queue overflowed: closed after the message at hand.
     kick: Vec<u64>,
+    /// Seats kicked (no connection of theirs is let in).
+    kicked: HashSet<String>,
 }
 
 /// An envelope as it goes out (`from` and `peer` set by the server).
 fn envelope(from: &str, peer: &str, m: Value, seq: Option<u64>) -> Utf8Bytes {
+    Utf8Bytes::from(Value::Object(envelope_map(from, peer, m, seq)).to_string())
+}
+
+fn envelope_map(from: &str, peer: &str, m: Value, seq: Option<u64>) -> Map<String, Value> {
     let mut o = Map::new();
     o.insert("from".into(), Value::String(from.into()));
     o.insert("peer".into(), Value::String(peer.into()));
     o.insert("m".into(), m);
     if let Some(s) = seq {
         o.insert("seq".into(), s.into());
+    }
+    o
+}
+
+/// A player's envelope: with its seat's id and name (`player`, `name`) when it joined with one.
+fn player_envelope(peer: &str, who: Option<&Who>, m: Value) -> Utf8Bytes {
+    let mut o = envelope_map("player", peer, m, None);
+    if let Some(w) = who {
+        o.insert("player".into(), Value::String(w.id.clone()));
+        o.insert("name".into(), Value::String(w.name.clone()));
     }
     Utf8Bytes::from(Value::Object(o).to_string())
 }
@@ -153,8 +186,8 @@ impl Room {
 
     fn handle(&mut self, cmd: Cmd) {
         match cmd {
-            Cmd::Join { conn, tx } => {
-                if self.conns.len() >= MAX_CONNS {
+            Cmd::Join { conn, tx, owner, player } => {
+                if self.conns.len() >= MAX_CONNS || player.as_ref().is_some_and(|w| self.kicked.contains(&w.id)) {
                     let _ = tx.try_send(Out::Close);
                     return;
                 }
@@ -163,6 +196,8 @@ impl Room {
                     Conn {
                         tx,
                         gm: false,
+                        owner,
+                        player,
                         peer: None,
                         bye: false,
                         wrong: 0,
@@ -171,7 +206,27 @@ impl Room {
             }
             Cmd::Frame { conn, text } => self.frame(conn, text.as_str()),
             Cmd::Leave { conn } => self.leave(conn),
-            Cmd::Shutdown { .. } => {}
+            Cmd::Kick { player } => {
+                let ids: Vec<u64> = self.conns.iter().filter(|(_, c)| c.player.as_ref().is_some_and(|w| w.id == player)).map(|(id, _)| *id).collect();
+                for id in ids {
+                    let c = self.conns.get_mut(&id).unwrap();
+                    let _ = c.tx.try_send(Out::Close);
+                    // (The GM hears it went, even after a `bye` of its own.)
+                    c.bye = false;
+                    if c.peer.is_none() {
+                        c.peer = Some(player.clone());
+                    }
+                    self.leave(id);
+                }
+                self.kicked.insert(player);
+            }
+            Cmd::Online { reply } => {
+                let mut ids: Vec<String> = self.conns.values().filter_map(|c| c.player.as_ref().map(|w| w.id.clone())).collect();
+                ids.sort();
+                ids.dedup();
+                let _ = reply.send(ids);
+            }
+            Cmd::Shutdown { .. } | Cmd::Delete { .. } => {}
         }
         for id in std::mem::take(&mut self.kick) {
             if let Some(c) = self.conns.get(&id) {
@@ -188,7 +243,7 @@ impl Room {
             && !c.bye
             && let Some(p) = &c.peer
         {
-            self.send_gms(envelope("player", p, json!({ "t": "bye" }), None));
+            self.send_gms(player_envelope(p, c.player.as_ref(), json!({ "t": "bye" })));
         }
     }
 
@@ -231,13 +286,17 @@ impl Room {
             self.auth(conn, &m);
         } else if gm {
             self.on_gm(&peer, &t, m);
-        } else {
+        } else if self.conns[&conn].player.is_some() {
             self.on_player(conn, &peer, &m);
+        } else {
+            // (Not joined, not the GM: nothing but `auth` counts.)
+            self.drop_one();
         }
     }
 
     fn auth(&mut self, conn: u64, m: &Value) {
-        let ok = self.conns[&conn].gm || m.get("key").and_then(Value::as_str).is_some_and(|k| key_matches(&self.key_hash, k));
+        let c = &self.conns[&conn];
+        let ok = c.gm || (c.owner && m.get("key").is_none()) || m.get("key").and_then(Value::as_str).is_some_and(|k| key_matches(&self.key_hash, k));
         let first = ok && !self.conns[&conn].gm;
         let stored = first && self.snap.is_some();
         let reply = envelope("server", SERVER_PEER, if stored { json!({ "t": "auth", "ok": true, "stored": true }) } else { json!({ "t": "auth", "ok": ok }) }, None);
@@ -370,7 +429,7 @@ impl Room {
     fn on_player(&mut self, conn: u64, peer: &str, m: &Value) {
         let Some(m) = filter::from_player(m) else { return self.drop_one() };
         let t = m["t"].as_str().unwrap_or("").to_string();
-        let out = envelope("player", peer, m, None);
+        let out = player_envelope(peer, self.conns[&conn].player.as_ref(), m);
         match t.as_str() {
             "hello" | "alive" => {
                 self.conns.get_mut(&conn).unwrap().bye = false;
@@ -406,13 +465,13 @@ impl Room {
         for (_, op) in &self.ops {
             match op.get("t").and_then(Value::as_str) {
                 Some("token") => {
-                    if let Some(t) = op.get("token") {
-                        if let Some(id) = t.get("id").and_then(Value::as_str) {
-                            if filter::token_hidden(t) {
-                                hidden_now.insert(id.to_string());
-                            } else {
-                                hidden_now.remove(id);
-                            }
+                    if let Some(t) = op.get("token")
+                        && let Some(id) = t.get("id").and_then(Value::as_str)
+                    {
+                        if filter::token_hidden(t) {
+                            hidden_now.insert(id.to_string());
+                        } else {
+                            hidden_now.remove(id);
                         }
                     }
                 }
@@ -480,9 +539,9 @@ impl Room {
 /// inbox one command at a time and writes what changed about once a second.
 pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<AtomicU64>, mut rx: mpsc::Receiver<Cmd>) {
     let (db2, id2) = (db.clone(), id.clone());
-    let loaded = tokio::task::spawn_blocking(move || Ok::<_, rusqlite::Error>((db2.room_key(&id2)?, db2.load(&id2)?))).await;
-    let (key_hash, loaded) = match loaded {
-        Ok(Ok((Some(k), l))) => (k, l),
+    let loaded = tokio::task::spawn_blocking(move || Ok::<_, rusqlite::Error>((db2.room_key(&id2)?, db2.load(&id2)?, db2.seats(&id2)?))).await;
+    let (key_hash, loaded, seats) = match loaded {
+        Ok(Ok((Some(k), l, seats))) => (k, l, seats),
         other => {
             if let Ok(Err(e)) = other {
                 eprintln!("roomd: room {id}: load failed ({e})");
@@ -493,7 +552,7 @@ pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<Atomi
             while let Ok(cmd) = rx.try_recv() {
                 match cmd {
                     Cmd::Join { tx, .. } => drop(tx.try_send(Out::Close)),
-                    Cmd::Shutdown { done } => drop(done.send(())),
+                    Cmd::Shutdown { done } | Cmd::Delete { done } => drop(done.send(())),
                     _ => {}
                 }
             }
@@ -531,6 +590,7 @@ pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<Atomi
         flush_now: false,
         asked: None,
         kick: Vec::new(),
+        kicked: seats.into_iter().filter(|s| s.kicked).map(|s| s.id).collect(),
     };
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut empty_since = Some(Instant::now());
@@ -539,6 +599,12 @@ pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<Atomi
             cmd = rx.recv() => match cmd {
                 Some(Cmd::Shutdown { done }) => {
                     room.flush().await;
+                    room.close_all();
+                    let _ = done.send(());
+                    return;
+                }
+                Some(Cmd::Delete { done }) => {
+                    // (The registry no longer has it: whoever deleted it took it out.)
                     room.close_all();
                     let _ = done.send(());
                     return;

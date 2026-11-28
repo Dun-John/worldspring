@@ -49,6 +49,24 @@ impl Client {
         Client { ws, peer: peer.into() }
     }
 
+    /// A player with a new seat (joined by the invite).
+    async fn player(addr: SocketAddr, room: &str, peer: &str, invite: &str) -> Client {
+        let mut c = Client::connect(addr, room, peer).await;
+        c.send_as("player", json!({ "t": "join", "invite": invite, "name": peer })).await;
+        let got = c.next().await;
+        assert_eq!(got["m"]["t"], "joined", "{got}");
+        c
+    }
+
+    async fn next(&mut self) -> Value {
+        loop {
+            match tokio::time::timeout(Duration::from_secs(5), self.ws.next()).await.expect("a reply").expect("open").unwrap() {
+                Message::Text(t) => return serde_json::from_str(t.as_str()).unwrap(),
+                _ => continue,
+            }
+        }
+    }
+
     async fn send_as(&mut self, from: &str, m: Value) {
         let env = json!({ "from": from, "peer": self.peer, "m": m });
         self.ws.send(Message::Text(env.to_string().into())).await.unwrap();
@@ -157,7 +175,8 @@ fn assert_clean(msgs: &[Value]) {
 async fn players_see_no_secrets_and_agree() {
     let dir = tempfile::tempdir().unwrap();
     let srv = start(dir.path()).await;
-    let (room, key) = roomd::create_room(srv.server.db()).unwrap();
+    let r = roomd::create_room(srv.server.db(), None, "").unwrap();
+    let (room, key, invite) = (r.id, r.key, r.invite);
 
     let mut gm = Client::connect(srv.addr, &room, "gm").await;
     gm.send_as("dm", json!({ "t": "auth", "key": key })).await;
@@ -165,7 +184,7 @@ async fn players_see_no_secrets_and_agree() {
     assert_eq!(got[0]["m"], json!({ "t": "auth", "ok": true }));
 
     // A player live from the start (nothing stored yet: its hello reaches the GM).
-    let mut a = Client::connect(srv.addr, &room, "pa").await;
+    let mut a = Client::player(srv.addr, &room, "pa", &invite).await;
     a.send_as("player", json!({ "t": "hello" })).await;
     let got = gm.drain().await;
     assert!(got.iter().any(|e| e["m"]["t"] == "hello" && e["from"] == "player" && e["peer"] == "pa"));
@@ -181,7 +200,7 @@ async fn players_see_no_secrets_and_agree() {
     all_a.extend(a.drain().await);
 
     // A second player joins mid-way, then the rest of the ops.
-    let mut b = Client::connect(srv.addr, &room, "pb").await;
+    let mut b = Client::player(srv.addr, &room, "pb", &invite).await;
     b.send_as("player", json!({ "t": "hello" })).await;
     let mut all_b = b.drain().await;
     for op in &ops[4..] {
@@ -210,7 +229,7 @@ async fn players_see_no_secrets_and_agree() {
     drop((gm, a, b));
     stop(srv).await;
     let srv = start(dir.path()).await;
-    let mut c = Client::connect(srv.addr, &room, "pc").await;
+    let mut c = Client::player(srv.addr, &room, "pc", &invite).await;
     c.send_as("player", json!({ "t": "hello" })).await;
     let all_c = c.drain().await;
     assert_clean(&all_c);
@@ -229,12 +248,13 @@ async fn players_see_no_secrets_and_agree() {
 async fn players_cannot_pass_as_the_gm() {
     let dir = tempfile::tempdir().unwrap();
     let srv = start(dir.path()).await;
-    let (room, key) = roomd::create_room(srv.server.db()).unwrap();
+    let r = roomd::create_room(srv.server.db(), None, "").unwrap();
+    let (room, key, invite) = (r.id, r.key, r.invite);
     let mut gm = Client::connect(srv.addr, &room, "gm").await;
     gm.send_as("dm", json!({ "t": "auth", "key": key })).await;
     gm.send_as("dm", snapshot()).await;
-    let mut a = Client::connect(srv.addr, &room, "pa").await;
-    let mut b = Client::connect(srv.addr, &room, "pb").await;
+    let mut a = Client::player(srv.addr, &room, "pa", &invite).await;
+    let mut b = Client::player(srv.addr, &room, "pb", &invite).await;
     a.send_as("player", json!({ "t": "hello" })).await;
     b.send_as("player", json!({ "t": "hello" })).await;
     gm.drain().await;
@@ -270,7 +290,8 @@ async fn players_cannot_pass_as_the_gm() {
 async fn late_joiners_get_no_trace_of_hidden_tokens_and_a_fresh_gm_gets_the_room_back() {
     let dir = tempfile::tempdir().unwrap();
     let srv = start(dir.path()).await;
-    let (room, key) = roomd::create_room(srv.server.db()).unwrap();
+    let r = roomd::create_room(srv.server.db(), None, "").unwrap();
+    let (room, key, invite) = (r.id, r.key, r.invite);
     let mut gm = Client::connect(srv.addr, &room, "gm").await;
     gm.send_as("dm", json!({ "t": "auth", "key": key })).await;
     // (A room with nothing stored says nothing of it.)
@@ -289,7 +310,7 @@ async fn late_joiners_get_no_trace_of_hidden_tokens_and_a_fresh_gm_gets_the_room
         gm.send_as("dm", op).await;
     }
     gm.drain().await;
-    let mut late = Client::connect(srv.addr, &room, "late").await;
+    let mut late = Client::player(srv.addr, &room, "late", &invite).await;
     late.send_as("player", json!({ "t": "hello" })).await;
     let got = late.drain().await;
     for e in &got {
