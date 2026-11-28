@@ -1637,7 +1637,11 @@
 
   // The room server's worlds (World › Library, hosting) read and open this tab's world through these.
   serverHooks.current = () => $state.snapshot(world);
-  serverHooks.open = (w) => generate(w, { from: 'library' });
+  serverHooks.open = async (w) => {
+    // (A page just opened is still making its first map: the room's world waits for it.)
+    for (let i = 0; busy && i < 1200; i++) await new Promise((r) => setTimeout(r, 100));
+    return generate(w, { from: 'library' });
+  };
   serverHooks.setEdits = (e) => applyEdits(keepPlaces(edits, e), { tool: 'server', label: 'Merged changes saved on the server' }, 'user');
   if (import.meta.env.DEV) Object.assign(window, { __srv: { worlds, assets: assetsMod, online } });
   // A page reloaded into the right build to host a room (`?open=<room>`): that room's world is opened and the room hosted.

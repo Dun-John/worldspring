@@ -5,6 +5,8 @@
 export interface OnlineConfig {
   modes: string[];
   providers: string[];
+  /** The largest picture the server keeps, in bytes. */
+  max_picture?: number;
 }
 export interface OnlineUser {
   id: string;
@@ -60,7 +62,7 @@ export function probeOnline(): Promise<void> {
       const r = await fetch(base() + 'api/config', { credentials: 'same-origin' });
       if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) {
         const c = (await r.json()) as Partial<OnlineConfig>;
-        if (Array.isArray(c.modes)) online.config = { modes: c.modes, providers: Array.isArray(c.providers) ? c.providers : [] };
+        if (Array.isArray(c.modes)) online.config = { modes: c.modes, providers: Array.isArray(c.providers) ? c.providers : [], max_picture: typeof c.max_picture === 'number' ? c.max_picture : undefined };
       }
       if (online.config) online.user = (await call<{ user: OnlineUser | null }>('GET', 'api/me')).user;
     } catch {

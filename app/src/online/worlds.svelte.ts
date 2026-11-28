@@ -164,7 +164,7 @@ export async function openRoom(id: string, play: PlayController, _arrived = fals
         link(l.world_id, w.name, w.revision, w.file);
         if (!(await hooks.open(w.file))) {
           server.link = null;
-          return null;
+          return 'That game’s world could not be opened. Try again.';
         }
       }
     }

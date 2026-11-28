@@ -78,7 +78,7 @@ value) or an `Origin` that is this host's or a trusted one (`ROOMD_PUBLIC_URL`, 
 
 | request | answer |
 |---|---|
-| `GET /api/config` | `{modes: ["password"?, "oauth"?], providers: ["discord"?, "google"?], version, open_create}` |
+| `GET /api/config` | `{modes: ["password"?, "oauth"?], providers: ["discord"?, "google"?], version, open_create, max_picture}` (bytes) |
 | `GET /api/me` | `{user: {id, name, provider} \| null}` (`provider` is `local` for the admin) |
 | `POST /api/login {password}` | `{user}` and the session cookie; 401 wrong password, 429 too many tries |
 | `POST /api/logout` | 204, the session ended and the cookie cleared |

@@ -82,6 +82,15 @@ function headers(): Record<string, string> {
 export async function serverPut(id: string, blob: Blob) {
   if (!online.user || !SERVER_ID.test(id) || sent.has(id) || /svg/.test(blob.type)) return;
   sent.add(id);
+  // (Sent anyway, a body past the server's limit is cut off mid-upload: the browser sees only a network error.)
+  const max = online.config?.max_picture;
+  if (max && blob.size > max) {
+    if (!toldOnce) {
+      toldOnce = true;
+      online.notice = 'A picture is too big for the server. Players will ask you for it instead.';
+    }
+    return;
+  }
   try {
     const r = await fetch(`${location.origin}/api/assets/${id}`, { method: 'PUT', credentials: 'same-origin', headers: { 'X-Requested-With': 'roomd' }, body: blob });
     if (r.ok) return;

@@ -219,7 +219,7 @@ pub async fn config(State(s): State<Arc<Server>>) -> Response {
     if !providers.is_empty() {
         modes.push("oauth");
     }
-    axum::Json(json!({ "modes": modes, "providers": providers, "version": env!("CARGO_PKG_VERSION"), "open_create": s.cfg.open_create })).into_response()
+    axum::Json(json!({ "modes": modes, "providers": providers, "version": env!("CARGO_PKG_VERSION"), "open_create": s.cfg.open_create, "max_picture": s.cfg.max_picture })).into_response()
 }
 
 /// `GET /api/me`: `{user: {id, name, provider}}` or `{user: null}`; renews the cookie.
