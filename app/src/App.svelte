@@ -76,6 +76,10 @@
   import { applyOps, changedKeys, diffEdits, EDIT_FIELDS, keepPlaces, type EditOp } from './sync/ops';
   import { breadcrumbs, frameSize, hitName, kindLabel, listedName, removedKind, setAside, settlementAt, SETTLEMENT_KINDS, SITE_KINDS, unnamed, zoomFor, type BuildingHit, type Crumb, type CrumbSites, type Selection } from './ui/gazetteer';
   import { DEFAULT_PARAMS, download, editsKey, editsStamp, GEN_VERSION, linkFor, newWorld, readLink, sameSketch, sameWorld, shareHash, UNVERSIONED_EDITS_GEN, worldKey } from './world/world';
+  import { online, probeOnline } from './online/online.svelte';
+  import { hooks as serverHooks, openRoom } from './online/worlds.svelte';
+  import * as worlds from './online/worlds.svelte';
+  import * as assetsMod from './world/assets';
   import { buildUrl, keptVersions, ownHash, PINNED, renumberedSince } from './world/versions';
   import { asideCount, asideList, asideWhat, forgetAside } from './world/setaside';
   import VersionAsk, { type VersionChoice } from './ui/shell/VersionAsk.svelte';
@@ -1629,6 +1633,23 @@
     if (sketchDirty()) return ask('sketch', () => void generate(w, { from }), false);
     void generate(w, { from });
   }
+
+  // The room server's worlds (World › Library, hosting) read and open this tab's world through these.
+  serverHooks.current = () => $state.snapshot(world);
+  serverHooks.open = (w) => generate(w, { from: 'library' });
+  serverHooks.setEdits = (e) => applyEdits(keepPlaces(edits, e), { tool: 'server', label: 'Merged changes saved on the server' }, 'user');
+  if (import.meta.env.DEV) Object.assign(window, { __srv: { worlds, assets: assetsMod, online } });
+  // A page reloaded into the right build to host a room (`?open=<room>`): that room's world is opened and the room hosted.
+  onMount(() => {
+    const room = new URLSearchParams(location.search).get('open');
+    if (!room) return;
+    history.replaceState(history.state, '', location.pathname + location.hash);
+    void probeOnline().then(async () => {
+      if (!online.user) return;
+      const err = await openRoom(room, play, true);
+      if (err) toast(err);
+    });
+  });
 
   /** Phones: the sheet shows the selected place's card (no panel open, or asked for). */
   const cardSheet = $derived(shell.phone && !!selection && (!shell.section || shell.card));

@@ -8,6 +8,8 @@
   import { changeList } from '../../world/changes';
   import { deleteWorld, isBackup, listWorlds, saveWorld, type Backup, type SavedWorld } from '../../world/library';
   import { download, sameWorld, validate } from '../../world/world';
+  import { online, probeOnline } from '../../online/online.svelte';
+  import { deleteServerWorld, linked, openFromServer, pushToServer, refreshServerWorlds, renameServerWorld, saveToServer, server } from '../../online/worlds.svelte';
   import Icon from '../Icon.svelte';
 
   /** Largest world file read (the heaviest test world is about 6 MB, plus its pictures). */
@@ -52,6 +54,50 @@
   let backupError = $state('');
 
   onMount(async () => (saved = await listWorlds()));
+
+  // Worlds kept on the room server, when signed in to it.
+  void probeOnline();
+  $effect(() => {
+    if (online.user) void refreshServerWorlds();
+  });
+  let serverNaming = $state(false);
+  let serverName = $state('');
+  let renaming = $state<{ id: string; name: string } | null>(null);
+  let serverBusy = $state(false);
+  let serverNote = $state('');
+  const here = $derived(linked(world) ? server.link : null);
+  async function serverDo(f: () => Promise<string | void>) {
+    serverBusy = true;
+    serverNote = '';
+    try {
+      serverNote = (await f()) || '';
+    } catch (e) {
+      const s = (e as { status?: number }).status;
+      serverNote = s === 401 ? 'You were signed out. Sign in again (Play › Online game).' : s === 404 ? 'That world is no longer on the server.' : 'That did not work. Try again.';
+    }
+    serverBusy = false;
+  }
+  const saveNew = () =>
+    serverDo(async () => {
+      await saveToServer($state.snapshot(world), serverName.trim() || `World ${world.seed}`);
+      serverName = '';
+      serverNaming = false;
+      return 'Saved to the server.';
+    });
+  const saveHere = () => serverDo(async () => ((await pushToServer($state.snapshot(world))) ? 'Saved. Changes made elsewhere were merged in.' : 'Saved to the server.'));
+  const openServer = (id: string) => serverDo(async () => void (await openFromServer(id)));
+  const rename = () =>
+    serverDo(async () => {
+      const r = renaming;
+      renaming = null;
+      if (r?.name.trim()) await renameServerWorld(r.id, r.name.trim());
+    });
+  const removeServer = (id: string) =>
+    serverDo(async () => {
+      confirmDelete = null;
+      menu = null;
+      await deleteServerWorld(id);
+    });
 
   // Starting over clears everything made in this world: asked for in words, not a click.
   const CONFIRM_WORD = 'delete';
@@ -195,6 +241,56 @@
     <input bind:this={fileInput} type="file" accept=".json,application/json" hidden onchange={importFile} />
     {#if importError}<div class="error">{importError}</div>{/if}
   </section>
+
+  {#if online.user}
+    <section>
+      <div class="ws-label">On the server</div>
+      <ul class="list">
+        {#each server.list as w (w.id)}
+          <li class:open={here?.id === w.id}>
+            {#if renaming?.id === w.id}
+              <!-- svelte-ignore a11y_autofocus -->
+              <input class="ws-input grow" bind:value={renaming.name} autofocus aria-label="New name" onkeydown={(e) => (e.key === 'Enter' ? rename() : e.key === 'Escape' && (renaming = null))} />
+              <button class="ws-btn primary" onclick={rename}>Rename</button>
+            {:else}
+              <button class="item" onclick={() => openServer(w.id)} disabled={busy || serverBusy} title="Open {w.name}">
+                <span class="name">{w.name}</span>
+                <span class="ws-muted">{here?.id === w.id ? 'open now' : date(w.updated * (w.updated < 1e12 ? 1000 : 1))}</span>
+              </button>
+              <button class="ws-icon-btn" onclick={() => ((menu = menu === w.id ? null : w.id), (confirmDelete = null))} aria-label="More for {w.name}" aria-expanded={menu === w.id}><Icon name="more" /></button>
+              {#if menu === w.id}
+                <div class="menu ws-panel" role="menu">
+                  <button class="ws-btn quiet" role="menuitem" onclick={() => ((menu = null), (renaming = { id: w.id, name: w.name }))}><Icon name="pencil" size={16} /> Rename</button>
+                  {#if confirmDelete === w.id}
+                    <button class="ws-btn danger" role="menuitem" onclick={() => removeServer(w.id)}><Icon name="trash" size={16} /> Delete for good?</button>
+                  {:else}
+                    <button class="ws-btn quiet" role="menuitem" onclick={() => (confirmDelete = w.id)}><Icon name="trash" size={16} /> Delete</button>
+                  {/if}
+                </div>
+              {/if}
+            {/if}
+          </li>
+        {:else}
+          <li class="ws-muted empty">Nothing on the server yet.</li>
+        {/each}
+      </ul>
+      {#if serverNaming}
+        <div class="ws-row">
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="ws-input grow" placeholder="Name this world" bind:value={serverName} autofocus onkeydown={(e) => (e.key === 'Enter' ? saveNew() : e.key === 'Escape' && (serverNaming = false))} />
+          <button class="ws-btn primary" onclick={saveNew} disabled={serverBusy}>Save</button>
+        </div>
+      {:else}
+        <div class="ws-row">
+          {#if here}
+            <button class="ws-btn grow primary" onclick={saveHere} disabled={serverBusy || !!server.room} title={server.room ? 'The game you are hosting keeps this world on the server' : `Save this world's changes to “${here.name}”`}><Icon name="save" size={16} /> Save changes</button>
+          {/if}
+          <button class="ws-btn grow" onclick={() => (serverNaming = true)} disabled={serverBusy}><Icon name="save" size={16} /> {here ? 'Save as new' : 'Save to server'}</button>
+        </div>
+      {/if}
+      {#if serverNote}<div class="ws-muted">{serverNote}</div>{/if}
+    </section>
+  {/if}
 
   <section>
     <div class="ws-label">Everything in this browser</div>

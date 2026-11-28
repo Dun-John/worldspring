@@ -14,7 +14,7 @@ import { makeDmLink, makeLink, SocketLink, type LinkSet, type From, type PlayLin
 import { PIN, PlayLayer } from './PlayLayer';
 import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
-import { getAsset, keepAsset, MAX_PICTURE_BYTES, setPictureSource } from '../world/assets';
+import { getAsset, keepAsset, MAX_PICTURE_BYTES, serverPut, setHostedRoom, setPictureSource } from '../world/assets';
 import { getImage, hasImage, loadSession, putImage, saveSession } from './session';
 import { apply, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
 import { BLOCKS, bitAt, computeVision, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SIGHT, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
@@ -208,16 +208,37 @@ export class PlayController implements PointerTool {
     if (!this.links) return;
     this.leaveRoom();
     this.hosting = room;
+    setHostedRoom(room);
+    void this.shareImages();
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     this.roomLink = new SocketLink('dm', `${proto}://${location.host}/r/${room}`, true);
     this.links.add(this.roomLink);
     this.onChange();
+  }
+  /** DM, hosting a room: the token pictures go to the server (those from before pictures were
+   * content-addressed are re-made under `img-a-<hash>` first), so players get them from there. */
+  private async shareImages() {
+    for (const t of Object.values(this.state.tokens)) {
+      const id = t.image;
+      if (!id) continue;
+      const blob = await getImage(id).catch(() => null);
+      if (!blob) continue;
+      if (id.startsWith('img-a-')) {
+        void serverPut(id.slice(6), blob);
+        continue;
+      }
+      const made = await putImage(blob).catch(() => id);
+      if (made === id) continue;
+      this.layer.imageChanged(made);
+      this.updateToken(t.id, { image: made });
+    }
   }
   /** DM: stop playing over the room (its players are left to the server's). */
   leaveRoom() {
     if (this.links && this.roomLink) this.links.remove(this.roomLink);
     this.roomLink = null;
     this.hosting = null;
+    setHostedRoom(null);
     this.seats.clear();
     for (const k of [...this.peers.keys()]) if (k !== 'local') this.peers.delete(k);
     this.onChange();

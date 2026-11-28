@@ -17,6 +17,18 @@ export interface RoomInfo {
   created: number;
   /** The world held in the room's stored play, when it has one. */
   hash?: string;
+  /** The server world the room is bound to, and its generator. */
+  world_id?: string | null;
+  gen?: number | null;
+}
+/** Where a room's pages are: the GM's and the players' (the build for the room's generator). */
+export interface RoomPages {
+  gen: number | null;
+  latest: number | null;
+  gm: string;
+  player: string;
+  /** False: the server has no build for the room's generator (players may see another map). */
+  served: boolean;
 }
 export interface SeatInfo {
   id: string;
@@ -25,18 +37,18 @@ export interface SeatInfo {
   kicked: boolean;
 }
 
-export const online = $state<{ checked: boolean; config: OnlineConfig | null; user: OnlineUser | null }>({ checked: false, config: null, user: null });
+export const online = $state<{ checked: boolean; config: OnlineConfig | null; user: OnlineUser | null; notice: string }>({ checked: false, config: null, user: null, notice: '' });
 
 const base = () => `${location.origin}/`;
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(base() + path.replace(/^\//, ''), {
     method,
     credentials: 'same-origin',
     headers: { 'X-Requested-With': 'roomd', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!r.ok) throw Object.assign(new Error(`${r.status}`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(`${r.status}`), { status: r.status, body: await r.json().catch(() => null) });
   return r.status === 204 ? (undefined as T) : ((await r.json()) as T);
 }
 
@@ -68,8 +80,9 @@ export const logout = async () => {
 /** Where a provider's sign-in starts (it comes back to this page). */
 export const signInUrl = (provider: string) => `${base()}auth/${provider}/start?next=${encodeURIComponent(location.pathname + location.search)}`;
 export const listRooms = async () => (await call<{ rooms: RoomInfo[] }>('GET', 'api/rooms')).rooms;
-export const createRoom = (name: string) => call<{ room: string; name: string; invite: string }>('POST', 'api/rooms', { name });
+export const createRoom = (name: string, worldId?: string) => call<{ room: string; name: string; invite: string } & RoomPages>('POST', 'api/rooms', { name, ...(worldId ? { world_id: worldId } : {}) });
+export const roomLink = (id: string) => call<RoomPages & { world_id: string | null }>('GET', `api/rooms/${id}/link`);
 export const deleteRoom = (id: string) => call<void>('DELETE', `api/rooms/${id}`);
-export const rotateInvite = async (id: string) => (await call<{ invite: string }>('POST', `api/rooms/${id}/invite`)).invite;
+export const rotateInvite = (id: string) => call<{ invite: string } & Partial<RoomPages>>('POST', `api/rooms/${id}/invite`).then((r) => r.invite);
 export const listSeats = async (id: string) => (await call<{ players: SeatInfo[] }>('GET', `api/rooms/${id}/players`)).players;
 export const kickSeat = (id: string, player: string) => call<void>('POST', `api/rooms/${id}/kick`, { player });

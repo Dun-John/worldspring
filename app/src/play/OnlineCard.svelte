@@ -3,7 +3,8 @@
   // in a room, and hand out the invite link. Shows only on a site that serves rooms.
   import { onMount } from 'svelte';
   import Icon from '../ui/Icon.svelte';
-  import { createRoom, deleteRoom, kickSeat, listRooms, listSeats, login, logout, online, probeOnline, rotateInvite, signInUrl, type RoomInfo, type SeatInfo } from '../online/online.svelte';
+  import { createRoom, deleteRoom, kickSeat, listRooms, listSeats, login, logout, online, probeOnline, roomLink, rotateInvite, signInUrl, type RoomInfo, type RoomPages, type SeatInfo } from '../online/online.svelte';
+  import { bindWorld, hooks, linked, openRoom, refreshLinked, refreshServerWorlds, server } from '../online/worlds.svelte';
   import { inviteLink } from './joinroom';
   import type { PlayController } from './controller';
 
@@ -27,6 +28,10 @@
   let ask = $state<{ kind: 'delete' | 'rotate' | 'kick'; id: string; label: string } | null>(null);
   /** The invite secrets this browser knows (the server keeps only their hash). */
   let invites = $state<Record<string, string>>({});
+
+  /** Where each room's pages are (its generator's build), as the server says. */
+  let pages = $state<Record<string, RoomPages>>({});
+  const warn = $derived(hosting && pages[hosting] && !pages[hosting].served ? pages[hosting] : null);
 
   const keyOf = (room: string) => `worldspring-invite:${room}`;
   const known = (room: string) => invites[room] ?? null;
@@ -92,6 +97,23 @@
     const t = setInterval(() => void refreshSeats(), 6000);
     return () => clearInterval(t);
   });
+  let was: { room: string; world: string | null } | null = null;
+  $effect(() => {
+    // While a bound room plays it keeps its world on the server in step: this tab doesn't save it. After
+    // the room, the library's copy is brought up to date.
+    const room = hosting;
+    if (room) {
+      const w = rooms.find((r) => r.id === room)?.world_id ?? null;
+      was = { room, world: w };
+      server.room = w ? room : null;
+      if (!pages[room]) void roomLink(room).then((l) => (pages[room] = l)).catch(() => {});
+    } else if (was) {
+      const w = was.world;
+      was = null;
+      server.room = null;
+      if (w) void refreshLinked(w);
+    }
+  });
   $effect(() => {
     // (A player coming or going: the list is asked again.)
     void [hosting, live.size];
@@ -110,21 +132,25 @@
     rooms = [];
   });
   const host = () => run(async () => {
+    const cur = hooks.current();
+    if (!cur) return;
     // (A room of yours already holding this world is opened, not made twice.)
-    const key = play.worldKey;
-    const have = key ? rooms.find((x) => x.hash === key) : undefined;
-    if (have) {
-      open(have);
-      return;
-    }
-    const r = await createRoom(`World ${play.worldSeed ?? ''}`.trim());
+    const l = server.link;
+    const have = l && linked(cur) ? rooms.find((x) => x.world_id === l.id) : rooms.find((x) => !x.world_id && x.hash === play.worldKey);
+    if (have) return void (await open(have));
+    const world = await bindWorld(`World ${cur.seed}`);
+    const r = await createRoom(`World ${cur.seed}`, world);
     remember(r.room, r.invite);
-    play.host(r.room);
+    pages[r.room] = r;
     await refreshRooms();
+    await refreshServerWorlds();
+    if (r.gm !== import.meta.env.BASE_URL) return void (await open(rooms.find((x) => x.id === r.room) ?? { id: r.room, name: '', created: 0 }));
+    play.host(r.room);
   });
-  function open(r: RoomInfo) {
+  async function open(r: RoomInfo) {
     recall(r.id);
-    play.host(r.id);
+    const err = await openRoom(r.id, play);
+    if (err) error = err;
   }
   const copy = (room: string) => run(async () => {
     let secret = known(room);
@@ -132,7 +158,8 @@
       secret = await rotateInvite(room);
       remember(room, secret);
     }
-    const link = inviteLink(room, secret);
+    pages[room] ??= await roomLink(room);
+    const link = inviteLink(room, secret, pages[room].player);
     try {
       await navigator.clipboard.writeText(link);
       note = 'Invite link copied.';
@@ -190,6 +217,7 @@
           <button class="ws-btn ws-grow" onclick={() => void copy(hosting!)} disabled={busy}><Icon name="link" size={16} /> {known(hosting) ? 'Copy invite link' : 'Make invite link'}</button>
           <button class="ws-btn" onclick={() => (ask = { kind: 'rotate', id: hosting!, label: '' })} disabled={busy} title="The old link stops working; players already seated stay">New link</button>
         </div>
+        {#if warn}<div class="ws-hint warn">This server has no copy of the map version this game was made with. Players may see a different map.</div>{/if}
         <div class="ws-label">Players</div>
         {#each seats as s (s.id)}
           <div class="ws-row">
@@ -207,7 +235,7 @@
           {#each rooms as r (r.id)}
             <div class="ws-row">
               <span class="ws-grow cut" title={r.name}>{r.name}</span>
-              <button class="ws-btn" onclick={() => open(r)} title="Play with the world you have open now">Open</button>
+              <button class="ws-btn" onclick={() => void run(() => open(r))} disabled={busy} title="Open this game's world and host it">Open</button>
               <button class="ws-btn quiet danger" onclick={() => (ask = { kind: 'delete', id: r.id, label: r.name })} disabled={busy} aria-label="Delete {r.name}"><Icon name="trash" size={16} /></button>
             </div>
           {/each}
@@ -227,6 +255,7 @@
         </div>
       </div>
     {/if}
+    {#if online.notice}<div class="ws-hint warn">{online.notice}</div>{/if}
     {#if error}<div class="ws-hint warn">{error}</div>{/if}
     {#if note}<div class="ws-hint note">{note}</div>{/if}
   </section>

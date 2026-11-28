@@ -22,9 +22,10 @@ export function roomRef(): RoomRef | null {
   return null;
 }
 
-/** The invite link of a room: `<origin>/player.html?room=<id>#invite=<secret>`. */
-export function inviteLink(room: string, invite: string): string {
-  return `${location.origin}${import.meta.env.BASE_URL}player.html?room=${encodeURIComponent(room)}#invite=${encodeURIComponent(invite)}`;
+/** The invite link of a room: `<origin>/player.html?room=<id>#invite=<secret>` (`page`: the players' page the
+ * server names, for the generator the room's world was made with). */
+export function inviteLink(room: string, invite: string, page?: string): string {
+  return `${location.origin}${page ?? `${import.meta.env.BASE_URL}player.html`}?room=${encodeURIComponent(room)}#invite=${encodeURIComponent(invite)}`;
 }
 
 /** What the players' window shows while it joins (set by `Player.svelte`). */
@@ -81,6 +82,13 @@ function seatOf(room: string): { player: string; token: string } | null {
   } catch {
     return null;
   }
+}
+
+/** What a players' window sends to fetch pictures from the server: `<room>.<seat>.<token>` (null: not seated). */
+export function seatHeader(): string | null {
+  const ref = roomRef();
+  const seat = ref?.id ? seatOf(ref.id) : null;
+  return ref?.id && seat ? `${ref.id}.${seat.player}.${seat.token}` : null;
 }
 
 /** The join for this room, or null for a room that takes anyone (a plain relay, a script). */

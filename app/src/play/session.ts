@@ -1,7 +1,7 @@
 // Play sessions kept in this browser (IndexedDB): each world's play state (tokens, fog, doors,
 // shapes, settings), keyed by the world's hash, and token pictures. The player window reads
 // pictures from here too (same origin), so only their ids travel between windows.
-import { fitPicture, remoteImage } from '../world/assets';
+import { fitPicture, hashOf, remoteImage, serverPut } from '../world/assets';
 import { openDb } from '../world/library';
 import { emptyState, normalize, type PlayState } from './state';
 
@@ -48,20 +48,29 @@ export async function saveSession(world: string, state: PlayState): Promise<void
   }
 }
 
-/** Store a token picture; returns its id. With `id` (a picture copied from the world's
- * assets, `img-a-<asset>`): stored under it, once. */
+/** Store a token picture; returns its id: `img-a-<hash>`, content-addressed (the same id as an asset
+ * of that picture, so a room server can serve it to players); an old-style random one where the
+ * page can't hash. With `id` (a picture copied from the world's assets): stored under it, once. */
 export async function putImage(picture: Blob, id?: string): Promise<string> {
   if (id && (await hasImage(id))) return id;
   const blob = await fitPicture(picture);
-  id ??= `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  if (!id) {
+    const h = await hashOf(await blob.arrayBuffer());
+    id = h.length === 32 ? `img-a-${h}` : `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
   await run('images', 'readwrite', (st) => st.put(blob, id));
+  if (id.startsWith('img-a-')) void serverPut(id.slice(6), blob);
   return id;
 }
 
 export async function getImage(id: string): Promise<Blob | null> {
   try {
     const own = (await run<Blob | undefined>('images', 'readonly', (st) => st.get(id))) ?? null;
-    return own ?? (await remoteImage(id));
+    if (own) return own;
+    const got = await remoteImage(id);
+    // (Kept, so it is fetched once.)
+    if (got) await run('images', 'readwrite', (st) => st.put(got, id)).catch(() => {});
+    return got;
   } catch {
     return null;
   }

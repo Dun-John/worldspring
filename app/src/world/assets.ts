@@ -2,6 +2,8 @@
 // (IndexedDB) and, when mapd is running, on its disk too, so agents and other browsers on this
 // machine see them. The world file refers to them by id only.
 import type { Edits } from '../gen/protocol';
+import { online } from '../online/online.svelte';
+import { seatHeader } from '../play/joinroom';
 import { mapdHttp } from '../sync/mapd';
 import { tx } from './library';
 
@@ -11,7 +13,7 @@ export interface Asset {
 }
 
 /** A content hash (hex): SHA-256 where the page may use it, else a 64-bit FNV-style hash. */
-async function hashOf(bytes: ArrayBuffer): Promise<string> {
+export async function hashOf(bytes: ArrayBuffer): Promise<string> {
   if (globalThis.crypto?.subtle) {
     const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     return [...d.subarray(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -64,6 +66,54 @@ export async function putAsset(picture: Blob, name = ''): Promise<string> {
   return id;
 }
 
+// Pictures on the room server (roomd), when signed in to it: uploaded as they are made, fetched when
+// missing (the GM with its sign-in and the room it hosts; a player with its seat).
+/** The room this window hosts, for the server to know the GM may see its pictures. */
+let hostedRoom: string | null = null;
+export const setHostedRoom = (room: string | null) => void (hostedRoom = room);
+const SERVER_ID = /^[0-9a-f]{32}$/;
+const sent = new Set<string>();
+let toldOnce = false;
+function headers(): Record<string, string> {
+  const seat = seatHeader();
+  return seat ? { 'X-Seat': seat } : hostedRoom ? { 'X-Room': hostedRoom } : {};
+}
+/** Keep a picture on the server (SVGs and odd ids stay in the browser and travel by `picture?`). */
+export async function serverPut(id: string, blob: Blob) {
+  if (!online.user || !SERVER_ID.test(id) || sent.has(id) || /svg/.test(blob.type)) return;
+  sent.add(id);
+  try {
+    const r = await fetch(`${location.origin}/api/assets/${id}`, { method: 'PUT', credentials: 'same-origin', headers: { 'X-Requested-With': 'roomd' }, body: blob });
+    if (r.ok) return;
+    sent.delete(id);
+    const e = (await r.json().catch(() => null)) as { error?: string } | null;
+    if (r.status === 415 || !toldOnce) {
+      toldOnce = true;
+      online.notice = e?.error === 'quota' ? 'The server has no room left for your pictures. Players will ask you for them instead.' : e?.error === 'size' ? 'A picture is too big for the server. Players will ask you for it instead.' : e?.error === 'type' ? '' : 'A picture could not be kept on the server. Players will ask you for it instead.';
+    }
+  } catch {
+    sent.delete(id);
+  }
+}
+/** Put the pictures these ids name on the server (those this browser has). */
+export async function serverShare(ids: Iterable<string>) {
+  for (const id of ids) {
+    if (!SERVER_ID.test(id) || sent.has(id)) continue;
+    const a = await getAsset(id);
+    if (a) await serverPut(id, a.blob);
+  }
+}
+/** A picture from the server, or null (absent, or not for this window to see). */
+export async function serverGet(id: string): Promise<Blob | null> {
+  if (!(online.config || seatHeader()) || !SERVER_ID.test(id)) return null;
+  try {
+    const r = await fetch(`${location.origin}/api/assets/${id}`, { credentials: 'same-origin', headers: headers() });
+    return r.ok ? await r.blob() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Where this browser can ask for pictures it lacks (a players' window in an online room asks the DM). */
 type Fetcher = (id: string) => Promise<Blob | null>;
 let imageSource: Fetcher | null = null;
@@ -72,7 +122,11 @@ export function setPictureSource(image: Fetcher, asset: Fetcher) {
   imageSource = image;
   assetSource = asset;
 }
-export const remoteImage = (id: string) => imageSource?.(id) ?? Promise.resolve(null);
+/** A session picture this browser lacks: from the server (`img-a-<id>` ones), else asked of the DM. */
+export async function remoteImage(id: string): Promise<Blob | null> {
+  const a = id.startsWith('img-a-') ? await serverGet(id.slice(6)) : null;
+  return a ?? (await imageSource?.(id)) ?? null;
+}
 
 /** A picture by id: from this browser, else from mapd (then kept here). */
 export function getAsset(id: string): Promise<Asset | null> {
@@ -84,6 +138,12 @@ export function getAsset(id: string): Promise<Asset | null> {
         if (local) return local;
       } catch {
         // No IndexedDB (private mode): mapd may still have it.
+      }
+      const served = await serverGet(id);
+      if (served) {
+        const a: Asset = { blob: served, name: '' };
+        await tx('readwrite', (s) => s.put(a, id), 'assets').catch(() => {});
+        return a;
       }
       const base = mapdHttp();
       if (!base) {
@@ -123,6 +183,7 @@ export async function shareAssets(ids: Iterable<string>) {
 }
 
 async function upload(id: string, blob: Blob) {
+  void serverPut(id, blob);
   const base = mapdHttp();
   if (!base) return;
   try {
