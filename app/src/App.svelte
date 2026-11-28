@@ -178,6 +178,7 @@
   let playVersion = $state(0);
   play.onChange = () => playVersion++;
   play.onError = (t) => toast(t);
+  play.onNotify = (t) => toast(t);
   /** The token menu (a right press on a token) and the picture picker, while open. */
   let tokenMenu = $state<{ ids: string[]; x: number; y: number; box: [number, number, number, number] } | null>(null);
   let picker = $state<{ ids: string[]; items: PictureItem[]; current: string | null } | null>(null);

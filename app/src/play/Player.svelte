@@ -9,6 +9,10 @@
   import { GEN_VERSION, readLink, sameWorld } from '../world/world';
   import { PlayController } from './controller';
   import { joinUi, refusalText } from './joinroom';
+  import type { ExtRef } from './state';
+  import Icon from '../ui/Icon.svelte';
+  import ExtPane from './ext/ExtPane.svelte';
+  import { loadManifest } from './ext/host';
 
   /** The dialog asking for a name (first time in a room), and what the room said if it refused. */
   let nameAsk = $state<{ value: string; resolve: (n: string | null) => void } | null>(null);
@@ -31,6 +35,35 @@
   const view = new MapView('player');
   const play = new PlayController(view, 'player');
   if (import.meta.env.DEV) Object.assign(window, { __map: view, __play: play });
+
+  // The table extensions the GM enabled: a button for each with a panel, opening it in a pane.
+  let exts = $state<ExtRef[]>([]);
+  /** By manifest address: whether it has a panel (missing: not read yet). */
+  let panels = $state<Record<string, boolean>>({});
+  let openExt = $state<string | null>(null);
+  const extOpen = $derived(exts.find((e) => e.id === openExt && panels[e.url]) ?? null);
+  const withPanel = $derived(exts.filter((e) => panels[e.url]));
+  function syncExts() {
+    exts = play.state.exts ?? [];
+    for (const e of exts) {
+      if (e.url in panels) continue;
+      loadManifest(e.url).then(
+        (m) => (panels = { ...panels, [e.url]: !!m.panel && m.id === e.id }),
+        () => (panels = { ...panels, [e.url]: false }),
+      );
+    }
+  }
+  play.extListeners.add((e) => {
+    if (e.t === 'state' || (e.t === 'op' && (e.op.t === 'exts' || e.op.t === 'reset'))) syncExts();
+  });
+  /** An extension's notice, shown a few seconds. */
+  let notice = $state('');
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  play.onNotify = (t) => {
+    notice = t;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (notice = ''), 4000);
+  };
   let container: HTMLDivElement;
   let status = $state('Waiting for the DM’s window…');
   let hint = $state(true);
@@ -119,6 +152,19 @@
 {#if hint}
   <div class="hint">{touch ? 'Tap ⛶ for full screen' : 'Right-click to ping · F: full screen'}</div>
 {/if}
+{#if withPanel.length}
+  <div class="exts" role="toolbar" aria-label="Extensions">
+    {#each withPanel as e (e.id)}
+      <button class="ws-btn" aria-pressed={openExt === e.id} onclick={() => (openExt = openExt === e.id ? null : e.id)} title={e.name}>
+        {#if e.icon}<img src={e.icon} alt="" width="16" height="16" />{:else}<Icon name="puzzle" size={16} />{/if}<span>{e.name}</span>
+      </button>
+    {/each}
+  </div>
+{/if}
+{#if extOpen}
+  <div class="extpane"><ExtPane {play} ext={extOpen} onClose={() => (openExt = null)} /></div>
+{/if}
+{#if notice}<div class="notice" role="status">{notice}</div>{/if}
 {#if chrome}
   <button class="full" onclick={fullscreen} aria-label="Full screen" title="Full screen (F)">⛶</button>
 {/if}
@@ -179,6 +225,45 @@
     border-radius: 6px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
     cursor: pointer;
+  }
+  .exts {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    left: 12px;
+    right: 68px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .exts .ws-btn {
+    gap: 4px;
+    background: rgba(243, 236, 216, 0.94);
+  }
+  .extpane {
+    position: fixed;
+    top: calc(max(12px, env(safe-area-inset-top)) + 44px);
+    left: 12px;
+    width: min(340px, calc(100vw - 24px));
+    max-height: calc(100vh - 80px);
+    overflow: auto;
+    padding: 8px;
+    background: rgba(243, 236, 216, 0.97);
+    border: 1px solid #3a322a;
+    border-radius: 6px;
+    color: #2b241d;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  }
+  .notice {
+    position: fixed;
+    left: 50%;
+    bottom: 56px;
+    transform: translateX(-50%);
+    max-width: min(420px, 90vw);
+    padding: 6px 12px;
+    background: rgba(43, 36, 29, 0.92);
+    color: #f3ecd8;
+    border-radius: 4px;
+    font: 13px/1.4 system-ui, sans-serif;
   }
   .hint {
     bottom: 16px;

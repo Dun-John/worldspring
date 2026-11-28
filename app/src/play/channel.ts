@@ -65,7 +65,9 @@ export type Msg =
   /** A picture the sender lacks (a token's `img-…` id or a world asset id): the DM answers. */
   | { t: 'picture?'; id: string }
   /** A picture by id, as a data URL (null: the DM has none by that id). */
-  | { t: 'picture'; id: string; data: string | null; /** Over a room: the player (its peer) who asked. */ to?: string };
+  | { t: 'picture'; id: string; data: string | null; /** Over a room: the player (its peer) who asked. */ to?: string }
+  /** A table extension's message in passing (not kept): to every other window at the table. */
+  | { t: 'ext'; ext: string; data: unknown };
 
 export type Role = 'dm' | 'player';
 
@@ -92,6 +94,8 @@ export interface PlayLink {
   readonly open: boolean;
   /** A players' window over a room: its seat's id. */
   readonly seat?: string | null;
+  /** A players' window over a room: the name its seat goes by. */
+  readonly seatName?: string | null;
   /** Whether pictures can only come over this link (a socket) and not from this browser's store. */
   readonly remote: boolean;
   /** `remoteOnly`: leave a local window out (a socket's own business). */
@@ -211,6 +215,14 @@ export function gmKeyFor(room: string): string | null {
 /** A token op's ack not back after this long: the others' ops for the token count again. */
 const PENDING_MS = 10_000;
 
+/** The token an op is about, for the acks the room sends (a token's move, or extension data on it). */
+function pendingKey(m: Msg): string | null {
+  if (m.t !== 'op') return null;
+  if (m.op.t === 'token') return m.op.token.id;
+  if (m.op.t === 'meta' && typeof m.op.token === 'string') return m.op.token;
+  return null;
+}
+
 export class SocketLink implements PlayLink {
   onMessage: (m: Msg, from: From) => void = () => {};
   onOpen?: () => void;
@@ -247,6 +259,7 @@ export class SocketLink implements PlayLink {
   /** A players' window: the server has given it its seat. */
   private joined = false;
   seat: string | null = null;
+  seatName: string | null = null;
 
   get open() {
     return this.ws?.readyState === WebSocket.OPEN && (!this.gmKey || this.authed) && (!this.join || this.joined);
@@ -311,6 +324,7 @@ export class SocketLink implements PlayLink {
           if (a.t === 'joined' && !this.joined) {
             this.joined = true;
             this.seat = String((env.m as { player: string }).player);
+            this.seatName = String((env.m as { name?: string }).name ?? '');
             this.join.joined(env.m as { player: string; name: string; token?: string });
             this.started(ws);
           } else if (a.t === 'join' && a.ok === false) {
@@ -345,9 +359,11 @@ export class SocketLink implements PlayLink {
       }
       if (env.from !== 'dm' && env.from !== 'player') return;
       // (Same role is ignored, as on the local channel, except what players show each other.)
-      if (env.from === this.role && !(env.from === 'player' && (env.m.t === 'ping' || env.m.t === 'ruler'))) return;
-      if (env.m.t === 'op' && env.m.op.t === 'token') {
-        const p = this.pending.get(env.m.op.token.id);
+      if (env.from === this.role && !(env.from === 'player' && (env.m.t === 'ping' || env.m.t === 'ruler' || env.m.t === 'ext'))) return;
+      // (The GM's window takes every player's extension data: only its own moves wait for the room.)
+      const held = pendingKey(env.m as Msg);
+      if (held && (this.role === 'player' || (env.m as { op: Op }).op.t === 'token')) {
+        const p = this.pending.get(held);
         if (p && performance.now() - p.at < PENDING_MS) return;
       }
       this.onMessage(env.m as Msg, {
@@ -390,9 +406,11 @@ export class SocketLink implements PlayLink {
   send(m: Msg) {
     if (this.ws?.readyState !== WebSocket.OPEN || (this.join && !this.joined)) return;
     const text = encodeMsg({ from: this.role, peer: this.peer, m });
-    if (m.t === 'op' && m.op.t === 'token') {
-      const p = this.pending.get(m.op.token.id) ?? { n: 0, at: 0 };
-      this.pending.set(m.op.token.id, { n: p.n + 1, at: performance.now() });
+    // (The room acks token ops, and a player's extension data on its token, by the token's id.)
+    const held = pendingKey(m);
+    if (held && (m.t !== 'op' || m.op.t === 'token' || this.role === 'player')) {
+      const p = this.pending.get(held) ?? { n: 0, at: 0 };
+      this.pending.set(held, { n: p.n + 1, at: performance.now() });
     }
     if (this.gmKey && !this.authed) {
       // (Held until the server has said yes; a message not worth keeping if it never does.)

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Initiative</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f1e4;
+        --ink: #2b241d;
+        --muted: #6b5f52;
+        --line: #d6ccb6;
+        --on: #f1dca7;
+        --btn: #fffaf0;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1f1c18;
+          --ink: #ece4d4;
+          --muted: #a89c8a;
+          --line: #3d372f;
+          --on: #4a3d22;
+          --btn: #2a2620;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        padding: 8px;
+        background: var(--bg);
+        color: var(--ink);
+        font: 13px/1.4 system-ui, sans-serif;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        margin: 0 0 6px;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: var(--btn);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 3px 8px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      ol {
+        list-style: none;
+        margin: 0 0 8px;
+        padding: 0;
+        border-top: 1px solid var(--line);
+      }
+      li {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        padding: 3px 4px;
+        border-bottom: 1px solid var(--line);
+      }
+      li.on {
+        background: var(--on);
+        font-weight: bold;
+      }
+      li .name {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      li input {
+        width: 48px;
+        font: inherit;
+        color: inherit;
+        background: var(--btn);
+        border: 1px solid var(--line);
+        border-radius: 3px;
+        padding: 1px 4px;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      #rolls {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="row">
+      <b id="round">Round 1</b>
+      <span class="muted" id="who"></span>
+    </div>
+    <div class="row gm" hidden>
+      <button id="add" title="Add the tokens in your view that the players can see">Add visible tokens</button>
+      <button id="sort">Sort</button>
+      <button id="next">Next turn</button>
+      <button id="clear">Clear</button>
+    </div>
+    <ol id="order"></ol>
+    <p class="muted" id="empty">No one in the order yet.</p>
+    <div class="row">
+      <button id="roll">Roll d20</button>
+    </div>
+    <ul id="rolls"></ul>
+    <script src="../../ext-sdk.js"></script>
+    <script src="initiative.js"></script>
+  </body>
+</html>

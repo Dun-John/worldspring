@@ -7,6 +7,8 @@
   import { formatDistance } from './vision';
   import Icon from '../ui/Icon.svelte';
   import OnlineCard from './OnlineCard.svelte';
+  import ExtList from './ext/ExtList.svelte';
+  import ExtPane from './ext/ExtPane.svelte';
   import { WAY_ICONS, type IconName } from '../ui/icons';
   import { remember, remembered } from '../ui/shell/layout.svelte';
 
@@ -55,8 +57,12 @@
       hexSeen: play.state.hexSeen.length,
       hexAll: play.state.hexAll,
       hexReveal: play.hexReveal,
+      exts: play.state.exts ?? [],
     };
   });
+  /** The table extension open (its pane under the tools; kept while the panel is folded down). */
+  let openExt = $state<string | null>(null);
+  const extOpen = $derived(v.exts.find((e) => e.id === openExt) ?? null);
 
   const TOOLS: [Tool, IconName, string, string][] = [
     ['select', 'pointer', 'Select and move tokens, open doors', 'V'],
@@ -145,6 +151,8 @@
       <button aria-pressed={v.tool === t} title="{label} ({key})" aria-label={label} onclick={() => play.setTool(t)}><Icon name={icon} size={16} /><span>{SHORT[t]}</span></button>
     {/each}
   </div>
+
+  {#if extOpen}<ExtPane {play} ext={extOpen} hidden={peek} onClose={() => (openExt = null)} />{/if}
 
   {#if !peek}
     {#if v.tool === 'select'}
@@ -317,6 +325,8 @@
     </section>
 
     <OnlineCard {play} {version} />
+
+    <ExtList {play} exts={v.exts} open={openExt} onOpen={(id) => (openExt = id)} />
 
     <section>
       <div class="ws-label">Hexes for players</div>

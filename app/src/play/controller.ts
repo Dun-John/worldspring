@@ -16,7 +16,7 @@ import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
 import { getAsset, keepAsset, MAX_PICTURE_BYTES, serverPut, setHostedRoom, setPictureSource } from '../world/assets';
 import { getImage, hasImage, loadSession, putImage, saveSession } from './session';
-import { apply, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
+import { apply, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type ExtRef, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
 import { BLOCKS, bitAt, computeVision, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SIGHT, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
 import { floorOf } from '../gen/floor';
 
@@ -123,8 +123,35 @@ export interface ShownToken {
   at?: [number, number];
 }
 
+/** What a table extension's host hears of play in this window (`PlayController.extListeners`). */
+export type ExtEvent =
+  /** An op applied here (the window's own, the GM's, or a player's the room let through). */
+  | { t: 'op'; op: Op }
+  /** The whole state replaced (a snapshot, another world, the room's play). */
+  | { t: 'state' }
+  /** An extension's message from another window. */
+  | { t: 'msg'; ext: string; data: unknown; from: { role: Role; player?: string; name?: string } };
+
 export class PlayController implements PointerTool {
-  state: PlayState = emptyState();
+  private _state: PlayState = emptyState();
+  get state(): PlayState {
+    return this._state;
+  }
+  set state(s: PlayState) {
+    this._state = s;
+    this.extEmit({ t: 'state' });
+  }
+  /** Table extensions' hosts open in this window. */
+  readonly extListeners = new Set<(e: ExtEvent) => void>();
+  private extEmit(e: ExtEvent) {
+    for (const f of this.extListeners) {
+      try {
+        f(e);
+      } catch (err) {
+        console.error('extension host', err);
+      }
+    }
+  }
   /** Play mode on (the DM's choice; the player window follows it). */
   on = false;
   tool: Tool = 'select';
@@ -911,6 +938,7 @@ export class PlayController implements PointerTool {
   private applyOp(op: Op) {
     const keys = apply(this.state, op);
     this.layer.fogChanged(keys);
+    this.extEmit({ t: 'op', op });
     if (op.t === 'door') {
       const loc = op.key.slice(0, op.key.lastIndexOf('#'));
       this.doorChanges.set(loc, (this.doorChanges.get(loc) ?? 0) + 1);
@@ -2476,6 +2504,18 @@ export class PlayController implements PointerTool {
     }
     if (this.role === 'dm') {
       if (from.player) this.seen(from, m);
+      if (m.t === 'op' && from.player && typeof from.seq === 'number' && m.op.t === 'meta' && typeof m.op.token === 'string') {
+        // (A player's extension data on its token, as the room checked it.)
+        this.applyOp(m.op);
+        this.state.changed = Date.now();
+        this.scheduleSave();
+        this.onChange();
+        return;
+      }
+      if (m.t === 'ext') {
+        this.extHeard(m, from);
+        return;
+      }
       if (m.t === 'op' && from.player && typeof from.seq === 'number' && m.op.t === 'token') {
         // (A player's move of the token it was given, as the room checked and numbered it.)
         this.applyOp(m.op);
@@ -2590,10 +2630,80 @@ export class PlayController implements PointerTool {
       case 'picture':
         this.answered(m.id, m.data);
         break;
+      case 'ext':
+        this.extHeard(m, from);
+        break;
       case 'bye':
         break;
     }
   }
+
+  // ---------------------------------------------------------------------------------------
+  // Table extensions (`ext/host.ts`): the GM enables them (`state.exts`); each keeps its data under
+  // its id on tokens, shapes and the room (`meta` ops) and sends messages in passing (`ext`).
+
+  private extHeard(m: Extract<Msg, { t: 'ext' }>, from: From) {
+    if (typeof m.ext !== 'string') return;
+    this.extEmit({ t: 'msg', ext: m.ext, data: m.data, from: { role: from.role, ...(from.player ? { player: from.player, name: from.name } : {}) } });
+  }
+
+  /** Whether this window plays over a room's server. */
+  get online(): boolean {
+    return this.channel.remote;
+  }
+
+  /** Players' window over a room: its seat and the name it goes by. */
+  get seatOf(): { id: string; name: string } | null {
+    const id = this.channel.seat;
+    return id ? { id, name: this.channel.seatName ?? '' } : null;
+  }
+
+  /** The location this window shows, and its name. */
+  get sceneHere(): { loc: string; name: string } {
+    return { loc: this.place?.loc ?? 'surface', name: this.placeName };
+  }
+
+  /** DM: the extensions enabled, as a whole list. */
+  setExts(exts: ExtRef[]) {
+    if (this.role !== 'dm') return;
+    this.dispatch({ t: 'exts', exts });
+  }
+
+  /** An extension's change to play (checked by its host): the GM's goes out as any; a player may only
+   * move its own token or keep data on it, sent as an owner move is (the room acks it, or puts it back).
+   * Null if it went, else why not. */
+  extChange(op: Op): string | null {
+    if (this.role === 'dm') {
+      this.dispatch(op);
+      return null;
+    }
+    const seat = this.channel.seat;
+    if (!seat || !this.channel.open) return 'Not in a room';
+    const id = op.t === 'token' ? op.token.id : op.t === 'meta' ? op.token : undefined;
+    const t = id !== undefined ? this.state.tokens[id] : undefined;
+    if (!t || t.owner !== seat || t.hidden) return 'Not your token';
+    if (op.t === 'token') {
+      // (A move only: the room keeps the rest as it holds it.)
+      const [x, y] = snap(op.token.x, op.token.y, t.size);
+      op = { t: 'token', token: { ...t, x, y } };
+    } else if (op.t !== 'meta') return 'Not allowed';
+    this.applyOp(op);
+    this.channel.send({ t: 'op', op });
+    this.onChange();
+    return null;
+  }
+
+  /** An extension's message to every other window at the table. */
+  extSend(ext: string, data: unknown) {
+    this.channel.send({ t: 'ext', ext, data });
+  }
+
+  /** A short notice (an extension's). */
+  notify(text: string) {
+    this.onNotify(text);
+  }
+  /** Shows a short notice in this window. */
+  onNotify: (text: string) => void = () => {};
 
   // ---------------------------------------------------------------------------------------
   // Secret sites (a cave behind a waterfall): the DM sees them; the players' window shows its

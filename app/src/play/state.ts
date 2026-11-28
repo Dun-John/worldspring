@@ -43,6 +43,8 @@ export interface Token {
   vision?: boolean;
   /** Light it gives: radius in squares (the panel shows it in the grid's unit). */
   light?: number;
+  /** Table extensions' data on it, by extension id (`ExtRef.id`). */
+  meta?: Record<string, unknown>;
 }
 
 /** A character token's role (older tokens carry none). */
@@ -63,6 +65,73 @@ export interface Shape {
   dx: number;
   dy: number;
   color: number;
+  /** Table extensions' data on it, by extension id. */
+  meta?: Record<string, unknown>;
+}
+
+/** A table extension the GM enabled: its id (from its manifest), the manifest's address (absolute:
+ * https:, or http: on localhost; or `builtin:<name>`, one of the app's own), its name and icon. */
+export interface ExtRef {
+  id: string;
+  url: string;
+  name: string;
+  /** A picture's address (absolute, as `url`), else none. */
+  icon?: string;
+}
+
+/** An extension's id: lower case letters, digits, `.`, `_`, `-`. */
+export const EXT_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+/** The longest JSON an extension's value (or message) may be. */
+export const EXT_MAX = 16384;
+
+/** Whether an address may serve an extension: https, http on this machine, or one of the app's own. */
+export function extUrlOk(u: string): boolean {
+  if (/^builtin:[a-z0-9][a-z0-9._-]{0,63}$/.test(u)) return true;
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' || (x.protocol === 'http:' && (x.hostname === 'localhost' || x.hostname === '127.0.0.1'));
+  } catch {
+    return false;
+  }
+}
+
+/** A value's JSON length (-1: not JSON). */
+export function jsonSize(v: unknown): number {
+  try {
+    return JSON.stringify(v ?? null).length;
+  } catch {
+    return -1;
+  }
+}
+
+/** The enabled extensions as sent or saved, the bad entries dropped (one per id). */
+export function cleanExts(raw: unknown): ExtRef[] {
+  const out: ExtRef[] = [];
+  if (!Array.isArray(raw)) return out;
+  for (const e of raw as Record<string, unknown>[]) {
+    if (!e || typeof e !== 'object' || typeof e.id !== 'string' || !EXT_ID.test(e.id) || typeof e.url !== 'string' || !extUrlOk(e.url)) continue;
+    if (out.some((o) => o.id === e.id) || out.length >= 32) continue;
+    const r: ExtRef = { id: e.id, url: e.url, name: String(e.name ?? e.id).slice(0, 64) };
+    if (typeof e.icon === 'string' && extUrlOk(e.icon)) r.icon = e.icon;
+    out.push(r);
+  }
+  return out;
+}
+
+/** Extensions' data as saved: a plain object, by valid id, each value within `EXT_MAX`. */
+function cleanMeta(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (EXT_ID.test(k) && v !== null && v !== undefined && jsonSize(v) >= 0 && jsonSize(v) <= EXT_MAX) out[k] = v;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** `meta` with extension `ext`'s value set (null: taken out); undefined once empty. */
+function withMeta(meta: Record<string, unknown> | undefined, ext: string, value: unknown): Record<string, unknown> | undefined {
+  const m = { ...(meta ?? {}) };
+  if (value === null || value === undefined) delete m[ext];
+  else m[ext] = value;
+  return Object.keys(m).length ? m : undefined;
 }
 
 export interface DoorState {
@@ -131,6 +200,10 @@ export interface PlayState {
   /** The hexes the players have explored (`hexKey`: "col,row", global to the grid); with
    * `hexAll`, those hidden again. Kept in step with `hexIndex` by `apply`. */
   hexSeen: string[];
+  /** Table extensions' data for the room, by extension id (every player sees it). */
+  meta?: Record<string, unknown>;
+  /** The table extensions the GM enabled. */
+  exts?: ExtRef[];
   /** When the DM last changed it (ms since 1970; missing: not since this was kept). */
   changed?: number;
   /** Carried over from another world's session when the world was remade: that world's hash,
@@ -152,7 +225,7 @@ export function emptyState(): PlayState {
 export function hasSession(s: PlayState): boolean {
   const g = s.grid;
   const grid = g.scale !== DEFAULT_GRID.scale || g.unit !== DEFAULT_GRID.unit || g.measure !== DEFAULT_GRID.measure;
-  return grid || s.los || s.hexMode !== 'off' || s.hexRing || s.hexAll || s.hexSeen.length > 0 || [s.tokens, s.shapes, s.fog, s.doors, s.locs].some((r) => Object.keys(r).length > 0);
+  return grid || s.los || !!s.exts?.length || !!s.meta || s.hexMode !== 'off' || s.hexRing || s.hexAll || s.hexSeen.length > 0 || [s.tokens, s.shapes, s.fog, s.doors, s.locs].some((r) => Object.keys(r).length > 0);
 }
 
 /** A location's key: the surface, or a level of a building or site. */
@@ -195,6 +268,10 @@ export type Op =
   | { t: 'hexes'; reveal: string[]; hide: string[] }
   /** `all`: every hex explored (true) or none (false). */
   | { t: 'hexset'; mode?: HexMode; ring?: boolean; all?: boolean }
+  /** The table extensions enabled (the whole list; the GM's). */
+  | { t: 'exts'; exts: ExtRef[] }
+  /** One extension's data on a token, a shape, or (neither) the room; null takes it out. */
+  | { t: 'meta'; ext: string; value: unknown; token?: string; shape?: string }
   | { t: 'reset' };
 
 /**
@@ -267,9 +344,36 @@ export function apply(s: PlayState, op: Op): string[] {
         s.hexSeen = [];
       }
       return [];
+    case 'exts':
+      s.exts = cleanExts(op.exts);
+      if (!s.exts.length) delete s.exts;
+      return [];
+    case 'meta': {
+      if (typeof op.ext !== 'string' || !EXT_ID.test(op.ext)) return [];
+      const size = jsonSize(op.value);
+      if (size < 0 || size > EXT_MAX) return [];
+      // (A new object each time: what watches a token or shape sees it changed.)
+      if (op.token !== undefined) {
+        const t = s.tokens[op.token];
+        if (t) s.tokens[op.token] = { ...t, meta: withMeta(t.meta, op.ext, op.value) };
+        if (t && !s.tokens[op.token].meta) delete s.tokens[op.token].meta;
+      } else if (op.shape !== undefined) {
+        const t = s.shapes[op.shape];
+        if (t) s.shapes[op.shape] = { ...t, meta: withMeta(t.meta, op.ext, op.value) };
+        if (t && !s.shapes[op.shape].meta) delete s.shapes[op.shape].meta;
+      } else {
+        s.meta = withMeta(s.meta, op.ext, op.value);
+        if (!s.meta) delete s.meta;
+      }
+      return [];
+    }
     case 'reset': {
       const keys = Object.entries(s.fog).flatMap(([loc, chunks]) => Object.keys(chunks).map((k) => `${loc}|${k}`));
+      // (The extensions enabled stay; their data goes with the rest.)
+      const exts = s.exts;
       Object.assign(s, emptyState());
+      delete s.meta;
+      if (exts) s.exts = exts;
       return keys;
     }
   }
@@ -295,6 +399,8 @@ export function normalize(raw: unknown): PlayState {
     if (kind === 'character') token.role = ROLES.includes(t.role as TokenRole) ? (t.role as TokenRole) : token.vision ? 'pc' : 'npc';
     // Older sessions gave light in feet.
     if (Number(t.light) > 0) token.light = r.grid ? Number(t.light) : Number(t.light) / 5;
+    const meta = cleanMeta(t.meta);
+    if (meta) token.meta = meta;
     s.tokens[token.id] = token;
   }
   const kinds: Record<string, ShapeKind> = { sphere: 'circle', cube: 'rect', line: 'line', cone: 'cone', circle: 'circle', rect: 'rect' };
@@ -306,6 +412,8 @@ export function normalize(raw: unknown): PlayState {
     // A spell cube's vector was its side along the diagonal: the corner opposite.
     if (v.shape === 'cube') [dx, dy] = [Math.sign(dx || 1) * Math.max(Math.abs(dx), Math.abs(dy)), Math.sign(dy || 1) * Math.max(Math.abs(dx), Math.abs(dy))];
     s.shapes[String(v.id)] = { id: String(v.id), loc: String(v.loc), kind, x: Number(v.x), y: Number(v.y), dx, dy, color: Number(v.color) };
+    const meta = cleanMeta(v.meta);
+    if (meta) s.shapes[String(v.id)].meta = meta;
   }
   const g = r.grid;
   if (g && g.scale > 0) s.grid = { scale: g.scale, unit: String(g.unit ?? ''), measure: g.measure ?? 'chebyshev' };
@@ -314,6 +422,10 @@ export function normalize(raw: unknown): PlayState {
   s.hexRing = !!r.hexRing;
   s.hexAll = !!r.hexAll;
   if (Array.isArray(r.hexSeen)) s.hexSeen = [...new Set(r.hexSeen.filter((k): k is string => typeof k === 'string'))];
+  const meta = cleanMeta(r.meta);
+  if (meta) s.meta = meta;
+  const exts = cleanExts(r.exts);
+  if (exts.length) s.exts = exts;
   if (typeof r.changed === 'number') s.changed = r.changed;
   if (r.came && typeof r.came.from === 'string') s.came = { from: r.came.from, changed: Number(r.came.changed) || 0 };
   return s;
