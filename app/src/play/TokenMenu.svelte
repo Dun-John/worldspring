@@ -7,6 +7,7 @@
   import type { PlayController } from './controller';
   import Icon from '../ui/Icon.svelte';
   import { WAY_ICONS } from '../ui/icons';
+  import { listSeats, type SeatInfo } from '../online/online.svelte';
 
   interface Props {
     play: PlayController;
@@ -45,9 +46,23 @@
     void version;
     return one ? play.linkOf(one.id) : null;
   });
+  /** Every seat of the room (from the server: the ones not heard from this session too). */
+  let stored = $state<SeatInfo[]>([]);
+  $effect(() => {
+    const room = play.hosting;
+    if (!room) return;
+    let live = true;
+    listSeats(room)
+      .then((l) => live && (stored = l))
+      .catch(() => {});
+    return () => (live = false);
+  });
   const seats = $derived.by(() => {
     void version;
-    return play.seatList();
+    const heard = play.seatList();
+    const out = stored.filter((p) => !p.kicked).map((p) => ({ id: p.id, name: p.name, online: p.online || !!heard.find((h) => h.id === p.id)?.online }));
+    for (const h of heard) if (!out.some((o) => o.id === h.id)) out.push(h);
+    return out;
   });
   const following = $derived.by(() => {
     void version;

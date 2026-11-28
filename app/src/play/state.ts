@@ -290,6 +290,7 @@ export function normalize(raw: unknown): PlayState {
     const token: Token = { id: String(t.id), loc: String(t.loc), x: Number(t.x), y: Number(t.y), name: String(t.name ?? ''), kind, size, color: Number(t.color ?? 0x8b2e2e) };
     if (t.image) token.image = String(t.image);
     if (t.hidden) token.hidden = true;
+    if (typeof t.owner === 'string' && t.owner) token.owner = t.owner;
     if (t.vision || t.kind === 'pc') token.vision = true;
     if (kind === 'character') token.role = ROLES.includes(t.role as TokenRole) ? (t.role as TokenRole) : token.vision ? 'pc' : 'npc';
     // Older sessions gave light in feet.

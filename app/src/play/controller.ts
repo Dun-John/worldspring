@@ -1557,7 +1557,8 @@ export class PlayController implements PointerTool {
   /** Players' window: a press on a token the DM gave this seat picks it up (it moves as the DM's do). */
   private pressOwn(x: number, y: number, gx: number, gy: number): boolean {
     const seat = this.channel.seat;
-    const hit = seat ? this.tokenAt(x, y) : null;
+    // (No grab without a live link: a kicked seat's window has none.)
+    const hit = seat && this.channel.open ? this.tokenAt(x, y) : null;
     if (!hit || hit.where !== 'here' || hit.t.owner !== seat || hit.t.hidden) return false;
     const [wx, wy] = hit.place.toWorld(hit.t.x, hit.t.y);
     this.selection.clear();
@@ -1572,10 +1573,24 @@ export class PlayController implements PointerTool {
   /** Players' window: the token being moved as it stood (a refused move puts it back). */
   private owned: Token | null = null;
 
+  /** Players' window: a grab in progress ends and the token goes back (the link is gone: the seat was kicked or the server is away). */
+  private cancelOwn(): boolean {
+    if (this.role !== 'player' || !this.owned || this.channel.open) return false;
+    const t = this.state.tokens[this.owned.id];
+    if (t) [t.x, t.y] = [this.owned.x, this.owned.y];
+    this.owned = null;
+    this.press = null;
+    this.dragging.clear();
+    this.visionDirty = true;
+    this.onChange();
+    return true;
+  }
+
   move(x: number, y: number, e: PointerEvent) {
     const place = this.place;
     const p = this.press;
     if (!place || !p) return;
+    if (this.cancelOwn()) return;
     const [gx, gy] = place.toGrid(x, y);
     if (p.kind === 'token' && p.group) {
       // Live, for the DM (each in its own grid); the players see them move a few times a second.
@@ -1625,6 +1640,7 @@ export class PlayController implements PointerTool {
     const p = this.press;
     this.press = null;
     if (!place || !p) return;
+    if (this.cancelOwn()) return;
     const [gx, gy] = place.toGrid(x, y);
     const still = Math.hypot(gx - p.x, gy - p.y) < 0.6;
     switch (p.kind) {
@@ -2425,6 +2441,18 @@ export class PlayController implements PointerTool {
   private snapSeq = -1;
 
   private async receive(m: Msg, from: From) {
+    if (m.t === 'ack') {
+      // (The room refused this end's move of a token: it holds this one.)
+      if (m.token) {
+        this.applyOp({ t: 'token', token: m.token });
+        if (this.role === 'dm') {
+          this.state.changed = Date.now();
+          this.scheduleSave();
+        }
+        this.onChange();
+      }
+      return;
+    }
     if (this.role === 'dm') {
       if (from.player) this.seen(from, m);
       if (m.t === 'op' && from.player && typeof from.seq === 'number' && m.op.t === 'token') {

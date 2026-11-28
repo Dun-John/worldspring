@@ -143,6 +143,16 @@ fn player_envelope(peer: &str, who: Option<&Who>, m: Value) -> Utf8Bytes {
     Utf8Bytes::from(Value::Object(o).to_string())
 }
 
+/// What the server tells the sender of a `token` op once it is numbered (a refused player move: with the
+/// token the room holds): clients skip others' ops for that token until all of their own are acked.
+fn ack(id: &str, token: Option<Value>) -> Utf8Bytes {
+    let mut m = json!({ "t": "ack", "id": id });
+    if let Some(t) = token {
+        m["token"] = t;
+    }
+    envelope("server", SERVER_PEER, m, None)
+}
+
 fn valid_peer(p: &str) -> bool {
     !p.is_empty() && p.len() <= 64 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
 }
@@ -289,7 +299,7 @@ impl Room {
         if t == "auth" {
             self.auth(conn, &m);
         } else if gm {
-            self.on_gm(&peer, &t, m);
+            self.on_gm(conn, &peer, &t, m);
         } else if self.conns[&conn].player.is_some() {
             self.on_player(conn, &peer, &m);
         } else {
@@ -344,7 +354,7 @@ impl Room {
         self.send_gms(envelope("player", SERVER_PEER, json!({ "t": "hello" }), None));
     }
 
-    fn on_gm(&mut self, peer: &str, t: &str, mut m: Value) {
+    fn on_gm(&mut self, conn: u64, peer: &str, t: &str, mut m: Value) {
         match t {
             "snapshot" => {
                 let Some(o) = m.as_object_mut() else { return self.drop_one() };
@@ -387,6 +397,11 @@ impl Room {
                     self.flush_now = true;
                 }
                 filter::track_tokens(op, &mut self.tokens);
+                if op.get("t").and_then(Value::as_str) == Some("token") {
+                    // (The sender is told its token op was taken, in order with what it hears of the others'.)
+                    let id = op.get("token").and_then(|t| t.get("id")).and_then(Value::as_str).unwrap_or("");
+                    self.send(conn, ack(id, None));
+                }
                 if let Some(p) = filter::op_for_players(op, &mut self.shown) {
                     self.send_players(envelope("dm", peer, json!({ "t": "op", "op": p }), Some(seq)));
                 }
@@ -456,18 +471,16 @@ impl Room {
 
     /// A player moves a token: allowed for the token the GM gave them (`owner` is their seat), and
     /// only its place. The op that goes on is the stored token with the new `x`, `y`: numbered, logged
-    /// and sent to the GM and the other players. The mover gets nothing when it is taken (its screen
-    /// has the move already) and the stored token back when it is not.
+    /// and sent to the GM and the other players. The mover gets an `ack` for it (its screen
+    /// has the move already), with the stored token in it when it is refused.
     fn player_move(&mut self, conn: u64, peer: &str, m: &Value) {
         let who = self.conns[&conn].player.clone();
         let id = m.get("op").and_then(|o| o.get("token")).and_then(|t| t.get("id")).and_then(Value::as_str).unwrap_or("").to_string();
         let new = self.checked_move(conn, who.as_ref(), m, &id);
         let Some(token) = new else {
             // (Refused: what the mover holds goes back to what the room has; a hidden or unknown token: nothing.)
-            if let Some(t) = self.tokens.get(&id).filter(|t| !filter::token_hidden(t)) {
-                let out = envelope("dm", SERVER_PEER, json!({ "t": "op", "op": { "t": "token", "token": t } }), None);
-                self.send(conn, out);
-            }
+            let stored = self.tokens.get(&id).filter(|t| !filter::token_hidden(t)).cloned();
+            self.send(conn, ack(&id, stored));
             return self.drop_one();
         };
         let op = json!({ "t": "token", "token": token });
@@ -487,6 +500,7 @@ impl Room {
             gm.insert("name".into(), Value::String(w.name.clone()));
         }
         self.send_gms(Utf8Bytes::from(Value::Object(gm).to_string()));
+        self.send(conn, ack(&id, None));
         // (To the others as the GM's own op: a player window ignores what players say, but for pings.)
         self.send_where(envelope("dm", peer, mm, Some(seq)), |id, c| !c.gm && id != conn);
         self.ops.push((seq, op));

@@ -195,8 +195,11 @@ Anything else (other `op`s, `snapshot`, `edits`, a wrong key…) is dropped and 
   at most 64 squares from where it stands, and the seat sends at most 30 moves a second. The op that goes on
   is the stored token with only the new `x`, `y` (every other field of the message is ignored): numbered
   (`seq`), logged, sent to the GM (from `player`, with the seat's `player` and `name`) and to the other players
-  (as an op from `dm`). The mover gets nothing (its screen has the move). A refused move is dropped and
-  counted, and the mover is sent the stored token back as an op without `seq`, unless it is hidden or unknown.
+  (as an op from `dm`). Every `token` op, the GM's too, is answered to its sender with
+  `{ "t": "ack", "id" }` (from `server`, no `seq`), in order with the ops the sender hears: a client counts its
+  own token ops not yet acked per token and skips others' ops for that token meanwhile, so every client ends
+  on the server's last token op. A refused player move is dropped and counted, and its `ack` carries the stored
+  token (`token`), unless it is hidden or unknown.
 
 - `hello`: the server answers that player itself with the stored snapshot (filtered) and then every
   logged op since (filtered, in order, with their `seq`), so a player can join while the GM is away.

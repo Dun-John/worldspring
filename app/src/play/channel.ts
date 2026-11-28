@@ -3,7 +3,7 @@
 // the characters see now). The player window builds its own map from the world file.
 import type { WorldFile } from '../gen/protocol';
 import type { Bitmap } from './vision';
-import type { Op, PlayState } from './state';
+import type { Op, PlayState, Token } from './state';
 import { joinSpec, roomRef } from './joinroom';
 
 /** Where the DM is playing: the surface, or a level of a building or site. */
@@ -48,6 +48,8 @@ export type Msg =
   /** The world's edits changed (names, created sites). */
   | { t: 'edits'; world: WorldFile }
   | { t: 'op'; op: Op }
+  /** Over a room: the server's last word on a token this end moved (the token it holds, when it refused the move). */
+  | { t: 'ack'; id: string; token?: Token }
   | { t: 'scene'; scene: Scene }
   | { t: 'camera'; camera: CameraMsg }
   | { t: 'ping'; loc: string; x: number; y: number }
@@ -206,6 +208,9 @@ export function gmKeyFor(room: string): string | null {
  * other end in the room. Reconnects with backoff; each (re)connect calls `onOpen`.
  * (Everything is sent to every end: the server (roomd, later) filters what players may see; until then
  * the relay does not, so a room is for players the DM trusts with the whole picture.) */
+/** A token op's ack not back after this long: the others' ops for the token count again. */
+const PENDING_MS = 10_000;
+
 export class SocketLink implements PlayLink {
   onMessage: (m: Msg, from: From) => void = () => {};
   onOpen?: () => void;
@@ -223,6 +228,9 @@ export class SocketLink implements PlayLink {
   private awaitStored = false;
   /** What the GM sent between opening and the server's answer. */
   private queue: string[] = [];
+  /** Token ops this end sent that the server has not acked yet, per token (with when the last went out).
+   * Meanwhile the others' ops for that token are skipped, so every end ends on the server's last one. */
+  private readonly pending = new Map<string, { n: number; at: number }>();
 
   constructor(
     readonly role: Role,
@@ -271,6 +279,7 @@ export class SocketLink implements PlayLink {
       this.authed = false;
       this.awaitStored = false;
       this.queue = [];
+      this.pending.clear();
       this.joined = false;
       if (this.beat) clearInterval(this.beat);
       this.beat = null;
@@ -286,6 +295,16 @@ export class SocketLink implements PlayLink {
         return;
       }
       if (!env || typeof env !== 'object' || !env.m || typeof env.peer !== 'string' || env.peer === this.peer) return;
+      if (env.from === 'server' && env.m.t === 'ack' && typeof env.m.id === 'string') {
+        const id = env.m.id;
+        const p = this.pending.get(id);
+        if (!p) return;
+        if (--p.n > 0) return;
+        this.pending.delete(id);
+        // (The last one acked: what the server holds goes on screen when it refused the move.)
+        if (env.m.token) this.onMessage({ t: 'ack', id, token: env.m.token }, { role: 'dm', peer: env.peer });
+        return;
+      }
       if (env.from === 'server') {
         const a = env.m as { t: string; ok?: boolean; stored?: boolean; reason?: string };
         if (this.join) {
@@ -327,6 +346,10 @@ export class SocketLink implements PlayLink {
       if (env.from !== 'dm' && env.from !== 'player') return;
       // (Same role is ignored, as on the local channel, except what players show each other.)
       if (env.from === this.role && !(env.from === 'player' && (env.m.t === 'ping' || env.m.t === 'ruler'))) return;
+      if (env.m.t === 'op' && env.m.op.t === 'token') {
+        const p = this.pending.get(env.m.op.token.id);
+        if (p && performance.now() - p.at < PENDING_MS) return;
+      }
       this.onMessage(env.m as Msg, {
         role: env.from,
         peer: env.peer,
@@ -367,6 +390,10 @@ export class SocketLink implements PlayLink {
   send(m: Msg) {
     if (this.ws?.readyState !== WebSocket.OPEN || (this.join && !this.joined)) return;
     const text = encodeMsg({ from: this.role, peer: this.peer, m });
+    if (m.t === 'op' && m.op.t === 'token') {
+      const p = this.pending.get(m.op.token.id) ?? { n: 0, at: 0 };
+      this.pending.set(m.op.token.id, { n: p.n + 1, at: performance.now() });
+    }
     if (this.gmKey && !this.authed) {
       // (Held until the server has said yes; a message not worth keeping if it never does.)
       if (this.queue.length < 256) this.queue.push(text);
