@@ -61,6 +61,9 @@ client, and never expose roomd's port directly when it is on.
   Cloudflare dashboard with a public hostname pointing at `http://roomd:7782` (or
   `http://127.0.0.1:7782` for the plain binary), then uncomment the `cloudflared` service in
   `compose.yaml`, put the token in `.env` as `TUNNEL_TOKEN`, and remove the `ports:` entry from `roomd`.
+  In a git checkout you can leave `compose.yaml` as it is and put these changes in a `compose.override.yaml`
+  next to it, which Compose merges in, so later pulls don't conflict: there the `cloudflared` service, and
+  `ports: !reset []` under `roomd` to drop its port.
 - **Caddy.** On a machine with ports 80 and 443 reachable:
   ```
   rooms.example.org {
@@ -74,6 +77,9 @@ client, and never expose roomd's port directly when it is on.
 - Keep the container non-root and read-only (as shipped); don't mount the Docker socket or your files.
 - Put the host on its own VLAN or firewall zone with no access to the rest of your network; allow it
   outbound web access only (sign-in providers, updates).
+- roomd itself needs to reach the internet only for Discord or Google sign-in. With the admin password
+  alone it can sit on an `internal: true` Docker network shared only with `cloudflared` (which also joins
+  a second, ordinary network to reach Cloudflare), so it has no route to your LAN or out.
 - With a tunnel, close all inbound ports on the router.
 - If you protect anything with Cloudflare Access, protect only admin paths; players must reach
   `/r/...`, `/player.html`, `/assets/...` and the WebSocket without logging in.
