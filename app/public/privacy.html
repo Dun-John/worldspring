@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Worldspring · Privacy</title>
+<style>
+  body { margin: 0; background: #efe6d2; color: #3a2f23; font: 16px/1.55 Georgia, 'Times New Roman', serif; }
+  main { max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+  h1 { font-size: 1.9rem; margin: 0 0 0.25rem; }
+  h2 { font-size: 1.2rem; margin: 1.8rem 0 0.4rem; }
+  p, li { margin: 0.4rem 0; }
+  ul { padding-left: 1.3rem; }
+  .muted { color: #6f604d; font-size: 0.95rem; }
+  a { color: #7a3f1d; }
+</style>
+</head>
+<body>
+<main>
+<h1>Privacy</h1>
+<p class="muted">Worldspring · last changed 30 November 2026</p>
+
+<p>Worldspring is a fantasy map maker for tabletop games. Maps are generated in your browser. This page says
+what a Worldspring room server (such as <a href="https://play.worldspr.ing/">play.worldspr.ing</a>) keeps when
+you host or join an online game, and what it does not. Worldspring is a non-commercial project: no ads, no
+analytics, no tracking, and nothing is sold or shared for marketing.</p>
+
+<h2>Without an online game</h2>
+<p>Making and editing maps needs no account. Your worlds, edits and play state are saved in your own
+browser's storage and are not sent anywhere.</p>
+
+<h2>When a game master signs in</h2>
+<p>To host a game you sign in with Discord or Google. The server asks them only for your account's id and
+display name (Discord: the <code>identify</code> scope; Google: <code>openid profile</code>). It does not
+receive your email address, your servers, contacts or messages. It keeps:</p>
+<ul>
+  <li>your account id at that service, your display name and when you first signed in;</li>
+  <li>a sign-in cookie (<code>roomd_session</code>, valid 30 days; the server stores only a hash of it) and,
+    for the minutes a sign-in takes, a second cookie (<code>roomd_oauth</code>) that ties the sign-in to
+    your browser;</li>
+  <li>what you put on the server: the worlds you host, your rooms and their play (tokens, shapes, notes,
+    fog and the like), and the pictures you upload.</li>
+</ul>
+
+<h2>When a player joins</h2>
+<p>Players need no account. The server keeps the name you type when you join, a seat key (your browser keeps
+the key; the server stores only a hash of it) and what happens in the room.</p>
+
+<h2>What is not kept</h2>
+<ul>
+  <li>The server does not store IP addresses or browsing history. It counts requests per address in memory
+    for a short time to limit abuse.</li>
+  <li>Connections pass through <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>, which
+    provides the domain and the secure connection and processes connection data (such as IP addresses) for
+    that purpose.</li>
+  <li>The server's own logs hold errors only, are rotated and are kept for a short time.</li>
+</ul>
+
+<h2>Backups</h2>
+<p>The server's data is backed up every night, encrypted, to Cloudflare R2 storage. Backups are kept for up
+to six months.</p>
+
+<h2>Deleting your data</h2>
+<p>A game master can delete a room (with its play and its players' seats) and a world at any time from the
+app. To delete your account and everything it owns, write to the address below; it is done within 30 days,
+and anything deleted leaves the backups within six months.</p>
+
+<h2>Children</h2>
+<p>Signing in needs a Discord or Google account, so it is for people old enough to have one (13 or older in
+most countries).</p>
+
+<h2>Contact</h2>
+<p>For play.worldspr.ing: <a href="mailto:worldspring-support@googlegroups.com">worldspring-support@googlegroups.com</a>.
+A server run by someone else is run by them; ask them.</p>
+<p>If this page changes, the date at the top changes with it.</p>
+</main>
+</body>
+</html>
