@@ -26,8 +26,9 @@
   import Icon from './ui/Icon.svelte';
   import Readout from './ui/shell/Readout.svelte';
   import DevStats from './ui/shell/DevStats.svelte';
-  import { SECTIONS, shell, store, stored, type Ask, type NotesTab, type Remake, type Section } from './ui/shell/layout.svelte';
+  import { SECTIONS, shell, store, stored, type Ask, type NotesTab, type PlayTab, type Remake, type Section } from './ui/shell/layout.svelte';
   import EditStrip from './ui/shell/EditStrip.svelte';
+  import PlayStrip from './ui/shell/PlayStrip.svelte';
   import { TOOL, toolOf, type ToolKey } from './ui/shell/editTools';
   import Confirm from './ui/shell/Confirm.svelte';
   import { UndoHistory } from './ui/shell/history.svelte';
@@ -69,7 +70,7 @@
   import { lowMemory } from './ui/support';
   import { MapdSync, markSynced, syncedStamp, type Change } from './sync/mapd';
   import { carrySession, sessionLayouts, type Carried } from './play/carry';
-  import { PlayController } from './play/controller';
+  import { PlayController, type Tool as PlayTool } from './play/controller';
   import TokenMenu from './play/TokenMenu.svelte';
   import PicturePicker, { type PictureItem } from './play/PicturePicker.svelte';
   import { describe, tidy, type Step } from './sync/history';
@@ -78,6 +79,7 @@
   import { DEFAULT_PARAMS, download, editsKey, editsStamp, GEN_VERSION, linkFor, newWorld, readLink, sameSketch, sameWorld, shareHash, UNVERSIONED_EDITS_GEN, worldKey } from './world/world';
   import { online, probeOnline } from './online/online.svelte';
   import { hooks as serverHooks, openRoom } from './online/worlds.svelte';
+  import { syncHosted } from './online/rooms.svelte';
   import * as worlds from './online/worlds.svelte';
   import * as assetsMod from './world/assets';
   import { buildUrl, keptVersions, ownHash, PINNED, renumberedSince } from './world/versions';
@@ -177,6 +179,20 @@
   let playOn = $state(false);
   let playVersion = $state(0);
   play.onChange = () => playVersion++;
+  play.onToolUsed = (t) => shell.markUsed(`play.${t}`);
+  /** The play tool in hand, and whether players are at the table (their window open, or seats online). */
+  const playToolNow = $derived((void playVersion, play.tool));
+  const playersHere = $derived((void playVersion, play.players || play.seatsOnline().length > 0));
+  /** A play tool picked (its button or key): its options are on the Table tab. */
+  function pickPlayTool(t: PlayTool) {
+    play.setTool(t);
+    shell.tabs.play = 'table';
+  }
+  // While a room bound to a server world is hosted the room keeps that world: this tab doesn't save it.
+  $effect(() => {
+    void playVersion;
+    syncHosted(play.hosting);
+  });
   play.onError = (t) => toast(t);
   play.onNotify = (t) => toast(t);
   /** The token menu (a right press on a token) and the picture picker, while open. */
@@ -283,6 +299,8 @@
     playOn = false;
     play.setOn(false);
     if (shell.section === 'play') shell.section = null;
+    // (The next session's panel opens on the Table.)
+    shell.tabs.play = 'table';
     syncTool();
   }
   const edits = $derived<Edits>(world.edits ?? {});
@@ -1467,7 +1485,7 @@
   /** Open a section (on a tab), or with null shut the panel. New sketch strokes or a site's
    * unsaved design that would be dropped are asked about first. */
   function go(to: Section | null, tab?: string) {
-    const t = to && to !== 'play' ? (tab ?? shell.tabs[to]) : undefined;
+    const t = to ? (tab ?? shell.tabs[to]) : undefined;
     if (busy && (to === 'edit' || to === 'play')) return;
     if (to === 'edit' && t === 'design' && !D.designer && !canDesign && !L.canLink && !L.linkOn) return toast(playOn ? 'Stop playing to design a site' : 'Go into a building, or down into a dungeon, cave or mine, to design it');
     const keepSketch = to === 'world';
@@ -2818,7 +2836,7 @@
     groundMode: (m) => (G.ground.mode = m),
     groundBrush: (d) => G.groundArmed?.size(d),
     groundRemove: () => !!G.groundArmed?.remove(),
-    playTool: (t) => play.setTool(t),
+    playTool: (t) => pickPlayTool(t),
     removeTokens: () => play.removeSelected(),
     newToken: () => play.newTokenAtPointer(),
     duplicateTokens: () => play.duplicateSelected(),
@@ -3041,10 +3059,8 @@
     {#snippet menu()}
       <MainMenu
         {world}
-        playing={playOn}
         onNewWorld={() => go('world', 'generate')}
         onLibrary={() => go('world', 'library')}
-        onPlayers={() => play.openPlayerWindow()}
         onClose={() => (shell.menu = null)}
       />
     {/snippet}
@@ -3432,10 +3448,28 @@
       {/snippet}
     </Dock>
   {:else if shell.section === 'play'}
-    <Dock waiting={Q.waitBar} title="Play" icon="pawn" onClose={() => go(null)} actions={stopPlaying} ask={shell.ask ? askBar : undefined}>
+    {#snippet playStrip()}
+      <PlayStrip tool={playToolNow} onTool={pickPlayTool} />
+    {/snippet}
+    <Dock
+      waiting={Q.waitBar}
+      title="Play"
+      icon="pawn"
+      strip={playStrip}
+      tabs={[
+        { key: 'table', label: 'Table', icon: 'pawn', title: 'The tool in hand and this location' },
+        { key: 'players', label: 'Players', icon: 'users', dot: playersHere, title: playersHere ? 'What the players see, their window, the online game (players are at the table)' : 'What the players see, their window, the online game' },
+        { key: 'setup', label: 'Setup', icon: 'sliders', title: 'The grid, line of sight, extensions, reset' },
+      ]}
+      tab={shell.tabs.play}
+      onTab={(k) => (shell.tabs.play = k as PlayTab)}
+      onClose={() => go(null)}
+      actions={stopPlaying}
+      ask={shell.ask ? askBar : undefined}
+    >
       {#snippet children(peek)}
         {@const PlayPanel = Panels.play.c}
-        {#if PlayPanel}<PlayPanel {play} version={playVersion} {peek} />{/if}
+        {#if PlayPanel}<PlayPanel {play} version={playVersion} tab={shell.tabs.play} {peek} />{/if}
       {/snippet}
     </Dock>
   {:else if shell.ask}

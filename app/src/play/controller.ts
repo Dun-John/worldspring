@@ -278,6 +278,8 @@ export class PlayController implements PointerTool {
   dmPlaces = false;
   /** Something the panel shows changed. */
   onChange: () => void = () => {};
+  /** A tool did its work on the map (its how-to line is shown no more). */
+  onToolUsed: (t: Tool) => void = () => {};
   /** Something went wrong that the DM should hear about (a picture refused). */
   onError: (text: string) => void = () => {};
   /** The DM right-pressed a token: its menu for these tokens at a screen point (null: closed,
@@ -1561,6 +1563,7 @@ export class PlayController implements PointerTool {
         const reveal = this.fogReveal !== e.shiftKey;
         if (this.fogRooms && (place.it || place.sewers)) {
           this.fogRoom(place, gx, gy, reveal);
+          this.onToolUsed('fog');
           return true;
         }
         this.press = { kind: 'fog', x: gx, y: gy, pts: [gx, gy] };
@@ -1692,6 +1695,7 @@ export class PlayController implements PointerTool {
     if (this.cancelOwn()) return;
     const [gx, gy] = place.toGrid(x, y);
     const still = Math.hypot(gx - p.x, gy - p.y) < 0.6;
+    if (p.kind !== 'ping' && p.kind !== 'none') this.onToolUsed(p.kind === 'token' || p.kind === 'door' || p.kind === 'box' ? 'select' : p.kind === 'place' ? 'token' : p.kind);
     switch (p.kind) {
       case 'ping':
         if (still) this.ping(place.loc, gx, gy);

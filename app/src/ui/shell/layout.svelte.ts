@@ -2,12 +2,18 @@
 // world's modes (playing, sketching, designing, tools armed) stay in App. Phones in portrait get
 // a bottom sheet and a tab bar; everything else (short landscape phones too) a dock on the right.
 import { EDIT_TOOLS, type GroupKey, type ToolKey } from './editTools';
+import { PLAY_TOOLS, type PlayHintKey } from '../../play/tools';
 
 export type Section = 'world' | 'edit' | 'notes' | 'play';
 export type WorldTab = 'generate' | 'sketch' | 'library';
 export type EditTab = 'sites' | 'build' | 'town' | 'ground' | 'scatter' | 'design';
 export type NotesTab = 'npcs' | 'plots' | 'notes' | 'gazetteer';
-export type Tabs = { world: WorldTab; edit: EditTab; notes: NotesTab };
+/** Play: the table (tools, this location), the players (their view, second screen, online game), the setup. */
+export type PlayTab = 'table' | 'players' | 'setup';
+export type Tabs = { world: WorldTab; edit: EditTab; notes: NotesTab; play: PlayTab };
+/** A tool whose one-line hint shows until it has been used: Edit's, and play's. */
+export type HintKey = ToolKey | PlayHintKey;
+const HINT_KEYS: HintKey[] = [...EDIT_TOOLS.map((t) => t.key), ...PLAY_TOOLS.map((t): PlayHintKey => `play.${t.key}`)];
 /** How far a phone's sheet is up: its tool strip only, half the screen, or all of it. */
 export type Snap = 'peek' | 'half' | 'full';
 
@@ -65,7 +71,7 @@ class Shell {
   /** The section whose panel is open. */
   section = $state<Section | null>(null);
   /** Each section's tab, kept while the panel is shut. */
-  tabs = $state<Tabs>({ world: 'generate', edit: 'sites', notes: 'npcs' });
+  tabs = $state<Tabs>({ world: 'generate', edit: 'sites', notes: 'npcs', play: 'table' });
   /** Desktop: the dock folded down to its header and tool strip. */
   collapsed = $state(false);
   snap = $state<Snap>('peek');
@@ -89,7 +95,7 @@ class Shell {
   /** the Edit tool open (App's, worked out from the panels), else null. */
   toolNow: () => ToolKey | null = () => null;
   /** Tools used since their hints were last shown (the rest are read from storage). */
-  private used = $state<Partial<Record<ToolKey, boolean>>>({});
+  private used = $state<Partial<Record<HintKey, boolean>>>({});
 
   constructor() {
     if (typeof window === 'undefined') return;
@@ -108,24 +114,24 @@ class Shell {
   }
 
   /** The tool has made a change: its one-line hint is shown no more (only as its tooltip). */
-  isUsed(t: ToolKey): boolean {
+  isUsed(t: HintKey): boolean {
     return this.used[t] ?? stored(`ui.used.${t}`) === '1';
   }
-  markUsed(t: ToolKey) {
+  markUsed(t: HintKey) {
     if (this.isUsed(t)) return;
     store(`ui.used.${t}`, '1');
     this.used = { ...this.used, [t]: true };
   }
   /** Every tool's hint shown again (the ☰ menu). */
   hintsAgain() {
-    for (const t of EDIT_TOOLS) {
+    for (const k of HINT_KEYS) {
       try {
-        localStorage.removeItem(`ui.used.${t.key}`);
+        localStorage.removeItem(`ui.used.${k}`);
       } catch {
         // (No storage: the hints come back for this visit.)
       }
     }
-    this.used = Object.fromEntries(EDIT_TOOLS.map((t) => [t.key, false]));
+    this.used = Object.fromEntries(HINT_KEYS.map((k) => [k, false]));
   }
 
   setStats(on: boolean) {

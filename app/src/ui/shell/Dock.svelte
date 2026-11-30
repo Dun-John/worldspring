@@ -40,7 +40,8 @@
     ask?: Snippet;
     /** Settlement changes waiting for a remake: how many, and the one button that makes them. */
     waiting?: { n: number; run: () => void; busy?: boolean; title?: string } | null;
-    /** In place of the tabs (Edit's groups and tools), told when only the strip shows. */
+    /** Over the tabs, or in place of them (Edit's groups and tools, Play's tools), told when only the
+     * strip shows: a folded dock with a strip shows it alone. */
     strip?: Snippet<[boolean]>;
     children: Snippet<[boolean]>;
   }
@@ -134,9 +135,8 @@
       {/if}
       <button class="ws-icon-btn" onclick={onClose} aria-label="Close {title}" title="Close"><Icon name="x" /></button>
     </header>
-    {#if strip}
-      {@render strip(peek)}
-    {:else if tabs?.length}
+    {#if strip}{@render strip(peek)}{/if}
+    {#if tabs?.length && !(strip && peek)}
       <div class="ws-strip pad" role="tablist">
         {#each tabs as t (t.key)}
           <button
@@ -257,7 +257,8 @@
     overflow: hidden;
     padding: 0;
   }
-  .dock.peek .body:empty {
+  .dock.peek .body:empty,
+  .dock.peek .body:has(> :global(.ws-folded)) {
     display: none;
   }
 

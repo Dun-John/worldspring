@@ -1,6 +1,7 @@
 <script lang="ts">
-  // The play panel's Extensions (the GM's): those enabled for the table (open, remove), one added by
-  // its manifest's address (read and checked first), and the built-in ones offered with one click.
+  // The play panel's Extensions (the GM's, under Setup): those enabled for the table (remove), one
+  // added by its manifest's address (read and checked first), and the built-in ones offered with one
+  // click. Those with a panel are opened from the Table tab.
   import Icon from '../../ui/Icon.svelte';
   import type { PlayController } from '../controller';
   import type { ExtRef } from '../state';
@@ -9,10 +10,8 @@
   interface Props {
     play: PlayController;
     exts: ExtRef[];
-    open: string | null;
-    onOpen: (id: string | null) => void;
   }
-  let { play, exts, open, onOpen }: Props = $props();
+  let { play, exts }: Props = $props();
 
   let url = $state('');
   let error = $state('');
@@ -26,7 +25,6 @@
       if (exts.some((e) => e.id === m.id && e.url !== from.trim())) throw new Error(`Another extension already has the id ${m.id}.`);
       play.setExts([...exts.filter((e) => e.id !== m.id), refOf(from.trim(), m)]);
       url = '';
-      if (m.panel) onOpen(m.id);
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -35,7 +33,6 @@
   }
 
   function remove(id: string) {
-    if (open === id) onOpen(null);
     play.setExts(exts.filter((e) => e.id !== id));
   }
 
@@ -48,7 +45,6 @@
     <div class="ws-row ext">
       {#if e.icon}<img src={e.icon} alt="" width="16" height="16" />{:else}<Icon name="puzzle" size={16} />{/if}
       <span class="ws-grow name" title={e.url}>{e.name}</span>
-      <button class="ws-btn" aria-pressed={open === e.id} onclick={() => onOpen(open === e.id ? null : e.id)}>{open === e.id ? 'Close' : 'Open'}</button>
       <button class="ws-icon-btn" onclick={() => remove(e.id)} aria-label="Remove {e.name}" title="Remove it from the table (its data stays)"><Icon name="trash" size={16} /></button>
     </div>
   {/each}
@@ -60,7 +56,7 @@
     <button class="ws-btn" type="submit" disabled={busy || !url.trim()}>Add</button>
   </form>
   {#if error}<div class="ws-hint warn" role="alert">{error}</div>{/if}
-  <div class="ws-hint">Extensions run in a sandbox beside the map; the players get those with a panel too.</div>
+  <div class="ws-hint">Extensions run in a sandbox beside the map. Those with a panel get a button on the Table tab, and in the players’ windows.</div>
 </section>
 
 <style>

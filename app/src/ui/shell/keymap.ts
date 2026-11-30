@@ -10,6 +10,7 @@ import type { DesignMode } from '../../editor/site/designer';
 import type { TownMode } from '../../editor/town';
 import type { GroundMode } from '../../editor/ground';
 import type { Tool as PlayTool } from '../../play/controller';
+import { PLAY_TOOLS } from '../../play/tools';
 import type { EditTab, Section } from './layout.svelte';
 import { TOOL, type ToolKey } from './editTools';
 import type { Shortcut } from './shortcuts';
@@ -258,15 +259,7 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
   for (const [key, m, label] of design) out.push({ keys: typeof key === 'string' ? [key] : key, label, group: 'Rooms', when: designing, run: () => k.designMode(m) });
   out.push({ keys: ['Delete', 'Backspace'], label: 'Take the stair or passage chosen away', group: 'Stairs & passages', when: () => edit('design')() && k.linking(), run: () => k.linkRemove() });
   out.push({ keys: ['Ctrl+S'], label: 'Save the design', group: 'Rooms', inInputs: true, when: designing, run: () => k.saveDesign() });
-  const tools: [string, PlayTool, string][] = [
-    ['V', 'select', 'Select and move'],
-    ['T', 'token', 'Tokens'],
-    ['M', 'measure', 'Measure'],
-    ['S', 'shape', 'Shapes'],
-    ['F', 'fog', 'Fog of war'],
-    ['H', 'hex', 'Explore hexes'],
-  ];
-  for (const [key, t, label] of tools) out.push({ keys: [key], label, group: 'Play', when: playing, run: () => k.playTool(t) });
+  for (const t of PLAY_TOOLS) out.push({ keys: [t.kbd], label: t.label, group: 'Play', when: playing, run: () => k.playTool(t.key) });
   out.push({ keys: ['Delete', 'Backspace'], label: 'Remove the selected tokens', group: 'Play', when: () => playing() && k.tokensSelected(), run: () => k.removeTokens() });
   out.push({ keys: ['N'], label: 'New token at the pointer', group: 'Play', when: playing, run: () => k.newToken() });
   out.push({ keys: ['Ctrl+D'], label: 'Duplicate the selected tokens', group: 'Play', when: () => playing() && k.tokensSelected(), run: () => k.duplicateTokens() });

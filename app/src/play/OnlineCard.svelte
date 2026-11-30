@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import Icon from '../ui/Icon.svelte';
   import { createRoom, deleteAccount, deleteRoom, kickSeat, listRooms, listSeats, login, logout, online, probeOnline, roomLink, spaceError, rotateInvite, signInUrl, type RoomInfo, type RoomPages, type SeatInfo } from '../online/online.svelte';
-  import { bindWorld, hooks, linked, openRoom, refreshLinked, refreshServerWorlds, server } from '../online/worlds.svelte';
+  import { bindWorld, hooks, linked, openRoom, refreshServerWorlds, server } from '../online/worlds.svelte';
   import { inviteLink } from './joinroom';
   import type { PlayController } from './controller';
 
@@ -97,22 +97,10 @@
     const t = setInterval(() => void refreshSeats(), 6000);
     return () => clearInterval(t);
   });
-  let was: { room: string; world: string | null } | null = null;
   $effect(() => {
-    // While a bound room plays it keeps its world on the server in step: this tab doesn't save it. After
-    // the room, the library's copy is brought up to date.
+    // (Where the hosted room's pages are, for its invite link and the map-version warning.)
     const room = hosting;
-    if (room) {
-      const w = rooms.find((r) => r.id === room)?.world_id ?? null;
-      was = { room, world: w };
-      server.room = w ? room : null;
-      if (!pages[room]) void roomLink(room).then((l) => (pages[room] = l)).catch(() => {});
-    } else if (was) {
-      const w = was.world;
-      was = null;
-      server.room = null;
-      if (w) void refreshLinked(w);
-    }
+    if (room && !pages[room]) void roomLink(room).then((l) => (pages[room] = l)).catch(() => {});
   });
   $effect(() => {
     // (A player coming or going: the list is asked again.)

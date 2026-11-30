@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The ☰ menu: the world, its library and files, the players' window while playing, the
+  // The ☰ menu: the world, its library and files, the
   // keyboard shortcuts, the Discord and the performance stats. Everything else lives in the sections.
   import type { WorldFile } from '../../gen/protocol';
   import { download } from '../../world/world';
@@ -8,13 +8,11 @@
 
   interface Props {
     world: WorldFile;
-    playing: boolean;
     onNewWorld: () => void;
     onLibrary: () => void;
-    onPlayers: () => void;
     onClose: () => void;
   }
-  let { world, playing, onNewWorld, onLibrary, onPlayers, onClose }: Props = $props();
+  let { world, onNewWorld, onLibrary, onClose }: Props = $props();
 
   const size = $derived(`${(world.params.width_mi ?? 1200).toLocaleString()} × ${(world.params.height_mi ?? 900).toLocaleString()} mi`);
   const touchOnly = typeof matchMedia !== 'undefined' && matchMedia('(hover: none)').matches;
@@ -35,7 +33,6 @@
     <button role="menuitem" onclick={() => act(onNewWorld)}><Icon name="globe" /> New world<span class="sub">seed and settings</span></button>
     <button role="menuitem" onclick={() => act(onLibrary)}><Icon name="folder" /> Library<span class="sub">saved worlds, open a file</span></button>
     <button role="menuitem" onclick={() => act(() => download(world, `world-${world.seed}`))}><Icon name="download" /> Download this world</button>
-    {#if playing}<button role="menuitem" onclick={() => act(onPlayers)}><Icon name="monitor" /> Players' window</button>{/if}
     <div class="blk">Help</div>
     {#if !touchOnly}<button role="menuitem" onclick={() => act(() => (shell.help = true))}><Icon name="keyboard" /> Keyboard shortcuts<kbd class="ws-kbd">?</kbd></button>{/if}
     <button role="menuitem" onclick={() => act(() => shell.hintsAgain())}><Icon name="eye" /> Show tool hints again</button>
