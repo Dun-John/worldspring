@@ -359,7 +359,7 @@ export class PlayLayer {
       v.want = (pxPerSq >= 22 || v.pinned) && !!v.label.text && where !== 'inside' && (!(t.kind === 'character' && roleOf(t) === 'object') || (!player && sel));
       v.pc = t.kind === 'character' && roleOf(t) === 'pc';
       v.c.visible = pxPerSq >= 2 || v.pinned;
-      lk = mix(mix(mix(mix(mix(lk, v.idHash), sx), sy), (v.want ? 1 : 0) | (sel ? 2 : 0) | (v.pc ? 4 : 0) | (v.pinned ? 8 : 0) | (v.c.visible ? 16 : 0)), v.nameHash);
+      lk = mix(mix(mix(mix(mix(mix(lk, v.idHash), sx), sy), (v.want ? 1 : 0) | (sel ? 2 : 0) | (v.pc ? 4 : 0) | (v.pinned ? 8 : 0) | (v.c.visible ? 16 : 0)), v.nameHash), t.size * 4);
     }
     for (const [id, v] of this.tokenViews) {
       if (live.has(id)) continue;
@@ -659,35 +659,46 @@ export class PlayLayer {
     pv.label.text = names.length > 28 ? `${names.slice(0, 27).trimEnd()}…` : names;
   }
 
-  /** A token's screen box [left, top, right, bottom] in the window (the pointer's, if it is not drawn). */
-  tokenBox(id: string, cx: number, cy: number): [number, number, number, number] {
-    const v = this.tokenViews.get(id);
-    if (!v) return [cx, cy, cx, cy];
-    return this.viewBox(v, this.view.app.canvas.getBoundingClientRect());
+  /** Changes whenever a token or pin moves on screen, shows, hides or is selected (the labels' key). */
+  get drawKey(): number {
+    return this.labelKey;
   }
 
-  /** The box round these tokens on screen (window coordinates), of those drawn; null when none
-   * is, or the box lies wholly off the map. */
-  selectionBox(ids: string[]): [number, number, number, number] | null {
-    let r: DOMRect | null = null;
+  /** A token's screen box [left, top, right, bottom] in the window (the pointer's, if it is not drawn). */
+  tokenBox(id: string, cx: number, cy: number): [number, number, number, number] {
+    return this.drawnBox(id, this.view.canvasRect) ?? [cx, cy, cx, cy];
+  }
+
+  /** The box round these tokens on screen (window coordinates), of those drawn (a PC in a party
+   * pin: the pin's), each cut to the map; null when none is on it. */
+  selectionBox(ids: Iterable<string>): [number, number, number, number] | null {
+    const r = this.view.canvasRect;
     let box: [number, number, number, number] | null = null;
     for (const id of ids) {
-      const v = this.tokenViews.get(id);
-      if (!v || !v.c.visible) continue;
-      r ??= this.view.app.canvas.getBoundingClientRect();
-      const b = this.viewBox(v, r);
-      box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
+      const b = this.drawnBox(id, r);
+      if (!b) continue;
+      const [x0, y0, x1, y1] = [Math.max(b[0], r.left), Math.max(b[1], r.top), Math.min(b[2], r.right), Math.min(b[3], r.bottom)];
+      // (Wholly off the map: it would pull the box away from those in view.)
+      if (x0 >= x1 || y0 >= y1) continue;
+      box = box ? [Math.min(box[0], x0), Math.min(box[1], y0), Math.max(box[2], x1), Math.max(box[3], y1)] : [x0, y0, x1, y1];
     }
-    if (!box || !r || box[2] < r.left || box[0] > r.right || box[3] < r.top || box[1] > r.bottom) return null;
     return box;
   }
 
-  /** A token view's screen box in the window (`r`: the canvas's rect). */
-  private viewBox(v: TokenView, r: DOMRect): [number, number, number, number] {
+  /** A token's screen box in the window as drawn, or its party pin's (`r`: the canvas's rect); null when neither is. */
+  private drawnBox(id: string, r: DOMRect): [number, number, number, number] | null {
+    const v = this.tokenViews.get(id);
+    if (!v) return null;
+    if (v.c.visible) return this.viewBox(v.c.x, v.c.y, v.pinned ? (PIN * this.tableScale) / 2 : ((v.tok?.size ?? 1) * 5 * this.view.cam.ppf) / 2, r);
+    for (const pv of this.partyViews) if (pv.c.visible && pv.ids.includes(id)) return this.viewBox(pv.c.x, pv.c.y, (PIN * this.tableScale) / 2, r);
+    return null;
+  }
+
+  /** The screen box in the window of a square `half` px from its middle at stage point (sx, sy) (`r`: the canvas's rect). */
+  private viewBox(sx: number, sy: number, half: number, r: DOMRect): [number, number, number, number] {
     const cam = this.view.cam;
-    const half = v.pinned ? (PIN * this.tableScale) / 2 : ((v.tok?.size ?? 1) * 5 * cam.ppf) / 2;
     // (The stage may be turned: the box round the turned square.)
-    const [px, py] = cam.toPage(v.c.x, v.c.y);
+    const [px, py] = cam.toPage(sx, sy);
     const x = r.left + px;
     const y = r.top + py;
     const h = half * (Math.abs(Math.cos(cam.turn)) + Math.abs(Math.sin(cam.turn)));

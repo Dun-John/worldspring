@@ -104,9 +104,20 @@
     const timer = setTimeout(() => (ready = true), 300);
     return () => clearTimeout(timer);
   });
+  /** Until it is ready, a press on the menu does nothing (not to a control, nor to the map under it). */
+  function swallow(e: Event) {
+    if (ready) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
 
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   const value = (e: Event) => Number((e.target as HTMLInputElement).value) || 0;
+  /** The Light field as it is typed (a closed menu sends no `change`); a number half typed ("2.") waits. */
+  function setLight(t: Token, e: Event) {
+    if ((e.target as HTMLInputElement).validity.badInput) return;
+    play.updateToken(t.id, { light: value(e) / grid.scale || undefined });
+  }
 
   function setRole(r: TokenRole | 'light') {
     for (const t of tokens) play.setTokenRole(t.id, r);
@@ -136,7 +147,7 @@
 
 <svelte:window onpointerdowncapture={outside} bind:innerWidth={vw} bind:innerHeight={vh} />
 
-<div class="menu ws-panel" class:wait={!ready} style:left="{left}px" style:top="{top}px" role="menu" tabindex="-1" bind:this={el} bind:clientWidth={w} bind:clientHeight={h}>
+<div class="menu ws-panel" onpointerdowncapture={swallow} onpointerupcapture={swallow} onclickcapture={swallow} style:left="{left}px" style:top="{top}px" role="menu" tabindex="-1" bind:this={el} bind:clientWidth={w} bind:clientHeight={h}>
   {#if one}
     {@const t = one}
     <div class="ws-row">
@@ -156,16 +167,16 @@
   {#if one}
     {@const t = one}
     {#if t.kind === 'character'}
-      <div class="swatches" role="radiogroup" aria-label="Colour">
-        {#each TOKEN_COLORS as c (c)}
-          <button class="sw" class:on={t.color === c} style:background={hex(c)} role="radio" aria-checked={t.color === c} aria-label="Colour" onclick={() => play.updateToken(t.id, { color: c })}></button>
+      <div class="swatches" role="group" aria-label="Colour">
+        {#each TOKEN_COLORS as c, i (c)}
+          <button class="sw" class:on={t.color === c} style:background={hex(c)} aria-pressed={t.color === c} aria-label="Colour {i + 1}" onclick={() => play.updateToken(t.id, { color: c })}></button>
         {/each}
       </div>
     {/if}
     <div class="ws-row">
       <label class="ws-field ws-grow" title="How far its light reaches (lights the dark)">
         Light ({grid.unit})
-        <input class="ws-input" type="number" min="0" step={grid.scale} value={Math.round((t.light ?? 0) * grid.scale * 10) / 10} onchange={(e) => play.updateToken(t.id, { light: value(e) / grid.scale || undefined })} />
+        <input class="ws-input" type="number" min="0" step={grid.scale} value={Math.round((t.light ?? 0) * grid.scale * 10) / 10} oninput={(e) => setLight(t, e)} />
       </label>
       {#if levels.length > 1}
         <label class="ws-field ws-grow" title="Move it to another floor of this building">
@@ -200,6 +211,7 @@
     {/if}
   {:else}
     <button class="ws-btn item" role="menuitem" onclick={() => hideAll(anyShown)}><Icon name="eye" size={16} /> {anyShown ? 'Hide' : 'Show'}</button>
+    <div class="ws-hint">Drag one to move them all; they come along into buildings, up and down floors, and back out.</div>
   {/if}
   <div class="ws-row">
     <button class="ws-btn ws-grow" role="menuitem" onclick={duplicate} title="Duplicate (Ctrl+D)">Duplicate</button>
@@ -228,9 +240,6 @@
   }
   .menu > * {
     flex-shrink: 0;
-  }
-  .wait {
-    pointer-events: none;
   }
   .swatches {
     display: flex;

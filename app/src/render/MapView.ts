@@ -229,6 +229,8 @@ export class MapView {
    * frame, it made the browser lay the page out then whenever the UI had changed (481 ms of main
    * thread in the first 22 s of a `?bench=1` run, most as the first map shows). */
   private elSize: [number, number] | null = null;
+  /** The canvas's box in the window, read again only after a resize or a scroll (as `elSize`). */
+  private elRect: DOMRect | null = null;
   /** How long the first view's labels took to make (`Labels.prewarm`, ms). */
   labelsPrewarmMs = 0;
   /** The building being viewed inside, if any. */
@@ -449,6 +451,16 @@ export class MapView {
     return !!this.driver || this.locked;
   }
 
+  /** A pointer is down on the map (panning, pinching or pressing for a tool). */
+  get pointerDown(): boolean {
+    return this.pointers.size > 0 || this.toolPointer !== null;
+  }
+
+  /** The canvas's box in the window (cached: for what runs every frame). */
+  get canvasRect(): DOMRect {
+    return (this.elRect ??= this.app.canvas.getBoundingClientRect());
+  }
+
   /** Zoom by a nudge (log2 px per ft a frame, eased like the wheel). */
   zoomBy(dz: number) {
     if (this.inputOff) return;
@@ -491,7 +503,11 @@ export class MapView {
 
   async mount(el: HTMLElement) {
     this.el = el;
-    new ResizeObserver(() => (this.elSize = null)).observe(el);
+    new ResizeObserver(() => (this.elSize = this.elRect = null)).observe(el);
+    // (The canvas's place in the window moves only with a resize or a scroll.)
+    const moved = () => (this.elRect = null);
+    window.addEventListener('resize', moved, { passive: true });
+    window.addEventListener('scroll', moved, { capture: true, passive: true });
     await this.app.init({
       resizeTo: el,
       background: '#8aa0a8',

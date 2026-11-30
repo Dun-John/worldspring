@@ -299,6 +299,11 @@ export class PlayController implements PointerTool {
   /** The anchor last sent (whole px) and the camera of the frame before (cx, cy, zoom, turn). */
   private anchorSent: [number, number, number, number] | null = null;
   private anchorCam: [number, number, number, number] = [0, 0, 0, 0];
+  /** When the camera last moved (ms: the button waits until it has settled). */
+  private anchorMoved = 0;
+  /** What the anchor was last worked out from: the tokens' draw key and the canvas's box (NaN: work it out again). */
+  private anchorKey = NaN;
+  private anchorRect: DOMRect | null = null;
   /** Touch or pen held on a token: its menu opens after a moment unless the press moves (the
    * press it belongs to, where it began in window coordinates, the camera then, and where the
    * dragged tokens stood). */
@@ -1228,7 +1233,7 @@ export class PlayController implements PointerTool {
    * in window coordinates) or beside them all (the "⋯" button). */
   openTokenMenu(at?: { id: string; x: number; y: number }) {
     if (this.role !== 'dm' || !this.selection.size) return;
-    const box = at ? this.layer.tokenBox(at.id, at.x, at.y) : this.layer.selectionBox([...this.selection]);
+    const box = at ? this.layer.tokenBox(at.id, at.x, at.y) : this.layer.selectionBox(this.selection);
     if (!box) return;
     const cam = this.view.cam;
     this.menuCam = [cam.cx, cam.cy, cam.zoom];
@@ -1507,7 +1512,7 @@ export class PlayController implements PointerTool {
     if (e.button !== 0) return false;
     // A PC's pin (zoomed out), or a party's: its PCs.
     const pin = this.tool === 'select' || this.tool === 'token' ? this.layer.pinAt(x, y) : null;
-    if (pin) return this.pressPin(pin.ids, pin.entrance, gx, gy, x, y, e.shiftKey);
+    if (pin) return this.pressPin(pin.ids, pin.entrance, gx, gy, x, y, e);
     // The Tokens tool picks up a token it is pressed on (as Select does); open ground places one.
     const pick = this.tool === 'token' ? this.tokenAt(x, y) : null;
     switch (pick ? 'select' : this.tool) {
@@ -1604,10 +1609,10 @@ export class PlayController implements PointerTool {
 
   /** A press on a pin: its PCs selected (shift: added, or taken away if all were) and, unless
    * they are all inside somewhere, dragged with the rest of the selection in view (formation
-   * kept; `drop` lands each). */
-  private pressPin(ids: string[], inside: boolean, gx: number, gy: number, x: number, y: number, shift: boolean): boolean {
+   * kept; `drop` lands each). Held with a finger or pen: their menu, at the pin. */
+  private pressPin(ids: string[], inside: boolean, gx: number, gy: number, x: number, y: number, e: PointerEvent): boolean {
     const all = ids.every((id) => this.selection.has(id));
-    if (shift) {
+    if (e.shiftKey) {
       for (const id of ids) {
         if (all) this.selection.delete(id);
         else this.selection.add(id);
@@ -1631,6 +1636,7 @@ export class PlayController implements PointerTool {
     this.dragging.clear();
     for (const g of group) this.dragging.add(g.id);
     this.press = group.length ? { kind: 'token', x: gx, y: gy, group, pin: true } : { kind: 'none', x: gx, y: gy };
+    if (e.pointerType !== 'mouse') this.startHold(ids[0], e, group);
     this.onChange();
     return true;
   }
@@ -1655,20 +1661,23 @@ export class PlayController implements PointerTool {
     this.hold = null;
   }
 
-  /** Held long enough: any token nudged goes back where it stood, the press is spent (its `up`
-   * does nothing) and the menu opens. (A second finger panning or pinching the map meanwhile
-   * leaves it a drag.) */
+  /** Held long enough: the press is spent (its `up` does nothing) and the menu opens. (A second
+   * finger panning or pinching the map meanwhile leaves it a drag; a zoom still easing out by a
+   * hair doesn't.) */
   private holdDone() {
     const h = this.hold;
     this.hold = null;
     const p = this.press;
     if (!h || !p || p !== h.press || !this.on) return;
     const cam = this.view.cam;
-    if (cam.cx !== h.cam[0] || cam.cy !== h.cam[1] || cam.zoom !== h.cam[2]) return;
+    // (Moved by more than a pixel on screen, or zoomed by more than half a percent.)
+    if (Math.abs(cam.cx - h.cam[0]) * cam.ppf > 1 || Math.abs(cam.cy - h.cam[1]) * cam.ppf > 1 || Math.abs(cam.zoom - h.cam[2]) > 0.0072) return;
+    // (The tokens don't follow the finger while it is held: any that moved anyway go back, for the players too.)
     for (const s of h.at) {
       const t = this.state.tokens[s.id];
       if (!t || (t.x === s.x && t.y === s.y)) continue;
-      [t.x, t.y] = [s.x, s.y];
+      t.x = s.x;
+      t.y = s.y;
       this.channel.send({ t: 'op', op: { t: 'token', token: { ...t } } });
     }
     this.dragging.clear();
@@ -1717,6 +1726,8 @@ export class PlayController implements PointerTool {
     if (this.cancelOwn()) return;
     const [gx, gy] = place.toGrid(x, y);
     if (p.kind === 'token' && p.group) {
+      // (Held still for the menu: the tokens stay put until the finger moves away.)
+      if (this.hold) return;
       // Live, for the DM (each in its own grid); the players see them move a few times a second.
       const now = performance.now();
       const send = now - this.lastDragSend > 120;
@@ -2275,21 +2286,37 @@ export class PlayController implements PointerTool {
     this.releaseHeldScene();
     this.layer.update(now);
     // (After the tokens are placed for this frame, so the button sits where they are drawn.)
-    if (this.role === 'dm') this.updateAnchor();
+    if (this.role === 'dm') this.updateAnchor(now);
   }
 
-  /** DM: the "⋯" button's place, sent when it changes (nothing to do while nothing is selected). */
-  private updateAnchor() {
-    let box: [number, number, number, number] | null = null;
+  /** DM: the "⋯" button's place, sent when it changes. Worked out again only when a token moved
+   * on screen or the canvas did (every frame with a selection, this must cost next to nothing). */
+  private updateAnchor(now: number) {
+    let show = false;
     if (this.on && this.selection.size) {
       const cam = this.view.cam;
       const c = this.anchorCam;
-      const still = cam.cx === c[0] && cam.cy === c[1] && cam.zoom === c[2] && cam.turn === c[3];
-      [c[0], c[1], c[2], c[3]] = [cam.cx, cam.cy, cam.zoom, cam.turn];
-      const b = still && !this.press && !this.dragging.size && !this.menuCam ? this.layer.selectionBox([...this.selection]) : null;
+      if (cam.cx !== c[0] || cam.cy !== c[1] || cam.zoom !== c[2] || cam.turn !== c[3]) {
+        c[0] = cam.cx;
+        c[1] = cam.cy;
+        c[2] = cam.zoom;
+        c[3] = cam.turn;
+        this.anchorMoved = now;
+      }
+      // (Shown once the map has settled for a moment and nothing presses on it.)
+      show = now - this.anchorMoved >= 150 && !this.press && !this.dragging.size && !this.menuCam && !this.view.pointerDown;
+    }
+    let box: [number, number, number, number] | null = null;
+    if (show) {
+      const key = this.layer.drawKey;
+      const rect = this.view.canvasRect;
+      if (key === this.anchorKey && rect === this.anchorRect) return;
+      this.anchorKey = key;
+      this.anchorRect = rect;
+      const b = this.layer.selectionBox(this.selection);
       // (Whole px: a token easing onto its square stops sending once it is there to the pixel.)
       if (b) box = [Math.round(b[0]), Math.round(b[1]), Math.round(b[2]), Math.round(b[3])];
-    }
+    } else this.anchorKey = NaN;
     const a = this.anchorSent;
     if (a === box || (a && box && a[0] === box[0] && a[1] === box[1] && a[2] === box[2] && a[3] === box[3])) return;
     this.anchorSent = box;
