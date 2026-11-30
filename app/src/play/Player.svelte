@@ -1,7 +1,9 @@
 <script lang="ts">
   // The players' window: the map as the DM shares it (no DM-only things, no notes), with the
   // tokens, fog, rulers and pings of play mode. Drag and zoom freely unless the DM holds the
-  // view; right-click (or Alt-click) to ping; F for full screen.
+  // view. One bar in the top-right corner, shown while the pointer moves: Find my token (an
+  // online seat with a token), Ping (the next tap or click; right-click or Alt-click ping too),
+  // the GM's extensions with a panel, and full screen (F).
   import { onMount } from 'svelte';
   import type { WorldFile } from '../gen/protocol';
   import { MapView } from '../render/MapView';
@@ -12,7 +14,7 @@
   import type { ExtRef } from './state';
   import Icon from '../ui/Icon.svelte';
   import ExtPane from './ext/ExtPane.svelte';
-  import { loadManifest } from './ext/host';
+  import { hasPanel } from './ext/host';
 
   /** The dialog asking for a name (first time in a room), and what the room said if it refused. */
   let nameAsk = $state<{ value: string; resolve: (n: string | null) => void } | null>(null);
@@ -36,6 +38,20 @@
   const play = new PlayController(view, 'player');
   if (import.meta.env.DEV) Object.assign(window, { __map: view, __play: play });
 
+  /** Bumped whenever the controller says something changed (the bar reads it again). */
+  let version = $state(0);
+  play.onChange = () => version++;
+  /** What the bar shows: Find's state (hidden at 'none'), whether a ping is armed, whether the DM locked the view (no pings then). */
+  const tools = $derived.by(() => {
+    void version;
+    return { find: play.findState, armed: play.pingArmed && !view.locked, locked: view.locked };
+  });
+  const findTip = $derived(tools.find === 'held' ? 'The GM holds the view' : tools.find === 'elsewhere' ? 'Your token is on another floor or site' : 'Find my token');
+  const pingTip = $derived(tools.locked ? 'The GM holds the view' : tools.armed ? 'Tap the map to ping (Esc: cancel)' : 'Ping: then tap the map');
+  /** Keyboard focus is in the bar (it stays shown; a click's focus doesn't count). */
+  let focusIn = $state(false);
+  let barEl: HTMLDivElement;
+
   // The table extensions the GM enabled: a button for each with a panel, opening it in a pane.
   let exts = $state<ExtRef[]>([]);
   /** By manifest address: whether it has a panel (missing: not read yet). */
@@ -45,12 +61,10 @@
   const withPanel = $derived(exts.filter((e) => panels[e.url]));
   function syncExts() {
     exts = play.state.exts ?? [];
+    // (A manifest that could not be read is asked again on the next change.)
     for (const e of exts) {
       if (e.url in panels) continue;
-      loadManifest(e.url).then(
-        (m) => (panels = { ...panels, [e.url]: !!m.panel && m.id === e.id }),
-        () => (panels = { ...panels, [e.url]: false }),
-      );
+      void hasPanel(e).then((has) => has !== null && (panels = { ...panels, [e.url]: has }));
     }
   }
   play.extListeners.add((e) => {
@@ -67,7 +81,7 @@
   let container: HTMLDivElement;
   let status = $state('Waiting for the DM’s window…');
   let hint = $state(true);
-  /** The full-screen button shows while the pointer moves (touch screens have no F key). */
+  /** The bar shows while the pointer moves or presses (a tap on the map wakes it on a touch screen). */
   let chrome = $state(true);
   let chromeTimer: ReturnType<typeof setTimeout> | undefined;
   function wake() {
@@ -75,6 +89,8 @@
     clearTimeout(chromeTimer);
     chromeTimer = setTimeout(() => (chrome = false), 3000);
   }
+  /** The bar also stays while the hint shows, a ping is armed, an extension's pane is open or the keyboard is in it. */
+  const showBar = $derived(chrome || hint || tools.armed || !!extOpen || focusIn);
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
   /** The world shown (or being drawn). */
   let shown: WorldFile | null = null;
@@ -107,7 +123,10 @@
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
+      // (Not while typing a name.)
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'f' || e.key === 'F') fullscreen();
+      else if (e.key === 'Escape' && play.pingArmed) play.armPing(false);
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointermove', wake);
@@ -150,24 +169,37 @@
   <div class="status">{status}</div>
 {/if}
 {#if hint}
-  <div class="hint">{touch ? 'Tap ⛶ for full screen' : 'Right-click to ping · F: full screen'}</div>
+  <div class="hint">{touch ? 'Ping and full screen are in the corner' : 'Right-click to ping · F: full screen'}</div>
 {/if}
-{#if withPanel.length}
-  <div class="exts" role="toolbar" aria-label="Extensions">
+<div class="corner">
+  <div
+    class="bar"
+    class:hidden={!showBar}
+    role="toolbar"
+    aria-label="Table tools"
+    inert={!showBar}
+    bind:this={barEl}
+    onfocusin={(e) => (focusIn = (e.target as Element).matches(':focus-visible'))}
+    onfocusout={(e) => !barEl.contains(e.relatedTarget as Node | null) && (focusIn = false)}
+  >
+    {#if tools.find !== 'none'}
+      <button aria-disabled={tools.find !== 'ok'} onclick={() => play.findOwn()} aria-label={findTip} title={findTip}><Icon name="target" size={22} /></button>
+    {/if}
+    <button aria-pressed={tools.armed} aria-disabled={tools.locked} onclick={() => !tools.locked && play.armPing(!play.pingArmed)} aria-label="Ping" title={pingTip}>
+      <Icon name="ping" size={22} />
+    </button>
     {#each withPanel as e (e.id)}
-      <button class="ws-btn" aria-pressed={openExt === e.id} onclick={() => (openExt = openExt === e.id ? null : e.id)} title={e.name}>
-        {#if e.icon}<img src={e.icon} alt="" width="16" height="16" />{:else}<Icon name="puzzle" size={16} />{/if}<span>{e.name}</span>
+      <button aria-pressed={openExt === e.id} onclick={() => (openExt = openExt === e.id ? null : e.id)} aria-label={e.name} title={e.name}>
+        {#if e.icon}<img src={e.icon} alt="" width="22" height="22" />{:else}<Icon name="puzzle" size={22} />{/if}
       </button>
     {/each}
+    <button onclick={fullscreen} aria-label="Full screen" title="Full screen (F)"><Icon name="expand" size={22} /></button>
   </div>
-{/if}
-{#if extOpen}
-  <div class="extpane"><ExtPane {play} ext={extOpen} onClose={() => (openExt = null)} /></div>
-{/if}
+  {#if extOpen}
+    <div class="extpane"><ExtPane {play} ext={extOpen} onClose={() => (openExt = null)} /></div>
+  {/if}
+</div>
 {#if notice}<div class="notice" role="status">{notice}</div>{/if}
-{#if chrome}
-  <button class="full" onclick={fullscreen} aria-label="Full screen" title="Full screen (F)">⛶</button>
-{/if}
 
 <style>
   .map {
@@ -211,41 +243,73 @@
     font: 15px/1.4 Georgia, 'Times New Roman', serif;
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   }
-  .full {
+  /* The bar and, under it, the open extension's pane (the corner itself lets the map have the pointer). */
+  .corner {
     position: fixed;
     top: max(12px, env(safe-area-inset-top));
     right: 12px;
-    width: 44px;
-    height: 44px;
-    font-size: 22px;
-    line-height: 1;
-    color: #2b241d;
-    background: rgba(243, 236, 216, 0.94);
-    border: 1px solid #3a322a;
-    border-radius: 6px;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
-    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - max(12px, env(safe-area-inset-top)) - 12px);
+    pointer-events: none;
   }
-  .exts {
-    position: fixed;
-    top: max(12px, env(safe-area-inset-top));
-    left: 12px;
-    right: 68px;
+  .bar {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-  }
-  .exts .ws-btn {
-    gap: 4px;
+    justify-content: flex-end;
+    gap: 2px;
+    max-width: 100%;
+    padding: 2px;
     background: rgba(243, 236, 216, 0.94);
+    border: 1px solid #3a322a;
+    border-radius: 8px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    pointer-events: auto;
+    transition:
+      opacity 0.3s,
+      visibility 0.3s;
+  }
+  .bar.hidden {
+    opacity: 0;
+    visibility: hidden;
+  }
+  .bar button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    color: #2b241d;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .bar button:hover {
+    background: rgba(58, 50, 42, 0.12);
+  }
+  .bar button[aria-pressed='true'] {
+    color: #f3ecd8;
+    background: #3a322a;
+  }
+  .bar button[aria-disabled='true'] {
+    opacity: 0.4;
+    background: transparent;
+    cursor: default;
+  }
+  .bar button:focus-visible {
+    outline: 2px solid #3a322a;
+    outline-offset: -2px;
   }
   .extpane {
-    position: fixed;
-    top: calc(max(12px, env(safe-area-inset-top)) + 44px);
-    left: 12px;
+    flex: 0 1 auto;
+    min-height: 0;
     width: min(340px, calc(100vw - 24px));
-    max-height: calc(100vh - 80px);
     overflow: auto;
+    pointer-events: auto;
     padding: 8px;
     background: rgba(243, 236, 216, 0.97);
     border: 1px solid #3a322a;

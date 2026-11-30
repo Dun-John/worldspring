@@ -206,6 +206,12 @@ export class PlayController implements PointerTool {
   followTarget: string | null = null;
   /** Players' window: the tokens its view is on (drawn with a ring). */
   readonly followedIds = new Set<string>();
+  /** Players' window: the next tap or click on the map is a ping (the bar's Ping button; the map still pans and pinches meanwhile). */
+  pingArmed = false;
+  /** Players' window: which of the seat's tokens Find goes to next. */
+  private findNext = 0;
+  /** Players' window: what the bar depends on as it was last frame (place, seat, the DM's hold), to call `onChange` when it changes. */
+  private barSig = '';
   /** A player window is open. */
   /** DM: the players' windows heard from (peer id → when last), so one leaving leaves the others. */
   private readonly peers = new Map<string, number>();
@@ -1506,6 +1512,8 @@ export class PlayController implements PointerTool {
       this.press = { kind: 'ping', x: gx, y: gy };
       return true;
     }
+    // (Ping armed: the press is the map's, so it can still pan or pinch; a tap pings, in `tap`. Before any grab of a token.)
+    if (this.pingArmed) return false;
     if (this.role === 'player') return e.button === 0 && this.pressOwn(x, y, gx, gy);
     if (!this.on) return false;
     if (e.button === 2) return this.rightClick(place, gx, gy, x, y, e);
@@ -1716,6 +1724,54 @@ export class PlayController implements PointerTool {
     this.visionDirty = true;
     this.onChange();
     return true;
+  }
+
+  /** A tap or click the map kept as its own: with a ping armed, a ping there (then disarmed). */
+  tap(x: number, y: number, e: PointerEvent): boolean {
+    const place = this.place;
+    if (!this.pingArmed || e.button !== 0 || !place) return false;
+    const [gx, gy] = place.toGrid(x, y);
+    this.ping(place.loc, gx, gy);
+    this.armPing(false);
+    return true;
+  }
+
+  /** Players' window: arm a ping for the next tap or click (false: disarm). */
+  armPing(on: boolean) {
+    if (this.pingArmed === on) return;
+    this.pingArmed = on;
+    this.onChange();
+  }
+
+  /** Players' window: the tokens the DM gave this seat (none without a seat). */
+  ownTokens(): Token[] {
+    const seat = this.channel.seat;
+    return seat ? Object.values(this.state.tokens).filter((t) => t.owner === seat && !t.hidden) : [];
+  }
+
+  /** Players' window: whether Find can go to a token of the seat's: 'none' (it has none), 'held'
+   * (the DM holds the view: following, locked or on a token), 'elsewhere' (none on the floor or
+   * site shown), else 'ok'. */
+  get findState(): 'ok' | 'held' | 'elsewhere' | 'none' {
+    const own = this.ownTokens();
+    if (!own.length) return 'none';
+    if (this.camTarget || this.followTarget) return 'held';
+    const loc = this.place?.loc;
+    return own.some((t) => t.loc === loc) ? 'ok' : 'elsewhere';
+  }
+
+  /** Players' window: fly to the seat's next token on the place shown (the zoom kept, unless a
+   * square is under 8 px: then about 40 px a square). */
+  findOwn() {
+    const here = this.place;
+    if (!here || this.findState !== 'ok') return;
+    const own = this.ownTokens()
+      .filter((t) => t.loc === here.loc)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const t = own[this.findNext++ % own.length];
+    const [cx, cy] = here.toWorld(t.x, t.y);
+    const cam = this.view.cam;
+    this.view.flyTo({ cx, cy, zoom: 5 * cam.ppf < 8 ? Math.log2(40 / 5) : cam.zoom });
   }
 
   move(x: number, y: number, e: PointerEvent) {
@@ -2279,6 +2335,12 @@ export class PlayController implements PointerTool {
         this.aimAt();
       }
       this.followCamera();
+      // (The window's bar: Find and Ping depend on the place shown, the seat and the DM's hold.)
+      const bar = `${loc}|${this.channel.seat ?? ''}|${this.camTarget ? (this.camTarget.lock ? 'lock' : 'follow') : ''}|${this.followTarget ?? ''}`;
+      if (bar !== this.barSig) {
+        this.barSig = bar;
+        this.onChange();
+      }
       const labels = this.view.labels;
       if (labels && labels.conceal !== this.concealFn) labels.conceal = this.concealFn;
     }
@@ -2684,6 +2746,8 @@ export class PlayController implements PointerTool {
         this.setOn(m.on);
         this.setDmPlaces(m.places);
         this.dmScene = m.scene;
+        // (The tokens are all new: the window's bar is drawn again.)
+        this.onChange();
         if (m.camera?.target) {
           this.followTo(m.camera.target);
           break;
