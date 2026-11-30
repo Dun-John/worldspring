@@ -262,6 +262,36 @@ impl Db {
             .optional()
     }
 
+    /// Deletes a user and everything they own: their rooms (play, ops, seats), worlds, sessions and their
+    /// claim on pictures. Returns the pictures no one else claims any more (their rows are gone; the caller
+    /// removes the files).
+    pub fn delete_user(&self, id: i64) -> rusqlite::Result<Vec<String>> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        for t in [
+            "DELETE FROM ops WHERE room IN (SELECT id FROM rooms WHERE owner = ?1)",
+            "DELETE FROM snapshots WHERE room IN (SELECT id FROM rooms WHERE owner = ?1)",
+            "DELETE FROM players WHERE room IN (SELECT id FROM rooms WHERE owner = ?1)",
+            "DELETE FROM rooms WHERE owner = ?1",
+            "DELETE FROM worlds WHERE owner = ?1",
+            "DELETE FROM sessions WHERE user = ?1",
+        ] {
+            tx.execute(t, [id])?;
+        }
+        let mine: Vec<String> = tx.prepare("SELECT asset FROM asset_owners WHERE user = ?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        tx.execute("DELETE FROM asset_owners WHERE user = ?1", [id])?;
+        let mut orphans = Vec::new();
+        for a in mine {
+            if tx.query_row("SELECT 1 FROM asset_owners WHERE asset = ?1", [&a], |_| Ok(())).optional()?.is_none() {
+                tx.execute("DELETE FROM assets WHERE id = ?1", [&a])?;
+                orphans.push(a);
+            }
+        }
+        tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(orphans)
+    }
+
     /// Stores a session (and drops the expired ones).
     pub fn add_session(&self, hash: &[u8], user: i64, expires: i64, now: i64) -> rusqlite::Result<()> {
         let c = self.conn();

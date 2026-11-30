@@ -49,7 +49,7 @@ fn error(code: StatusCode, why: &str) -> Response {
 }
 
 impl Server {
-    fn asset_path(&self, id: &str) -> std::path::PathBuf {
+    pub(crate) fn asset_path(&self, id: &str) -> std::path::PathBuf {
         self.cfg.data.join("assets").join(id)
     }
 

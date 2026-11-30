@@ -79,6 +79,11 @@ export const logout = async () => {
   await call<void>('POST', 'api/logout');
   online.user = null;
 };
+/** Deletes the signed-in account and all it keeps on the server (rooms, worlds, pictures); signs out. */
+export const deleteAccount = async () => {
+  await call<void>('DELETE', 'api/me');
+  online.user = null;
+};
 /** Where a provider's sign-in starts (it comes back to this page). */
 export const signInUrl = (provider: string) => `${base()}auth/${provider}/start?next=${encodeURIComponent(location.pathname + location.search)}`;
 export const listRooms = async () => (await call<{ rooms: RoomInfo[] }>('GET', 'api/rooms')).rooms;

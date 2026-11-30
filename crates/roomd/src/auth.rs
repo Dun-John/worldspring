@@ -294,6 +294,32 @@ pub async fn logout(State(s): State<Arc<Server>>, headers: HeaderMap) -> Respons
     ([(SET_COOKIE, s.set_cookie(SESSION_COOKIE, "", "/", 0))], StatusCode::NO_CONTENT).into_response()
 }
 
+/// `DELETE /api/me`: deletes the signed-in account and everything it owns (rooms with their play and
+/// seats, worlds, sessions, and the pictures no other account uploaded too), and signs out.
+pub async fn delete_me(State(s): State<Arc<Server>>, headers: HeaderMap) -> Response {
+    if !s.same_origin(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(u) = s.session_user(&headers).await else { return StatusCode::UNAUTHORIZED.into_response() };
+    let db = s.db.clone();
+    let rooms = match blocking(move || db.rooms_of(u.id)).await {
+        Ok(r) => r,
+        Err(c) => return c.into_response(),
+    };
+    for r in &rooms {
+        s.close_room(&r.id).await;
+    }
+    let db = s.db.clone();
+    let orphans = match blocking(move || db.delete_user(u.id)).await {
+        Ok(o) => o,
+        Err(c) => return c.into_response(),
+    };
+    for a in orphans {
+        let _ = tokio::fs::remove_file(s.asset_path(&a)).await;
+    }
+    ([(SET_COOKIE, s.set_cookie(SESSION_COOKIE, "", "/", 0))], StatusCode::NO_CONTENT).into_response()
+}
+
 /// `GET /auth/<provider>/start?next=/path`: off to the provider.
 pub async fn start(State(s): State<Arc<Server>>, Path(provider): Path<String>, Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
     let (Some(p), Some(base)) = (s.provider(&provider), s.base()) else { return StatusCode::NOT_FOUND.into_response() };

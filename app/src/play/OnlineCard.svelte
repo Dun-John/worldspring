@@ -3,7 +3,7 @@
   // in a room, and hand out the invite link. Shows only on a site that serves rooms.
   import { onMount } from 'svelte';
   import Icon from '../ui/Icon.svelte';
-  import { createRoom, deleteRoom, kickSeat, listRooms, listSeats, login, logout, online, probeOnline, roomLink, rotateInvite, signInUrl, type RoomInfo, type RoomPages, type SeatInfo } from '../online/online.svelte';
+  import { createRoom, deleteAccount, deleteRoom, kickSeat, listRooms, listSeats, login, logout, online, probeOnline, roomLink, rotateInvite, signInUrl, type RoomInfo, type RoomPages, type SeatInfo } from '../online/online.svelte';
   import { bindWorld, hooks, linked, openRoom, refreshLinked, refreshServerWorlds, server } from '../online/worlds.svelte';
   import { inviteLink } from './joinroom';
   import type { PlayController } from './controller';
@@ -24,8 +24,8 @@
   let busy = $state(false);
   let error = $state('');
   let note = $state('');
-  /** A step that waits for a yes: delete a room, a new invite, remove a player. */
-  let ask = $state<{ kind: 'delete' | 'rotate' | 'kick'; id: string; label: string } | null>(null);
+  /** A step that waits for a yes: delete a room, a new invite, remove a player, delete the account. */
+  let ask = $state<{ kind: 'delete' | 'rotate' | 'kick' | 'account'; id: string; label: string } | null>(null);
   /** The invite secrets this browser knows (the server keeps only their hash). */
   let invites = $state<Record<string, string>>({});
 
@@ -177,6 +177,14 @@
         await deleteRoom(a.id);
         forget(a.id);
         await refreshRooms();
+      } else if (a.kind === 'account') {
+        play.leaveRoom();
+        await deleteAccount();
+        for (const r of rooms) forget(r.id);
+        rooms = [];
+        server.link = null;
+        server.list = [];
+        note = 'Your account and everything it kept on this server are deleted.';
       } else if (a.kind === 'rotate') {
         remember(a.id, await rotateInvite(a.id));
         note = 'New invite link made. Copy it to share.';
@@ -240,6 +248,7 @@
             </div>
           {/each}
         {/if}
+        <button class="ws-btn quiet danger" onclick={() => (ask = { kind: 'account', id: '', label: '' })} disabled={busy}>Delete account</button>
       {/if}
     {/if}
     {#if ask}
@@ -247,10 +256,11 @@
         <span>
           {#if ask.kind === 'delete'}Delete {ask.label} and everything in it?
           {:else if ask.kind === 'rotate'}The old invite link will stop working. Players already seated stay.
+          {:else if ask.kind === 'account'}Delete your account on this server? Your games, their players' seats, your saved worlds and your pictures here are deleted, and you are signed out. This can't be undone. Worlds saved in this browser stay.
           {:else}Remove {ask.label} from the game?{/if}
         </span>
         <div class="ws-row">
-          <button class="ws-btn danger" onclick={() => void confirmed()}>{ask.kind === 'delete' ? 'Delete' : ask.kind === 'rotate' ? 'Make a new link' : 'Remove'}</button>
+          <button class="ws-btn danger" onclick={() => void confirmed()}>{ask.kind === 'delete' ? 'Delete' : ask.kind === 'rotate' ? 'Make a new link' : ask.kind === 'account' ? 'Delete account' : 'Remove'}</button>
           <button class="ws-btn quiet" onclick={() => (ask = null)}>Cancel</button>
         </div>
       </div>

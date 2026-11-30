@@ -521,7 +521,7 @@ pub fn router(s: Arc<Server>) -> Router {
     let mut r = Router::new()
         .route("/r/{room}", get(ws_room))
         .route("/api/config", get(auth::config))
-        .route("/api/me", get(auth::me))
+        .route("/api/me", get(auth::me).delete(auth::delete_me))
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
         .route("/auth/{provider}/start", get(auth::start))

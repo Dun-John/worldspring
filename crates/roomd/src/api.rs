@@ -41,6 +41,17 @@ impl Server {
         let (db, id) = (self.db.clone(), id.to_string());
         blocking(move || db.room(&id)).await?.filter(|r| r.owner == Some(u.id)).ok_or(StatusCode::NOT_FOUND)
     }
+
+    /// Closes the room if it is live (everyone in it is disconnected; nothing more is saved).
+    pub(crate) async fn close_room(&self, id: &str) {
+        let live = room::lock(&self.rooms).map.remove(id);
+        if let Some(tx) = live {
+            let (done, wait) = oneshot::channel();
+            if tx.send(Cmd::Delete { done }).await.is_ok() {
+                let _ = wait.await;
+            }
+        }
+    }
 }
 
 /// `GET /api/rooms`: `{rooms: [{id, name, created, hash?}]}` (`hash`: the world in the room's stored play).
@@ -113,13 +124,7 @@ pub async fn create(State(s): State<Arc<Server>>, ConnectInfo(addr): ConnectInfo
 /// `DELETE /api/rooms/<id>`: the room, its play and its seats are gone; everyone in it is closed.
 pub async fn delete(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: HeaderMap) -> Res {
     s.my_room(&headers, &id, true).await?;
-    let live = room::lock(&s.rooms).map.remove(&id);
-    if let Some(tx) = live {
-        let (done, wait) = oneshot::channel();
-        if tx.send(Cmd::Delete { done }).await.is_ok() {
-            let _ = wait.await;
-        }
-    }
+    s.close_room(&id).await;
     let db = s.db.clone();
     blocking(move || db.delete_room(&id)).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
