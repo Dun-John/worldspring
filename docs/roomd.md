@@ -83,6 +83,13 @@ JSON in and out. State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) need
 value) or an `Origin` that is this host's or a trusted one (`ROOMD_PUBLIC_URL`, `--origin`), else
 403. No CORS headers are sent: the app is served from the same origin.
 
+Every response (pages too) carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`,
+`Referrer-Policy: same-origin`, a `Permissions-Policy` that turns off camera, microphone and location, and a
+`Content-Security-Policy` (`CSP` in `lib.rs`): scripts and WebAssembly from this server only (`'unsafe-eval'`
+because PixiJS builds its shader code at run time), pictures, extension panels and other rooms over
+https/wss, nothing framing it from another site. `Strict-Transport-Security` (one year) is added when
+`ROOMD_PUBLIC_URL` is https.
+
 | request | answer |
 |---|---|
 | `GET /api/config` | `{modes: ["password"?, "oauth"?], providers: ["discord"?, "google"?], version, open_create, max_picture}` (bytes) |

@@ -581,7 +581,37 @@ pub fn router(s: Arc<Server>) -> Router {
     if let Some(dist) = &s.cfg.app {
         r = r.fallback_service(ServeDir::new(dist).fallback(ServeFile::new(dist.join("index.html"))));
     }
-    r.with_state(s)
+    let hsts = s.cfg.public_url.as_deref().is_some_and(|u| u.starts_with("https://"));
+    r.with_state(s).layer(axum::middleware::map_response(move |res: Response| async move { security_headers(res, hsts) }))
+}
+
+/// What the app's pages may load: scripts, workers and WebAssembly only from this server ('unsafe-eval':
+/// PixiJS builds its shader uploads with `new Function`); pictures, extension panels, extension manifests and
+/// rooms on other servers over https/wss (and a local mapd or extension over localhost); no plugins, no
+/// framing by other sites.
+const CSP: &str = concat!(
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; ",
+    "img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob:; worker-src 'self' blob:; ",
+    "connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; ",
+    "frame-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+);
+
+/// Headers every response carries (a response that sets its own CSP, as pictures do, keeps it). HSTS only when
+/// the server's public address is https.
+fn security_headers(mut res: Response, hsts: bool) -> Response {
+    use axum::http::{HeaderValue, header};
+    let h = res.headers_mut();
+    if !h.contains_key(header::CONTENT_SECURITY_POLICY) {
+        h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+    }
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
+    h.insert("permissions-policy", HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=(), usb=()"));
+    if hsts {
+        h.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
+    }
+    res
 }
 
 /// Serves on `listener` until `stop` resolves; then every room writes what it has.
