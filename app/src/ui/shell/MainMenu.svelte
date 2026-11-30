@@ -1,8 +1,9 @@
 <script lang="ts">
   // The ☰ menu: the world, its library and files, the account (on a site that serves rooms), the
   // keyboard shortcuts, the Discord and the performance stats. Everything else lives in the sections.
+  import { onMount } from 'svelte';
   import type { WorldFile } from '../../gen/protocol';
-  import { online } from '../../online/online.svelte';
+  import { online, probeOnline } from '../../online/online.svelte';
   import { download } from '../../world/world';
   import Icon from '../Icon.svelte';
   import { shell } from './layout.svelte';
@@ -17,6 +18,10 @@
 
   const size = $derived(`${(world.params.width_mi ?? 1200).toLocaleString()} × ${(world.params.height_mi ?? 900).toLocaleString()} mi`);
   const touchOnly = typeof matchMedia !== 'undefined' && matchMedia('(hover: none)').matches;
+
+  // (Whether this site serves rooms, and who is signed in: asked once per page; the Online rows show
+  // once the answer is in.)
+  onMount(() => void probeOnline());
 
   function act(fn: () => void) {
     onClose();
@@ -35,7 +40,7 @@
     <button role="menuitem" onclick={() => act(onLibrary)}><Icon name="folder" /> Library<span class="sub">saved worlds, open a file</span></button>
     <button role="menuitem" onclick={() => act(() => download(world, `world-${world.seed}`))}><Icon name="download" /> Download this world</button>
     {#if online.config}
-      <div class="blk">Account</div>
+      <div class="blk">Online</div>
       <button role="menuitem" onclick={() => act(() => (shell.account = true))}><Icon name="user" /> Account<span class="sub cut">{online.user ? `signed in as ${online.user.name}` : 'sign in to host online'}</span></button>
     {/if}
     <div class="blk">Help</div>

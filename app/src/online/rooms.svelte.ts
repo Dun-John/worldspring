@@ -2,7 +2,7 @@
 // where each one's pages are, the invite links this browser knows, which one this tab hosts, and
 // what that means for the world's copy on the server.
 import { untrack } from 'svelte';
-import { listRooms, roomLink, type RoomInfo, type RoomPages } from './online.svelte';
+import { listRooms, online, roomLink, type RoomInfo, type RoomPages } from './online.svelte';
 import { refreshLinked, server } from './worlds.svelte';
 
 /** Each field is reactive; `pages` and `invites` are small records changed in place. */
@@ -74,29 +74,29 @@ export function forget(room: string) {
     /* no storage */
   }
 }
-/** Let go of every invite secret this browser keeps (the account is deleted). */
+/** Let go of the invite secrets of the account's games (the account is deleted); another account's
+ * kept in this browser stay. */
 export function forgetAll() {
-  for (const r of Object.keys(rooms.invites)) delete rooms.invites[r];
-  try {
-    const keys: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k?.startsWith(INVITE)) keys.push(k);
-    }
-    for (const k of keys) localStorage.removeItem(k);
-  } catch {
-    /* no storage */
-  }
+  for (const r of rooms.list) forget(r.id);
 }
 
 /** After signing out (`deleted`: the account is gone): the games are let go, and with a deleted
  * account the invites and the server worlds too. Leave a hosted room first. */
 export function signedOut(deleted = false) {
+  // (The games' invites are let go before the list is emptied.)
+  if (deleted) forgetAll();
   rooms.list = [];
   if (!deleted) return;
-  forgetAll();
   server.link = null;
   server.list = [];
+}
+
+/** The server said the session is gone (a 401): signed out here too, the games let go, and the
+ * sign-in places say so until someone signs in again. */
+export function sessionLost() {
+  online.user = null;
+  online.lost = true;
+  signedOut();
 }
 
 /** The room this tab hosts and its world, once known. */

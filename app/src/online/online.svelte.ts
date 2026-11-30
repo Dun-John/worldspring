@@ -39,7 +39,8 @@ export interface SeatInfo {
   kicked: boolean;
 }
 
-export const online = $state<{ checked: boolean; config: OnlineConfig | null; user: OnlineUser | null; notice: string }>({ checked: false, config: null, user: null, notice: '' });
+/** `lost`: the server said the session is gone (shown until someone signs in again; see `sessionLost`). */
+export const online = $state<{ checked: boolean; config: OnlineConfig | null; user: OnlineUser | null; lost: boolean; notice: string }>({ checked: false, config: null, user: null, lost: false, notice: '' });
 
 const base = () => `${location.origin}/`;
 
@@ -71,7 +72,10 @@ export function probeOnline(): Promise<void> {
         const c = (await r.json()) as Partial<OnlineConfig>;
         if (Array.isArray(c.modes)) online.config = { modes: c.modes, providers: Array.isArray(c.providers) ? c.providers : [], max_picture: typeof c.max_picture === 'number' ? c.max_picture : undefined };
       }
-      if (online.config) online.user = (await call<{ user: OnlineUser | null }>('GET', 'api/me')).user;
+      if (online.config) {
+        online.user = (await call<{ user: OnlineUser | null }>('GET', 'api/me')).user;
+        if (online.user) online.lost = false;
+      }
     } catch {
       online.config = null;
     }
@@ -81,6 +85,7 @@ export function probeOnline(): Promise<void> {
 
 export const login = async (password: string) => {
   online.user = (await call<{ user: OnlineUser }>('POST', 'api/login', { password })).user;
+  online.lost = false;
 };
 export const logout = async () => {
   await call<void>('POST', 'api/logout');

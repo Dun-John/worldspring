@@ -5,8 +5,8 @@
   import { onMount, untrack } from 'svelte';
   import Icon from '../ui/Icon.svelte';
   import { shell } from '../ui/shell/layout.svelte';
-  import { createRoom, kickSeat, listSeats, online, rotateInvite, spaceError, type RoomInfo, type SeatInfo } from '../online/online.svelte';
-  import { known, recall, refreshRooms, remember, roomPages, rooms, setPages } from '../online/rooms.svelte';
+  import { createRoom, kickSeat, listSeats, online, probeOnline, rotateInvite, spaceError, type RoomInfo, type SeatInfo } from '../online/online.svelte';
+  import { known, recall, refreshRooms, remember, roomPages, rooms, sessionLost, setPages } from '../online/rooms.svelte';
   import { bindWorld, hooks, linked, openRoom, refreshServerWorlds, server } from '../online/worlds.svelte';
   import { inviteLink } from './joinroom';
   import type { PlayController } from './controller';
@@ -32,7 +32,9 @@
 
   function fail(e: unknown) {
     const s = (e as { status?: number }).status;
-    error = spaceError(s) ?? (s === 401 ? 'You were signed out. Sign in again.' : 'That did not work. Try again.');
+    // (The session is gone: the card says so where it offers to sign in again.)
+    if (s === 401) return void sessionLost();
+    error = spaceError(s) ?? (s === 429 ? 'You have as many games or worlds as this server allows. Delete ones you no longer need.' : 'That did not work. Try again.');
   }
   async function run(f: () => Promise<void>) {
     busy = true;
@@ -56,6 +58,8 @@
   }
 
   onMount(() => {
+    // (Whether this site serves rooms, and who is signed in: asked once per page.)
+    void probeOnline();
     const t = setInterval(() => void refreshSeats(), 6000);
     return () => clearInterval(t);
   });
@@ -131,10 +135,7 @@
 {#if online.config}
   <section class="card">
     <div class="ws-label">Online game</div>
-    {#if !online.user}
-      <button class="ws-btn primary" onclick={() => (shell.account = true)}><Icon name="user" size={16} /> Sign in to host online</button>
-      <div class="ws-hint">Sign in to host this world for players on other screens.</div>
-    {:else if hosting}
+    {#if hosting}
       <div class="ws-row">
         <Icon name="users" size={16} /><span class="ws-grow cut">Hosting <b>{roomName(hosting)}</b></span>
         <button class="ws-btn quiet" onclick={() => play.leaveRoom()}>Stop</button>
@@ -154,9 +155,13 @@
       {:else}
         <div class="ws-hint">No one has joined yet. Send them the invite link.</div>
       {/each}
+    {:else if !online.user}
+      {#if online.lost}<div class="ws-hint warn">You were signed out.</div>{/if}
+      <button class="ws-btn primary" onclick={() => (shell.account = true)}><Icon name="user" size={16} /> Sign in to host online</button>
+      <div class="ws-hint">Players on other screens can join a world you host.</div>
     {:else}
       <button class="ws-btn primary" onclick={() => void host()} disabled={busy}><Icon name="users" size={16} /> Host this world</button>
-      {#if rooms.list.length}<div class="ws-hint">Your other games are in World › Library.</div>{/if}
+      {#if rooms.list.length}<div class="ws-hint">Your games are in World › Library.</div>{/if}
     {/if}
     {#if ask}
       <div class="ask" role="alertdialog">
@@ -172,6 +177,12 @@
     {/if}
     {#if online.notice}<div class="ws-hint warn">{online.notice}</div>{/if}
     {#if error}<div class="ws-hint warn">{error}</div>{/if}
+    {#if hosting && !online.user}
+      <div class="ws-row">
+        <span class="ws-hint warn ws-grow">You were signed out.</span>
+        <button class="ws-btn" onclick={() => (shell.account = true)}><Icon name="user" size={16} /> Sign in</button>
+      </div>
+    {/if}
     {#if note}<div class="ws-hint note">{note}</div>{/if}
   </section>
 {/if}

@@ -2,8 +2,9 @@
   // The account on the site that serves this app (☰ › Account, Play's "Sign in to host online", the
   // Library's "You were signed out"): sign in with a provider or the password, sign out, delete the
   // account.
+  import { onMount, tick } from 'svelte';
   import Icon from '../Icon.svelte';
-  import { deleteAccount, login, logout, online, signInUrl, spaceError } from '../../online/online.svelte';
+  import { deleteAccount, login, logout, online, probeOnline, signInUrl, spaceError } from '../../online/online.svelte';
   import { refreshRooms, signedOut } from '../../online/rooms.svelte';
 
   interface Props {
@@ -19,6 +20,20 @@
   let note = $state('');
   /** Deleting the account waits for a yes. */
   let asking = $state(false);
+  let box: HTMLDivElement | undefined = $state();
+
+  onMount(() => {
+    // (What had the focus gets it back when the dialog closes, if it is still on the page.)
+    const before = document.activeElement as HTMLElement | null;
+    void probeOnline().then(tick).then(() => {
+      if (!box) return;
+      const first = box.querySelector<HTMLElement>('input[type=password]') ?? box.querySelector<HTMLElement>('a.ws-btn') ?? box.querySelector<HTMLElement>('header button');
+      first?.focus();
+    });
+    return () => {
+      if (before?.isConnected) before.focus();
+    };
+  });
 
   const providerName = (p: string) => (p === 'discord' ? 'Discord' : p === 'google' ? 'Google' : p);
 
@@ -41,7 +56,7 @@
   const signIn = () => run(async () => {
     await login(password);
     password = '';
-    await refreshRooms();
+    // (The games are asked for by those that show them, once someone is signed in.)
     onClose();
   });
   const signOut = () => run(async () => {
@@ -53,6 +68,8 @@
     asking = false;
     void run(async () => {
       onLeave();
+      // (The games' invite links this browser keeps are let go with the account: the list must be known.)
+      await refreshRooms();
       await deleteAccount();
       signedOut(true);
       note = 'Your account and everything it kept on this server are deleted.';
@@ -61,13 +78,14 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={onClose}></div>
-<div class="box ws-panel" role="dialog" aria-modal="true" aria-labelledby="account-title">
+<div class="box ws-panel" bind:this={box} role="dialog" aria-modal="true" aria-labelledby="account-title">
   <header>
     <Icon name="user" />
     <b id="account-title" class="ws-grow">Account</b>
     <button class="ws-icon-btn" onclick={onClose} aria-label="Close" title="Close"><Icon name="x" size={16} /></button>
   </header>
   {#if !online.user}
+    {#if online.lost}<div class="ws-hint warn">You were signed out.</div>{/if}
     <p class="ws-hint">An account on this server keeps worlds here and hosts games for players on other screens.</p>
     {#each online.config?.providers ?? [] as p (p)}
       <a class="ws-btn" href={signInUrl(p)}><Icon name="user" size={16} /> Sign in with {providerName(p)}</a>

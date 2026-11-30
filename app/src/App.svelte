@@ -1674,8 +1674,6 @@
   };
   serverHooks.setEdits = (e) => applyEdits(keepPlaces(edits, e), { tool: 'server', label: 'Merged changes saved on the server' }, 'user');
   if (import.meta.env.DEV) Object.assign(window, { __srv: { worlds, assets: assetsMod, online } });
-  // (Whether this site serves rooms, and who is signed in: the ☰ menu's Account row needs it.)
-  void probeOnline();
   // A page reloaded into the right build to host a room (`?open=<room>`): that room's world is opened and the room hosted.
   onMount(() => {
     const room = new URLSearchParams(location.search).get('open');
@@ -1686,15 +1684,25 @@
       await hostRoom(room, true);
     });
   });
+  /** A game is being opened to host (`hostRoom`): another waits. */
+  let hostBusy = $state(false);
   /** Host one of your online games: its world opened (`arrived`: this page was reloaded into its
    * build for it), play on, and the dock on Play › Players. */
   async function hostRoom(id: string, arrived = false) {
-    // (An invite link this browser keeps for it shows as "Copy invite link".)
-    recall(id);
-    const err = await openRoom(id, play, arrived);
-    if (err) return void toast(err);
-    // (Not hosted yet: the page is going to the build the game was made with, and comes back here.)
-    if (play.hosting === id) go('play', 'players');
+    if (hostBusy) return;
+    hostBusy = true;
+    try {
+      // (Another game hosted here is left first: its link must not carry the next world.)
+      if (play.hosting && play.hosting !== id) play.leaveRoom();
+      // (An invite link this browser keeps for it shows as "Copy invite link".)
+      recall(id);
+      const err = await openRoom(id, play, arrived);
+      if (err) return void toast(err);
+      // (Not hosted yet: the page is going to the build the game was made with, and comes back here.)
+      if (play.hosting === id) go('play', 'players');
+    } finally {
+      hostBusy = false;
+    }
   }
 
   /** Phones: the sheet shows the selected place's card (no panel open, or asked for). */
@@ -3185,7 +3193,7 @@
               </div>
             {/if}
           {:else}
-            <LibraryTab {world} {busy} unexported={unexportedCount} keeps={syncKeeps} onOpen={openWorld} onDownload={() => void downloadWorld()} onCopyLink={() => void copyLink()} onBackup={backupLibrary} onRestore={restoreLibrary} onStartOver={D.startOver} hosting={hostingRoom} onHost={(id) => void hostRoom(id)} onStopHosting={() => play.leaveRoom()} />
+            <LibraryTab {world} {busy} unexported={unexportedCount} keeps={syncKeeps} onOpen={openWorld} onDownload={() => void downloadWorld()} onCopyLink={() => void copyLink()} onBackup={backupLibrary} onRestore={restoreLibrary} onStartOver={D.startOver} hosting={hostingRoom} onHost={(id) => void hostRoom(id)} {hostBusy} onStopHosting={() => play.leaveRoom()} />
           {/if}
         {/if}
       {/snippet}
