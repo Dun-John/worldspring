@@ -663,7 +663,27 @@ export class PlayLayer {
   tokenBox(id: string, cx: number, cy: number): [number, number, number, number] {
     const v = this.tokenViews.get(id);
     if (!v) return [cx, cy, cx, cy];
-    const r = this.view.app.canvas.getBoundingClientRect();
+    return this.viewBox(v, this.view.app.canvas.getBoundingClientRect());
+  }
+
+  /** The box round these tokens on screen (window coordinates), of those drawn; null when none
+   * is, or the box lies wholly off the map. */
+  selectionBox(ids: string[]): [number, number, number, number] | null {
+    let r: DOMRect | null = null;
+    let box: [number, number, number, number] | null = null;
+    for (const id of ids) {
+      const v = this.tokenViews.get(id);
+      if (!v || !v.c.visible) continue;
+      r ??= this.view.app.canvas.getBoundingClientRect();
+      const b = this.viewBox(v, r);
+      box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
+    }
+    if (!box || !r || box[2] < r.left || box[0] > r.right || box[3] < r.top || box[1] > r.bottom) return null;
+    return box;
+  }
+
+  /** A token view's screen box in the window (`r`: the canvas's rect). */
+  private viewBox(v: TokenView, r: DOMRect): [number, number, number, number] {
     const cam = this.view.cam;
     const half = v.pinned ? (PIN * this.tableScale) / 2 : ((v.tok?.size ?? 1) * 5 * cam.ppf) / 2;
     // (The stage may be turned: the box round the turned square.)

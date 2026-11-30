@@ -1,12 +1,11 @@
 <script lang="ts">
   // Play's Table tab: the options of the tool in hand (its how-to line until it has been used
-  // once), the selected token, and this location's fog and dark.
-  import { roleOf, SIZES, type HexMode, type ShapeKind, type Token, type TokenRole } from '../state';
-  import { ROLE_COLORS, SHAPE_COLORS, TOKEN_COLORS, type PlayController } from '../controller';
+  // once) and this location's fog and dark. (Tokens are edited in their menu at the token.)
+  import type { HexMode, ShapeKind, TokenRole } from '../state';
+  import { SHAPE_COLORS, type PlayController } from '../controller';
   import { formatDistance } from '../vision';
   import { PLAY_TOOL } from '../tools';
   import Icon from '../../ui/Icon.svelte';
-  import { WAY_ICONS } from '../../ui/icons';
   import { shell } from '../../ui/shell/layout.svelte';
 
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -21,20 +20,14 @@
   const v = $derived.by(() => {
     void version;
     const loc = play.place?.loc ?? 'surface';
-    const sel = play.selected ? (play.state.tokens[play.selected] ?? null) : null;
     return {
       tool: play.tool,
-      sel,
-      count: play.selection.size,
-      levels: sel ? play.levelsOf(sel) : [],
-      across: sel ? play.linkOf(sel.id) : null,
       settings: play.settingsHere(),
       grid: { ...play.state.grid },
       inside: !!play.view.interior,
       place: play.placeName,
       shapes: Object.values(play.state.shapes).filter((s) => s.loc === loc).length,
       caves: play.secretSitesInView(),
-      target: play.followTarget,
       draft: { ...play.draft },
       shapeKind: play.shapeKind,
       shapeColor: play.shapeColor,
@@ -63,18 +56,12 @@
     ['object', 'Object'],
     ['light', 'Light'],
   ];
-  const DEFAULT_NAMES = ['Token', ...ROLES.map(([, l]) => l)];
   /** The role a new token has (Light is a kind of its own). */
   const draftRole = (d: typeof play.draft): TokenRole | 'light' => (d.kind === 'light' ? 'light' : d.role);
+  /** New tokens' role: their name and colour follow it (a light keeps the role last chosen). */
   function setDraftRole(r: TokenRole | 'light') {
-    const label = ROLES.find(([k]) => k === r)![1];
-    const name = DEFAULT_NAMES.includes(play.draft.name.trim()) ? label : play.draft.name;
-    // (The colour follows the role while it is still a role's default.)
-    const dflt = (Object.values(ROLE_COLORS) as number[]).includes(play.draft.color);
-    setDraft(r === 'light' ? { kind: 'light', name } : { kind: 'character', role: r, name, ...(dflt ? { color: ROLE_COLORS[r] } : {}) });
-  }
-  function setRole(t: Token, r: TokenRole | 'light') {
-    play.setTokenRole(t.id, r);
+    play.draft = r === 'light' ? { kind: 'light', role: play.draft.role } : { kind: 'character', role: r };
+    play.onChange();
   }
   const SHAPES: [ShapeKind, string][] = [
     ['circle', 'Circle'],
@@ -82,13 +69,7 @@
     ['line', 'Line'],
     ['cone', 'Cone'],
   ];
-  const sizeLabel = (n: number) => (n === 0.5 ? '½ square' : `${n}×${n}`);
   const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
-
-  function setDraft(patch: Partial<typeof play.draft>) {
-    Object.assign(play.draft, patch);
-    play.onChange();
-  }
 
   function setShape(kind: ShapeKind | null, color: number | null) {
     if (kind) play.shapeKind = kind;
@@ -106,10 +87,6 @@
   function setHexBrush(reveal: boolean) {
     play.hexReveal = reveal;
     play.onChange();
-  }
-
-  function patch(t: Token, p: Partial<Token>) {
-    play.updateToken(t.id, p);
   }
 
   const value = (e: Event) => Number((e.target as HTMLInputElement).value) || 0;
@@ -133,24 +110,9 @@
 {:else if v.tool === 'token'}
   <section>
     <div class="ws-label">New token</div>
-    <div class="ws-row">
-      <input class="ws-input ws-grow" value={v.draft.name} oninput={(e) => setDraft({ name: (e.target as HTMLInputElement).value })} aria-label="New token's name" />
-      {#if v.draft.kind === 'character'}
-        <select class="ws-input" value={v.draft.size} onchange={(e) => setDraft({ size: value(e) })} aria-label="Size">
-          {#each SIZES as n (n)}<option value={n}>{sizeLabel(n)}</option>{/each}
-        </select>
-      {/if}
+    <div class="ws-seg tight" role="radiogroup" aria-label="New token's role">
+      {#each ROLES as [k, label] (k)}<button class:on={draftRole(v.draft) === k} role="radio" aria-checked={draftRole(v.draft) === k} onclick={() => setDraftRole(k)}>{label}</button>{/each}
     </div>
-    <div class="ws-seg tight">
-      {#each ROLES as [k, label] (k)}<button class:on={draftRole(v.draft) === k} onclick={() => setDraftRole(k)}>{label}</button>{/each}
-    </div>
-    {#if v.draft.kind === 'character'}
-      <div class="swatches">
-        {#each TOKEN_COLORS as c (c)}
-          <button class="sw" class:on={v.draft.color === c} style:background={hex(c)} aria-label="Colour" onclick={() => setDraft({ color: c })}></button>
-        {/each}
-      </div>
-    {/if}
   </section>
 {:else if v.tool === 'shape'}
   <section>
@@ -209,68 +171,6 @@
   </section>
 {/if}
 
-{#if v.count > 1}
-  <section class="card">
-    <div class="ws-row">
-      <b class="ws-grow">{v.count} tokens selected</b>
-      <button class="ws-btn" onclick={() => play.select(null)}>Deselect</button>
-      <button class="ws-btn danger" onclick={() => play.removeSelected()}>Remove</button>
-    </div>
-    <div class="ws-hint">Drag one to move them all; they come along into buildings, up and down floors, and back out.</div>
-  </section>
-{:else if v.sel}
-  {@const t = v.sel}
-  <section class="card">
-    <div class="ws-label">Selected</div>
-    <div class="ws-row">
-      <input class="ws-input ws-grow name" value={t.name} oninput={(e) => patch(t, { name: (e.target as HTMLInputElement).value })} aria-label="Name" />
-      {#if t.kind === 'character'}
-        <select class="ws-input" value={t.size} onchange={(e) => patch(t, { size: value(e) })} aria-label="Size">
-          {#each SIZES as n (n)}<option value={n}>{sizeLabel(n)}</option>{/each}
-        </select>
-      {/if}
-    </div>
-    <div class="ws-seg tight">
-      {#each ROLES as [k, label] (k)}<button class:on={(t.kind === 'light' ? 'light' : roleOf(t)) === k} onclick={() => setRole(t, k)}>{label}</button>{/each}
-    </div>
-    <label class="ws-switchrow"><span class="ws-grow">Hidden<span class="ws-muted"> · only you see it</span></span><input type="checkbox" class="ws-switch" checked={!!t.hidden} onchange={(e) => patch(t, { hidden: checked(e) })} /></label>
-    {#if t.kind === 'character'}
-      <label class="ws-switchrow"><span class="ws-grow">Players see by it</span><input type="checkbox" class="ws-switch" checked={!!t.vision} onchange={(e) => patch(t, { vision: checked(e) })} /></label>
-      <label class="ws-switchrow" title="The players' window goes where it is and keeps it in the middle"><span class="ws-grow">Players’ view follows</span><input type="checkbox" class="ws-switch" checked={v.target === t.id} onchange={(e) => play.setFollowTarget(checked(e) ? t.id : null)} /></label>
-      <div class="swatches">
-        {#each TOKEN_COLORS as c (c)}
-          <button class="sw" class:on={t.color === c} style:background={hex(c)} aria-label="Colour" onclick={() => patch(t, { color: c })}></button>
-        {/each}
-      </div>
-    {/if}
-    <div class="ws-row">
-      <label class="ws-field ws-grow" title="How far its light reaches (lights the dark)">
-        Light ({v.grid.unit})
-        <input class="ws-input" type="number" min="0" step={v.grid.scale} value={Math.round((t.light ?? 0) * v.grid.scale * 10) / 10} onchange={(e) => patch(t, { light: value(e) / v.grid.scale || undefined })} />
-      </label>
-      {#if v.levels.length > 1}
-        <label class="ws-field ws-grow" title="Move it to another floor of this building">
-          Floor
-          <select class="ws-input" value={Number(t.loc.slice(t.loc.lastIndexOf('@') + 1))} onchange={(e) => play.tokenToLevel(t.id, value(e))}>
-            {#each v.levels as l (l.i)}<option value={l.i}>{l.name}</option>{/each}
-          </select>
-        </label>
-      {/if}
-    </div>
-    {#if v.across}
-      <button class="ws-btn" title="Move it to the other end, and your view with it" onclick={() => void play.stepAcross(t.id)}><Icon name={WAY_ICONS[v.across.way] ?? 'link'} size={16} /> {v.across.label}</button>
-    {/if}
-    <div class="ws-row">
-      {#if t.kind === 'character'}
-        <button class="ws-btn" onclick={() => play.onPickPicture([t.id])}><Icon name="image" size={16} /> Picture…</button>
-        {#if t.image}<button class="ws-btn quiet" onclick={() => void play.setTokenImage(t.id, null)}>No picture</button>{/if}
-      {/if}
-      <span class="ws-grow"></span>
-      <button class="ws-btn danger" onclick={() => play.removeToken(t.id)}><Icon name="trash" size={16} /> Remove</button>
-    </div>
-  </section>
-{/if}
-
 <section>
   <div class="ws-label here" title="Fog, dark, tokens and doors are kept per location">This location<span class="place"> · {v.place}</span></div>
   <div class="ws-row pair">
@@ -288,24 +188,13 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-  section:not(.card) {
     border-top: 1px solid var(--line-faint);
     padding-top: 8px;
   }
-  section:not(.card):first-child,
-  .ws-hint + section:not(.card) {
+  section:first-child,
+  .ws-hint + section {
     border-top: none;
     padding-top: 0;
-  }
-  .card {
-    padding: 8px;
-    border: 1px solid var(--line-soft);
-    border-radius: var(--radius);
-    background: rgba(255, 255, 255, 0.35);
-  }
-  .name {
-    font-weight: bold;
   }
   .here {
     overflow: hidden;

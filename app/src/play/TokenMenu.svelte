@@ -1,10 +1,12 @@
 <script lang="ts">
-  // A token's menu at the token (the DM right-presses a token): its name, role, size, hidden,
-  // whether the players see by it, its picture, duplicate and remove; for several selected
-  // tokens, their role, hide or show, duplicate and remove. Kept inside the window; Escape, a
-  // press elsewhere or the map moving closes it.
+  // A token's menu at the token, the one place a token is edited: the DM opens it with a right
+  // press on a token, a long press (touch or pen), or the "⋯" button beside the selection. One
+  // token: its name, size, role, colour, light, floor, hidden, whether the players see by it,
+  // its player, its picture, duplicate and remove; several: their role, hide or show, duplicate
+  // and remove. Kept inside the window (scrolling on a short screen); Escape, a press elsewhere
+  // or the map moving closes it.
   import { roleOf, SIZES, type Token, type TokenRole } from './state';
-  import type { PlayController } from './controller';
+  import { TOKEN_COLORS, type PlayController } from './controller';
   import Icon from '../ui/Icon.svelte';
   import { WAY_ICONS } from '../ui/icons';
   import { listSeats, type SeatInfo } from '../online/online.svelte';
@@ -68,6 +70,16 @@
     void version;
     return play.followTarget;
   });
+  /** The one token's building floors (more than one: it can be moved between them). */
+  const levels = $derived.by(() => {
+    void version;
+    return one ? play.levelsOf(one) : [];
+  });
+  const grid = $derived.by(() => {
+    void version;
+    return { ...play.state.grid };
+  });
+  const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
   $effect(() => {
     if (!tokens.length) onClose();
@@ -76,14 +88,25 @@
   let el = $state<HTMLDivElement>();
   let w = $state(0);
   let h = $state(0);
-  // Beside the token: to its right, or its left when there is no room; kept inside the window.
+  let vw = $state(innerWidth);
+  let vh = $state(innerHeight);
+  // Beside the token: to its right, or its left when there is no room; kept inside the window
+  // (it is never taller than the window: it scrolls instead).
   const left = $derived.by(() => {
     const right = box[2] + 8;
-    return Math.max(8, right + w + 8 <= innerWidth ? right : box[0] - 8 - w);
+    return Math.max(8, Math.min(right + w + 8 <= vw ? right : box[0] - 8 - w, vw - w - 8));
   });
-  const top = $derived(Math.max(8, Math.min(box[1], innerHeight - h - 8)));
+  const top = $derived(Math.max(8, Math.min(box[1], vh - h - 8)));
+
+  // A touch that opened it lifts after it appears: it takes no presses for a moment.
+  let ready = $state(false);
+  $effect(() => {
+    const timer = setTimeout(() => (ready = true), 300);
+    return () => clearTimeout(timer);
+  });
 
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
+  const value = (e: Event) => Number((e.target as HTMLInputElement).value) || 0;
 
   function setRole(r: TokenRole | 'light') {
     for (const t of tokens) play.setTokenRole(t.id, r);
@@ -100,7 +123,7 @@
     onClose();
   }
   function outside(e: PointerEvent) {
-    if (el && !el.contains(e.target as Node)) onClose();
+    if (ready && el && !el.contains(e.target as Node)) onClose();
   }
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape' || e.key === 'Enter') {
@@ -111,9 +134,9 @@
   }
 </script>
 
-<svelte:window onpointerdowncapture={outside} />
+<svelte:window onpointerdowncapture={outside} bind:innerWidth={vw} bind:innerHeight={vh} />
 
-<div class="menu ws-panel" style:left="{left}px" style:top="{top}px" role="menu" tabindex="-1" bind:this={el} bind:clientWidth={w} bind:clientHeight={h}>
+<div class="menu ws-panel" class:wait={!ready} style:left="{left}px" style:top="{top}px" role="menu" tabindex="-1" bind:this={el} bind:clientWidth={w} bind:clientHeight={h}>
   {#if one}
     {@const t = one}
     <div class="ws-row">
@@ -132,6 +155,27 @@
   </div>
   {#if one}
     {@const t = one}
+    {#if t.kind === 'character'}
+      <div class="swatches" role="radiogroup" aria-label="Colour">
+        {#each TOKEN_COLORS as c (c)}
+          <button class="sw" class:on={t.color === c} style:background={hex(c)} role="radio" aria-checked={t.color === c} aria-label="Colour" onclick={() => play.updateToken(t.id, { color: c })}></button>
+        {/each}
+      </div>
+    {/if}
+    <div class="ws-row">
+      <label class="ws-field ws-grow" title="How far its light reaches (lights the dark)">
+        Light ({grid.unit})
+        <input class="ws-input" type="number" min="0" step={grid.scale} value={Math.round((t.light ?? 0) * grid.scale * 10) / 10} onchange={(e) => play.updateToken(t.id, { light: value(e) / grid.scale || undefined })} />
+      </label>
+      {#if levels.length > 1}
+        <label class="ws-field ws-grow" title="Move it to another floor of this building">
+          Floor
+          <select class="ws-input" value={Number(t.loc.slice(t.loc.lastIndexOf('@') + 1))} onchange={(e) => play.tokenToLevel(t.id, Number((e.target as HTMLSelectElement).value) || 0)}>
+            {#each levels as l (l.i)}<option value={l.i}>{l.name}</option>{/each}
+          </select>
+        </label>
+      {/if}
+    </div>
     <label class="ws-switchrow"><span class="ws-grow">Hidden <span class="ws-muted">· only you see it</span></span><input type="checkbox" class="ws-switch" checked={!!t.hidden} onchange={(e) => play.updateToken(t.id, { hidden: checked(e) })} /></label>
     {#if t.kind === 'character'}
       <label class="ws-switchrow"><span class="ws-grow">Players see by it</span><input type="checkbox" class="ws-switch" checked={!!t.vision} onchange={(e) => play.updateToken(t.id, { vision: checked(e) })} /></label>
@@ -145,7 +189,10 @@
         </label>
       {/if}
       <label class="ws-switchrow" title="The players' window goes where it is and keeps it in the middle"><span class="ws-grow">Players’ view follows</span><input type="checkbox" class="ws-switch" checked={following === t.id} onchange={(e) => play.setFollowTarget(checked(e) ? t.id : null)} /></label>
-      <button class="ws-btn item" role="menuitem" onclick={() => onPicture([t.id])}><Icon name="image" size={16} /> Picture…</button>
+      <div class="ws-row">
+        <button class="ws-btn item ws-grow" role="menuitem" onclick={() => onPicture([t.id])}><Icon name="image" size={16} /> Picture…</button>
+        {#if t.image}<button class="ws-btn quiet" role="menuitem" onclick={() => void play.setTokenImage(t.id, null)}>No picture</button>{/if}
+      </div>
     {/if}
     {#if across}
       {@const a = across}
@@ -174,7 +221,33 @@
     padding: 8px;
     width: 320px;
     max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    box-sizing: border-box;
     outline: none;
+  }
+  .menu > * {
+    flex-shrink: 0;
+  }
+  .wait {
+    pointer-events: none;
+  }
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .sw {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid var(--paper-solid);
+    box-shadow: 0 0 0 1px var(--line);
+    cursor: pointer;
+  }
+  .sw.on {
+    box-shadow: 0 0 0 2px #38bdf8;
   }
   .name,
   .count {

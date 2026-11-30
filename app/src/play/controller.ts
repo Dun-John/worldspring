@@ -106,8 +106,12 @@ const PING_PLAYER = 0x38bdf8;
 /** A hex paint stroke is sent once it holds this many hexes (and goes on as another). */
 const HEX_STROKE_MAX = 4000;
 
-/** A role's default colour (the draft follows it until a swatch is chosen). */
+/** A role's colour, a new token's (changed in its menu afterwards). */
 export const ROLE_COLORS = { pc: 0x2f5d8a, npc: 0x3f7a3a, creature: 0x8b2e2e, object: 0x7a5a2a } as const;
+/** A role's name, a new token's (numbered after the others so named). */
+export const ROLE_NAMES = { pc: 'PC', npc: 'NPC', creature: 'Creature', object: 'Object' } as const;
+/** A new light's colour. */
+export const LIGHT_COLOR = 0xc2a14a;
 export const TOKEN_COLORS = [0x8b2e2e, 0x2f5d8a, 0x3f7a3a, 0x7a5a2a, 0x6b3f7a, 0x2a6b6b, 0xc2a14a, 0x4a4a4a, 0xd8d1c2];
 export const SHAPE_COLORS = [0xf97316, 0x3b82f6, 0x22c55e, 0xa855f7, 0xeab308];
 
@@ -171,8 +175,8 @@ export class PlayController implements PointerTool {
   vision: Vision | null = null;
   /** DM: the vision the players get (without hidden tokens' light and sight). */
   private sentVision: Vision | null = null;
-  /** New tokens. */
-  draft: { name: string; kind: TokenKind; role: TokenRole; size: number; color: number } = { name: 'PC', kind: 'character', role: 'pc', size: 1, color: ROLE_COLORS.pc };
+  /** New tokens: their kind and role (a light keeps the role last chosen); name and colour follow the role. */
+  draft: { kind: TokenKind; role: TokenRole } = { kind: 'character', role: 'pc' };
   /** The last pointer position over the map (world ft), null off it. */
   pointer: [number, number] | null = null;
   /** Copied tokens (Ctrl+C): kept in memory, pasted with Ctrl+V. */
@@ -289,6 +293,16 @@ export class PlayController implements PointerTool {
   onPickPicture: (ids: string[]) => void = () => {};
   /** Where the camera was when the token menu opened (it closes once the map moves). */
   private menuCam: [number, number, number] | null = null;
+  /** DM: where the "⋯" button for the selected tokens goes (their box on screen; null: none,
+   * while nothing is selected, a press or drag is under way, the menu is open or the map moves). */
+  onTokenAnchor: (box: [number, number, number, number] | null) => void = () => {};
+  /** The anchor last sent (whole px) and the camera of the frame before (cx, cy, zoom, turn). */
+  private anchorSent: [number, number, number, number] | null = null;
+  private anchorCam: [number, number, number, number] = [0, 0, 0, 0];
+  /** Touch or pen held on a token: its menu opens after a moment unless the press moves (the
+   * press it belongs to, where it began in window coordinates, the camera then, and where the
+   * dragged tokens stood). */
+  private hold: { timer: ReturnType<typeof setTimeout>; press: object; id: string; x: number; y: number; cam: [number, number, number]; at: { id: string; x: number; y: number }[] } | null = null;
   /** Player window: show this world (resolves once it is loaded). */
   onWorld: (w: WorldFile) => Promise<void> = async () => {};
   /** Player window: the world's edits changed. */
@@ -916,6 +930,7 @@ export class PlayController implements PointerTool {
       this.brush = null;
       this.ruler = null;
       this.draftShape = null;
+      this.endHold();
     }
     this.visionDirty = true;
     this.hexesChanged();
@@ -1071,14 +1086,17 @@ export class PlayController implements PointerTool {
     else this.showHexes();
   }
 
-  /** A new token at a world point (or the middle of the view); `as`: a character with this
-   * name and picture (an NPC from the notebook) rather than the token being drafted. */
+  /** A new token at a world point (or the middle of the view), 1×1, named and coloured after
+   * its role, and selected (its menu stays shut); `as`: a character with this name and picture
+   * (an NPC from the notebook) rather than the token being drafted. */
   addToken(wx?: number, wy?: number, as?: { name: string; image?: string; role?: TokenRole }): Token | null {
     const place = this.place;
     if (!place) return null;
     const [gx, gy] = place.toGrid(wx ?? this.view.cam.cx, wy ?? this.view.cam.cy);
-    const d = as ? { ...this.draft, name: as.name, kind: 'character' as TokenKind, role: as.role ?? ('npc' as TokenRole) } : this.draft;
-    const t: Token = { id: newId(), loc: place.loc, x: 0, y: 0, name: this.numbered(d.name.trim() || 'Token'), kind: d.kind, size: d.kind === 'light' ? 1 : d.size, color: d.color };
+    const d = as ? { kind: 'character' as TokenKind, role: as.role ?? ('npc' as TokenRole) } : this.draft;
+    const light = d.kind === 'light';
+    const name = as?.name.trim() || (light ? 'Light' : ROLE_NAMES[d.role]);
+    const t: Token = { id: newId(), loc: place.loc, x: 0, y: 0, name: this.numbered(name), kind: d.kind, size: 1, color: light ? LIGHT_COLOR : ROLE_COLORS[d.role] };
     if (as?.image) t.image = as.image;
     if (d.kind === 'light') t.light = 4;
     else {
@@ -1206,6 +1224,17 @@ export class PlayController implements PointerTool {
     this.updateToken(id, { image });
   }
 
+  /** DM: the menu for the selected tokens, beside the one pressed (`at`: its id and the press
+   * in window coordinates) or beside them all (the "⋯" button). */
+  openTokenMenu(at?: { id: string; x: number; y: number }) {
+    if (this.role !== 'dm' || !this.selection.size) return;
+    const box = at ? this.layer.tokenBox(at.id, at.x, at.y) : this.layer.selectionBox([...this.selection]);
+    if (!box) return;
+    const cam = this.view.cam;
+    this.menuCam = [cam.cx, cam.cy, cam.zoom];
+    this.onTokenMenu({ ids: [...this.selection], x: at?.x ?? box[2], y: at?.y ?? box[1], box });
+  }
+
   /** The token menu is closed (or the map moved under it). */
   closeTokenMenu() {
     if (!this.menuCam) return;
@@ -1253,7 +1282,6 @@ export class PlayController implements PointerTool {
     const hit = this.tokenAt(wx, wy);
     if (hit) return this.setTokenImage(hit.t.id, files[0]);
     const role: TokenRole = this.draft.kind === 'light' ? 'npc' : this.draft.role;
-    const step = Math.max(1, this.draft.size);
     const [gx, gy] = place.toGrid(wx, wy);
     const made: string[] = [];
     for (const [i, f] of files.entries()) {
@@ -1265,7 +1293,7 @@ export class PlayController implements PointerTool {
         continue;
       }
       this.layer.imageChanged(image);
-      const [x, y] = place.toWorld(gx + i * step, gy);
+      const [x, y] = place.toWorld(gx + i, gy);
       const t = this.addToken(x, y, { name: fileTitle(f.name), image, role });
       if (t) made.push(t.id);
     }
@@ -1510,6 +1538,7 @@ export class PlayController implements PointerTool {
           this.dragging.clear();
           for (const g of group) this.dragging.add(g.id);
           this.press = { kind: 'token', x: gx, y: gy, group };
+          if (e.pointerType !== 'mouse') this.startHold(id, e, group);
           this.onChange();
           return true;
         }
@@ -1606,6 +1635,48 @@ export class PlayController implements PointerTool {
     return true;
   }
 
+  /** Touch or pen pressed on a token (the press just set): its menu after half a second held still. */
+  private startHold(id: string, e: PointerEvent, group: { id: string }[]) {
+    this.endHold();
+    const press = this.press;
+    if (!press) return;
+    const at = group.flatMap((g) => {
+      const t = this.state.tokens[g.id];
+      return t ? [{ id: g.id, x: t.x, y: t.y }] : [];
+    });
+    const cam = this.view.cam;
+    this.hold = { timer: setTimeout(() => this.holdDone(), 500), press, id, x: e.clientX, y: e.clientY, cam: [cam.cx, cam.cy, cam.zoom], at };
+  }
+
+  /** The hold is let go of (the press moved, ended or was cancelled). */
+  private endHold() {
+    if (!this.hold) return;
+    clearTimeout(this.hold.timer);
+    this.hold = null;
+  }
+
+  /** Held long enough: any token nudged goes back where it stood, the press is spent (its `up`
+   * does nothing) and the menu opens. (A second finger panning or pinching the map meanwhile
+   * leaves it a drag.) */
+  private holdDone() {
+    const h = this.hold;
+    this.hold = null;
+    const p = this.press;
+    if (!h || !p || p !== h.press || !this.on) return;
+    const cam = this.view.cam;
+    if (cam.cx !== h.cam[0] || cam.cy !== h.cam[1] || cam.zoom !== h.cam[2]) return;
+    for (const s of h.at) {
+      const t = this.state.tokens[s.id];
+      if (!t || (t.x === s.x && t.y === s.y)) continue;
+      [t.x, t.y] = [s.x, s.y];
+      this.channel.send({ t: 'op', op: { t: 'token', token: { ...t } } });
+    }
+    this.dragging.clear();
+    this.press = { kind: 'none', x: p.x, y: p.y };
+    this.visionDirty = true;
+    this.openTokenMenu({ id: h.id, x: h.x, y: h.y });
+  }
+
   /** Players' window: a press on a token the DM gave this seat picks it up (it moves as the DM's do). */
   private pressOwn(x: number, y: number, gx: number, gy: number): boolean {
     const seat = this.channel.seat;
@@ -1641,6 +1712,7 @@ export class PlayController implements PointerTool {
   move(x: number, y: number, e: PointerEvent) {
     const place = this.place;
     const p = this.press;
+    if (this.hold && Math.hypot(e.clientX - this.hold.x, e.clientY - this.hold.y) > 8) this.endHold();
     if (!place || !p) return;
     if (this.cancelOwn()) return;
     const [gx, gy] = place.toGrid(x, y);
@@ -1691,6 +1763,7 @@ export class PlayController implements PointerTool {
     const place = this.place;
     const p = this.press;
     this.press = null;
+    this.endHold();
     if (!place || !p) return;
     if (this.cancelOwn()) return;
     const [gx, gy] = place.toGrid(x, y);
@@ -1884,6 +1957,7 @@ export class PlayController implements PointerTool {
   }
 
   cancel() {
+    this.endHold();
     for (const id of this.dragging) {
       const t = this.state.tokens[id];
       if (t) [t.x, t.y] = snap(t.x, t.y, t.size);
@@ -1919,9 +1993,7 @@ export class PlayController implements PointerTool {
     if (hit) {
       // On a token of the selection: the menu is for all of them; else just this one.
       if (!this.selection.has(hit.t.id)) this.select(hit.t.id);
-      const cam = this.view.cam;
-      this.menuCam = [cam.cx, cam.cy, cam.zoom];
-      this.onTokenMenu({ ids: [...this.selection], x: e.clientX, y: e.clientY, box: this.layer.tokenBox(hit.t.id, e.clientX, e.clientY) });
+      this.openTokenMenu({ id: hit.t.id, x: e.clientX, y: e.clientY });
       return true;
     }
     const door = this.doorAt(place, gx, gy);
@@ -2202,6 +2274,26 @@ export class PlayController implements PointerTool {
     this.syncSecretCaves();
     this.releaseHeldScene();
     this.layer.update(now);
+    // (After the tokens are placed for this frame, so the button sits where they are drawn.)
+    if (this.role === 'dm') this.updateAnchor();
+  }
+
+  /** DM: the "⋯" button's place, sent when it changes (nothing to do while nothing is selected). */
+  private updateAnchor() {
+    let box: [number, number, number, number] | null = null;
+    if (this.on && this.selection.size) {
+      const cam = this.view.cam;
+      const c = this.anchorCam;
+      const still = cam.cx === c[0] && cam.cy === c[1] && cam.zoom === c[2] && cam.turn === c[3];
+      [c[0], c[1], c[2], c[3]] = [cam.cx, cam.cy, cam.zoom, cam.turn];
+      const b = still && !this.press && !this.dragging.size && !this.menuCam ? this.layer.selectionBox([...this.selection]) : null;
+      // (Whole px: a token easing onto its square stops sending once it is there to the pixel.)
+      if (b) box = [Math.round(b[0]), Math.round(b[1]), Math.round(b[2]), Math.round(b[3])];
+    }
+    const a = this.anchorSent;
+    if (a === box || (a && box && a[0] === box[0] && a[1] === box[1] && a[2] === box[2] && a[3] === box[3])) return;
+    this.anchorSent = box;
+    this.onTokenAnchor(box);
   }
 
   /** Work out what the characters see (when something that matters changed). */

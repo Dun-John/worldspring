@@ -200,6 +200,14 @@
   let picker = $state<{ ids: string[]; items: PictureItem[]; current: string | null } | null>(null);
   play.onTokenMenu = (m) => (tokenMenu = m);
   play.onPickPicture = (ids) => openPicker(ids);
+  /** The selected tokens' box on screen while the "⋯" button opening their menu is shown beside them. */
+  let tokenAnchor = $state<[number, number, number, number] | null>(null);
+  play.onTokenAnchor = (b) => (tokenAnchor = b);
+  /** How many tokens are selected (the button's label). */
+  const selCount = $derived.by(() => {
+    void playVersion;
+    return play.selection.size;
+  });
 
   /** The picture picker for these tokens: the world's NPC portraits and uploaded sprites, and
    * the pictures already on tokens in this session. */
@@ -298,6 +306,7 @@
     if (!playOn) return;
     playOn = false;
     play.setOn(false);
+    tokenAnchor = null;
     if (shell.section === 'play') shell.section = null;
     // (The next session's panel opens on the Table.)
     shell.tabs.play = 'table';
@@ -3742,12 +3751,34 @@
   {#if tokenMenu && playOn}
     <TokenMenu {play} version={playVersion} ids={tokenMenu.ids} box={tokenMenu.box} onPicture={(ids) => openPicker(ids)} onClose={closeTokenMenu} />
   {/if}
+  {#if tokenAnchor && playOn && !tokenMenu}
+    {@const label = selCount > 1 ? `Options for ${selCount} tokens` : 'Token options'}
+    <button
+      class="ws-icon-btn token-more"
+      style:left="clamp(4px, {tokenAnchor[2] + 4}px, calc(100vw - var(--tap) - 4px))"
+      style:top="clamp(4px, {tokenAnchor[1] - 4}px, calc(100dvh - var(--tap) - 4px))"
+      aria-label={label}
+      title={label}
+      onpointerdown={(e) => e.stopPropagation()}
+      onclick={() => play.openTokenMenu()}><Icon name="more" size={16} /></button>
+  {/if}
   {#if picker}
     <PicturePicker items={picker.items} current={picker.current} onPick={(key) => void pickPicture({ key })} onFile={(file) => void pickPicture({ file })} onNone={() => void pickPicture(null)} onClose={() => (picker = null)} />
   {/if}
 {/if}
 
 <style>
+  .token-more {
+    position: fixed;
+    z-index: var(--z-card);
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--paper-solid);
+    box-shadow: var(--shadow);
+  }
+  .token-more:hover {
+    background: var(--btn-hover);
+  }
   .ring {
     position: fixed;
     z-index: var(--z-ring);
