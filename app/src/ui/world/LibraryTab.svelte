@@ -79,9 +79,13 @@
     for (const r of rooms.list) if (r.world_id && !m.has(r.world_id)) m.set(r.world_id, r);
     return m;
   });
+  /** The server's list of your worlds has come (since signing in); until then a game bound to a world not in it waits. */
+  const listed = $derived(!!online.user && server.listed === online.user.id);
+  /** A game is bound to a world the server's list doesn't hold. */
+  const orphan = (r: RoomInfo) => listed && !!r.world_id && !server.list.some((w) => w.id === r.world_id);
   /** Your games not shown with a world: those with none (never bound, or the world was deleted: the
-   * server lets go of it then), and a world's games after its first. */
-  const loose = $derived(rooms.list.filter((r) => !r.world_id || gameOf.get(r.world_id) !== r));
+   * server lets go of it then), a world's games after its first, and those whose world isn't listed. */
+  const loose = $derived(rooms.list.filter((r) => !r.world_id || gameOf.get(r.world_id) !== r || orphan(r)));
   /** The lower list holds a world's extra game. */
   const looseExtra = $derived(loose.some((r) => r.world_id));
   /** A server world's name (for "another game of …"). */
@@ -342,7 +346,7 @@
             {/if}
           </li>
         {:else}
-          <li class="ws-muted empty">Nothing on the server yet.</li>
+          <li class="ws-muted empty">{server.listFailed ? "Couldn't load your worlds from the server." : 'Nothing on the server yet.'}</li>
         {/each}
       </ul>
       {#if serverNaming}
@@ -372,7 +376,8 @@
               {:else}
                 <span class="item still">
                   <span class="name" title={r.name}>{r.name}</span>
-                  {#if r.world_id}<span class="ws-muted cut">another game of {worldName(r.world_id)}</span>{/if}
+                  {#if r.world_id && orphan(r)}<span class="ws-muted cut">its world wasn't found on the server</span>
+                  {:else if r.world_id}<span class="ws-muted cut">another game of {worldName(r.world_id)}</span>{/if}
                 </span>
                 {#if hosting === r.id}
                   <span class="tag" title="This tab hosts this game">hosting now</span>

@@ -67,14 +67,18 @@ let probing: Promise<void> | null = null;
 export function probeOnline(): Promise<void> {
   return (probing ??= (async () => {
     try {
+      let config: OnlineConfig | null = null;
       const r = await fetch(base() + 'api/config', { credentials: 'same-origin' });
       if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) {
         const c = (await r.json()) as Partial<OnlineConfig>;
-        if (Array.isArray(c.modes)) online.config = { modes: c.modes, providers: Array.isArray(c.providers) ? c.providers : [], max_picture: typeof c.max_picture === 'number' ? c.max_picture : undefined };
+        if (Array.isArray(c.modes)) config = { modes: c.modes, providers: Array.isArray(c.providers) ? c.providers : [], max_picture: typeof c.max_picture === 'number' ? c.max_picture : undefined };
       }
-      if (online.config) {
-        online.user = (await call<{ user: OnlineUser | null }>('GET', 'api/me')).user;
-        if (online.user) online.lost = false;
+      // (Both answers are shown together, so "sign in" doesn't show for a moment before the user.)
+      if (config) {
+        const user = (await call<{ user: OnlineUser | null }>('GET', 'api/me')).user;
+        online.config = config;
+        online.user = user;
+        if (user) online.lost = false;
       }
     } catch {
       online.config = null;

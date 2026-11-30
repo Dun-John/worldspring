@@ -79,7 +79,7 @@
   import { breadcrumbs, frameSize, hitName, kindLabel, listedName, removedKind, setAside, settlementAt, SETTLEMENT_KINDS, SITE_KINDS, unnamed, zoomFor, type BuildingHit, type Crumb, type CrumbSites, type Selection } from './ui/gazetteer';
   import { DEFAULT_PARAMS, download, editsKey, editsStamp, GEN_VERSION, linkFor, newWorld, readLink, sameSketch, sameWorld, shareHash, UNVERSIONED_EDITS_GEN, worldKey } from './world/world';
   import { online, probeOnline } from './online/online.svelte';
-  import { hooks as serverHooks, openRoom } from './online/worlds.svelte';
+  import { hooks as serverHooks, openRoom, pageLeaving } from './online/worlds.svelte';
   import { recall, syncHosted } from './online/rooms.svelte';
   import * as worlds from './online/worlds.svelte';
   import * as assetsMod from './world/assets';
@@ -1691,6 +1691,7 @@
   async function hostRoom(id: string, arrived = false) {
     if (hostBusy) return;
     hostBusy = true;
+    let away = false;
     try {
       // (Another game hosted here is left first: its link must not carry the next world.)
       if (play.hosting && play.hosting !== id) play.leaveRoom();
@@ -1699,9 +1700,12 @@
       const err = await openRoom(id, play, arrived);
       if (err) return void toast(err);
       // (Not hosted yet: the page is going to the build the game was made with, and comes back here.)
+      away = pageLeaving();
       if (play.hosting === id) go('play', 'players');
     } finally {
-      hostBusy = false;
+      // (Still busy while the page goes; let go after a while in case it stays.)
+      if (away) setTimeout(() => (hostBusy = false), 10000);
+      else hostBusy = false;
     }
   }
 

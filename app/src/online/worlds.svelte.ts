@@ -6,7 +6,7 @@ import { diffEdits, applyOps } from '../sync/ops';
 import { assetIds, serverShare } from '../world/assets';
 import { sameWorld } from '../world/world';
 import type { PlayController } from '../play/controller';
-import { call, roomLink } from './online.svelte';
+import { call, online, roomLink } from './online.svelte';
 
 export interface ServerWorld {
   id: string;
@@ -28,6 +28,10 @@ export interface Link {
 class ServerState {
   link = $state.raw<Link | null>(null);
   list = $state.raw<ServerWorld[]>([]);
+  /** The user whose worlds `list` is, as the server answered (null: not asked yet, or the last ask failed). */
+  listed = $state.raw<string | null>(null);
+  /** The last ask for the list failed. */
+  listFailed = $state.raw(false);
   room = $state.raw<string | null>(null);
 }
 export const server = new ServerState();
@@ -45,10 +49,15 @@ export const linked = (w: WorldFile) => !!server.link && sameWorld(server.link.b
 const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 export async function refreshServerWorlds() {
+  const who = online.user?.id ?? null;
   try {
     server.list = (await call<{ worlds: ServerWorld[] }>('GET', 'api/worlds')).worlds;
+    server.listed = who;
+    server.listFailed = false;
   } catch {
     server.list = [];
+    server.listed = null;
+    server.listFailed = true;
   }
 }
 
@@ -146,14 +155,21 @@ export async function refreshLinked(id: string) {
   await refreshServerWorlds();
 }
 
+/** The page is going to another build's to host a game (`openRoom` sent it there). */
+let leaving = false;
+/** Whether `openRoom` sent this page to another build's (it is unloading). */
+export const pageLeaving = () => leaving;
+
 /** Open a room of yours to host it: its world is loaded from the server first (in the build for its
  * generator: another build's page is opened for that), then the room is joined as GM. Returns a
  * message when it could not be done. */
 export async function openRoom(id: string, play: PlayController, _arrived = false): Promise<string | null> {
+  leaving = false;
   try {
     const l = await roomLink(id);
     if (l.world_id) {
       if (l.gen !== null && l.served && l.gm !== import.meta.env.BASE_URL) {
+        leaving = true;
         location.href = `${location.origin}${l.gm}?open=${encodeURIComponent(id)}`;
         return null;
       }
