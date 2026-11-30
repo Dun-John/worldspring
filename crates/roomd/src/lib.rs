@@ -75,8 +75,12 @@ pub struct Config {
     pub max_per_ip: usize,
     /// The largest picture taken (bytes).
     pub max_picture: usize,
-    /// What one user's pictures may take in all (bytes; each distinct picture counted once).
+    /// What one user may keep in all (bytes): pictures (each distinct one once), saved worlds and their
+    /// rooms' stored play.
     pub quota: u64,
+    /// The most the data folder may hold (bytes; 0: no cap). Past it, nothing new is taken in, and rooms
+    /// whose owner is over quota stop saving.
+    pub max_data: u64,
 }
 
 impl Config {
@@ -89,6 +93,7 @@ impl Config {
             max_per_ip: 64,
             max_picture: 5 << 20,
             quota: 500 << 20,
+            max_data: 0,
             public_url: None,
             providers: Vec::new(),
             admin_password: None,
@@ -109,8 +114,37 @@ impl Config {
     }
 }
 
+/// The limits on what the server keeps, shared with the rooms.
+pub struct Store {
+    /// What one user may keep (bytes; `Db::usage`).
+    pub quota: i64,
+    /// The data folder's cap (bytes; 0: none).
+    pub max: u64,
+    /// The data folder's size when last measured (bytes).
+    pub size: AtomicU64,
+}
+
+impl Store {
+    /// The data folder has reached its cap.
+    pub fn full(&self) -> bool {
+        self.max > 0 && self.size.load(Ordering::Relaxed) >= self.max
+    }
+}
+
+/// What the data folder holds (bytes): the database with its journal, and the pictures.
+fn data_size(dir: &std::path::Path) -> u64 {
+    let len = |p: PathBuf| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    let mut n: u64 = ["roomd.sqlite", "roomd.sqlite-wal", "roomd.sqlite-shm"].iter().map(|f| len(dir.join(f))).sum();
+    if let Ok(rd) = std::fs::read_dir(dir.join("assets")) {
+        n += rd.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum::<u64>();
+    }
+    n
+}
+
 pub struct Server {
     cfg: Config,
+    /// The quota and the data cap.
+    pub store: Arc<Store>,
     db: Arc<Db>,
     rooms: Registry,
     ips: Mutex<HashMap<IpAddr, usize>>,
@@ -203,8 +237,14 @@ impl Server {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("HTTP client");
+        let store = Arc::new(Store {
+            quota: cfg.quota.min(i64::MAX as u64) as i64,
+            max: cfg.max_data,
+            size: AtomicU64::new(if cfg.max_data > 0 { data_size(&cfg.data) } else { 0 }),
+        });
         Ok(Arc::new(Server {
             cfg,
+            store,
             db,
             rooms: Registry::default(),
             ips: Mutex::new(HashMap::new()),
@@ -325,7 +365,7 @@ impl Server {
             Some(tx) if !tx.is_closed() => tx.clone(),
             _ => {
                 let (tx, rx) = mpsc::channel(256);
-                tokio::spawn(room::run(room.to_string(), self.db.clone(), self.rooms.clone(), self.dropped.clone(), rx));
+                tokio::spawn(room::run(room.to_string(), self.db.clone(), self.rooms.clone(), self.dropped.clone(), self.store.clone(), rx));
                 rooms.map.insert(room.to_string(), tx.clone());
                 tx
             }
@@ -546,6 +586,27 @@ pub fn router(s: Arc<Server>) -> Router {
 
 /// Serves on `listener` until `stop` resolves; then every room writes what it has.
 pub async fn serve(s: Arc<Server>, listener: tokio::net::TcpListener, stop: impl Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
+    if s.store.max > 0 {
+        // (The data folder is measured every half minute; crossing the cap either way is logged.)
+        let (store, dir) = (s.store.clone(), s.cfg.data.clone());
+        tokio::spawn(async move {
+            let mut was = store.full();
+            loop {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                let d = dir.clone();
+                if let Ok(n) = tokio::task::spawn_blocking(move || data_size(&d)).await {
+                    store.size.store(n, Ordering::Relaxed);
+                }
+                if store.full() != was {
+                    was = store.full();
+                    eprintln!("roomd: data folder {} its cap ({} MB)", if was { "has reached" } else { "is back under" }, store.max >> 20);
+                }
+            }
+        });
+        if s.store.full() {
+            eprintln!("roomd: data folder has reached its cap ({} MB)", s.store.max >> 20);
+        }
+    }
     let app = router(s.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let s2 = s.clone();
     axum::serve(listener, app)

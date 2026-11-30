@@ -8,7 +8,7 @@
   import { changeList } from '../../world/changes';
   import { deleteWorld, isBackup, listWorlds, saveWorld, type Backup, type SavedWorld } from '../../world/library';
   import { download, sameWorld, validate } from '../../world/world';
-  import { online, probeOnline } from '../../online/online.svelte';
+  import { online, probeOnline, spaceError } from '../../online/online.svelte';
   import { deleteServerWorld, linked, openFromServer, pushToServer, refreshServerWorlds, renameServerWorld, saveToServer, server } from '../../online/worlds.svelte';
   import Icon from '../Icon.svelte';
 
@@ -73,7 +73,7 @@
       serverNote = (await f()) || '';
     } catch (e) {
       const s = (e as { status?: number }).status;
-      serverNote = s === 401 ? 'You were signed out. Sign in again (Play › Online game).' : s === 404 ? 'That world is no longer on the server.' : 'That did not work. Try again.';
+      serverNote = spaceError(s) ?? (s === 401 ? 'You were signed out. Sign in again (Play › Online game).' : s === 404 ? 'That world is no longer on the server.' : 'That did not work. Try again.');
     }
     serverBusy = false;
   }

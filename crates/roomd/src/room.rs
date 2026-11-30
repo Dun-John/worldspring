@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::db::{Batch, Db, Parts};
-use crate::filter;
+use crate::{Store, filter};
 
 /// To one connection: a text frame, or close it.
 pub enum Out {
@@ -105,6 +105,9 @@ struct Room {
     key_hash: Vec<u8>,
     db: Arc<Db>,
     dropped: Arc<AtomicU64>,
+    store: Arc<Store>,
+    /// When the owner's quota was last looked at (only while the server is full), and whether it was over.
+    quota_seen: Option<(Instant, bool)>,
     conns: HashMap<u64, Conn>,
     snap: Option<Snap>,
     ops: Vec<(u64, Value)>,
@@ -664,6 +667,10 @@ impl Room {
         if self.batch.is_empty() {
             return;
         }
+        // (With the server full, a room whose owner is over quota keeps its changes in memory unsaved.)
+        if self.store.full() && self.owner_over_quota().await {
+            return;
+        }
         self.batch.next_seq = self.next_seq;
         let b = std::mem::take(&mut self.batch);
         let (db, id) = (self.db.clone(), self.id.clone());
@@ -682,6 +689,29 @@ impl Room {
         }
     }
 
+    /// The room's owner keeps more than their quota (asked again after half a minute).
+    async fn owner_over_quota(&mut self) -> bool {
+        if let Some((at, over)) = self.quota_seen
+            && at.elapsed() < Duration::from_secs(30)
+        {
+            return over;
+        }
+        let (db, id, quota) = (self.db.clone(), self.id.clone(), self.store.quota);
+        let over = tokio::task::spawn_blocking(move || -> rusqlite::Result<bool> {
+            let Some(owner) = db.room(&id)?.and_then(|r| r.owner) else { return Ok(false) };
+            Ok(db.usage(owner)? > quota)
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(false);
+        if over && !self.quota_seen.is_some_and(|q| q.1) {
+            eprintln!("roomd: room {}: not saved (the server is full and its owner is over quota)", self.id);
+        }
+        self.quota_seen = Some((Instant::now(), over));
+        over
+    }
+
     fn close_all(&mut self) {
         for c in self.conns.values() {
             let _ = c.tx.try_send(Out::Close);
@@ -692,7 +722,7 @@ impl Room {
 
 /// Runs a room until it is empty for a while (or the server stops): loads it, then handles its
 /// inbox one command at a time and writes what changed about once a second.
-pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<AtomicU64>, mut rx: mpsc::Receiver<Cmd>) {
+pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<AtomicU64>, store: Arc<Store>, mut rx: mpsc::Receiver<Cmd>) {
     let (db2, id2) = (db.clone(), id.clone());
     let loaded = tokio::task::spawn_blocking(move || Ok::<_, rusqlite::Error>((db2.room_key(&id2)?, db2.load(&id2)?, db2.seats(&id2)?))).await;
     let (key_hash, loaded, seats) = match loaded {
@@ -739,6 +769,8 @@ pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<Atomi
         key_hash,
         db,
         dropped,
+        store,
+        quota_seen: None,
         conns: HashMap::new(),
         snap,
         ops,

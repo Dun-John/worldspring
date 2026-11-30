@@ -16,7 +16,7 @@ roomd create [--data DIR] [--name NAME]   # prints a room id, its GM key and its
 roomd invite ROOM [--data DIR]            # a new invite for a room (the old one stops admitting players)
 roomd set-password [--data DIR]           # stores the admin password, read from stdin
 roomd serve [--listen 127.0.0.1:7782] [--data DIR] [--app DIR] [--origin URL]... [--max-per-ip N]
-            [--max-picture-mb 5] [--quota-mb 500] [--trust-proxy] [--open-create]
+            [--max-picture-mb 5] [--quota-mb 500] [--max-data-mb N] [--trust-proxy] [--open-create]
 ```
 
 - `--data DIR` (default `./roomd-data`): the SQLite file `roomd.sqlite` (rooms, play, accounts,
@@ -29,7 +29,14 @@ roomd serve [--listen 127.0.0.1:7782] [--data DIR] [--app DIR] [--origin URL]...
   `ROOMD_PUBLIC_URL`, may also act as the signed-in GM.
 - `--max-per-ip N` (default 64): connections one address may hold.
 - `--max-picture-mb N` (default 5): the largest picture taken.
-- `--quota-mb N` (default 500): what one user's pictures may take in all.
+- `--quota-mb N` (default 500): what one user may keep in all: their pictures, saved worlds and their
+  rooms' stored play. Past it, a new picture, world, room or a save that grows a world is refused
+  (413; pictures `{error: "quota", used, quota}`); a save that shrinks a world is still taken.
+- `--max-data-mb N` (default 0, no cap): the most the data folder (database and pictures) may hold,
+  measured every 30 s. Past it, every new picture, world, world save and room is refused (507;
+  pictures `{error: "full"}`), and a room whose owner is over quota stops saving its play (it keeps
+  playing; its changes stay in memory until there is room, and are lost if the room closes first).
+  A server open to anyone should set it.
 - `--trust-proxy`: the client's address is taken from `CF-Connecting-IP` (else the last
   `X-Forwarded-For` entry), for the per-address limits behind a proxy or tunnel. Only with a proxy
   in front: otherwise clients can name any address.
@@ -86,7 +93,7 @@ value) or an `Origin` that is this host's or a trusted one (`ROOMD_PUBLIC_URL`, 
 | `GET /auth/<discord\|google>/start?next=/path` | 302 to the provider |
 | `GET /auth/<provider>/callback` | 302 to `next` (a path on this site; default `/`) with the session cookie |
 | `GET /api/rooms` | `{rooms: [{id, name, created, world_id, gen, hash?}]}`: the user's rooms (`gen`: the generator version of its world; `hash`: the stored play's world) |
-| `POST /api/rooms {name, world_id?}` | `{room, name, invite, world_id, gen, ...pages}`: a new room the user owns (at most 100 each), playing one of the user's worlds (another's: 404) |
+| `POST /api/rooms {name, world_id?}` | `{room, name, invite, world_id, gen, ...pages}`: a new room the user owns (at most 100 each), playing one of the user's worlds (another's: 404); 413 when the user is over quota, 507 when the server is full |
 | `DELETE /api/rooms/<id>` | 204: the room, its play and its seats deleted; its connections closed |
 | `POST /api/rooms/<id>/invite` | `{invite, ...pages}`: a new invite secret; the old one admits no one new, existing seats keep working |
 | `GET /api/rooms/<id>/link` | `{world_id, ...pages}`: the pages for the room's generator (Generator versions) |
@@ -102,7 +109,8 @@ fragment, so it never reaches the server's or a proxy's logs.
 
 A signed-in user's world files, owner only (another user's world is a 404). Each has a `revision`
 that every stored change raises by one. A world file is a JSON object with an integer
-`gen_version` (else 400), at most 16 MB (413); 500 worlds per user.
+`gen_version` (else 400), at most 16 MB (413); 500 worlds per user. A new world or a save that grows one is refused with 413 past the
+user's quota and 507 when the server is full (`--quota-mb`, `--max-data-mb`).
 
 | request | answer |
 |---|---|
@@ -127,10 +135,10 @@ hex of the first 16 bytes of the picture's SHA-256 (as `app/src/world/assets.ts`
 
 | request | answer |
 |---|---|
-| `PUT /api/assets/<id>` (signed in; the body is the picture's bytes) | `{id, size, used, quota}` (bytes). 400 `{error: "id"\|"hash"}` (not a SHA-256 id, or not these bytes'), 415 `{error: "type"}` (not a PNG, JPEG, WebP or GIF by its first bytes), 413 `{error: "size"}` (over `--max-picture-mb`) or `{error: "quota", used, quota}` |
+| `PUT /api/assets/<id>` (signed in; the body is the picture's bytes) | `{id, size, used, quota}` (bytes). 400 `{error: "id"\|"hash"}` (not a SHA-256 id, or not these bytes'), 415 `{error: "type"}` (not a PNG, JPEG, WebP or GIF by its first bytes), 413 `{error: "size"}` (over `--max-picture-mb`) or `{error: "quota", used, quota}`, 507 `{error: "full"}` (`--max-data-mb`) |
 | `GET`, `HEAD /api/assets/<id>` | the picture, or 404 to whoever may not see it |
 
-A user's quota counts each distinct picture they uploaded once; one already stored (by anyone) is
+A user's quota counts each distinct picture they uploaded once (with their worlds and rooms' play); one already stored (by anyone) is
 not stored again, but uploading it counts it for that user too (its bytes must still be sent: an
 upload proves the uploader has the picture). A picture is served to:
 
@@ -365,5 +373,5 @@ every player sees the same order.
 ## Limits
 
 32 connections and 256 seats per room, 100 rooms and 500 worlds per user, 16 MB per world file,
-pictures of 5 MB (`--max-picture-mb`) and 500 MB in all (`--quota-mb`) per user, 64 connections per address (`--max-per-ip`), 32 MB per frame (64 KB from a player),
+pictures of 5 MB (`--max-picture-mb`), 500 MB in all per user (`--quota-mb`: pictures, worlds, play), the data folder's cap (`--max-data-mb`), 64 connections per address (`--max-per-ip`), 32 MB per frame (64 KB from a player),
 8192 messages queued per connection (a connection that falls further behind is closed).

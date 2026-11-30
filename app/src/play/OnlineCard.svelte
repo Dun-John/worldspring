@@ -3,7 +3,7 @@
   // in a room, and hand out the invite link. Shows only on a site that serves rooms.
   import { onMount } from 'svelte';
   import Icon from '../ui/Icon.svelte';
-  import { createRoom, deleteAccount, deleteRoom, kickSeat, listRooms, listSeats, login, logout, online, probeOnline, roomLink, rotateInvite, signInUrl, type RoomInfo, type RoomPages, type SeatInfo } from '../online/online.svelte';
+  import { createRoom, deleteAccount, deleteRoom, kickSeat, listRooms, listSeats, login, logout, online, probeOnline, roomLink, spaceError, rotateInvite, signInUrl, type RoomInfo, type RoomPages, type SeatInfo } from '../online/online.svelte';
   import { bindWorld, hooks, linked, openRoom, refreshLinked, refreshServerWorlds, server } from '../online/worlds.svelte';
   import { inviteLink } from './joinroom';
   import type { PlayController } from './controller';
@@ -62,7 +62,7 @@
 
   function fail(e: unknown) {
     const s = (e as { status?: number }).status;
-    error = s === 401 ? 'The password is not right, or you were signed out.' : s === 429 ? 'Too many tries. Wait a few minutes.' : 'That did not work. Try again.';
+    error = spaceError(s) ?? (s === 401 ? 'The password is not right, or you were signed out.' : s === 429 ? 'Too many tries. Wait a few minutes.' : 'That did not work. Try again.');
   }
   async function run(f: () => Promise<void>) {
     busy = true;

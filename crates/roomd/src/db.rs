@@ -101,6 +101,8 @@ pub enum Put {
     /// The base revision isn't the current one: the current revision and file.
     Stale(i64, String),
     Missing,
+    /// It would take the user past their quota.
+    Quota,
 }
 
 /// What an `add_asset` did.
@@ -431,13 +433,15 @@ impl Db {
     }
 
     /// Stores the owner's world file over revision `base` (the current one, else `Stale`).
-    pub fn put_world(&self, id: &str, owner: i64, file: &str, version: i64, base: i64, now: i64) -> rusqlite::Result<Put> {
+    pub fn put_world(&self, id: &str, owner: i64, file: &str, version: i64, base: i64, now: i64, quota: i64) -> rusqlite::Result<Put> {
         let mut c = self.conn();
         let tx = c.transaction()?;
         let cur: Option<(i64, String)> = tx.query_row("SELECT revision, file FROM worlds WHERE id = ?1 AND owner = ?2", params![id, owner], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let r = match cur {
             None => Put::Missing,
             Some((rev, file)) if rev != base => Put::Stale(rev, file),
+            // (A save that grows the world past the user's quota is refused; one that shrinks it never is.)
+            Some((_, old)) if file.len() > old.len() && Self::usage_in(&tx, owner)? + (file.len() - old.len()) as i64 > quota => Put::Quota,
             Some((rev, _)) => {
                 tx.execute("UPDATE worlds SET file = ?2, gen = ?3, revision = ?4, updated = ?5 WHERE id = ?1", params![id, file, version, rev + 1, now])?;
                 Put::Done(rev + 1)
@@ -472,19 +476,36 @@ impl Db {
         Ok(self.conn().query_row("SELECT 1 FROM asset_owners WHERE asset = ?1 AND user = ?2", params![id, user], |_| Ok(())).optional()?.is_some())
     }
 
+    /// What the user keeps on the server (bytes): their pictures (each distinct one once), saved worlds and
+    /// their rooms' stored play (snapshots and ops). `octet_length` reads only the record headers.
+    pub fn usage(&self, user: i64) -> rusqlite::Result<i64> {
+        Self::usage_in(&self.conn(), user)
+    }
+
+    fn usage_in(c: &Connection, user: i64) -> rusqlite::Result<i64> {
+        c.query_row(
+            "SELECT (SELECT COALESCE(SUM(a.size), 0) FROM asset_owners o JOIN assets a ON a.id = o.asset WHERE o.user = ?1)
+                  + (SELECT COALESCE(SUM(octet_length(file)), 0) FROM worlds WHERE owner = ?1)
+                  + (SELECT COALESCE(SUM(octet_length(s.world) + octet_length(s.state) + octet_length(s.extra)), 0) FROM snapshots s JOIN rooms r ON r.id = s.room WHERE r.owner = ?1)
+                  + (SELECT COALESCE(SUM(octet_length(p.op)), 0) FROM ops p JOIN rooms r ON r.id = p.room WHERE r.owner = ?1)",
+            [user],
+            |r| r.get(0),
+        )
+    }
+
     /// What the user's pictures take (each distinct one once, bytes).
     pub fn asset_bytes(&self, user: i64) -> rusqlite::Result<i64> {
         self.conn().query_row("SELECT COALESCE(SUM(a.size), 0) FROM asset_owners o JOIN assets a ON a.id = o.asset WHERE o.user = ?1", [user], |r| r.get(0))
     }
 
-    /// Counts a picture (stored on disk already) among the user's, within `quota` bytes.
+    /// Counts a picture (stored on disk already) among the user's, within `quota` bytes (`usage`).
     pub fn add_asset(&self, id: &str, user: i64, size: i64, mime: &str, quota: i64, now: i64) -> rusqlite::Result<AddAsset> {
         let mut c = self.conn();
         let tx = c.transaction()?;
         if tx.query_row("SELECT 1 FROM asset_owners WHERE asset = ?1 AND user = ?2", params![id, user], |_| Ok(())).optional()?.is_some() {
             return Ok(AddAsset::Done);
         }
-        let used: i64 = tx.query_row("SELECT COALESCE(SUM(a.size), 0) FROM asset_owners o JOIN assets a ON a.id = o.asset WHERE o.user = ?1", [user], |r| r.get(0))?;
+        let used = Self::usage_in(&tx, user)?;
         if used + size > quota {
             return Ok(AddAsset::Quota(used));
         }

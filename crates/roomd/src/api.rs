@@ -96,7 +96,10 @@ pub async fn create(State(s): State<Arc<Server>>, ConnectInfo(addr): ConnectInfo
         Some(Value::String(w)) => Some(w.clone()),
         Some(_) => return Err(StatusCode::BAD_REQUEST),
     };
-    let db = s.db.clone();
+    if s.store.full() {
+        return Err(StatusCode::INSUFFICIENT_STORAGE);
+    }
+    let (db, quota) = (s.db.clone(), s.store.quota);
     let n = name.clone();
     let made = blocking(move || {
         // (Only one of the user's own worlds.)
@@ -109,6 +112,9 @@ pub async fn create(State(s): State<Arc<Server>>, ConnectInfo(addr): ConnectInfo
         };
         if db.rooms_of(u.id)?.len() >= ROOMS_PER_USER {
             return Ok(Err(StatusCode::TOO_MANY_REQUESTS));
+        }
+        if db.usage(u.id)? >= quota {
+            return Ok(Err(StatusCode::PAYLOAD_TOO_LARGE));
         }
         let r = create_room_in(&db, Some(u.id), &n, bound.as_ref().map(|(w, g)| (w.as_str(), *g)))?;
         Ok(Ok((r, bound)))

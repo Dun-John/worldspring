@@ -123,10 +123,13 @@ pub async fn put(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: 
         return Ok(error(StatusCode::BAD_REQUEST, "hash"));
     }
     let Some(mime) = sniff(&body) else { return Ok(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "type")) };
-    let (db, path, quota) = (s.db.clone(), s.asset_path(&id), s.cfg.quota as i64);
+    if s.store.full() {
+        return Ok(error(StatusCode::INSUFFICIENT_STORAGE, "full"));
+    }
+    let (db, path, quota) = (s.db.clone(), s.asset_path(&id), s.store.quota);
     let (uid, size, aid) = (u.id, body.len() as i64, id.clone());
     let r = blocking(move || {
-        let used = db.asset_bytes(uid)?;
+        let used = db.usage(uid)?;
         if !db.asset_owned(&aid, uid)? && used + size > quota {
             return Ok(Err(used));
         }
@@ -140,7 +143,7 @@ pub async fn put(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: 
             }
         }
         Ok(match db.add_asset(&aid, uid, size, mime, quota, now_secs())? {
-            AddAsset::Done => Ok(db.asset_bytes(uid)?),
+            AddAsset::Done => Ok(db.usage(uid)?),
             AddAsset::Quota(used) => Err(used),
         })
     })

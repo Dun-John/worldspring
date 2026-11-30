@@ -72,19 +72,22 @@ pub async fn create(State(s): State<Arc<Server>>, headers: HeaderMap, body: Resu
     let u = user(&s, &headers, true).await?;
     let body = body_json(body)?;
     let (file, version) = world_file(&body)?;
-    let w = WorldRow { id: random_id(16), owner: u, name: world_name(&body), version, revision: 1, updated: now_secs() };
-    let db = s.db.clone();
-    let id = w.id.clone();
-    let made = blocking(move || {
-        if db.worlds_of(u)?.len() >= WORLDS_PER_USER {
-            return Ok(false);
-        }
-        db.add_world(&w, &file).map(|_| true)
-    })
-    .await?;
-    if !made {
-        return Err(StatusCode::TOO_MANY_REQUESTS);
+    if s.store.full() {
+        return Err(StatusCode::INSUFFICIENT_STORAGE);
     }
+    let w = WorldRow { id: random_id(16), owner: u, name: world_name(&body), version, revision: 1, updated: now_secs() };
+    let (db, quota) = (s.db.clone(), s.store.quota);
+    let id = w.id.clone();
+    blocking(move || {
+        if db.worlds_of(u)?.len() >= WORLDS_PER_USER {
+            return Ok(Err(StatusCode::TOO_MANY_REQUESTS));
+        }
+        if db.usage(u)? + file.len() as i64 > quota {
+            return Ok(Err(StatusCode::PAYLOAD_TOO_LARGE));
+        }
+        db.add_world(&w, &file).map(Ok)
+    })
+    .await??;
     Ok(axum::Json(json!({ "id": id, "revision": 1 })).into_response())
 }
 
@@ -95,14 +98,18 @@ pub async fn put(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: 
     let body = body_json(body)?;
     let (file, version) = world_file(&body)?;
     let base = body.get("base_revision").and_then(Value::as_i64).ok_or(StatusCode::BAD_REQUEST)?;
-    let db = s.db.clone();
-    match blocking(move || db.put_world(&id, u, &file, version, base, now_secs())).await? {
+    if s.store.full() {
+        return Err(StatusCode::INSUFFICIENT_STORAGE);
+    }
+    let (db, quota) = (s.db.clone(), s.store.quota);
+    match blocking(move || db.put_world(&id, u, &file, version, base, now_secs(), quota)).await? {
         Put::Done(rev) => Ok(axum::Json(json!({ "revision": rev })).into_response()),
         Put::Stale(rev, file) => {
             let file: Value = serde_json::from_str(&file).unwrap_or(Value::Null);
             Ok((StatusCode::CONFLICT, axum::Json(json!({ "revision": rev, "file": file }))).into_response())
         }
         Put::Missing => Err(StatusCode::NOT_FOUND),
+        Put::Quota => Err(StatusCode::PAYLOAD_TOO_LARGE),
     }
 }
 

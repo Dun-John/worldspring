@@ -79,7 +79,12 @@ client, and never expose roomd's port directly when it is on.
   outbound web access only (sign-in providers, updates).
 - roomd itself needs to reach the internet only for Discord or Google sign-in. With the admin password
   alone it can sit on an `internal: true` Docker network shared only with `cloudflared` (which also joins
-  a second, ordinary network to reach Cloudflare), so it has no route to your LAN or out.
+  a second, ordinary network to reach Cloudflare), so it has no route to your LAN or out. With Discord or
+  Google it can stay there too: add a small forward proxy (tinyproxy, Squid) on both networks that allows
+  only HTTPS to `discord.com`, `oauth2.googleapis.com` and `openidconnect.googleapis.com`, and give roomd
+  `HTTPS_PROXY=http://<proxy>:<port>`; those are the only hosts it calls.
+- Open to anyone, cap the space: `--quota-mb` is each user's share (pictures, worlds and play) and
+  `--max-data-mb` the most the whole data folder may hold; set it well under the disk's free space.
 - With a tunnel, close all inbound ports on the router.
 - If you protect anything with Cloudflare Access, protect only admin paths; players must reach
   `/r/...`, `/player.html`, `/assets/...` and the WebSocket without logging in.

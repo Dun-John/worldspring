@@ -54,6 +54,13 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
   return r.status === 204 ? (undefined as T) : ((await r.json()) as T);
 }
 
+/** What to tell the user when the server is out of room for them (413) or for everyone (507); null: another error. */
+export function spaceError(status: number | undefined): string | null {
+  if (status === 413) return 'Your space on this server is full. Delete games, worlds or pictures you no longer need.';
+  if (status === 507) return 'This server is out of space for now. Try again later.';
+  return null;
+}
+
 let probing: Promise<void> | null = null;
 /** Ask the origin once whether it serves rooms, and who is signed in. */
 export function probeOnline(): Promise<void> {

@@ -1,7 +1,7 @@
 //! `roomd create [--data DIR] [--name NAME]`: makes a room, prints its id, GM key and invite.
 //! `roomd invite ROOM [--data DIR]`: gives a room a new invite (the old one stops admitting players).
 //! `roomd set-password [--data DIR]`: stores the admin password read from stdin.
-//! `roomd serve [--listen 127.0.0.1:7782] [--data DIR] [--open-create] [--app DIR] [--origin URL]... [--max-per-ip N] [--max-picture-mb N] [--quota-mb N] [--trust-proxy]`
+//! `roomd serve [--listen 127.0.0.1:7782] [--data DIR] [--open-create] [--app DIR] [--origin URL]... [--max-per-ip N] [--max-picture-mb N] [--quota-mb N] [--max-data-mb N] [--trust-proxy]`
 //! Protocol, options and the environment it reads: `docs/roomd.md`.
 
 use std::path::PathBuf;
@@ -13,8 +13,8 @@ const USAGE: &str = "usage:
   roomd invite ROOM [--data DIR]            new invite for a room (prints it)
   roomd set-password [--data DIR]           store the admin password (read from stdin)
   roomd serve [--listen ADDR] [--data DIR] [--app DIR] [--origin URL]... [--max-per-ip N]
-              [--max-picture-mb N] [--quota-mb N] [--trust-proxy] [--open-create]
-defaults: --listen 127.0.0.1:7782, --data ./roomd-data, --max-per-ip 64, --max-picture-mb 5, --quota-mb 500
+              [--max-picture-mb N] [--quota-mb N] [--max-data-mb N] [--trust-proxy] [--open-create]
+defaults: --listen 127.0.0.1:7782, --data ./roomd-data, --max-per-ip 64, --max-picture-mb 5, --quota-mb 500 (pictures, worlds and play), --max-data-mb 0 (no cap)
   --open-create   anyone may make rooms without signing in: for development only
   --trust-proxy   take the client address from CF-Connecting-IP / X-Forwarded-For
 environment: ROOMD_PUBLIC_URL, ROOMD_ADMIN_PASSWORD (first start), ROOMD_DISCORD_CLIENT_ID/SECRET,
@@ -73,6 +73,9 @@ fn main() {
             }
             if let Some(n) = arg("--quota-mb") {
                 cfg.quota = n.parse::<u64>().unwrap_or_else(|_| fail("--quota-mb takes a number of MB")) << 20;
+            }
+            if let Some(n) = arg("--max-data-mb") {
+                cfg.max_data = n.parse::<u64>().unwrap_or_else(|_| fail("--max-data-mb takes a number of MB")) << 20;
             }
             let server = Server::open(cfg).unwrap_or_else(|e| fail(&format!("can't open {}: {e}", data.display())));
             let rt = tokio::runtime::Runtime::new().expect("runtime");
