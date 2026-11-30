@@ -7,6 +7,7 @@
   import { BUILD_FT_PER_PX, reachOf, type ReachKind } from './editor/reach';
   import { Sketcher, drawsLand, scaleStrokes, type ToolSettings } from './editor/sketcher';
   import ShortcutsHelp from './ui/shell/ShortcutsHelp.svelte';
+  import AccountDialog from './ui/shell/AccountDialog.svelte';
   import { buildKeymap } from './ui/shell/keymap';
   import { createKeyHandler, focusKind } from './ui/shell/shortcuts';
   import { layoutAt, restorePinned, upgradeEdits } from './editor/reanchor';
@@ -1671,6 +1672,8 @@
   };
   serverHooks.setEdits = (e) => applyEdits(keepPlaces(edits, e), { tool: 'server', label: 'Merged changes saved on the server' }, 'user');
   if (import.meta.env.DEV) Object.assign(window, { __srv: { worlds, assets: assetsMod, online } });
+  // (Whether this site serves rooms, and who is signed in: the ☰ menu's Account row needs it.)
+  void probeOnline();
   // A page reloaded into the right build to host a room (`?open=<room>`): that room's world is opened and the room hosted.
   onMount(() => {
     const room = new URLSearchParams(location.search).get('open');
@@ -2853,6 +2856,7 @@
     pasteTokens: () => play.pasteAtPointer(),
     escape: [
       () => (shell.help ? ((shell.help = false), true) : false),
+      () => (shell.account ? ((shell.account = false), true) : false),
       () => (shell.menu || moves ? ((shell.menu = null), (moves = null), true) : false),
       () => (picker ? ((picker = null), true) : tokenMenu ? (closeTokenMenu(), true) : false),
       () => (shell.ask ? (void answer('keep'), true) : false),
@@ -2937,7 +2941,7 @@
     };
     view.setRoomNotes(roomNotesOn);
     view.onOverlay = (o) => (overlay = o);
-    const onKey = createKeyHandler(() => keymap, () => shell.help || !!shell.ask || !!versionAsk || !!openAsk || !!restoreAsk);
+    const onKey = createKeyHandler(() => keymap, () => shell.help || shell.account || !!shell.ask || !!versionAsk || !!openAsk || !!restoreAsk);
     window.addEventListener('keydown', onKey);
     // Changes not yet stored are stored before the page goes.
     const flush = () => savePending() && flushSave();
@@ -3623,6 +3627,7 @@
   {/if}
   <Toasts {toasts} onDismiss={dismiss} />
   {#if shell.help}<ShortcutsHelp list={keymap} onClose={() => (shell.help = false)} />{/if}
+  {#if shell.account}<AccountDialog onLeave={() => play.leaveRoom()} onClose={() => (shell.account = false)} />{/if}
   {#if versionAsk}<VersionAsk from={versionAsk.from} to={GEN_VERSION} kept={versionAsk.kept} edited={versionAsk.edited} played={versionAsk.played} anew={versionAsk.anew} canCancel={versionAsk.canCancel} onChoose={versionAsk.choose} />{/if}
   {#if openAsk}
     {@const what = openAsk.from === 'link' ? 'link' : openAsk.from === 'library' ? 'saved world' : 'file'}

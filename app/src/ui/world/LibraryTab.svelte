@@ -11,6 +11,7 @@
   import { online, probeOnline, spaceError } from '../../online/online.svelte';
   import { deleteServerWorld, linked, openFromServer, pushToServer, refreshServerWorlds, renameServerWorld, saveToServer, server } from '../../online/worlds.svelte';
   import Icon from '../Icon.svelte';
+  import { shell } from '../shell/layout.svelte';
 
   /** Largest world file read (the heaviest test world is about 6 MB, plus its pictures). */
   const MAX_IMPORT_BYTES = 200 * 1024 * 1024;
@@ -57,8 +58,13 @@
 
   // Worlds kept on the room server, when signed in to it.
   void probeOnline();
+  /** The server said the session is gone (shown until signed in again). */
+  let signedOut = $state(false);
   $effect(() => {
-    if (online.user) void refreshServerWorlds();
+    if (online.user) {
+      signedOut = false;
+      void refreshServerWorlds();
+    }
   });
   let serverNaming = $state(false);
   let serverName = $state('');
@@ -73,7 +79,11 @@
       serverNote = (await f()) || '';
     } catch (e) {
       const s = (e as { status?: number }).status;
-      serverNote = spaceError(s) ?? (s === 401 ? 'You were signed out. Sign in again (Play › Online game).' : s === 404 ? 'That world is no longer on the server.' : 'That did not work. Try again.');
+      if (s === 401) {
+        online.user = null;
+        signedOut = true;
+      }
+      serverNote = spaceError(s) ?? (s === 401 ? '' : s === 404 ? 'That world is no longer on the server.' : 'That did not work. Try again.');
     }
     serverBusy = false;
   }
@@ -289,6 +299,14 @@
         </div>
       {/if}
       {#if serverNote}<div class="ws-muted">{serverNote}</div>{/if}
+    </section>
+  {:else if online.config && signedOut}
+    <section>
+      <div class="ws-label">On the server</div>
+      <div class="ws-row">
+        <span class="ws-muted grow">You were signed out.</span>
+        <button class="ws-btn primary" onclick={() => (shell.account = true)}><Icon name="user" size={16} /> Sign in</button>
+      </div>
     </section>
   {/if}
 

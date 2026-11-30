@@ -1,7 +1,8 @@
 <script lang="ts">
-  // The ☰ menu: the world, its library and files, the keyboard shortcuts, the Discord and the
-  // performance stats. Everything else lives in the sections.
+  // The ☰ menu: the world, its library and files, the account (on a site that serves rooms), the
+  // keyboard shortcuts, the Discord and the performance stats. Everything else lives in the sections.
   import type { WorldFile } from '../../gen/protocol';
+  import { online } from '../../online/online.svelte';
   import { download } from '../../world/world';
   import Icon from '../Icon.svelte';
   import { shell } from './layout.svelte';
@@ -33,6 +34,10 @@
     <button role="menuitem" onclick={() => act(onNewWorld)}><Icon name="globe" /> New world<span class="sub">seed and settings</span></button>
     <button role="menuitem" onclick={() => act(onLibrary)}><Icon name="folder" /> Library<span class="sub">saved worlds, open a file</span></button>
     <button role="menuitem" onclick={() => act(() => download(world, `world-${world.seed}`))}><Icon name="download" /> Download this world</button>
+    {#if online.config}
+      <div class="blk">Account</div>
+      <button role="menuitem" onclick={() => act(() => (shell.account = true))}><Icon name="user" /> Account<span class="sub cut">{online.user ? `signed in as ${online.user.name}` : 'sign in to host online'}</span></button>
+    {/if}
     <div class="blk">Help</div>
     {#if !touchOnly}<button role="menuitem" onclick={() => act(() => (shell.help = true))}><Icon name="keyboard" /> Keyboard shortcuts<kbd class="ws-kbd">?</kbd></button>{/if}
     <button role="menuitem" onclick={() => act(() => shell.hintsAgain())}><Icon name="eye" /> Show tool hints again</button>
@@ -98,6 +103,12 @@
     margin-left: auto;
     font-size: 11px;
     color: var(--ink-3);
+  }
+  .cut {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   kbd,
   .row input {

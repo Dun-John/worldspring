@@ -80,6 +80,8 @@ class Shell {
   menu = $state<'main' | 'layers' | null>(null);
   /** The keyboard shortcuts overlay. */
   help = $state(false);
+  /** The Account dialog (signing in to the site that serves rooms). */
+  account = $state(false);
   stats = $state(bench || stored('ui.stats') === '1');
   ask = $state.raw<Ask | null>(null);
   phone = $state(false);
