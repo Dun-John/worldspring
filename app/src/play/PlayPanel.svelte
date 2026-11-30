@@ -26,9 +26,11 @@
   /** By manifest address: whether the extension has a panel (missing: not read yet). */
   let panels = $state<Record<string, boolean>>({});
   $effect(() => {
+    // (A manifest that could not be read is asked for again when the tab changes.)
+    void tab;
     for (const e of exts) {
       if (e.url in panels) continue;
-      void hasPanel(e).then((has) => (panels = { ...panels, [e.url]: has }));
+      void hasPanel(e).then((has) => has !== null && (panels = { ...panels, [e.url]: has }));
     }
   });
   const withPanel = $derived(exts.filter((e) => panels[e.url]));
@@ -36,6 +38,10 @@
    * the panel is folded down, so its page isn't loaded again). */
   let openExt = $state<string | null>(null);
   const extOpen = $derived(withPanel.find((e) => e.id === openExt) ?? null);
+  $effect(() => {
+    // (Removed from the table: adding it again doesn't open it by itself.)
+    if (openExt && !exts.some((e) => e.id === openExt)) openExt = null;
+  });
 </script>
 
 <div class="play" class:ws-folded={peek}>

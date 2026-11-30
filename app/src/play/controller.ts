@@ -1695,7 +1695,8 @@ export class PlayController implements PointerTool {
     if (this.cancelOwn()) return;
     const [gx, gy] = place.toGrid(x, y);
     const still = Math.hypot(gx - p.x, gy - p.y) < 0.6;
-    if (p.kind !== 'ping' && p.kind !== 'none') this.onToolUsed(p.kind === 'token' || p.kind === 'door' || p.kind === 'box' ? 'select' : p.kind === 'place' ? 'token' : p.kind);
+    // (A press that does nothing, a drag with the Tokens tool, isn't a use.)
+    if (p.kind !== 'ping' && p.kind !== 'none' && (p.kind !== 'place' || still)) this.onToolUsed(p.kind === 'token' || p.kind === 'door' || p.kind === 'box' ? 'select' : p.kind === 'place' ? 'token' : p.kind);
     switch (p.kind) {
       case 'ping':
         if (still) this.ping(place.loc, gx, gy);

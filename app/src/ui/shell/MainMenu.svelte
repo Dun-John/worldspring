@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The ☰ menu: the world, its library and files, the
-  // keyboard shortcuts, the Discord and the performance stats. Everything else lives in the sections.
+  // The ☰ menu: the world, its library and files, the keyboard shortcuts, the Discord and the
+  // performance stats. Everything else lives in the sections.
   import type { WorldFile } from '../../gen/protocol';
   import { download } from '../../world/world';
   import Icon from '../Icon.svelte';

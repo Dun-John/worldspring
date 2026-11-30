@@ -88,11 +88,11 @@ async function readManifest(url: string): Promise<Manifest> {
   return m;
 }
 
-/** Whether an enabled extension has a panel to open (its manifest read; false when it can't be). */
-export const hasPanel = (e: ExtRef): Promise<boolean> =>
+/** Whether an enabled extension has a panel to open (its manifest read; null when it can't be, to ask again). */
+export const hasPanel = (e: ExtRef): Promise<boolean | null> =>
   loadManifest(e.url).then(
     (m) => !!m.panel && m.id === e.id,
-    () => false,
+    () => null,
   );
 
 /** The entry the room keeps for an extension read from `url`. */
