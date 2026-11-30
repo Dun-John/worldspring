@@ -4,7 +4,7 @@
   // view. One bar in the top-right corner, shown while the pointer moves: Find my token (an
   // online seat with a token), Ping (the next tap or click; right-click or Alt-click ping too),
   // the GM's extensions with a panel, and full screen (F).
-  import { onMount } from 'svelte';
+  import { flushSync, onMount } from 'svelte';
   import type { WorldFile } from '../gen/protocol';
   import { MapView } from '../render/MapView';
   import { linked } from '../world/library';
@@ -46,8 +46,12 @@
     void version;
     return { find: play.findState, armed: play.pingArmed && !view.locked, locked: view.locked };
   });
-  const findTip = $derived(tools.find === 'held' ? 'The GM holds the view' : tools.find === 'elsewhere' ? 'Your token is on another floor or site' : 'Find my token');
-  const pingTip = $derived(tools.locked ? 'The GM holds the view' : tools.armed ? 'Tap the map to ping (Esc: cancel)' : 'Ping: then tap the map');
+  const findTip = $derived(tools.find === 'held' ? 'The GM holds the view' : tools.find === 'elsewhere' ? "Your token isn't on the floor or place shown" : 'Find my token');
+  const pingTip = $derived(tools.locked ? 'The GM holds the view' : tools.armed ? 'Tap the map to ping (Esc cancels)' : 'Ping (then tap the map)');
+  /** Full screen is offered only where the browser has it. */
+  const canFull = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  /** The window is in full screen. */
+  let isFull = $state(false);
   /** Keyboard focus is in the bar (it stays shown; a click's focus doesn't count). */
   let focusIn = $state(false);
   let barEl: HTMLDivElement;
@@ -81,7 +85,7 @@
   let container: HTMLDivElement;
   let status = $state('Waiting for the DM’s window…');
   let hint = $state(true);
-  /** The bar shows while the pointer moves or presses (a tap on the map wakes it on a touch screen). */
+  /** The bar shows while the pointer moves or presses (a tap on the map wakes it on a touch screen) and on Tab. */
   let chrome = $state(true);
   let chromeTimer: ReturnType<typeof setTimeout> | undefined;
   function wake() {
@@ -117,20 +121,41 @@
   };
 
   function fullscreen() {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void document.documentElement.requestFullscreen?.();
+    if (!canFull) return;
+    // (The browser may refuse: nothing to do then.)
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen().catch(() => {});
+  }
+
+  /** A press outside the bar takes the keyboard's focus out of it (the map's canvas doesn't take focus), so the bar can fade again. */
+  function pressed(e: PointerEvent) {
+    wake();
+    const a = document.activeElement;
+    if (a instanceof HTMLElement && barEl?.contains(a) && !barEl.contains(e.target as Node | null)) a.blur();
   }
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
       // (Not while typing a name.)
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'f' || e.key === 'F') fullscreen();
-      else if (e.key === 'Escape' && play.pingArmed) play.armPing(false);
+      if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable]')) return;
+      // (Tab brings the bar back before the browser moves the focus.)
+      if (e.key === 'Tab') {
+        wake();
+        flushSync();
+      } else if (e.key === 'f' || e.key === 'F') fullscreen();
+      else if (e.key === 'Escape' && play.pingArmed) {
+        play.armPing(false);
+        // (Only the ping is cancelled: the map doesn't leave the building as well.)
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
     };
-    window.addEventListener('keydown', onKey);
+    const onFull = () => (isFull = !!document.fullscreenElement);
+    // (Capture: before the map's own keys on the window.)
+    window.addEventListener('keydown', onKey, true);
+    document.addEventListener('fullscreenchange', onFull);
     window.addEventListener('pointermove', wake);
-    window.addEventListener('pointerdown', wake);
+    window.addEventListener('pointerdown', pressed);
     wake();
     const t = setTimeout(() => (hint = false), 8000);
     (async () => {
@@ -145,9 +170,10 @@
       }, 1500);
     })();
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('fullscreenchange', onFull);
       window.removeEventListener('pointermove', wake);
-      window.removeEventListener('pointerdown', wake);
+      window.removeEventListener('pointerdown', pressed);
       clearTimeout(t);
       clearTimeout(chromeTimer);
       view.gen.dispose();
@@ -169,7 +195,7 @@
   <div class="status">{status}</div>
 {/if}
 {#if hint}
-  <div class="hint">{touch ? 'Ping and full screen are in the corner' : 'Right-click to ping · F: full screen'}</div>
+  <div class="hint">{touch ? (canFull ? 'Ping and full screen are in the corner' : 'Ping is in the corner') : canFull ? 'Right-click to ping · F: full screen' : 'Right-click to ping'}</div>
 {/if}
 <div class="corner">
   <div
@@ -183,7 +209,7 @@
     onfocusout={(e) => !barEl.contains(e.relatedTarget as Node | null) && (focusIn = false)}
   >
     {#if tools.find !== 'none'}
-      <button aria-disabled={tools.find !== 'ok'} onclick={() => play.findOwn()} aria-label={findTip} title={findTip}><Icon name="target" size={22} /></button>
+      <button aria-disabled={tools.find !== 'ok'} onclick={() => play.findOwn()} aria-label="Find my token" title={findTip}><Icon name="target" size={22} /></button>
     {/if}
     <button aria-pressed={tools.armed} aria-disabled={tools.locked} onclick={() => !tools.locked && play.armPing(!play.pingArmed)} aria-label="Ping" title={pingTip}>
       <Icon name="ping" size={22} />
@@ -193,7 +219,9 @@
         {#if e.icon}<img src={e.icon} alt="" width="22" height="22" />{:else}<Icon name="puzzle" size={22} />{/if}
       </button>
     {/each}
-    <button onclick={fullscreen} aria-label="Full screen" title="Full screen (F)"><Icon name="expand" size={22} /></button>
+    {#if canFull}
+      <button aria-pressed={isFull} onclick={fullscreen} aria-label="Full screen" title={isFull ? 'Leave full screen (F)' : 'Full screen (F)'}><Icon name="expand" size={22} /></button>
+    {/if}
   </div>
   {#if extOpen}
     <div class="extpane"><ExtPane {play} ext={extOpen} onClose={() => (openExt = null)} /></div>
@@ -246,14 +274,14 @@
   /* The bar and, under it, the open extension's pane (the corner itself lets the map have the pointer). */
   .corner {
     position: fixed;
-    top: max(12px, env(safe-area-inset-top));
-    right: 12px;
+    top: calc(12px + env(safe-area-inset-top));
+    right: calc(12px + env(safe-area-inset-right));
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     gap: 6px;
-    max-width: calc(100vw - 24px);
-    max-height: calc(100vh - max(12px, env(safe-area-inset-top)) - 12px);
+    max-width: calc(100vw - 24px - env(safe-area-inset-right));
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top));
     pointer-events: none;
   }
   .bar {

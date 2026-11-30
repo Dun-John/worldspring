@@ -1749,6 +1749,16 @@ export class PlayController implements PointerTool {
     return seat ? Object.values(this.state.tokens).filter((t) => t.owner === seat && !t.hidden) : [];
   }
 
+  /** Players' window: whether an op (before it is applied) can change what the bar shows: a token
+   * added, taken out, given, hidden or shown, or moved to another place (not a move within one). */
+  private touchesBar(op: Op): boolean {
+    if (op.t === 'untoken' || op.t === 'reset') return true;
+    if (op.t !== 'token') return false;
+    const was = this.state.tokens[op.token.id];
+    const t = op.token;
+    return !was || was.owner !== t.owner || !!was.hidden !== !!t.hidden || was.loc !== t.loc;
+  }
+
   /** Players' window: whether Find can go to a token of the seat's: 'none' (it has none), 'held'
    * (the DM holds the view: following, locked or on a token), 'elsewhere' (none on the floor or
    * site shown), else 'ok'. */
@@ -2755,6 +2765,8 @@ export class PlayController implements PointerTool {
         this.unfollow();
         this.camTarget = m.camera && (m.camera.follow || m.camera.lock) ? m.camera : null;
         this.view.locked = !!this.camTarget?.lock;
+        // (Locked: no ping stays armed for when it is let go.)
+        if (this.view.locked) this.armPing(false);
         if (m.camera) this.jumpCamera(m.camera);
         await this.applyScene(m.scene);
         break;
@@ -2768,8 +2780,10 @@ export class PlayController implements PointerTool {
       case 'op': {
         if (from.seq !== undefined && from.seq <= this.snapSeq) break;
         const touches = this.touchesFollow(m.op);
+        const bar = this.role === 'player' && this.touchesBar(m.op);
         this.applyOp(m.op);
         if (touches) this.refollow();
+        if (bar) this.onChange();
         break;
       }
       case 'scene':
@@ -2788,6 +2802,7 @@ export class PlayController implements PointerTool {
         }
         this.camTarget = m.camera.follow || m.camera.lock ? m.camera : null;
         this.view.locked = m.camera.lock;
+        if (m.camera.lock) this.armPing(false);
         if (!this.camTarget) this.flyCamera(m.camera);
         break;
       case 'ping':
