@@ -1,14 +1,15 @@
 <script lang="ts">
-  // World › Library: this world (save it, download it), the worlds saved in this browser,
-  // opening a world file, backing the whole library up (and restoring it), and, folded away,
-  // starting this world over.
+  // World › Library: this world (save it, download it), the worlds saved in this browser, those on
+  // the room server with their games (host one, delete it), opening a world file, backing the whole
+  // library up (and restoring it), and, folded away, starting this world over.
   import { onMount } from 'svelte';
   import type { WorldFile } from '../../gen/protocol';
   import { unbundleAssets } from '../../world/assets';
   import { changeList } from '../../world/changes';
   import { deleteWorld, isBackup, listWorlds, saveWorld, type Backup, type SavedWorld } from '../../world/library';
   import { download, sameWorld, validate } from '../../world/world';
-  import { online, probeOnline, spaceError } from '../../online/online.svelte';
+  import { deleteRoom, online, probeOnline, spaceError, type RoomInfo } from '../../online/online.svelte';
+  import { forget, refreshRooms, rooms } from '../../online/rooms.svelte';
   import { deleteServerWorld, linked, openFromServer, pushToServer, refreshServerWorlds, renameServerWorld, saveToServer, server } from '../../online/worlds.svelte';
   import Icon from '../Icon.svelte';
   import { shell } from '../shell/layout.svelte';
@@ -38,8 +39,14 @@
     onRestore: (b: Backup) => Promise<boolean>;
     /** Clear every change made to this world: back to the world as generated. */
     onStartOver: () => void;
+    /** The game this tab hosts now (null: none). */
+    hosting: string | null;
+    /** Open a game's world and host it. */
+    onHost: (roomId: string) => void;
+    /** Leave the game this tab hosts (before it is deleted). */
+    onStopHosting: () => void;
   }
-  let { world, busy, unexported, keeps, onOpen, onDownload, onCopyLink, onBackup, onRestore, onStartOver }: Props = $props();
+  let { world, busy, unexported, keeps, onOpen, onDownload, onCopyLink, onBackup, onRestore, onStartOver, hosting, onHost, onStopHosting }: Props = $props();
 
   // (Reassigned whole, never changed in place: plain objects, so a world opened from here can go
   // to the generators and into storage as it is.)
@@ -56,7 +63,7 @@
 
   onMount(async () => (saved = await listWorlds()));
 
-  // Worlds kept on the room server, when signed in to it.
+  // Worlds kept on the room server, and the games hosted from them, when signed in to it.
   void probeOnline();
   /** The server said the session is gone (shown until signed in again). */
   let signedOut = $state(false);
@@ -64,15 +71,27 @@
     if (online.user) {
       signedOut = false;
       void refreshServerWorlds();
+      void refreshRooms();
     }
   });
+  /** Each server world's game (the first of yours bound to it), by world id. */
+  const gameOf = $derived.by(() => {
+    const m = new Map<string, RoomInfo>();
+    for (const r of rooms.list) if (r.world_id && !m.has(r.world_id)) m.set(r.world_id, r);
+    return m;
+  });
+  /** Your games with no saved world on the server (none bound, or that world was deleted). */
+  const loose = $derived(rooms.list.filter((r) => !r.world_id || !server.list.some((w) => w.id === r.world_id)));
+  /** The menu and confirm key of a game (world ids never start so). */
+  const gameKey = (id: string) => `room:${id}`;
   let serverNaming = $state(false);
   let serverName = $state('');
   let renaming = $state<{ id: string; name: string } | null>(null);
   let serverBusy = $state(false);
   let serverNote = $state('');
   const here = $derived(linked(world) ? server.link : null);
-  async function serverDo(f: () => Promise<string | void>) {
+  /** Run a step on the server; `gone` is said when what it was about is no longer there. */
+  async function serverDo(f: () => Promise<string | void>, gone = 'That world is no longer on the server.') {
     serverBusy = true;
     serverNote = '';
     try {
@@ -83,7 +102,7 @@
         online.user = null;
         signedOut = true;
       }
-      serverNote = spaceError(s) ?? (s === 401 ? '' : s === 404 ? 'That world is no longer on the server.' : 'That did not work. Try again.');
+      serverNote = spaceError(s) ?? (s === 401 ? '' : s === 404 ? gone : 'That did not work. Try again.');
     }
     serverBusy = false;
   }
@@ -107,7 +126,28 @@
       confirmDelete = null;
       menu = null;
       await deleteServerWorld(id);
+      // (Its game may stay behind: then it is listed with the games without a saved world.)
+      await refreshRooms();
     });
+  /** Delete one of your games (left first when this tab hosts it); its world stays. */
+  const removeGame = (id: string) =>
+    serverDo(async () => {
+      confirmDelete = null;
+      menu = null;
+      if (hosting === id) onStopHosting();
+      try {
+        await deleteRoom(id);
+        forget(id);
+      } finally {
+        await refreshRooms();
+      }
+    }, 'That game is no longer on the server.');
+  /** Open a game's world and host it. */
+  function host(id: string) {
+    menu = null;
+    confirmDelete = null;
+    onHost(id);
+  }
 
   // Starting over clears everything made in this world: asked for in words, not a click.
   const CONFIRM_WORD = 'delete';
@@ -257,6 +297,7 @@
       <div class="ws-label">On the server</div>
       <ul class="list">
         {#each server.list as w (w.id)}
+          {@const game = gameOf.get(w.id)}
           <li class:open={here?.id === w.id}>
             {#if renaming?.id === w.id}
               <!-- svelte-ignore a11y_autofocus -->
@@ -267,6 +308,14 @@
                 <span class="name">{w.name}</span>
                 <span class="ws-muted">{here?.id === w.id ? 'open now' : date(w.updated * (w.updated < 1e12 ? 1000 : 1))}</span>
               </button>
+              {#if game}
+                {#if hosting === game.id}
+                  <span class="tag" title="This tab hosts this world's game">hosting now</span>
+                {:else}
+                  <span class="tag" title="This world has a game: {game.name}">game</span>
+                  <button class="ws-btn host" onclick={() => host(game.id)} disabled={busy || serverBusy} title="Open this world and host its game">Host</button>
+                {/if}
+              {/if}
               <button class="ws-icon-btn" onclick={() => ((menu = menu === w.id ? null : w.id), (confirmDelete = null))} aria-label="More for {w.name}" aria-expanded={menu === w.id}><Icon name="more" /></button>
               {#if menu === w.id}
                 <div class="menu ws-panel" role="menu">
@@ -275,6 +324,13 @@
                     <button class="ws-btn danger" role="menuitem" onclick={() => removeServer(w.id)}><Icon name="trash" size={16} /> Delete for good?</button>
                   {:else}
                     <button class="ws-btn quiet" role="menuitem" onclick={() => (confirmDelete = w.id)}><Icon name="trash" size={16} /> Delete</button>
+                  {/if}
+                  {#if game}
+                    {#if confirmDelete === gameKey(game.id)}
+                      <button class="ws-btn danger" role="menuitem" onclick={() => removeGame(game.id)} disabled={serverBusy}><Icon name="trash" size={16} /> Delete the game for good?</button>
+                    {:else}
+                      <button class="ws-btn quiet" role="menuitem" onclick={() => (confirmDelete = gameKey(game.id))}><Icon name="trash" size={16} /> Delete its game</button>
+                    {/if}
                   {/if}
                 </div>
               {/if}
@@ -297,6 +353,27 @@
           {/if}
           <button class="ws-btn grow" onclick={() => (serverNaming = true)} disabled={serverBusy}><Icon name="save" size={16} /> {here ? 'Save as new' : 'Save to server'}</button>
         </div>
+      {/if}
+      {#if loose.length}
+        <div class="ws-label">Games without a saved world</div>
+        <ul class="list">
+          {#each loose as r (r.id)}
+            <li class:open={hosting === r.id}>
+              <span class="item still"><span class="name" title={r.name}>{r.name}</span></span>
+              {#if hosting === r.id}
+                <span class="tag" title="This tab hosts this game">hosting now</span>
+              {:else}
+                <button class="ws-btn host" onclick={() => host(r.id)} disabled={busy || serverBusy} title="Open this game and host it">Open</button>
+              {/if}
+              <button class="ws-icon-btn" onclick={() => ((menu = menu === gameKey(r.id) ? null : gameKey(r.id)), (confirmDelete = null))} disabled={busy || serverBusy} aria-label="Delete {r.name}" aria-expanded={menu === gameKey(r.id)}><Icon name="trash" /></button>
+              {#if menu === gameKey(r.id)}
+                <div class="menu ws-panel" role="menu">
+                  <button class="ws-btn danger" role="menuitem" onclick={() => removeGame(r.id)} disabled={serverBusy}><Icon name="trash" size={16} /> Delete the game for good?</button>
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ul>
       {/if}
       {#if serverNote}<div class="ws-muted">{serverNote}</div>{/if}
     </section>
@@ -413,6 +490,31 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* A game's name: not a button. */
+  .item.still {
+    cursor: default;
+  }
+  .item.still:hover {
+    background: none;
+  }
+  /* A world's game, or the one hosted now: a small muted pill that doesn't shrink. */
+  .tag {
+    flex: none;
+    padding: 0 6px;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--ink-3);
+    border: 1px solid var(--line-soft);
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .ws-btn.host {
+    flex: none;
+    padding: 0 8px;
+  }
+  .list li > .ws-icon-btn {
+    flex: none;
   }
   .menu {
     position: absolute;

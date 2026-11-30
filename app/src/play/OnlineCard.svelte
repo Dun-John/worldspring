@@ -1,12 +1,12 @@
 <script lang="ts">
   // The "Online game" block of Play's Players tab: host the world in a room, hand out the invite link,
-  // and see who is seated. Signing in and the account are in the Account dialog (☰ › Account). Shows
-  // only on a site that serves rooms.
+  // and see who is seated. Signing in and the account are in the Account dialog (☰ › Account); the
+  // other games (open, delete) are in World › Library. Shows only on a site that serves rooms.
   import { onMount, untrack } from 'svelte';
   import Icon from '../ui/Icon.svelte';
   import { shell } from '../ui/shell/layout.svelte';
-  import { createRoom, deleteRoom, kickSeat, listSeats, online, rotateInvite, spaceError, type RoomInfo, type SeatInfo } from '../online/online.svelte';
-  import { forget, known, recall, refreshRooms, remember, roomPages, rooms, setPages } from '../online/rooms.svelte';
+  import { createRoom, kickSeat, listSeats, online, rotateInvite, spaceError, type RoomInfo, type SeatInfo } from '../online/online.svelte';
+  import { known, recall, refreshRooms, remember, roomPages, rooms, setPages } from '../online/rooms.svelte';
   import { bindWorld, hooks, linked, openRoom, refreshServerWorlds, server } from '../online/worlds.svelte';
   import { inviteLink } from './joinroom';
   import type { PlayController } from './controller';
@@ -25,8 +25,8 @@
   let busy = $state(false);
   let error = $state('');
   let note = $state('');
-  /** A step that waits for a yes: delete a room, a new invite, remove a player. */
-  let ask = $state<{ kind: 'delete' | 'rotate' | 'kick'; id: string; label: string } | null>(null);
+  /** A step that waits for a yes: a new invite, remove a player. */
+  let ask = $state<{ kind: 'rotate' | 'kick'; id: string; label: string } | null>(null);
 
   const warn = $derived(hosting && rooms.pages[hosting] && !rooms.pages[hosting].served ? rooms.pages[hosting] : null);
 
@@ -116,12 +116,7 @@
     ask = null;
     if (!a) return;
     await run(async () => {
-      if (a.kind === 'delete') {
-        if (hosting === a.id) play.leaveRoom();
-        await deleteRoom(a.id);
-        forget(a.id);
-        await refreshRooms();
-      } else if (a.kind === 'rotate') {
+      if (a.kind === 'rotate') {
         remember(a.id, await rotateInvite(a.id));
         note = 'New invite link made. Copy it to share.';
       } else {
@@ -161,26 +156,16 @@
       {/each}
     {:else}
       <button class="ws-btn primary" onclick={() => void host()} disabled={busy}><Icon name="users" size={16} /> Host this world</button>
-      {#if rooms.list.length}
-        <div class="ws-label">Your games</div>
-        {#each rooms.list as r (r.id)}
-          <div class="ws-row">
-            <span class="ws-grow cut" title={r.name}>{r.name}</span>
-            <button class="ws-btn" onclick={() => void run(() => open(r))} disabled={busy} title="Open this game's world and host it">Open</button>
-            <button class="ws-btn quiet danger" onclick={() => (ask = { kind: 'delete', id: r.id, label: r.name })} disabled={busy} aria-label="Delete {r.name}"><Icon name="trash" size={16} /></button>
-          </div>
-        {/each}
-      {/if}
+      {#if rooms.list.length}<div class="ws-hint">Your other games are in World › Library.</div>{/if}
     {/if}
     {#if ask}
       <div class="ask" role="alertdialog">
         <span>
-          {#if ask.kind === 'delete'}Delete {ask.label} and everything in it?
-          {:else if ask.kind === 'rotate'}The old invite link will stop working. Players already seated stay.
+          {#if ask.kind === 'rotate'}The old invite link will stop working. Players already seated stay.
           {:else}Remove {ask.label} from the game?{/if}
         </span>
         <div class="ws-row">
-          <button class="ws-btn danger" onclick={() => void confirmed()}>{ask.kind === 'delete' ? 'Delete' : ask.kind === 'rotate' ? 'Make a new link' : 'Remove'}</button>
+          <button class="ws-btn danger" onclick={() => void confirmed()}>{ask.kind === 'rotate' ? 'Make a new link' : 'Remove'}</button>
           <button class="ws-btn quiet" onclick={() => (ask = null)}>Cancel</button>
         </div>
       </div>
@@ -206,12 +191,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .ws-btn.quiet.danger {
-    color: var(--danger);
-  }
-  .ws-btn.quiet.danger:hover:not(:disabled) {
-    background: var(--btn-hover);
   }
   .ws-row :global(svg) {
     flex: none;

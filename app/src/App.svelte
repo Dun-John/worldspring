@@ -80,7 +80,7 @@
   import { DEFAULT_PARAMS, download, editsKey, editsStamp, GEN_VERSION, linkFor, newWorld, readLink, sameSketch, sameWorld, shareHash, UNVERSIONED_EDITS_GEN, worldKey } from './world/world';
   import { online, probeOnline } from './online/online.svelte';
   import { hooks as serverHooks, openRoom } from './online/worlds.svelte';
-  import { syncHosted } from './online/rooms.svelte';
+  import { recall, syncHosted } from './online/rooms.svelte';
   import * as worlds from './online/worlds.svelte';
   import * as assetsMod from './world/assets';
   import { buildUrl, keptVersions, ownHash, PINNED, renumberedSince } from './world/versions';
@@ -184,6 +184,8 @@
   /** The play tool in hand, and whether players are at the table (their window open, or seats online). */
   const playToolNow = $derived((void playVersion, play.tool));
   const playersHere = $derived((void playVersion, play.players || play.seatsOnline().length > 0));
+  /** The online game this tab hosts (null: none). */
+  const hostingRoom = $derived((void playVersion, play.hosting));
   /** A play tool picked (its button or key): its options are on the Table tab. */
   function pickPlayTool(t: PlayTool) {
     play.setTool(t);
@@ -1681,10 +1683,19 @@
     history.replaceState(history.state, '', location.pathname + location.hash);
     void probeOnline().then(async () => {
       if (!online.user) return;
-      const err = await openRoom(room, play, true);
-      if (err) toast(err);
+      await hostRoom(room, true);
     });
   });
+  /** Host one of your online games: its world opened (`arrived`: this page was reloaded into its
+   * build for it), play on, and the dock on Play › Players. */
+  async function hostRoom(id: string, arrived = false) {
+    // (An invite link this browser keeps for it shows as "Copy invite link".)
+    recall(id);
+    const err = await openRoom(id, play, arrived);
+    if (err) return void toast(err);
+    // (Not hosted yet: the page is going to the build the game was made with, and comes back here.)
+    if (play.hosting === id) go('play', 'players');
+  }
 
   /** Phones: the sheet shows the selected place's card (no panel open, or asked for). */
   const cardSheet = $derived(shell.phone && !!selection && (!shell.section || shell.card));
@@ -3174,7 +3185,7 @@
               </div>
             {/if}
           {:else}
-            <LibraryTab {world} {busy} unexported={unexportedCount} keeps={syncKeeps} onOpen={openWorld} onDownload={() => void downloadWorld()} onCopyLink={() => void copyLink()} onBackup={backupLibrary} onRestore={restoreLibrary} onStartOver={D.startOver} />
+            <LibraryTab {world} {busy} unexported={unexportedCount} keeps={syncKeeps} onOpen={openWorld} onDownload={() => void downloadWorld()} onCopyLink={() => void copyLink()} onBackup={backupLibrary} onRestore={restoreLibrary} onStartOver={D.startOver} hosting={hostingRoom} onHost={(id) => void hostRoom(id)} onStopHosting={() => play.leaveRoom()} />
           {/if}
         {/if}
       {/snippet}
