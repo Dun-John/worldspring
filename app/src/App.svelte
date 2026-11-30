@@ -1121,6 +1121,12 @@
       if (replaced) kept = keepPlaces(mine, kept);
       if (!Object.keys(mine).length && Object.keys(kept).length) openCheck = { from, theirs: kept };
     }
+    // Another world, while a game is hosted here: the game is left first. (Its link would carry
+    // this world to the server, which keeps what the GM sends as the game's world.)
+    if (play.hosting && !sameWorld(w, world)) {
+      play.leaveRoom();
+      toast('Stopped hosting: that game plays the world you left. Host it again from World › Library.', undefined, { ms: 10000 });
+    }
     // Edits restored from a backup replace mapd's copy of the world too (asked for then).
     const restored = !shown && takeRestored(editsKey(w)) && kept === mine;
     // (Another world's history can't be undone here, nor this one's from before it was redrawn:
