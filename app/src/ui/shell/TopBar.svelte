@@ -79,7 +79,7 @@
     gap: 2px;
     padding: 3px 10px 3px 3px;
     background: var(--paper-solid);
-    border: 1px solid var(--line);
+    border: 1px solid var(--panel-line);
     border-radius: var(--radius);
     box-shadow: var(--shadow);
     color: var(--ink-3);

@@ -49,8 +49,8 @@
     position: fixed;
     z-index: var(--z-hud);
     padding: 7px 10px;
-    background: var(--paper);
-    border: 1px solid var(--line);
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-line);
     border-radius: var(--radius-sm);
     box-shadow: var(--shadow);
     color: var(--ink);

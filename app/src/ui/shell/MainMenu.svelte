@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The ☰ menu: the world, its library and files, the account (on a site that serves rooms), the
-  // keyboard shortcuts, the tool hints, resetting a play session (while one is on), the Discord and
+  // The ☰ menu: the world, its library and files, resetting a play session (while one is on), the account (on a site that serves rooms), the
+  // keyboard shortcuts, the tool hints, the Discord and
   // the look and the performance stats. Everything else lives in the sections.
   import { onMount } from 'svelte';
   import type { WorldFile } from '../../gen/protocol';
@@ -51,13 +51,6 @@
     <button role="menuitem" onclick={() => act(onNewWorld)}><Icon name="globe" /> New world<span class="sub">seed and settings</span></button>
     <button role="menuitem" onclick={() => act(onLibrary)}><Icon name="folder" /> Library<span class="sub">saved worlds, open a file</span></button>
     <button role="menuitem" onclick={() => act(() => download(world, `world-${world.seed}`))}><Icon name="download" /> Download this world</button>
-    {#if online.config}
-      <div class="blk">Online</div>
-      <button role="menuitem" onclick={() => act(() => (shell.account = true))}><Icon name="user" /> Account<span class="sub cut">{online.user ? `signed in as ${online.user.name}` : 'sign in to host online'}</span></button>
-    {/if}
-    <div class="blk">Help</div>
-    {#if !touchOnly}<button role="menuitem" onclick={() => act(() => (shell.help = true))}><Icon name="keyboard" /> Keyboard shortcuts<kbd class="ws-kbd">?</kbd></button>{/if}
-    <button role="menuitem" onclick={() => act(() => shell.hintsAgain())}><Icon name="eye" /> Show tool hints again</button>
     {#if onResetSession}
       {#if confirmReset}
         <div class="confirm" role="alertdialog">
@@ -68,9 +61,16 @@
           </div>
         </div>
       {:else}
-        <button role="menuitem" onclick={() => (confirmReset = true)} title="Remove every token, shape, fog and explored hex for this world"><Icon name="rotate-cw" /> Reset the session…</button>
+        <button role="menuitem" class="danger" onclick={() => (confirmReset = true)} title="Remove every token, shape, fog and explored hex for this world"><Icon name="rotate-cw" /> Reset the session…</button>
       {/if}
     {/if}
+    {#if online.config}
+      <div class="blk">Online</div>
+      <button role="menuitem" onclick={() => act(() => (shell.account = true))}><Icon name="user" /> Account<span class="sub cut">{online.user ? `signed in as ${online.user.name}` : 'sign in to host online'}</span></button>
+    {/if}
+    <div class="blk">Help</div>
+    {#if !touchOnly}<button role="menuitem" onclick={() => act(() => (shell.help = true))}><Icon name="keyboard" /> Keyboard shortcuts<kbd class="ws-kbd">?</kbd></button>{/if}
+    <button role="menuitem" onclick={() => act(() => shell.hintsAgain())}><Icon name="eye" /> Show tool hints again</button>
     <a role="menuitem" href="https://discord.gg/8ZS4nHWWVv" target="_blank" rel="noopener" onclick={onClose}><Icon name="chat" /> Discord community<span class="sub">help, ideas, bugs</span></a>
     <div class="blk">Display</div>
     <div class="look">
@@ -105,6 +105,9 @@
     gap: 1px;
     box-shadow: var(--shadow-lg);
     background: var(--paper-solid);
+  }
+  .menu > button.danger {
+    color: var(--danger);
   }
   .head {
     padding: 4px 8px 8px;

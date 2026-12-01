@@ -33,6 +33,9 @@ import { lookOf, shore } from '../editor/water';
 import { editDirty, isMade, siteReach } from './editDirty';
 import { RIVER_Q, TileLayer, warmLeanTerrain, type LayerStats } from './TileLayer';
 
+/** What shows behind the map: the page's blue-grey, darker in the dark look. */
+const pageColour = () => (document.documentElement.dataset.theme === 'dark' ? '#2f3a3c' : '#8aa0a8');
+
 export interface InteriorState {
   id: string;
   name: string;
@@ -510,12 +513,14 @@ export class MapView {
     window.addEventListener('scroll', moved, { capture: true, passive: true });
     await this.app.init({
       resizeTo: el,
-      background: '#8aa0a8',
+      background: pageColour(),
       antialias: false,
       preference: 'webgl',
       resolution: Math.min(window.devicePixelRatio || 1, 2),
       autoDensity: true,
     });
+    // (The canvas's clear colour is the page's, so it follows the look.)
+    new MutationObserver(() => (this.app.renderer.background.color = pageColour())).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     el.appendChild(this.app.canvas);
     InteriorLayer.renderer = this.app.renderer;
     // Time Pixi's render (batching, lazy Graphics tessellation, texture uploads, GL calls that

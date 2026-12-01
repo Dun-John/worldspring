@@ -179,8 +179,8 @@
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    background: var(--paper);
-    border: 1px solid var(--line);
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-line);
     border-radius: var(--radius);
     box-shadow: var(--shadow-lg);
     color: var(--ink);

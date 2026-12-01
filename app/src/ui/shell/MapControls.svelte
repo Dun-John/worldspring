@@ -97,7 +97,10 @@
         </label>
         <label class="row">
           <Icon name="hex" />
-          <span class="text">Hex grid<span class="ws-muted">{hexes.grid.size_mi} mi hexes{shell.section === 'play' ? ', settings in Grid' : ', for overland travel'}</span></span>
+          <span class="text">Hex grid<span class="ws-muted">{hexes.grid.size_mi} mi hexes, for overland travel</span></span>
+          {#if shell.section === 'play'}
+            <button class="ws-link" onclick={(e) => (e.preventDefault(), (shell.playMenu = 'grid'), (shell.menu = null))}>Settings…</button>
+          {/if}
           <kbd class="ws-kbd">Shift+H</kbd>
           <input type="checkbox" class="ws-switch" checked={hexes.on} onchange={(e) => onHexes(e.currentTarget.checked)} />
         </label>

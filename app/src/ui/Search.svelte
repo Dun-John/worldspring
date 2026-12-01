@@ -602,7 +602,7 @@
     max-height: min(65vh, 560px);
     overflow-y: auto;
     background: var(--paper-solid);
-    border: 1px solid var(--line);
+    border: 1px solid var(--panel-line);
     border-radius: var(--radius);
     box-shadow: var(--shadow-lg);
   }

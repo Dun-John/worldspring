@@ -37,6 +37,16 @@
         >Size (mi across)
         <input class="ws-input" type="number" min={HEX_SIZE_MI[0]} max={HEX_SIZE_MI[1]} step="0.5" value={hg.size_mi} onchange={(e) => commit({ size_mi: num(e.currentTarget, hg.size_mi, HEX_SIZE_MI[0], HEX_SIZE_MI[1]) })} />
       </label>
+      <label class="ws-field colour">
+        Colour
+        <input type="color" value={hg.color} onchange={(e) => commit({ color: e.currentTarget.value })} />
+      </label>
+    </div>
+    <label class="slider">
+      <span>Opacity</span><output>{Math.round(hg.opacity * 100)}%</output>
+      <input type="range" min={HEX_OPACITY[0]} max={HEX_OPACITY[1]} step="0.05" value={hg.opacity} oninput={(e) => (live = { ...live, opacity: Number(e.currentTarget.value) })} onchange={(e) => commit({ opacity: Number(e.currentTarget.value) })} />
+    </label>
+    <div class="two">
       <div class="ws-field">
         Tops
         <div class="ws-seg">
@@ -44,25 +54,15 @@
           <button aria-pressed={!hg.flat} onclick={() => commit({ flat: false })}>Pointy</button>
         </div>
       </div>
+      <label class="ws-field">
+        Hex numbers
+        <input type="checkbox" class="ws-switch" checked={hg.numbers} onchange={(e) => commit({ numbers: e.currentTarget.checked })} />
+      </label>
     </div>
     <label class="slider">
       <span>Line width</span><output>{hg.width} px</output>
       <input type="range" min={HEX_WIDTH_PX[0]} max={HEX_WIDTH_PX[1]} step="0.5" value={hg.width} oninput={(e) => (live = { ...live, width: Number(e.currentTarget.value) })} onchange={(e) => commit({ width: Number(e.currentTarget.value) })} />
     </label>
-    <label class="slider">
-      <span>Opacity</span><output>{Math.round(hg.opacity * 100)}%</output>
-      <input type="range" min={HEX_OPACITY[0]} max={HEX_OPACITY[1]} step="0.05" value={hg.opacity} oninput={(e) => (live = { ...live, opacity: Number(e.currentTarget.value) })} onchange={(e) => commit({ opacity: Number(e.currentTarget.value) })} />
-    </label>
-    <div class="two">
-      <label class="ws-field colour">
-        Colour
-        <input type="color" value={hg.color} onchange={(e) => commit({ color: e.currentTarget.value })} />
-      </label>
-      <label class="ws-field">
-        Numbers (0412)
-        <input type="checkbox" class="ws-switch" checked={hg.numbers} onchange={(e) => commit({ numbers: e.currentTarget.checked })} />
-      </label>
-    </div>
     <div class="two">
       <label class="ws-field"
         >Move right (mi)
@@ -91,8 +91,9 @@
   .colour input {
     width: 100%;
     height: calc(var(--tap) - 2px);
-    padding: 0 2px;
+    padding: 3px;
     background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--panel-line);
     border: 1px solid var(--line-field);
     border-radius: var(--radius-sm);
     cursor: pointer;

@@ -103,8 +103,8 @@
     max-height: calc(100dvh - 12px - var(--top-h, 44px) - 8px - var(--readout-h, 40px) - 24px);
     overflow-y: auto;
     z-index: var(--z-card);
-    background: var(--paper);
-    border: 1px solid var(--line);
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-line);
     border-radius: var(--radius);
     padding: 8px 10px 10px;
     color: var(--ink);

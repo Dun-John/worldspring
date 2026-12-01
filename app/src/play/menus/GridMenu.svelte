@@ -40,9 +40,9 @@
     ['manhattan', 'Across + along'],
   ];
   const HEX_MODES: [HexMode, string, string][] = [
-    ['off', 'Off', 'The players see no hexes'],
-    ['grid', 'Hexes', 'The players see the hex grid'],
-    ['crawl', 'Crawl', 'The players see only the hexes they have explored; the rest is washed over'],
+    ['off', 'None', 'The players see no hexes'],
+    ['grid', 'Every hex', 'The players see the whole hex grid'],
+    ['crawl', 'Explored', 'The players see only the hexes they have explored (a hex crawl); the rest is washed over'],
   ];
   const explored = $derived(v.hexAll ? (v.hexSeen ? `Every hex explored but ${v.hexSeen} hidden again` : 'Every hex explored') : `${v.hexSeen} ${v.hexSeen === 1 ? 'hex' : 'hexes'} explored`);
 
@@ -53,13 +53,13 @@
 <div class="ws-opts">
   <div class="ws-opt-head">Battlemap grid</div>
   <label class="ws-opt">
-    <span class="ws-opt-text">Show grid</span>
+    <span class="ws-opt-text"><span>Show grid</span><span class="ws-opt-sub">Shows when zoomed in</span></span>
     <input type="checkbox" class="ws-switch" checked={grid} onchange={(e) => onGrid(checked(e))} />
   </label>
   <div class="ws-opt">
     <span class="ws-opt-text">One square is</span>
     <input class="ws-input num" type="number" min="0.1" step="0.5" aria-label="Distance across one square" value={v.grid.scale} onchange={(e) => value(e) > 0 && play.setGrid({ scale: value(e) })} />
-    <input class="ws-input unit" aria-label="Unit" value={v.grid.unit} onchange={(e) => play.setGrid({ unit: (e.target as HTMLInputElement).value.trim() })} />
+    <input class="ws-input unit" size="3" aria-label="Unit" value={v.grid.unit} onchange={(e) => play.setGrid({ unit: (e.target as HTMLInputElement).value.trim() })} />
   </div>
   <div class="ws-opt">
     <span class="ws-opt-text">Diagonals</span>
@@ -69,11 +69,11 @@
   </div>
   <div class="ws-opt-head">Hexes</div>
   <label class="ws-opt">
-    <span class="ws-opt-text">Show hexes</span>
+    <span class="ws-opt-text">Hexes on my map</span>
     <input type="checkbox" class="ws-switch" checked={hexes.on} onchange={(e) => onHexes(checked(e))} />
   </label>
   <div class="ws-opt">
-    <span class="ws-opt-text">Hex map for players</span>
+    <span class="ws-opt-text">Players see</span>
     <div class="ws-seg" role="radiogroup" aria-label="The hexes the players see">
       {#each HEX_MODES as [m, label, title] (m)}<button role="radio" aria-checked={v.hexMode === m} class:on={v.hexMode === m} {title} onclick={() => play.setHexMode(m)}>{label}</button>{/each}
     </div>
@@ -83,10 +83,10 @@
       <span class="ws-opt-text"><span>Party reveals the ring of six</span><span class="ws-opt-sub">PCs explore the hex they enter</span></span>
       <input type="checkbox" class="ws-switch" checked={v.hexRing} onchange={(e) => play.setHexRing(checked(e))} />
     </label>
+    <div class="ws-opt">
+      <span class="ws-opt-text" title={explored}><span>{explored}</span><span class="ws-opt-sub">Fog's Hexes brush explores them, or reveals or hides them all</span></span>
+    </div>
   {/if}
-  <div class="ws-opt">
-    <span class="ws-opt-text" title={explored}><span>{explored}</span><span class="ws-opt-sub">Fog's Hexes brush explores them, or reveals or hides them all</span></span>
-  </div>
   <HexSettings {hexes} {onHexGrid} />
 </div>
 
@@ -94,7 +94,16 @@
   .num {
     width: 64px;
   }
-  .unit {
-    width: 56px;
+  .ws-opt > .unit.ws-input {
+    width: 3.5em;
+    padding: 0 2px;
+    color: var(--ink-2);
+    background: transparent;
+    border-color: transparent;
+  }
+  .ws-opt > .unit.ws-input:hover,
+  .ws-opt > .unit.ws-input:focus {
+    border-color: var(--line-field);
+    background: var(--field);
   }
 </style>
