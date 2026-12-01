@@ -61,6 +61,8 @@ CREATE INDEX IF NOT EXISTS players_room ON players (room);
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS worlds (id TEXT PRIMARY KEY, owner INTEGER NOT NULL, name TEXT NOT NULL, gen INTEGER NOT NULL, file TEXT NOT NULL, revision INTEGER NOT NULL, updated INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS worlds_owner ON worlds (owner);
+CREATE TABLE IF NOT EXISTS world_tables (world TEXT PRIMARY KEY, owner INTEGER NOT NULL, state TEXT NOT NULL, revision INTEGER NOT NULL, updated INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS world_tables_owner ON world_tables (owner);
 CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, size INTEGER NOT NULL, mime TEXT NOT NULL, created INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS asset_owners (asset TEXT NOT NULL, user INTEGER NOT NULL, PRIMARY KEY (asset, user)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS asset_owners_user ON asset_owners (user);
@@ -283,6 +285,7 @@ impl Db {
             "DELETE FROM players WHERE room IN (SELECT id FROM rooms WHERE owner = ?1)",
             "DELETE FROM rooms WHERE owner = ?1",
             "DELETE FROM worlds WHERE owner = ?1",
+            "DELETE FROM world_tables WHERE owner = ?1",
             "DELETE FROM sessions WHERE user = ?1",
         ] {
             tx.execute(t, [id])?;
@@ -458,6 +461,38 @@ impl Db {
         Ok(r)
     }
 
+    /// The owner's world's table (its play state as JSON text, revision, updated); `None`: no such world of
+    /// theirs. A world with no table yet has `(None, 0, 0)`.
+    pub fn world_table(&self, id: &str, owner: i64) -> rusqlite::Result<Option<(Option<String>, i64, i64)>> {
+        let c = self.conn();
+        if c.query_row("SELECT 1 FROM worlds WHERE id = ?1 AND owner = ?2", params![id, owner], |_| Ok(())).optional()?.is_none() {
+            return Ok(None);
+        }
+        let t = c.query_row("SELECT state, revision, updated FROM world_tables WHERE world = ?1", [id], |r| Ok((Some(r.get(0)?), r.get(1)?, r.get(2)?))).optional()?;
+        Ok(Some(t.unwrap_or((None, 0, 0))))
+    }
+
+    /// Stores the owner's world's table over revision `base` (the current one, 0 for none yet, else `Stale`).
+    pub fn put_world_table(&self, id: &str, owner: i64, state: &str, base: i64, now: i64, quota: i64) -> rusqlite::Result<Put> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        if tx.query_row("SELECT 1 FROM worlds WHERE id = ?1 AND owner = ?2", params![id, owner], |_| Ok(())).optional()?.is_none() {
+            return Ok(Put::Missing);
+        }
+        let cur: Option<(i64, String)> = tx.query_row("SELECT revision, state FROM world_tables WHERE world = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let (rev, old) = cur.unwrap_or((0, String::new()));
+        let r = if rev != base {
+            Put::Stale(rev, old)
+        } else if state.len() > old.len() && Self::usage_in(&tx, owner)? + (state.len() - old.len()) as i64 > quota {
+            Put::Quota
+        } else {
+            tx.execute("INSERT OR REPLACE INTO world_tables (world, owner, state, revision, updated) VALUES (?1, ?2, ?3, ?4, ?5)", params![id, owner, state, rev + 1, now])?;
+            Put::Done(rev + 1)
+        };
+        tx.commit()?;
+        Ok(r)
+    }
+
     /// Renames the owner's world; false: no such world of theirs.
     pub fn rename_world(&self, id: &str, owner: i64, name: &str, now: i64) -> rusqlite::Result<bool> {
         Ok(self.conn().execute("UPDATE worlds SET name = ?3, updated = ?4 WHERE id = ?1 AND owner = ?2", params![id, owner, name, now])? > 0)
@@ -468,6 +503,9 @@ impl Db {
         let mut c = self.conn();
         let tx = c.transaction()?;
         let n = tx.execute("DELETE FROM worlds WHERE id = ?1 AND owner = ?2", params![id, owner])?;
+        if n > 0 {
+            tx.execute("DELETE FROM world_tables WHERE world = ?1", [id])?;
+        }
         tx.execute("UPDATE rooms SET world_id = NULL WHERE world_id = ?1", [id])?;
         tx.commit()?;
         Ok(n > 0)
@@ -493,6 +531,7 @@ impl Db {
         c.query_row(
             "SELECT (SELECT COALESCE(SUM(a.size), 0) FROM asset_owners o JOIN assets a ON a.id = o.asset WHERE o.user = ?1)
                   + (SELECT COALESCE(SUM(octet_length(file)), 0) FROM worlds WHERE owner = ?1)
+                  + (SELECT COALESCE(SUM(octet_length(state)), 0) FROM world_tables WHERE owner = ?1)
                   + (SELECT COALESCE(SUM(octet_length(s.world) + octet_length(s.state) + octet_length(s.extra)), 0) FROM snapshots s JOIN rooms r ON r.id = s.room WHERE r.owner = ?1)
                   + (SELECT COALESCE(SUM(octet_length(p.op)), 0) FROM ops p JOIN rooms r ON r.id = p.room WHERE r.owner = ?1)",
             [user],
@@ -500,12 +539,12 @@ impl Db {
         )
     }
 
-    /// What the user keeps, by kind (bytes): pictures, saved worlds, games (their rooms' play). The three add
+    /// What the user keeps, by kind (bytes): pictures, saved worlds (with their tables), games (their rooms' play). The three add
     /// up to `usage`.
     pub fn usage_parts(&self, user: i64) -> rusqlite::Result<(i64, i64, i64)> {
         self.conn().query_row(
             "SELECT (SELECT COALESCE(SUM(a.size), 0) FROM asset_owners o JOIN assets a ON a.id = o.asset WHERE o.user = ?1),
-                    (SELECT COALESCE(SUM(octet_length(file)), 0) FROM worlds WHERE owner = ?1),
+                    (SELECT COALESCE(SUM(octet_length(file)), 0) FROM worlds WHERE owner = ?1) + (SELECT COALESCE(SUM(octet_length(state)), 0) FROM world_tables WHERE owner = ?1),
                     (SELECT COALESCE(SUM(octet_length(s.world) + octet_length(s.state) + octet_length(s.extra)), 0) FROM snapshots s JOIN rooms r ON r.id = s.room WHERE r.owner = ?1)
                   + (SELECT COALESCE(SUM(octet_length(p.op)), 0) FROM ops p JOIN rooms r ON r.id = p.room WHERE r.owner = ?1)",
             [user],

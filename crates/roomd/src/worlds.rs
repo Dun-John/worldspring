@@ -142,6 +142,41 @@ pub async fn put(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: 
     }
 }
 
+/// `GET /api/worlds/<id>/table`: `{table, revision, updated}`, the world's play state (opaque JSON);
+/// `{table: null, revision: 0, updated: 0}` before any is stored.
+pub async fn get_table(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: HeaderMap) -> Res {
+    let u = user(&s, &headers, false).await?;
+    let db = s.db.clone();
+    let (t, revision, updated) = blocking(move || db.world_table(&id, u)).await?.ok_or(StatusCode::NOT_FOUND)?;
+    let table = t.and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
+    Ok(axum::Json(json!({ "table": table, "revision": revision, "updated": updated })).into_response())
+}
+
+/// `PUT /api/worlds/<id>/table {table, base_revision}`: `{revision}`; 409 `{revision, table}` when
+/// `base_revision` is not the current one (0 when none is stored yet; nothing stored).
+pub async fn put_table(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: HeaderMap, body: Result<axum::Json<Value>, JsonRejection>) -> Res {
+    let u = user(&s, &headers, true).await?;
+    let body = body_json(body)?;
+    let table = body.get("table").ok_or(StatusCode::BAD_REQUEST)?.to_string();
+    if table.len() > MAX_WORLD {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let base = body.get("base_revision").and_then(Value::as_i64).ok_or(StatusCode::BAD_REQUEST)?;
+    if s.store.full() {
+        return Err(StatusCode::INSUFFICIENT_STORAGE);
+    }
+    let (db, quota) = (s.db.clone(), s.store.quota);
+    match blocking(move || db.put_world_table(&id, u, &table, base, now_secs(), quota)).await? {
+        Put::Done(rev) => Ok(axum::Json(json!({ "revision": rev })).into_response()),
+        Put::Stale(rev, table) => {
+            let table: Value = serde_json::from_str(&table).unwrap_or(Value::Null);
+            Ok((StatusCode::CONFLICT, axum::Json(json!({ "revision": rev, "table": table }))).into_response())
+        }
+        Put::Missing => Err(StatusCode::NOT_FOUND),
+        Put::Quota => Ok(over_quota()),
+    }
+}
+
 /// `PATCH /api/worlds/<id> {name}`: 204.
 pub async fn rename(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: HeaderMap, body: Result<axum::Json<Value>, JsonRejection>) -> Res {
     let u = user(&s, &headers, true).await?;
@@ -153,7 +188,7 @@ pub async fn rename(State(s): State<Arc<Server>>, Path(id): Path<String>, header
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// `DELETE /api/worlds/<id>`: 204; rooms that played it keep their play, bound to no world.
+/// `DELETE /api/worlds/<id>`: 204 (its table goes too); rooms that played it keep their play, bound to no world.
 pub async fn delete(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: HeaderMap) -> Res {
     let u = user(&s, &headers, true).await?;
     let db = s.db.clone();

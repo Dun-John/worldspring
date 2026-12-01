@@ -160,6 +160,23 @@ async fn stale_world_writes_are_refused_and_live_edits_bump_the_revision() {
     assert_eq!(r.status(), 409);
     assert_eq!(r.json::<Value>().await.unwrap(), json!({ "revision": 2, "file": world("x", "second") }));
 
+    // The world's table (its play state) is stored the same way, and goes with the world.
+    let tp = format!("{path}/table");
+    let r: Value = srv.api(Method::GET, &tp, &admin, None).await.json().await.unwrap();
+    assert_eq!(r, json!({ "table": null, "revision": 0, "updated": 0 }));
+    let r = srv.api(Method::PUT, &tp, &admin, Some(json!({ "table": { "tokens": 1 }, "base_revision": 0 }))).await;
+    assert_eq!(r.json::<Value>().await.unwrap(), json!({ "revision": 1 }));
+    let r = srv.api(Method::PUT, &tp, &admin, Some(json!({ "table": { "tokens": 2 }, "base_revision": 0 }))).await;
+    assert_eq!(r.status(), 409);
+    assert_eq!(r.json::<Value>().await.unwrap(), json!({ "revision": 1, "table": { "tokens": 1 } }));
+    let r: Value = srv.api(Method::GET, &tp, &admin, None).await.json().await.unwrap();
+    assert_eq!((&r["table"], &r["revision"]), (&json!({ "tokens": 1 }), &json!(1)));
+    let r: Value = srv.api(Method::POST, "/api/worlds", &admin, Some(json!({ "name": "Gone", "file": world("y", "a") }))).await.json().await.unwrap();
+    let gp = format!("/api/worlds/{}", r["id"].as_str().unwrap());
+    srv.api(Method::PUT, &format!("{gp}/table"), &admin, Some(json!({ "table": {}, "base_revision": 0 }))).await;
+    assert_eq!(srv.api(Method::DELETE, &gp, &admin, None).await.status(), 204);
+    assert_eq!(srv.api(Method::GET, &format!("{gp}/table"), &admin, None).await.status(), 404);
+
     // While a game plays it, the room keeps the world: a library write is refused, not overwritten later.
     let r: Value = srv.api(Method::POST, "/api/rooms", &admin, Some(json!({ "name": "Table", "world_id": wid }))).await.json().await.unwrap();
     let room = r["room"].as_str().unwrap().to_string();

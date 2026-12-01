@@ -577,6 +577,7 @@ pub fn router(s: Arc<Server>) -> Router {
             "/api/worlds/{id}",
             get(worlds::get).put(worlds::put).patch(worlds::rename).delete(worlds::delete).layer(DefaultBodyLimit::max(db::MAX_WORLD + 4096)),
         )
+        .route("/api/worlds/{id}/table", get(worlds::get_table).put(worlds::put_table).layer(DefaultBodyLimit::max(db::MAX_WORLD + 4096)))
         .route("/api/assets/{id}", get(assets::get).put(assets::put).layer(DefaultBodyLimit::max(s.cfg.max_picture + 1)));
     if let Some(dist) = &s.cfg.app {
         r = r.fallback_service(ServeDir::new(dist).fallback(ServeFile::new(dist.join("index.html"))));
