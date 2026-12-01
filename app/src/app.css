@@ -22,7 +22,7 @@ body {
   --btn-on: #cdbb8c;
   --ink: #2b241d;
   --ink-2: #5a4a36;
-  --ink-3: #7a6a55;
+  --ink-3: #6e5e4a;
   --line: #3a322a;
   --panel-line: #3a322a;
   --panel-bg: var(--paper);
@@ -97,7 +97,7 @@ body {
   --btn-on: #5a4730;
   --ink: #eadfc4;
   --ink-2: #cdbd9a;
-  --ink-3: #b09f82;
+  --ink-3: #bdac8f;
   --line: #5f4c33;
   --panel-line: #8a6d3f;
   --panel-bg: radial-gradient(ellipse at top, rgba(208, 168, 92, 0.07), transparent 60%), var(--paper);

@@ -106,7 +106,7 @@
     box-shadow: var(--shadow-lg);
     background: var(--paper-solid);
   }
-  .menu > button.danger {
+  .menu button.danger:not(.ws-btn) {
     color: var(--danger);
   }
   .head {
