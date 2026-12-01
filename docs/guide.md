@@ -12,8 +12,8 @@ How to get around a world, change it, play on it and keep it. In the app, `?` li
 | Battlemaps everywhere, on a 5-foot grid. | Every building furnished inside, floor by floor. |
 | ![A dungeon under a ruin](media/dungeon.png) | ![A cave of grottoes and mycelium halls](media/cave.png) |
 | Dungeons under ruins, crypts and catacombs, level by level. | Caves with pools, ledges and grottoes. |
-| ![A mine along its haulage way](media/mine.png) | ![A lava tube](media/lava-tube.png) |
-| Mines that follow their ore veins, with a station, a lift and break-ins. | Lava tubes under volcanic ground, with lava flows, forges and fire temples. |
+| ![A mine along its haulage way](media/mine.png) | ![The sewers under a city](media/sewers.webp) |
+| Mines that follow their ore veins, with a station, a lift and break-ins. | Sewers under every city. |
 
 ## Getting around
 
@@ -45,7 +45,7 @@ the Gazetteer lists the roads and fences you removed so you can bring them back.
 
 | Group › tool | What it does |
 |---|---|
-| Settlements › Places (`S`) | Adds a village, town, city or metropolis, and the world is remade around it. Take back, Undo or Remove on its card takes it away again, and Notes keeps what you made on it. Also adds your own ruins, dungeons, crypts, catacombs, caves, mines, lava tubes, towers, camps and roadside inns, with their size, depth and theme. |
+| Settlements › Places (`S`) | Adds a village, town, city or metropolis, and the world is remade around it. Take back, Undo or Remove on its card takes it away again, and Notes keeps what you made on it. Also adds your own ruins, dungeons, crypts, catacombs, caves, mines, towers, camps and roadside inns, with their size, depth and theme. |
 | Settlements › Streets (`U`) | Re-plans the town in view. Pick its street pattern (grid, rings, radial or linear), drag its ward corners, or move them with brushes (Push, Smudge, Grow, Shrink, Soften, Even out). You can give a ward another use, change, merge or reroll its lots, or clear a ward and build your own. Lay out by hand makes the town's streets yours to draw, join, widen or delete, with each block filled with houses, lots of your choosing or open ground, and a street lined with houses. |
 | Settlements › Town wall (`Shift+U`) | Puts the walls up or takes them down. Click a corner on the wall for a gate or a tower. |
 | Settlements › Join or leave (`Shift+J`) | Anything you build within 300 ft of a town joins it, with its people, style and shops. This tool picks what belongs to a town and what doesn't. Outskirts you take out become a place of their own. |

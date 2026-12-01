@@ -1,7 +1,8 @@
-// Dev tool: the README's and guide's pictures (docs/media/), from the running dev server: one zoom from the
-// whole continent down to an inn's battlemap and inside it (zoom.gif, needs ffmpeg), and stills of
-// the continent, a city, a street battlemap, the inn's interior and underground sites (a dungeon,
-// a cave, a mine, a lava tube or a crypt: the biggest of each, no ice caves, close on the middle of its floor).
+// Dev tool: the guide's pictures (docs/media/), from the running dev server: stills of the continent, a
+// city, a street battlemap, the inn's interior and underground sites (a dungeon, a cave and a mine or a
+// crypt: the biggest of each, no ice caves, close on the middle of its floor), and a zoom from the whole
+// continent down to an inn's battlemap and inside it (zoom.gif, needs ffmpeg; no longer shown). The
+// README's zoom (zoom.webp) is recorded from the landing page by worldspring-site's scripts/readme-zoom.mjs.
 // Usage: node scripts/readme-media.mjs [url]   (default http://localhost:5173/?seed=1)
 // Each frame is taken once the map has drawn everything in view, so the GIF is smooth however
 // slow the generation is.
@@ -154,7 +155,8 @@ try {
   await sleep(500);
   await settle();
   await shot(join(out, 'city.png'));
-  // The biggest underground site of each kind: a dungeon, a cave, a mine, a lava tube (or a crypt).
+  // The biggest underground site of each kind: a dungeon, a cave and a mine (or a crypt). Lava tubes stay
+  // in the list of kinds, since every site counts toward the ids, but get no picture.
   const unders = await evaluate(`(async () => {
     const m = window.__map, f = m.overlay.features;
     const towns = f.filter((x) => ['metropolis', 'city', 'town', 'village'].includes(x.kind)).length;
@@ -170,7 +172,7 @@ try {
     return Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.id]));
   })()`);
   console.log('underground:', JSON.stringify(unders));
-  const wanted = ['dungeon', 'cave', 'mine', 'lava tube', 'crypt', 'catacombs'].filter((k) => unders[k]).slice(0, 4);
+  const wanted = ['dungeon', 'cave', 'mine', 'crypt', 'catacombs'].filter((k) => unders[k]).slice(0, 3);
   for (const kind of wanted) {
     // (Going in frames the level.)
     await evaluate('window.__map.exitBuilding()');

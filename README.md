@@ -6,12 +6,12 @@ your browser.
 **[Open Worldspring](https://dun-john.github.io/worldspring/)** · [worldspr.ing](https://worldspr.ing/) ·
 [Play online](https://play.worldspr.ing/) · [Discord](https://discord.gg/8ZS4nHWWVv)
 
-![Zooming from the whole continent down into an inn](docs/media/zoom.gif)
+![Zooming from the whole continent down to a city, a street battlemap, a guild hall's rooms, the sewers and a cave in play mode, with each edit sketched on the map](docs/media/zoom.webp)
 
 Worldspring makes a world from one number, its seed, and you zoom through it like a web map. At the top are the
 continent's coasts, mountain ranges, rivers and roads. Further in are its cities, with walls, wards, markets and
 named districts. At the bottom every street is a battlemap on a 5-foot grid, every building has its rooms and
-furniture, and below ground there are cellars, sewers, dungeons, caves, mines and lava tubes. Your browser works
+furniture, and below ground there are cellars, sewers, dungeons, caves and mines. Your browser works
 the world out as you look at it, and the same seed always gives the same world.
 
 ## Make it yours
