@@ -246,7 +246,8 @@ const BASE_FRESH_MS = 10000;
 
 function isBase(v: unknown): v is AccountBase {
   const b = v as AccountBase | null;
-  return !!b && typeof b === 'object' && typeof b.user === 'string' && typeof b.id === 'string' && typeof b.revision === 'number' && !!b.base && typeof b.base === 'object';
+  // (The user is the server's id as it sent it: roomd's is a number, typed a string here.)
+  return !!b && typeof b === 'object' && (typeof b.user === 'string' || typeof b.user === 'number') && typeof b.id === 'string' && typeof b.revision === 'number' && !!b.base && typeof b.base === 'object';
 }
 
 /** The account copy noted for the world whose edits are kept under `key`, or null. */

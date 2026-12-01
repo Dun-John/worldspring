@@ -1726,7 +1726,10 @@
   $effect(() => trackWorld(world, busy));
   if (import.meta.env.DEV) Object.assign(window, { __srv: { worlds, assets: assetsMod, online } });
   // A page reloaded into the right build to host a room (`?open=<room>`): that room's world is opened and the room hosted.
+  // (Every page asks once whether this site serves rooms and who is signed in: the save chip and a world
+  // in the account saving itself wait for the answer.)
   onMount(() => {
+    void probeOnline();
     const room = new URLSearchParams(location.search).get('open');
     if (!room) return;
     history.replaceState(history.state, '', location.pathname + location.hash);
