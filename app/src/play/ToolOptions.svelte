@@ -2,7 +2,7 @@
   // The options of the play tool in hand, a card over the tool bar (its how-to line until it has
   // been used once, and its warnings). Fog has two brushes: Area (tool `fog`) and Hexes (`hex`).
   // (Tokens are edited in their menu at the token.)
-  import type { HexMode, ShapeKind, TokenRole } from './state';
+  import type { ShapeKind, TokenRole } from './state';
   import { SHAPE_COLORS, type PlayController, type Tool } from './controller';
   import { formatDistance } from './vision';
   import { PLAY_TOOL } from './tools';
@@ -35,20 +35,12 @@
       fogRadius: play.fogRadius,
       fogRooms: play.fogRooms,
       hexMode: play.state.hexMode,
-      hexRing: play.state.hexRing,
-      hexSeen: play.state.hexSeen.length,
-      hexAll: play.state.hexAll,
       hexReveal: play.hexReveal,
     };
   });
   /** The tool's how-to line, while it has not been used yet (after that it is the tool's tooltip). */
   const hint = $derived(shell.isUsed(`play.${v.tool}`) ? null : ((touch && PLAY_TOOL[v.tool].touch) || PLAY_TOOL[v.tool].hint));
 
-  const HEX_MODES: [HexMode, string, string][] = [
-    ['off', 'Off', 'The players see no hexes'],
-    ['grid', 'Grid', 'The players see the hex grid'],
-    ['crawl', 'Crawl', 'The players see only the hexes they have explored; the rest is washed over'],
-  ];
   const ROLES: [TokenRole | 'light', string][] = [
     ['pc', 'PC'],
     ['npc', 'NPC'],
@@ -90,7 +82,6 @@
   }
 
   const value = (e: Event) => Number((e.target as HTMLInputElement).value) || 0;
-  const checked = (e: Event) => (e.target as HTMLInputElement).checked;
 </script>
 
 {#if hint || v.tool === 'token' || v.tool === 'shape' || v.tool === 'fog' || v.tool === 'hex'}
@@ -151,23 +142,14 @@
             <button class="ws-btn" onclick={() => play.setSettingsHere({ fog: true })}>Turn it on</button>
           </div>
         {/if}
+        <div class="line"><button class="ws-link" onclick={() => (shell.playMenu = 'fog')} title="Fog, dark and line of sight, and the hidden caves in view">Fog settings</button></div>
       {:else}
-        <div class="line">
-          <span class="ws-label">Players see</span>
-          <div class="ws-seg" role="radiogroup" aria-label="The hexes the players see">
-            {#each HEX_MODES as [m, label, title] (m)}<button role="radio" aria-checked={v.hexMode === m} class:on={v.hexMode === m} {title} onclick={() => play.setHexMode(m)}>{label}</button>{/each}
-          </div>
-          <button class="ws-btn" onclick={() => play.hexAll(true)} disabled={v.hexAll && !v.hexSeen}>Reveal all</button>
-          <button class="ws-btn" onclick={() => play.hexAll(false)} disabled={!v.hexAll && !v.hexSeen}>Hide all</button>
-        </div>
-        {#if v.hexMode === 'crawl'}
-          <label class="ws-switchrow" title="A PC entering a hex explores the hexes round it too"><span class="ws-grow">Party reveals the ring of six</span><input type="checkbox" class="ws-switch" checked={v.hexRing} onchange={(e) => play.setHexRing(checked(e))} /></label>
-        {/if}
         {#if v.inside}<div class="ws-hint warn">Hexes are explored on the surface map.</div>{/if}
-        {#if v.hexMode === 'crawl'}
-          <div class="ws-hint">{v.hexAll ? (v.hexSeen ? `Every hex explored but ${v.hexSeen} hidden again.` : 'Every hex explored.') : `${v.hexSeen} ${v.hexSeen === 1 ? 'hex' : 'hexes'} explored.`} PCs explore the hex they enter.</div>
-        {:else}
-          <div class="ws-hint">Players see {v.hexMode === 'off' ? 'no hexes' : 'every hex'}. Pick Crawl to show them only the explored ones.</div>
+        {#if v.hexMode !== 'crawl'}
+          <div class="line">
+            <span class="ws-hint">Players see {v.hexMode === 'off' ? 'no hexes' : 'every hex'}.</span>
+            <button class="ws-link" onclick={() => (shell.playMenu = 'grid')} title="The hexes the players see, and the explored hexes">Change it in Grid</button>
+          </div>
         {/if}
       {/if}
     {/if}

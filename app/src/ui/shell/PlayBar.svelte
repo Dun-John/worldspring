@@ -1,7 +1,8 @@
 <script lang="ts" module>
-  /** Play's menus: the players (their view, second screen, online game), this place (its fog and
-   * dark, hidden caves), the settings (grid, line of sight, extensions, reset), the open extension. */
-  export type PlayMenu = 'players' | 'place' | 'settings' | 'ext';
+  /** Play's menus: the players (their view, second screen), fog (this place's fog and dark, line of
+   * sight, hidden caves), the grid (scale, diagonals, hexes), the table's extensions, and online
+   * (account, hosting, seats). */
+  export type PlayMenu = 'players' | 'fog' | 'grid' | 'ext' | 'online';
 </script>
 
 <script lang="ts">
@@ -17,10 +18,11 @@
   interface Props {
     menu: PlayMenu | null;
     onMenu: (m: PlayMenu | null) => void;
-    /** Players are at the table (their window open, or seats online). */
-    playersHere: boolean;
-    /** The Extensions button (null: no extension on the table has a panel). */
-    ext: { label: string; title: string } | null;
+    /** The players' window is open (the Players button's dot). */
+    playersOpen: boolean;
+    /** The Online button (false: this site serves no rooms), and whether seats are connected (its dot). */
+    online: boolean;
+    seated: boolean;
     onStop: () => void;
     /** A question before work would be dropped. */
     ask?: Snippet;
@@ -29,7 +31,7 @@
     /** The menus (told which is open; all of it kept while the slot is shut). */
     children: Snippet;
   }
-  let { menu, onMenu, playersHere, ext, onStop, ask, waiting = null, children }: Props = $props();
+  let { menu, onMenu, playersOpen, online, seated, onStop, ask, waiting = null, children }: Props = $props();
 
   const buttons = $derived<{ key: PlayMenu; icon: IconName; label: string; short: string; title: string; dot?: boolean }[]>([
     {
@@ -37,12 +39,15 @@
       icon: 'users',
       label: 'Players',
       short: 'Players',
-      title: playersHere ? 'What the players see, their window, the online game (players are at the table)' : 'What the players see, their window, the online game',
-      dot: playersHere,
+      title: playersOpen ? "What the players see, their window (it is open)" : "What the players see, their window",
+      dot: playersOpen,
     },
-    { key: 'place', icon: 'pin', label: 'This place', short: 'Place', title: "This location's fog and dark, and hidden caves in view" },
-    { key: 'settings', icon: 'sliders', label: 'Settings', short: 'Settings', title: 'The grid, line of sight, extensions, reset' },
-    ...(ext ? [{ key: 'ext' as const, icon: 'puzzle' as const, label: ext.label, short: ext.label, title: ext.title }] : []),
+    { key: 'fog', icon: 'eye', label: 'Fog', short: 'Fog', title: "This place's fog and dark, line of sight, hidden caves in view" },
+    { key: 'grid', icon: 'grid', label: 'Grid', short: 'Grid', title: "The grid's scale and diagonals, the hexes the players see" },
+    { key: 'ext', icon: 'puzzle', label: 'Extensions', short: 'Ext.', title: "The table's extensions" },
+    ...(online
+      ? [{ key: 'online' as const, icon: 'globe' as const, label: 'Online', short: 'Online', title: seated ? 'Your account, hosting this world, the seated players (players are connected)' : 'Your account, hosting this world, the seated players', dot: seated }]
+      : []),
   ]);
   const open = $derived(buttons.find((b) => b.key === menu) ?? null);
 

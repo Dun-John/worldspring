@@ -1,15 +1,14 @@
 <script lang="ts">
-  // The "Online game" block of Play's Players tab: host the world in a room, hand out the invite link,
-  // and see who is seated. Signing in and the account are in the Account dialog (☰ › Account); the
-  // other games (open, delete) are in World › Library. Shows only on a site that serves rooms.
+  // Play's Online menu: the account (signing in is the Account dialog), hosting the world in a room,
+  // its invite link, and who is seated. The other games (open, delete) are in World › Library.
+  // Shows only on a site that serves rooms (the play bar's Online button needs `online.config`).
   import { onMount, untrack } from 'svelte';
-  import Icon from '../ui/Icon.svelte';
-  import { shell } from '../ui/shell/layout.svelte';
-  import { createRoom, kickSeat, listSeats, online, probeOnline, rotateInvite, spaceError, type RoomInfo, type SeatInfo } from '../online/online.svelte';
-  import { known, recall, refreshRooms, remember, roomPages, rooms, sessionLost, setPages } from '../online/rooms.svelte';
-  import { bindWorld, hooks, linked, openRoom, refreshServerWorlds, server } from '../online/worlds.svelte';
-  import { inviteLink } from './joinroom';
-  import type { PlayController } from './controller';
+  import { shell } from '../../ui/shell/layout.svelte';
+  import { createRoom, kickSeat, listSeats, online, probeOnline, rotateInvite, spaceError, type RoomInfo, type SeatInfo } from '../../online/online.svelte';
+  import { known, recall, refreshRooms, remember, roomPages, rooms, sessionLost, setPages } from '../../online/rooms.svelte';
+  import { bindWorld, hooks, linked, openRoom, refreshServerWorlds, server } from '../../online/worlds.svelte';
+  import { inviteLink } from '../joinroom';
+  import type { PlayController } from '../controller';
 
   interface Props {
     play: PlayController;
@@ -133,79 +132,58 @@
 </script>
 
 {#if online.config}
-  <section class="card">
-    <div class="ws-label">Online game</div>
+  <div class="ws-opts">
+    <div class="ws-opt">
+      <span class="ws-opt-text"><span>Account</span><span class="ws-opt-sub">{online.user ? online.user.name : 'Not signed in'}</span></span>
+      <button class="ws-btn" onclick={() => (shell.account = true)}>{online.user ? 'Account' : 'Sign in'}</button>
+    </div>
+    {#if (online.lost || hosting) && !online.user}<div class="ws-hint warn">You were signed out.</div>{/if}
     {#if hosting}
-      <div class="ws-row">
-        <Icon name="users" size={16} /><span class="ws-grow cut">Hosting <b>{roomName(hosting)}</b></span>
-        <button class="ws-btn quiet" onclick={() => play.leaveRoom()}>Stop</button>
+      <div class="ws-opt">
+        <span class="ws-opt-text" title={roomName(hosting)}><span>Hosting <b>{roomName(hosting)}</b></span></span>
+        <button class="ws-btn" onclick={() => play.leaveRoom()}>Stop</button>
       </div>
-      <div class="ws-row">
-        <button class="ws-btn ws-grow" onclick={() => void copy(hosting!)} disabled={busy}><Icon name="link" size={16} /> {known(hosting) ? 'Copy invite link' : 'Make invite link'}</button>
+      <div class="ws-opt">
+        <span class="ws-opt-text"><span>Invite link</span>{#if !known(hosting)}<span class="ws-opt-sub">None made yet</span>{/if}</span>
+        <button class="ws-btn" onclick={() => void copy(hosting!)} disabled={busy} title={known(hosting) ? 'Copy the invite link' : 'Make an invite link and copy it'}>Copy</button>
         <button class="ws-btn" onclick={() => (ask = { kind: 'rotate', id: hosting!, label: '' })} disabled={busy} title="The old link stops working; players already seated stay">New link</button>
       </div>
       {#if warn}<div class="ws-hint warn">This server has no copy of the map version this game was made with. Players may see a different map.</div>{/if}
-      <div class="ws-label">Seated</div>
-      {#each seats as s (s.id)}
-        <div class="ws-row">
-          <span class="dot" class:on={s.online || live.has(s.id)} title={s.online || live.has(s.id) ? 'Connected' : 'Not connected'}></span>
-          <span class="ws-grow cut" title={s.name}>{s.name}</span>
-          <button class="ws-btn quiet" onclick={() => (ask = { kind: 'kick', id: s.id, label: s.name })} disabled={busy} title="Remove this player">Kick</button>
-        </div>
-      {:else}
-        <div class="ws-hint">No one has joined yet. Send them the invite link.</div>
-      {/each}
-    {:else if !online.user}
-      {#if online.lost}<div class="ws-hint warn">You were signed out.</div>{/if}
-      <button class="ws-btn primary" onclick={() => (shell.account = true)}><Icon name="user" size={16} /> Sign in to host online</button>
-      <div class="ws-hint">Players on other screens can join a world you host.</div>
     {:else}
-      <button class="ws-btn primary" onclick={() => void host()} disabled={busy}><Icon name="users" size={16} /> Host this world</button>
-      {#if rooms.list.length}<div class="ws-hint">Your games are in World › Library.</div>{/if}
+      <div class="ws-opt">
+        <span class="ws-opt-text"><span>Host this world</span><span class="ws-opt-sub">{!online.user ? 'Sign in first' : rooms.list.length ? 'Your games are in World › Library' : 'Players on other screens can join'}</span></span>
+        <button class="ws-btn" onclick={() => (online.user ? void host() : (shell.account = true))} disabled={busy}>Host</button>
+      </div>
     {/if}
     {#if ask}
-      <div class="ask" role="alertdialog">
-        <span>
+      <div class="ws-opt ask" role="alertdialog">
+        <span class="ws-opt-text">
           {#if ask.kind === 'rotate'}The old invite link will stop working. Players already seated stay.
           {:else}Remove {ask.label} from the game?{/if}
         </span>
-        <div class="ws-row">
-          <button class="ws-btn danger" onclick={() => void confirmed()}>{ask.kind === 'rotate' ? 'Make a new link' : 'Remove'}</button>
-          <button class="ws-btn quiet" onclick={() => (ask = null)}>Cancel</button>
-        </div>
+        <button class="ws-btn danger" onclick={() => void confirmed()}>{ask.kind === 'rotate' ? 'New link' : 'Remove'}</button>
+        <button class="ws-btn" onclick={() => (ask = null)}>Cancel</button>
       </div>
     {/if}
     {#if online.notice}<div class="ws-hint warn">{online.notice}</div>{/if}
     {#if error}<div class="ws-hint warn">{error}</div>{/if}
-    {#if hosting && !online.user}
-      <div class="ws-row">
-        <span class="ws-hint warn ws-grow">You were signed out.</span>
-        <button class="ws-btn" onclick={() => (shell.account = true)}><Icon name="user" size={16} /> Sign in</button>
-      </div>
-    {/if}
     {#if note}<div class="ws-hint note">{note}</div>{/if}
-  </section>
+    {#if hosting}
+      <div class="ws-opt-head">Seated</div>
+      {#each seats as s (s.id)}
+        <div class="ws-opt">
+          <span class="dot" class:on={s.online || live.has(s.id)} title={s.online || live.has(s.id) ? 'Connected' : 'Not connected'}></span>
+          <span class="ws-opt-text" title={s.name}>{s.name}</span>
+          <button class="ws-btn" onclick={() => (ask = { kind: 'kick', id: s.id, label: s.name })} disabled={busy} title="Remove this player">Kick</button>
+        </div>
+      {:else}
+        <div class="ws-hint">No one has joined yet. Send them the invite link.</div>
+      {/each}
+    {/if}
+  </div>
 {/if}
 
 <style>
-  .card {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 8px;
-    border: 1px solid var(--line-soft);
-    border-radius: var(--radius);
-    background: rgba(255, 255, 255, 0.35);
-  }
-  .cut {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .ws-row :global(svg) {
-    flex: none;
-  }
   .dot {
     width: 8px;
     height: 8px;
@@ -218,14 +196,9 @@
     background: #3d8a4a;
     opacity: 1;
   }
-  .ask {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 6px;
-    border: 1px solid var(--line-soft);
-    border-radius: var(--radius);
-    font-size: 13px;
+  .ask .ws-opt-text {
+    white-space: normal;
+    font-size: 12px;
   }
   .note {
     word-break: break-all;

@@ -1,6 +1,7 @@
 <script lang="ts">
   // The ☰ menu: the world, its library and files, the account (on a site that serves rooms), the
-  // keyboard shortcuts, the Discord and the performance stats. Everything else lives in the sections.
+  // keyboard shortcuts, the tool hints, resetting a play session (while one is on), the Discord and
+  // the performance stats. Everything else lives in the sections.
   import { onMount } from 'svelte';
   import type { WorldFile } from '../../gen/protocol';
   import { online, probeOnline } from '../../online/online.svelte';
@@ -12,9 +13,13 @@
     world: WorldFile;
     onNewWorld: () => void;
     onLibrary: () => void;
+    /** Clear the play session's tokens, shapes, fog and explored hexes (null: no session on). */
+    onResetSession: (() => void) | null;
     onClose: () => void;
   }
-  let { world, onNewWorld, onLibrary, onClose }: Props = $props();
+  let { world, onNewWorld, onLibrary, onResetSession, onClose }: Props = $props();
+  /** Reset the session asks once more before it clears. */
+  let confirmReset = $state(false);
 
   const size = $derived(`${(world.params.width_mi ?? 1200).toLocaleString()} × ${(world.params.height_mi ?? 900).toLocaleString()} mi`);
   const touchOnly = typeof matchMedia !== 'undefined' && matchMedia('(hover: none)').matches;
@@ -46,6 +51,19 @@
     <div class="blk">Help</div>
     {#if !touchOnly}<button role="menuitem" onclick={() => act(() => (shell.help = true))}><Icon name="keyboard" /> Keyboard shortcuts<kbd class="ws-kbd">?</kbd></button>{/if}
     <button role="menuitem" onclick={() => act(() => shell.hintsAgain())}><Icon name="eye" /> Show tool hints again</button>
+    {#if onResetSession}
+      {#if confirmReset}
+        <div class="confirm" role="alertdialog">
+          <span>Clear every token, shape, fog and explored hex?</span>
+          <div class="btns">
+            <button class="ws-btn danger" onclick={() => act(onResetSession)}>Reset</button>
+            <button class="ws-btn" onclick={() => (confirmReset = false)}>Cancel</button>
+          </div>
+        </div>
+      {:else}
+        <button role="menuitem" onclick={() => (confirmReset = true)} title="Remove every token, shape, fog and explored hex for this world"><Icon name="rotate-cw" /> Reset the session…</button>
+      {/if}
+    {/if}
     <a role="menuitem" href="https://discord.gg/8ZS4nHWWVv" target="_blank" rel="noopener" onclick={onClose}><Icon name="chat" /> Discord community<span class="sub">help, ideas, bugs</span></a>
     <div class="blk">Display</div>
     <label class="row">
@@ -83,7 +101,7 @@
     font-size: 16px;
     letter-spacing: 0.04em;
   }
-  button,
+  button:not(.ws-btn),
   a,
   .row {
     all: unset;
@@ -97,10 +115,10 @@
     cursor: pointer;
     color: var(--ink);
   }
-  button:hover,
+  button:not(.ws-btn):hover,
   a:hover,
   .row:hover,
-  button:focus-visible,
+  button:not(.ws-btn):focus-visible,
   a:focus-visible {
     background: var(--btn-hover);
   }
@@ -118,6 +136,17 @@
   kbd,
   .row input {
     margin-left: auto;
+  }
+  .confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .confirm .btns {
+    display: flex;
+    gap: 6px;
   }
   .blk {
     padding: 8px 8px 2px;

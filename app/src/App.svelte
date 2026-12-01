@@ -183,40 +183,16 @@
   let playVersion = $state(0);
   play.onChange = () => playVersion++;
   play.onToolUsed = (t) => shell.markUsed(`play.${t}`);
-  /** The play tool in hand, and whether players are at the table (their window open, or seats online). */
+  /** The play tool in hand; the players' window open (Players' dot); seats online (Online's dot). */
   const playToolNow = $derived((void playVersion, play.tool));
-  const playersHere = $derived((void playVersion, play.players || play.seatsOnline().length > 0));
+  const playersOpen = $derived((void playVersion, play.players));
+  const playersSeated = $derived((void playVersion, play.seatsOnline().length > 0));
   /** The online game this tab hosts (null: none). */
   const hostingRoom = $derived((void playVersion, play.hosting));
   /** A play tool picked (its button, its key, Fog's brush switch): its options show over the tool bar. */
   function pickPlayTool(t: PlayTool) {
     play.setTool(t);
   }
-  /** The table's extensions with a panel (Play's Extensions button; PlayMenus reports them). */
-  let playExts = $state.raw<{ id: string; name: string }[]>([]);
-  const playExtButton = $derived(
-    playExts.length === 0
-      ? null
-      : playExts.length === 1
-        ? { label: playExts[0].name, title: `${playExts[0].name}, the table's extension` }
-        : { label: 'Extensions', title: `The table's extensions: ${playExts.map((e) => e.name).join(', ')}` },
-  );
-  /** PlayMenus' report. Until every manifest is read, the extensions known before stay unless they
-   * left the table (PlayMenus starts afresh on each return to Play, its manifests read again). */
-  function setPlayExts(list: { id: string; name: string }[], settled: boolean) {
-    untrack(() => {
-      if (!settled) {
-        const onTable = new Set((play.state.exts ?? []).map((e) => e.id));
-        const have = new Set(list.map((e) => e.id));
-        list = [...list, ...playExts.filter((e) => onTable.has(e.id) && !have.has(e.id))];
-      }
-      playExts = list;
-    });
-  }
-  $effect(() => {
-    // (Its last extension gone, the Extensions menu shuts.)
-    if (shell.playMenu === 'ext' && !playExtButton) shell.playMenu = null;
-  });
   // While a room bound to a server world is hosted the room keeps that world: this tab doesn't save it.
   $effect(() => {
     void playVersion;
@@ -328,6 +304,8 @@
     if (playOn) return;
     playOn = true;
     play.setOn(true);
+    // (Whether this site serves rooms: the play bar's Online button waits for the answer.)
+    void probeOnline();
     syncTool();
   }
 
@@ -339,7 +317,6 @@
     if (shell.section === 'play') shell.section = null;
     // (The next session starts with no menu open.)
     shell.playMenu = null;
-    playExts = [];
     syncTool();
   }
   const edits = $derived<Edits>(world.edits ?? {});
@@ -1557,7 +1534,7 @@
       shell.snap = shell.phone && to === 'edit' ? 'peek' : 'half';
     }
     shell.section = to;
-    // (Play has menus, not tabs: `go('play', 'players')` opens Play on its Players menu.)
+    // (Play has menus, not tabs: `go('play', 'online')` opens Play on its Online menu.)
     if (to === 'play') {
       if (t) shell.playMenu = t as PlayMenu;
     } else if (to && t) (shell.tabs as Record<string, string>)[to] = t;
@@ -1723,7 +1700,7 @@
   /** A game is being opened to host (`hostRoom`): another waits. */
   let hostBusy = $state(false);
   /** Host one of your online games: its world opened (`arrived`: this page was reloaded into its
-   * build for it), play on, and the dock on Play › Players. */
+   * build for it), play on, and Play's Online menu open. */
   async function hostRoom(id: string, arrived = false) {
     if (hostBusy) return;
     hostBusy = true;
@@ -1737,7 +1714,7 @@
       if (err) return void toast(err);
       // (Not hosted yet: the page is going to the build the game was made with, and comes back here.)
       away = pageLeaving();
-      if (play.hosting === id) go('play', 'players');
+      if (play.hosting === id) go('play', 'online');
     } finally {
       // (Still busy while the page goes; let go after a while in case it stays.)
       if (away) setTimeout(() => (hostBusy = false), 10000);
@@ -3130,6 +3107,7 @@
         {world}
         onNewWorld={() => go('world', 'generate')}
         onLibrary={() => go('world', 'library')}
+        onResetSession={playOn ? () => play.resetSession() : null}
         onClose={() => (shell.menu = null)}
       />
     {/snippet}
@@ -3526,14 +3504,15 @@
     <PlayBar
       menu={shell.playMenu}
       onMenu={(m) => (shell.playMenu = m)}
-      {playersHere}
-      ext={playExtButton}
+      {playersOpen}
+      online={!!online.config}
+      seated={playersSeated}
       onStop={stopPlay}
       waiting={Q.waitBar}
       ask={shell.ask ? askBar : undefined}
     >
       {@const PlayMenus = Panels.play.c}
-      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} onClose={() => (shell.playMenu = null)} onExts={setPlayExts} />{/if}
+      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} />{/if}
     </PlayBar>
   {:else if shell.ask}
     <div class="asking">{@render askBar()}</div>

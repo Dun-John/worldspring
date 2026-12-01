@@ -1,0 +1,81 @@
+<script lang="ts">
+  // Play's Grid menu, set once for a table: the grid's scale and how diagonals count, and the hexes
+  // the players see (off, the grid, a crawl of the explored ones) with the explored hexes' controls.
+  // (Exploring hexes by hand is Fog's Hexes brush.)
+  import type { HexMode, Measure } from '../state';
+  import type { PlayController } from '../controller';
+
+  interface Props {
+    play: PlayController;
+    /** Bumped whenever the play state or the controller changes. */
+    version: number;
+  }
+  let { play, version }: Props = $props();
+
+  const v = $derived.by(() => {
+    void version;
+    return {
+      grid: { ...play.state.grid },
+      hexMode: play.state.hexMode,
+      hexRing: play.state.hexRing,
+      hexSeen: play.state.hexSeen.length,
+      hexAll: play.state.hexAll,
+    };
+  });
+
+  const MEASURES: [Measure, string][] = [
+    ['chebyshev', 'Count as 1'],
+    ['alternating', '1, then 2'],
+    ['euclidean', 'Straight line'],
+    ['manhattan', 'Across + along'],
+  ];
+  const HEX_MODES: [HexMode, string, string][] = [
+    ['off', 'Off', 'The players see no hexes'],
+    ['grid', 'Grid', 'The players see the hex grid'],
+    ['crawl', 'Crawl', 'The players see only the hexes they have explored; the rest is washed over'],
+  ];
+  const explored = $derived(v.hexAll ? (v.hexSeen ? `Every hex explored but ${v.hexSeen} hidden again` : 'Every hex explored') : `${v.hexSeen} ${v.hexSeen === 1 ? 'hex' : 'hexes'} explored`);
+
+  const value = (e: Event) => Number((e.target as HTMLInputElement).value) || 0;
+  const checked = (e: Event) => (e.target as HTMLInputElement).checked;
+</script>
+
+<div class="ws-opts">
+  <div class="ws-opt">
+    <span class="ws-opt-text">One square is</span>
+    <input class="ws-input num" type="number" min="0.1" step="0.5" aria-label="Distance across one square" value={v.grid.scale} onchange={(e) => value(e) > 0 && play.setGrid({ scale: value(e) })} />
+    <input class="ws-input unit" aria-label="Unit" value={v.grid.unit} onchange={(e) => play.setGrid({ unit: (e.target as HTMLInputElement).value.trim() })} />
+  </div>
+  <div class="ws-opt">
+    <span class="ws-opt-text">Diagonals</span>
+    <select class="ws-input" aria-label="How diagonals count" value={v.grid.measure} onchange={(e) => play.setGrid({ measure: (e.target as HTMLSelectElement).value as Measure })}>
+      {#each MEASURES as [m, label] (m)}<option value={m}>{label}</option>{/each}
+    </select>
+  </div>
+  <div class="ws-opt choice">
+    <span class="ws-opt-text">Hexes players see</span>
+    <div class="ws-seg" role="radiogroup" aria-label="The hexes the players see">
+      {#each HEX_MODES as [m, label, title] (m)}<button role="radio" aria-checked={v.hexMode === m} class:on={v.hexMode === m} {title} onclick={() => play.setHexMode(m)}>{label}</button>{/each}
+    </div>
+  </div>
+  {#if v.hexMode === 'crawl'}
+    <label class="ws-opt" title="A PC entering a hex explores the hexes round it too">
+      <span class="ws-opt-text"><span>Party reveals the ring of six</span><span class="ws-opt-sub">PCs explore the hex they enter</span></span>
+      <input type="checkbox" class="ws-switch" checked={v.hexRing} onchange={(e) => play.setHexRing(checked(e))} />
+    </label>
+  {/if}
+  <div class="ws-opt">
+    <span class="ws-opt-text" title={explored}>{explored}</span>
+    <button class="ws-btn" onclick={() => play.hexAll(true)} disabled={v.hexAll && !v.hexSeen}>Reveal all</button>
+    <button class="ws-btn" onclick={() => play.hexAll(false)} disabled={!v.hexAll && !v.hexSeen}>Hide all</button>
+  </div>
+</div>
+
+<style>
+  .num {
+    width: 64px;
+  }
+  .unit {
+    width: 56px;
+  }
+</style>
