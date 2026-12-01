@@ -131,6 +131,7 @@ const TOKEN_FIELDS: Record<string, (v: unknown) => boolean> = {
   owner: (v) => v === undefined || v === null || (typeof v === 'string' && v.length <= 64),
   vision: (v) => v === undefined || v === null || typeof v === 'boolean',
   light: (v) => v === undefined || v === null || (typeof v === 'number' && v >= 0 && v <= 200),
+  sight: (v) => v === undefined || v === null || (typeof v === 'number' && v >= 0 && v <= 10000),
 };
 
 /** Ops and messages an extension may send a second (the room allows a player 30 moves and 10 messages). */

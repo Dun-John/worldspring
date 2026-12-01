@@ -1,8 +1,9 @@
 <script lang="ts">
-  // Play's Vision menu: this place's fog and dark (kept per place), line of sight (every place), and
-  // the hidden items here (tokens, secret doors, caves in view), to show to the players or hide again.
+  // Play's Vision menu: this place's fog, what the players see by under it (line of sight, a radius
+  // round each character, or only what is revealed), the fog's look and darkness (all kept per place),
+  // and the hidden items here (tokens, secret doors, caves in view), to show to the players or hide again.
   import type { HiddenItem, PlayController } from '../controller';
-  import { FOG_COLORS } from '../state';
+  import { FOG_COLORS, type Sight } from '../state';
   import Icon from '../../ui/Icon.svelte';
 
   interface Props {
@@ -36,7 +37,7 @@
 
   const v = $derived.by(() => {
     void version;
-    return { settings: play.settingsHere(), los: play.state.los, place: play.placeName === 'The surface' ? 'Outdoors' : play.placeName };
+    return { settings: play.settingsHere(), place: play.placeName === 'The surface' ? 'Outdoors' : play.placeName };
   });
   const hidden = $derived.by(() => {
     void version;
@@ -55,33 +56,48 @@
   }
 
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
+  const SIGHT_OPTS: { key: Sight; label: string; title: string }[] = [
+    { key: 'los', label: 'Line of sight', title: 'Walls block their sight' },
+    { key: 'radius', label: 'Radius', title: 'A circle round each character, through walls' },
+    { key: 'none', label: 'Revealed', title: 'Only what you reveal with the Fog brush' },
+  ];
+  // (Darkness needs line of sight: under fog with another sight it can't be set; with fog off,
+  // turning it on sees by line of sight there.)
+  const darkOff = $derived(v.settings.fog && v.settings.sight !== 'los');
 </script>
 
 <div class="ws-opts">
   <div class="ws-opt-head">This place: {v.place}</div>
   <label class="ws-opt" title="Players see only what is revealed or seen here">
-    <span class="ws-opt-text"><span>Fog of war</span></span>
+    <span class="ws-opt-text"><span>Fog of war</span><span class="ws-opt-sub">Players see only what is revealed or seen</span></span>
     <input type="checkbox" class="ws-switch" checked={v.settings.fog} onchange={(e) => play.setSettingsHere({ fog: checked(e) })} />
   </label>
-  <div class="ws-opt" title="How the fog shows to the players here: a colour, or the map blurred so its rough layout shows">
-    <span class="ws-opt-text"><span>Fog look</span></span>
-    <div class="ws-seg" role="group" aria-label="Fog look">
-      {#each FOG_COLORS as c (c.color)}
-        <button class="swatch" aria-pressed={(v.settings.look ?? 0) === c.color} title={c.name} aria-label={c.name} onclick={() => play.setSettingsHere({ look: c.color || undefined })}>
-          <span style:background={`#${c.color.toString(16).padStart(6, '0')}`}></span>
-        </button>
-      {/each}
-      <button aria-pressed={v.settings.look === 'blur'} title="The map blurred: its rough layout shows, no detail" onclick={() => play.setSettingsHere({ look: 'blur' })}>Blur</button>
+  {#if v.settings.fog}
+    <div class="ws-opt choice">
+      <span class="ws-opt-text"><span>Players see</span></span>
+      <div class="ws-seg tight" role="radiogroup" aria-label="Players see">
+        {#each SIGHT_OPTS as o (o.key)}
+          <button class:on={v.settings.sight === o.key} role="radio" aria-checked={v.settings.sight === o.key} title={o.title} onclick={() => play.setSettingsHere({ sight: o.key })}>{o.label}</button>
+        {/each}
+      </div>
     </div>
-  </div>
-  <label class="ws-opt" title="Characters see only what light reaches">
-    <span class="ws-opt-text"><span>Darkness</span><span class="ws-opt-sub">Only what light reaches is seen</span></span>
-    <input type="checkbox" class="ws-switch" checked={v.settings.dark} onchange={(e) => play.setSettingsHere({ dark: checked(e) })} />
-  </label>
-  <div class="ws-opt-head">Every place</div>
-  <label class="ws-opt" title="Players see what their tokens see">
-    <span class="ws-opt-text"><span>Line of sight</span></span>
-    <input type="checkbox" class="ws-switch" checked={v.los} onchange={(e) => play.dispatch({ t: 'settings', los: checked(e) })} />
+    <div class="ws-opt" title="How the fog shows to the players here: a colour, or the map blurred so its rough layout shows">
+      <span class="ws-opt-text"><span>Fog look</span></span>
+      <div class="ws-seg" role="group" aria-label="Fog look">
+        {#each FOG_COLORS as c (c.color)}
+          <button class="swatch" aria-pressed={v.settings.look === c.color} title={c.name} aria-label={c.name} onclick={() => play.setSettingsHere({ look: c.color })}>
+            <span style:background={`#${c.color.toString(16).padStart(6, '0')}`}></span>
+          </button>
+        {/each}
+        <button aria-pressed={v.settings.look === 'blur'} title="The map blurred: its rough layout shows, no detail" onclick={() => play.setSettingsHere({ look: 'blur' })}>Blur</button>
+      </div>
+    </div>
+  {/if}
+  <label class="ws-opt" class:off={darkOff} title="Characters see only what light reaches (by line of sight)">
+    <span class="ws-opt-text"
+      ><span>Darkness</span><span class="ws-opt-sub">{darkOff ? (v.settings.sight === 'radius' ? 'Radius vision sees in the dark' : 'Only with Line of sight') : 'Only what light reaches is seen'}</span></span
+    >
+    <input type="checkbox" class="ws-switch" disabled={darkOff} checked={v.settings.dark && !darkOff} onchange={(e) => play.setSettingsHere(checked(e) ? { dark: true, sight: 'los' } : { dark: false })} />
   </label>
 
   <details class="ws-group" bind:open>
@@ -107,6 +123,15 @@
 </div>
 
 <style>
+  .off {
+    cursor: default;
+  }
+  .off > * {
+    opacity: 0.55;
+  }
+  .off > .ws-switch {
+    cursor: default;
+  }
   .count {
     padding: 0 7px;
     font-size: 0.8em;

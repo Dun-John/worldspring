@@ -16,8 +16,8 @@ import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
 import { getAsset, keepAsset, MAX_PICTURE_BYTES, serverPut, setHostedRoom, setPictureSource } from '../world/assets';
 import { getImage, hasImage, loadSession, putImage, saveSession } from './session';
-import { apply, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type ExtRef, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
-import { BLOCKS, bitAt, computeVision, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SIGHT, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
+import { apply, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, sightOf, sightSquares, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type ExtRef, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
+import { BLOCKS, bitAt, computeVision, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
 import { floorOf } from '../gen/floor';
 
 export type Tool = 'select' | 'token' | 'measure' | 'shape' | 'fog' | 'hex';
@@ -109,6 +109,9 @@ const POI_KINDS = new Set(['waystation', 'ruin', 'tower', 'cave', 'mine', 'lava_
 /** Labels naming an area or a line (a region, a range, water, a river): hidden from players crawling
  * where any part of them reaches into a hex not explored. */
 const AREA_KINDS = new Set(['continent', 'ocean', 'sea', 'range', 'bay', 'lake', 'island', 'salt_flat', 'plains', 'desert', 'forest', 'jungle', 'glacier', 'swamp', 'taiga', 'river']);
+
+/** The eyes the players see by: characters with vision, each as far as its own sight. */
+const eyesOf = (toks: Token[]): Eye[] => toks.filter((t) => t.kind === 'character' && t.vision).map((t) => ({ x: t.x, y: t.y, above: 5, range: sightSquares(t) }));
 
 /** Pings: the DM's orange, the players' blue. */
 const PING_DM = 0xf97316;
@@ -566,9 +569,11 @@ export class PlayController implements PointerTool {
     if (place.loc !== 'surface') return [];
     const b = this.view.battle;
     if (!b) return [];
-    const r = SIGHT + 16;
     let [i0, j0, i1, j1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const e of eyes) [i0, j0, i1, j1] = [Math.min(i0, e.x - r), Math.min(j0, e.y - r), Math.max(i1, e.x + r), Math.max(j1, e.y + r)];
+    for (const e of eyes) {
+      const r = e.range + 16;
+      [i0, j0, i1, j1] = [Math.min(i0, e.x - r), Math.min(j0, e.y - r), Math.max(i1, e.x + r), Math.max(j1, e.y + r)];
+    }
     if (!Number.isFinite(i0 + j0 + i1 + j1)) return [];
     return lavaLights(b.lavaShore(i0, j0, i1, j1), eyes);
   }
@@ -1395,7 +1400,7 @@ export class PlayController implements PointerTool {
     await this.view.move({ kind: 'site', label: l.label, to: l.to, from: '', at, far: { level: l.level, x: l.x, y: l.y } });
   }
 
-  settingsHere(): LocSettings {
+  settingsHere(): Required<LocSettings> {
     return settingsOf(this.state, this.place?.loc ?? 'surface');
   }
 
@@ -1403,9 +1408,10 @@ export class PlayController implements PointerTool {
     this.setSettingsAt(this.place?.loc ?? 'surface', patch);
   }
 
+  /** Every field is kept (a look or sight the same as the default too, so a later default can't
+   * change what the GM chose). */
   private setSettingsAt(loc: string, patch: Partial<LocSettings>) {
-    const settings = { ...settingsOf(this.state, loc), ...patch };
-    if (settings.look === undefined) delete settings.look;
+    const settings: LocSettings = { ...settingsOf(this.state, loc), ...patch };
     this.dispatch({ t: 'loc', loc, settings });
   }
 
@@ -2447,7 +2453,9 @@ export class PlayController implements PointerTool {
   private updateVision(now: number, place: Place | null) {
     if (!this.on || !place) return;
     const s = this.state;
-    if (!s.los) {
+    const settings = settingsOf(s, place.loc);
+    const mode = sightOf(settings);
+    if (!mode) {
       if (this.vision) {
         this.vision = this.sentVision = null;
         this.channel.send({ t: 'vision', vision: null });
@@ -2464,14 +2472,15 @@ export class PlayController implements PointerTool {
     const grid = this.gridOf(place);
     if (!grid) return;
     this.visionDirty = false;
-    const settings = settingsOf(s, place.loc);
+    const radius = mode === 'radius';
     const here = Object.values(s.tokens).filter((t) => t.loc === place.loc);
     const compute = (toks: Token[]) => {
-      const eyes: Eye[] = toks.filter((t) => t.kind === 'character' && t.vision).map((t) => ({ x: t.x, y: t.y, above: 5, range: SIGHT }));
-      const lights: Eye[] = [...this.lavaOf(place, eyes, settings.dark), ...toks.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
+      const eyes = eyesOf(toks);
+      const dark = settings.dark && !radius;
+      const lights: Eye[] = radius ? [] : [...this.lavaOf(place, eyes, dark), ...toks.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
       const pick = toks.find((t) => this.selection.has(t.id) && t.vision) ?? toks.find((t) => t.vision);
-      const r = computeVision(grid, eyes, lights, settings.dark, pick ? [pick.x, pick.y] : undefined);
-      if (place.it && !place.sewers && r.w) showNiches(place.it.levels[place.level], place.it.nx, place.it.ny, r);
+      const r = computeVision(grid, eyes, lights, dark, pick ? [pick.x, pick.y] : undefined, radius);
+      if (!radius && place.it && !place.sewers && r.w) showNiches(place.it.levels[place.level], place.it.nx, place.it.ny, r);
       return r;
     };
     const v = compute(here);
@@ -2494,9 +2503,7 @@ export class PlayController implements PointerTool {
    */
   private updateFollowVision(now: number, place: Place | null) {
     const target = this.followTarget;
-    // (Sight off: what was sent is dropped in their window; sent again once it is back on.)
-    if (!this.state.los) this.followSig = '';
-    if (!target || !this.on || !place || !this.state.los) return;
+    if (!target || !this.on || !place) return;
     const chunks = this.view.battle?.stats.chunks ?? 0;
     if (!this.followDirty && !(this.followLoc === 'surface' && chunks > this.followChunks)) return;
     if (now - this.followVisionAt < 120) return;
@@ -2505,7 +2512,10 @@ export class PlayController implements PointerTool {
     const f = followed(s, target, place.loc);
     this.followLoc = f?.loc ?? '';
     this.followChunks = chunks;
-    if (!f || f.loc === place.loc || f.loc.startsWith('w:')) {
+    // (Sight off there: what was sent is dropped in their window; sent again once it is back on.)
+    const settings = f && settingsOf(s, f.loc);
+    const mode = settings && sightOf(settings);
+    if (!f || !settings || !mode || f.loc === place.loc || f.loc.startsWith('w:')) {
       this.followDirty = false;
       this.followSig = '';
       return;
@@ -2517,16 +2527,17 @@ export class PlayController implements PointerTool {
     const surface = f.loc === 'surface';
     if (surface && !chunks) return;
     const here = Object.values(s.tokens).filter((t) => t.loc === f.loc && !t.hidden && ((t.kind === 'character' && t.vision) || (t.light ?? 0) > 0));
-    const settings = settingsOf(s, f.loc);
-    const sig = `${f.loc}|${settings.dark}|${this.doorChanges.get(f.loc) ?? 0}|${surface ? chunks : 0}|${here.map((t) => `${t.x},${t.y},${t.vision ? 1 : 0},${t.light ?? 0}`).join(';')}`;
+    const radius = mode === 'radius';
+    const dark = settings.dark && !radius;
+    const sig = `${f.loc}|${mode}|${dark}|${this.doorChanges.get(f.loc) ?? 0}|${surface ? chunks : 0}|${here.map((t) => `${t.x},${t.y},${t.vision ? 1 : 0},${t.sight ?? ''},${t.light ?? 0}`).join(';')}`;
     if (sig === this.followSig) return;
     const grid = this.gridOf(tp);
     if (!grid) return;
     this.followSig = sig;
-    const eyes: Eye[] = here.filter((t) => t.kind === 'character' && t.vision).map((t) => ({ x: t.x, y: t.y, above: 5, range: SIGHT }));
-    const lights: Eye[] = [...this.lavaOf(tp, eyes, settings.dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
-    const v = computeVision(grid, eyes, lights, settings.dark);
-    if (tp.it && v.w) showNiches(tp.it.levels[tp.level], tp.it.nx, tp.it.ny, v);
+    const eyes = eyesOf(here);
+    const lights: Eye[] = radius ? [] : [...this.lavaOf(tp, eyes, dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
+    const v = computeVision(grid, eyes, lights, dark, undefined, radius);
+    if (!radius && tp.it && v.w) showNiches(tp.it.levels[tp.level], tp.it.nx, tp.it.ny, v);
     this.followVision = { loc: f.loc, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits };
     this.channel.send({ t: 'vision', vision: this.followVision });
     if (v.w && revealsNew(s, f.loc, v.x0, v.y0, v.w, v.h, v.bits)) {
@@ -2545,15 +2556,16 @@ export class PlayController implements PointerTool {
     if (!POI_KINDS.has(f.kind) && !f.id.startsWith('c:')) return false;
     if (!this.dmPlaces) return true;
     if (!this.on) return false;
-    const fog = settingsOf(this.state, 'surface').fog;
-    if (!this.state.los && !fog) return false;
+    const surface = settingsOf(this.state, 'surface');
+    const sight = sightOf(surface);
+    if (!sight && !surface.fog) return false;
     // A building's pin is at its middle, which sight never reaches (walls stop it): any
     // square of the building or just round it will do.
     const size = this.view.labels?.placeHit(f.id)?.size_ft ?? 20;
     const r = Math.min(8, Math.max(1, size / 10 + 1));
     const [ci, cj] = [f.x / 5, f.y / 5];
     const surfaceVision = this.visionOf('surface');
-    const known = (i: number, j: number) => (this.state.los ? !!surfaceVision && bitAt(surfaceVision, i, j) : revealed(this.state, 'surface', i, j));
+    const known = (i: number, j: number) => (sight ? !!surfaceVision && bitAt(surfaceVision, i, j) : revealed(this.state, 'surface', i, j));
     for (let j = Math.floor(cj - r); j <= Math.floor(cj + r); j++) {
       for (let i = Math.floor(ci - r); i <= Math.floor(ci + r); i++) {
         if ((i + 0.5 - ci) ** 2 + (j + 0.5 - cj) ** 2 <= r * r && known(i, j)) return false;

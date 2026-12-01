@@ -242,7 +242,8 @@ export async function runBench(view: MapView, route?: { segs: Seg[]; tick?: (now
 
 /**
  * M9 perf gate: play mode at a table in the biggest city: 30 tokens (4 that see for the
- * players, 2 lights), fog of war and line of sight on, panning and zooming about the battlemap
+ * players, 300 ft each, as sight reached before tokens had their own; 2 lights), fog of war and
+ * line of sight on, panning and zooming about the battlemap
  * while one of the 4 walks a loop (sight is worked out again at each step). Run with ?bench=play.
  */
 export async function runPlayBench(view: MapView, play: PlayController): Promise<BenchResult> {
@@ -256,8 +257,7 @@ export async function runPlayBench(view: MapView, play: PlayController): Promise
     await new Promise((r) => setTimeout(r, 200));
   }
   const [gx, gy] = [Math.floor(cx / 5), Math.floor(cy / 5)];
-  play.setSettingsHere({ fog: true });
-  play.dispatch({ t: 'settings', los: true });
+  play.setSettingsHere({ fog: true, sight: 'los' });
   const pcs: string[] = [];
   for (let k = 0; k < 30; k++) {
     const id = newId();
@@ -265,7 +265,7 @@ export async function runPlayBench(view: MapView, play: PlayController): Promise
     if (k < 4) pcs.push(id);
     play.dispatch({
       t: 'token',
-      token: { id, loc: 'surface', x: gx - 10 + (k % 6) * 4 + 0.5, y: gy - 8 + Math.floor(k / 6) * 4 + 0.5, name: `Token ${k + 1}`, kind: light ? 'light' : 'character', size: k % 7 === 6 ? 2 : 1, color: 0x8b2e2e + k * 0x040404, vision: k < 4, light: light ? 4 : undefined },
+      token: { id, loc: 'surface', x: gx - 10 + (k % 6) * 4 + 0.5, y: gy - 8 + Math.floor(k / 6) * 4 + 0.5, name: `Token ${k + 1}`, kind: light ? 'light' : 'character', size: k % 7 === 6 ? 2 : 1, color: 0x8b2e2e + k * 0x040404, vision: k < 4, sight: k < 4 ? 300 : undefined, light: light ? 4 : undefined },
     });
   }
   play.dispatch({ t: 'fog', loc: 'surface', reveal: true, pts: [gx, gy], r: 14 });

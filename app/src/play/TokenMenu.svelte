@@ -6,7 +6,7 @@
   // floor, step across, its player), then icon buttons: picture, duplicate, remove. Several
   // tokens: their role, hide or show, duplicate and remove. Kept inside the window (scrolling on
   // a short screen); Escape, a press elsewhere or the map moving closes it.
-  import { roleOf, SIZES, type Token, type TokenRole } from './state';
+  import { DEFAULT_SIGHT_FT, roleOf, SIZES, type Token, type TokenRole } from './state';
   import { TOKEN_COLORS, type PlayController } from './controller';
   import Icon from '../ui/Icon.svelte';
   import { WAY_ICONS } from '../ui/icons';
@@ -120,6 +120,13 @@
     play.updateToken(t.id, { light: value(e) / grid.scale || undefined });
   }
 
+  /** The Sight field as it is typed (ft; the default kept as none). */
+  function setSight(t: Token, e: Event) {
+    if ((e.target as HTMLInputElement).validity.badInput) return;
+    const ft = Math.max(0, value(e));
+    play.updateToken(t.id, { sight: ft === DEFAULT_SIGHT_FT ? undefined : ft });
+  }
+
   function setRole(r: TokenRole | 'light') {
     for (const t of tokens) play.setTokenRole(t.id, r);
   }
@@ -191,6 +198,13 @@
           <span class="ws-opt-text">Players see through its eyes</span>
           <input type="checkbox" class="ws-switch" checked={!!t.vision} onchange={(e) => play.updateToken(t.id, { vision: checked(e) })} />
         </label>
+        {#if t.vision}
+          <div class="ws-opt" title="How far it sees: the reach of its line of sight or radius vision">
+            <span class="ws-opt-text">Sight</span>
+            <input class="ws-input num" type="number" min="0" step="5" value={t.sight ?? DEFAULT_SIGHT_FT} oninput={(e) => setSight(t, e)} aria-label="Sight (ft)" />
+            <span class="unit">ft</span>
+          </div>
+        {/if}
         <label class="ws-opt" title="The players' window goes where it is and keeps it in the middle">
           <span class="ws-opt-text">Players’ view follows</span>
           <input type="checkbox" class="ws-switch" checked={following === t.id} onchange={(e) => play.setFollowTarget(checked(e) ? t.id : null)} />

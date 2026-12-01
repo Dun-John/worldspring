@@ -41,11 +41,19 @@ export interface Token {
   owner?: string;
   /** The players see what it sees (line of sight). */
   vision?: boolean;
+  /** How far it sees (ft; missing: `DEFAULT_SIGHT_FT`): the reach of line of sight and of radius vision. */
+  sight?: number;
   /** Light it gives: radius in squares (the panel shows it in the grid's unit). */
   light?: number;
   /** Table extensions' data on it, by extension id (`ExtRef.id`). */
   meta?: Record<string, unknown>;
 }
+
+/** How far a token sees when it has no `sight` of its own (ft). */
+export const DEFAULT_SIGHT_FT = 30;
+
+/** A token's sight in squares (a battlemap square is always 5 ft; the grid's scale is a label). */
+export const sightSquares = (t: Token) => (t.sight ?? DEFAULT_SIGHT_FT) / 5;
 
 /** A character token's role (older tokens carry none). */
 export function roleOf(t: Token): TokenRole {
@@ -153,14 +161,22 @@ export const fallCaveFound = (s: PlayState, site: string) => !!s.doors[fallCaveK
 export interface LocSettings {
   /** Fog of war: players see only what has been revealed. */
   fog: boolean;
-  /** Darkness: characters see only what light reaches. */
+  /** Darkness: characters see only what light reaches (with line of sight). */
   dark: boolean;
-  /** How the fog shows to the players: a colour (missing: black) or the map blurred. */
+  /** How the fog shows to the players: a colour or the map blurred (missing: the place's default,
+   * `locDefaults`). */
   look?: FogLook;
+  /** What the players see by under fog (missing: the place's default, `settingsOf`). */
+  sight?: Sight;
 }
 
 /** Fog drawn in a colour (0xRRGGBB) or as the map blurred, so its rough layout shows. */
 export type FogLook = number | 'blur';
+
+/** What players see by: their characters' line of sight (walls block it, Darkness applies), a
+ * circle round each character (through walls, in the dark too), or only what the GM reveals. */
+export type Sight = 'los' | 'radius' | 'none';
+export const SIGHTS: Sight[] = ['los', 'radius', 'none'];
 
 /** The fog colours the GM picks from (black first: the default). */
 export const FOG_COLORS: { color: number; name: string }[] = [
@@ -201,7 +217,8 @@ export interface PlayState {
   doors: Record<string, DoorState>;
   /** Locations' settings, where changed from the defaults (`locDefaults`). */
   locs: Record<string, LocSettings>;
-  /** Line of sight: players see what their characters can see. */
+  /** Legacy (no longer written): line of sight in every place, before each place had its `sight`;
+   * places with no `sight` of their own see by line of sight while it is set. */
   los: boolean;
   grid: GridSettings;
   /** The overland hexes in the players' window. */
@@ -253,13 +270,30 @@ export function parseLoc(loc: string): { interior: string | null; level: number 
 /** Underground sites (behind entrances, sewers, keeps' dungeons), not buildings. */
 export const isUnderground = (interior: string) => /^[uwk]:/.test(interior);
 
-/** Every place inside (buildings, underground sites) starts fogged, underground sites dark too; the
- * surface in plain view. */
+/** Every place inside (buildings, underground sites) starts fogged, seen by line of sight with the
+ * fog blurred, underground sites dark too; the surface in plain view, by radius vision once fogged. */
 export function locDefaults(loc: string): LocSettings {
-  return { fog: loc !== 'surface', dark: isUnderground(loc) };
+  const inside = loc !== 'surface';
+  return inside ? { fog: true, dark: isUnderground(loc), look: 'blur', sight: 'los' } : { fog: false, dark: false, look: 0, sight: 'radius' };
 }
 
-export const settingsOf = (s: PlayState, loc: string): LocSettings => s.locs[loc] ?? locDefaults(loc);
+/** A place's settings, every field filled: what was set there over its defaults (a place set before
+ * it had a `sight` of its own sees by line of sight while the old global switch is on). */
+export function settingsOf(s: PlayState, loc: string): Required<LocSettings> {
+  const d = locDefaults(loc) as Required<LocSettings>;
+  const set = s.locs[loc];
+  if (!set) return s.los ? { ...d, sight: 'los' } : d;
+  const sight = SIGHTS.includes(set.sight as Sight) ? set.sight! : s.los ? 'los' : d.sight;
+  return { fog: !!set.fog, dark: !!set.dark, look: set.look ?? d.look, sight };
+}
+
+/** What the players see by in a place, if their characters' sight is worked out there: line of
+ * sight under fog or in Darkness, radius vision under fog; null: only what is revealed (or all). */
+export function sightOf(set: LocSettings): 'los' | 'radius' | null {
+  if (set.sight === 'los' && (set.fog || set.dark)) return 'los';
+  if (set.sight === 'radius' && set.fog) return 'radius';
+  return null;
+}
 
 export type Op =
   | { t: 'token'; token: Token }
@@ -409,6 +443,7 @@ export function normalize(raw: unknown): PlayState {
     if (t.hidden) token.hidden = true;
     if (typeof t.owner === 'string' && t.owner) token.owner = t.owner;
     if (t.vision || t.kind === 'pc') token.vision = true;
+    if (typeof t.sight === 'number' && t.sight >= 0 && Number.isFinite(t.sight)) token.sight = t.sight;
     if (kind === 'character') token.role = ROLES.includes(t.role as TokenRole) ? (t.role as TokenRole) : token.vision ? 'pc' : 'npc';
     // Older sessions gave light in feet.
     if (Number(t.light) > 0) token.light = r.grid ? Number(t.light) : Number(t.light) / 5;

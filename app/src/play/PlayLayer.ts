@@ -7,7 +7,7 @@
 import { BlurFilter, BufferImageSource, Container, Graphics, Matrix, RenderTexture, Sprite, Text, TextStyle, Texture } from 'pixi.js';
 import type { MapView } from '../render/MapView';
 import { getImage } from './session';
-import { FOG_N, roleOf, settingsOf, type FogLook, type GridSettings, type Shape, type Token } from './state';
+import { FOG_N, roleOf, settingsOf, sightOf, type FogLook, type GridSettings, type Shape, type Token } from './state';
 import { bitAt, shapeLabel, shapeOutline, type Bitmap } from './vision';
 import type { PlayController } from './controller';
 import { INK } from '../render/pen';
@@ -247,6 +247,7 @@ export class PlayLayer {
     }
     const s = ctl.state;
     const settings = settingsOf(s, loc);
+    const sight = !!sightOf(settings);
     const pxPerSq = 5 * cam.ppf;
     const scale = pxPerSq / TPX;
     // The stage may be turned (a site with north up): the upright parts turn back, set only when it changes.
@@ -305,7 +306,7 @@ export class PlayLayer {
     const surface = loc === 'surface';
     const pinPx = PIN * ts;
     for (const { t, place: tp, where, at: way } of ctl.tokensInView()) {
-      if (player && where === 'here' && (t.hidden || (s.los && !t.vision && !seen(t)))) continue;
+      if (player && where === 'here' && (t.hidden || (sight && !t.vision && !seen(t)))) continue;
       // (Crawling: only the PCs are seen in a hex not explored.)
       if (player && t.loc === 'surface' && !(t.kind === 'character' && roleOf(t) === 'pc') && ctl.unexplored(t.x * 5, t.y * 5)) continue;
       live.add(t.id);
@@ -469,7 +470,7 @@ export class PlayLayer {
     }
 
     // Fog of war and sight.
-    this.updateFog(loc, settings.fog, settings.look ?? 0, s.los, player, at, place.rotation, pxPerSq);
+    this.updateFog(loc, settings.fog, settings.look, sight, player, at, place.rotation, pxPerSq);
 
     // The ruler (the DM's, or as the DM is measuring, for the players).
     const r = ctl.ruler && ctl.ruler.loc === loc ? ctl.ruler : null;
@@ -819,8 +820,8 @@ export class PlayLayer {
 
   /**
    * Fog of war: what the players don't know is black (or the place's `look`: a colour, or the map
-   * blurred). Line of sight: what the characters don't see now is greyed, unless they have seen it
-   * before (under fog, that is dimmed).
+   * blurred). Sight (`los`: line of sight or radius vision, `sightOf`): what the characters don't see
+   * now is greyed, unless they have seen it before (under fog, that is dimmed).
    */
   private updateFog(loc: string, fog: boolean, look: FogLook, los: boolean, player: boolean, at: (gx: number, gy: number) => [number, number], rotation: number, pxPerSq: number) {
     const cam = this.view.cam;

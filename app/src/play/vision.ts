@@ -182,8 +182,6 @@ export interface Eye {
   range: number;
 }
 
-/** How far anyone sees in plain light (squares; 300 ft). */
-export const SIGHT = 60;
 
 /** A window of the grid copied into flat arrays (rays read these, not the grid). */
 interface Local {
@@ -299,8 +297,9 @@ export function showNiches(lv: Interior['levels'][number], nx: number, ny: numbe
 /** The most squares across a vision bitmap. */
 const MAX_VISION = 2048;
 
-/** What the eyes see together; in the dark, only the squares `lights` reach. */
-export function computeVision(grid: TacticalGrid, eyes: Eye[], lights: Eye[], dark: boolean, near?: [number, number]): Bitmap {
+/** What the eyes see together; in the dark, only the squares `lights` reach. With `radius`: every
+ * square whose middle is within (about) an eye's range, through walls and in the dark (`lights` unused). */
+export function computeVision(grid: TacticalGrid, eyes: Eye[], lights: Eye[], dark: boolean, near?: [number, number], radius = false): Bitmap {
   // (Never a bitmap from an unbounded box: eyes far apart keep only those near `near`, or the
   // first, and the box is cut to the cap round it.)
   const ref = near ?? (eyes.length ? [eyes[0].x, eyes[0].y] : [0, 0]);
@@ -326,8 +325,23 @@ export function computeVision(grid: TacticalGrid, eyes: Eye[], lights: Eye[], da
   }
   if (!eyes.length || x1 <= x0 || y1 <= y0) return { x0: 0, y0: 0, w: 0, h: 0, bits: new Uint8Array(0) };
   const [w, h] = [x1 - x0, y1 - y0];
-  const L = local(grid, x0, y0, w, h);
   const bits = new Uint8Array(w * h);
+  if (radius) {
+    for (const e of eyes) {
+      // (r² + r: a round disc, no lone square sticking out at each end of its axes.)
+      const R2 = e.range * e.range + e.range;
+      const [oi, oj] = [Math.floor(e.x), Math.floor(e.y)];
+      for (let j = Math.max(y0, Math.floor(e.y - e.range)); j < Math.min(y1, Math.ceil(e.y + e.range)); j++) {
+        const dy = j + 0.5 - e.y;
+        for (let i = Math.max(x0, Math.floor(e.x - e.range)); i < Math.min(x1, Math.ceil(e.x + e.range)); i++) {
+          const dx = i + 0.5 - e.x;
+          if (dx * dx + dy * dy <= R2 || (i === oi && j === oj)) bits[(j - y0) * w + (i - x0)] = 1;
+        }
+      }
+    }
+    return { x0, y0, w, h, bits };
+  }
+  const L = local(grid, x0, y0, w, h);
   let lit: Uint8Array | null = null;
   if (dark) {
     lit = new Uint8Array(w * h);
@@ -475,9 +489,10 @@ export const MAX_LAVA_LIGHTS = 48;
 export function lavaLights(shore: number[], eyes: Eye[]): Eye[] {
   const found: { d: number; e: Eye }[] = [];
   for (let k = 0; k < shore.length; k += 2) {
+    // (How far beyond the nearest eye's sight.)
     let d = Infinity;
-    for (const e of eyes) d = Math.min(d, Math.max(Math.abs(shore[k] - e.x), Math.abs(shore[k + 1] - e.y)));
-    if (d <= SIGHT + LAVA_LIGHT_RANGE) found.push({ d, e: { x: shore[k], y: shore[k + 1], above: 2, range: LAVA_LIGHT_RANGE } });
+    for (const e of eyes) d = Math.min(d, Math.max(Math.abs(shore[k] - e.x), Math.abs(shore[k + 1] - e.y)) - e.range);
+    if (d <= LAVA_LIGHT_RANGE) found.push({ d, e: { x: shore[k], y: shore[k + 1], above: 2, range: LAVA_LIGHT_RANGE } });
   }
   found.sort((a, b) => a.d - b.d);
   return found.slice(0, MAX_LAVA_LIGHTS).map((f) => f.e);
