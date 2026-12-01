@@ -43,7 +43,7 @@
       dot: playersOpen,
     },
     { key: 'vision', icon: 'eye', label: 'Vision', short: 'Vision', title: "This place's fog and darkness, line of sight, hidden items in view" },
-    { key: 'grid', icon: 'grid', label: 'Grid', short: 'Grid', title: "The grid's scale and diagonals, the hexes the players see" },
+    { key: 'grid', icon: 'grid', label: 'Grid', short: 'Grid', title: "The grid's scale and diagonals, the hexes: shown, the players' view, their settings" },
     { key: 'ext', icon: 'puzzle', label: 'Extensions', short: 'Extensions', title: "The table's extensions" },
     ...(online
       ? [{ key: 'online' as const, icon: 'link' as const, label: 'Online', short: 'Online', title: seated ? 'Your account, hosting this world, the seated players (players are connected)' : 'Your account, hosting this world, the seated players', dot: seated }]

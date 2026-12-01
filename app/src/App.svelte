@@ -3558,7 +3558,7 @@
       ask={shell.ask ? askBar : undefined}
     >
       {@const PlayMenus = Panels.play.c}
-      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} grid={gridOn} onGrid={setGrid} />{/if}
+      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} grid={gridOn} onGrid={setGrid} hexes={{ on: hexesOn, grid: hexGrid(edits), set: !!edits.hexes?.[HEX_KEY] }} onHexes={(on) => view.setHexes(on)} onHexGrid={setHexGrid} />{/if}
     </PlayBar>
   {:else if shell.ask}
     <div class="asking">{@render askBar()}</div>

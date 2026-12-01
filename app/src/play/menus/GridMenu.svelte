@@ -1,9 +1,12 @@
 <script lang="ts">
-  // Play's Grid menu, set once for a table: the grid's scale and how diagonals count, and the hexes
-  // the players see (off, the grid, a crawl of the explored ones), the ring of six and how many are
-  // explored. (Exploring hexes, and revealing or hiding them all, is Fog's Hexes brush.)
+  // Play's Grid menu, set once for a table: the battlemap grid's scale and how diagonals count, then
+  // the hexes: shown on the map, the ones the players see (off, the grid, a crawl of the explored
+  // ones), the ring of six, how many are explored, and the hex grid's settings (the world's).
+  // (Exploring hexes, and revealing or hiding them all, is Fog's Hexes brush.)
   import type { HexMode, Measure } from '../state';
   import type { PlayController } from '../controller';
+  import type { Hex } from '../../render/hex';
+  import HexSettings from '../../ui/HexSettings.svelte';
 
   interface Props {
     play: PlayController;
@@ -12,8 +15,12 @@
     /** The battlemap grid shown on the map (the same switch as Layers). */
     grid: boolean;
     onGrid: (on: boolean) => void;
+    /** The hex grid: shown on the map or not (the same switch as Layers), the world's settings. */
+    hexes: { on: boolean; grid: Hex; set: boolean };
+    onHexes: (on: boolean) => void;
+    onHexGrid: (grid: Hex | null) => void;
   }
-  let { play, version, grid, onGrid }: Props = $props();
+  let { play, version, grid, onGrid, hexes, onHexes, onHexGrid }: Props = $props();
 
   const v = $derived.by(() => {
     void version;
@@ -44,6 +51,7 @@
 </script>
 
 <div class="ws-opts">
+  <div class="ws-opt-head">Battlemap grid</div>
   <label class="ws-opt">
     <span class="ws-opt-text">Show grid</span>
     <input type="checkbox" class="ws-switch" checked={grid} onchange={(e) => onGrid(checked(e))} />
@@ -59,6 +67,11 @@
       {#each MEASURES as [m, label] (m)}<option value={m}>{label}</option>{/each}
     </select>
   </div>
+  <div class="ws-opt-head">Hexes</div>
+  <label class="ws-opt">
+    <span class="ws-opt-text">Show hexes</span>
+    <input type="checkbox" class="ws-switch" checked={hexes.on} onchange={(e) => onHexes(checked(e))} />
+  </label>
   <div class="ws-opt">
     <span class="ws-opt-text">Hex map for players</span>
     <div class="ws-seg" role="radiogroup" aria-label="The hexes the players see">
@@ -74,6 +87,7 @@
   <div class="ws-opt">
     <span class="ws-opt-text" title={explored}><span>{explored}</span><span class="ws-opt-sub">Fog's Hexes brush explores them, or reveals or hides them all</span></span>
   </div>
+  <HexSettings {hexes} {onHexGrid} />
 </div>
 
 <style>

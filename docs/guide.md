@@ -21,7 +21,7 @@ How to get around a world, change it, play on it and keep it. In the app, `?` li
 - Click a place to see what it is. Double-click (or double-tap) a building, a ruin or a cave mouth to go inside,
   and pick the floor or level at the side. `Esc` steps back out.
 - Search (top left, or `/`) finds towns, buildings, people and your notes by name.
-- ☰ (top left) opens the menu. `G` toggles the battlemap grid and `P` the names of inns, shops and temples.
+- ☰ (top left) opens the menu; its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes and the overland hex grid (`Shift+H`); outside Play it also holds the hex grid's settings (size, tops, line, colour, numbers, offset).
 - `Ctrl+Z` undoes your last change and `Ctrl+Shift+Z` redoes it.
 
 The app has four sections, top right, or keys `1` to `4`:
@@ -69,7 +69,7 @@ redrawn).
 
 The tools are along the bottom and the selected tool's options sit just above them: modes on the left, actions on
 the right. The menus are top right: Players (what the players see, Follow me, the party and who is connected, with
-Find), Vision (this place: Fog of war, Fog look, Dark; every place: Line of sight; Hidden items: hidden tokens, secret doors and caves in view, folded, each with Show), Grid, Extensions and Online.
+Find), Vision (this place: Fog of war, Fog look, Dark; every place: Line of sight; Hidden items: hidden tokens, secret doors and caves in view, folded, each with Show), Grid (the battlemap grid's scale and diagonals; the hexes: show them, what the players see, and the hex grid's settings), Extensions and Online.
 Click a token that is selected, or its ⋯ button, to open its menu.
 
 Fog is on by itself inside buildings and underground. Elsewhere it turns on at your first fog stroke, and Undo takes

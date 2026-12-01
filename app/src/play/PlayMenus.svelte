@@ -1,10 +1,11 @@
 <script lang="ts">
   // Play's menus in the play bar's slot: Players (their view, the players' window), Vision (this
-  // place's fog and dark, line of sight, hidden items), Grid (scale, diagonals, hexes), Extensions
+  // place's fog and dark, line of sight, hidden items), Grid (scale, diagonals, hexes and their settings), Extensions
   // (the table's extensions, the open one's pane under them) and Online (account, hosting, seats).
   // The extension's pane stays mounted, unseen, while another menu is open or the slot is shut, so
   // its page isn't loaded again.
   import type { PlayController } from './controller';
+  import type { Hex } from '../render/hex';
   import type { PlayMenu } from '../ui/shell/PlayBar.svelte';
   import ExtList from './ext/ExtList.svelte';
   import ExtPane from './ext/ExtPane.svelte';
@@ -22,8 +23,12 @@
     /** The battlemap grid shown or not (the same switch as Layers). */
     grid: boolean;
     onGrid: (on: boolean) => void;
+    /** The hex grid (shown or not, the world's settings): the same as Layers has. */
+    hexes: { on: boolean; grid: Hex; set: boolean };
+    onHexes: (on: boolean) => void;
+    onHexGrid: (grid: Hex | null) => void;
   }
-  let { play, version, menu, grid, onGrid }: Props = $props();
+  let { play, version, menu, grid, onGrid, hexes, onHexes, onHexGrid }: Props = $props();
 
   const exts = $derived((void version, play.state.exts ?? []));
   /** By manifest address: whether the extension has a panel (missing: not read yet). */
@@ -55,7 +60,7 @@
   {:else if menu === 'vision'}
     <VisionMenu {play} {version} />
   {:else if menu === 'grid'}
-    <GridMenu {play} {version} {grid} {onGrid} />
+    <GridMenu {play} {version} {grid} {onGrid} {hexes} {onHexes} {onHexGrid} />
   {:else if menu === 'online'}
     <OnlineMenu {play} {version} />
   {/if}
