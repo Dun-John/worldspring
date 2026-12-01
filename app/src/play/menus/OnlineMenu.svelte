@@ -87,8 +87,10 @@
     const l = server.link;
     const have = l && linked(cur) ? rooms.list.find((x) => x.world_id === l.id) : rooms.list.find((x) => !x.world_id && x.hash === play.worldKey);
     if (have) return void (await open(have));
-    const world = await bindWorld(`World ${cur.seed}`);
-    const r = await createRoom(`World ${cur.seed}`, world);
+    // (The game takes the name the world has in the account, when it has one.)
+    const name = (l && linked(cur) && l.name) || `World ${cur.seed}`;
+    const world = await bindWorld(name);
+    const r = await createRoom(name, world);
     remember(r.room, r.invite);
     setPages(r.room, r);
     await refreshRooms();
