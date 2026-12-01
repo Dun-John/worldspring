@@ -1,0 +1,103 @@
+# Worldspring guide
+
+How to get around a world, change it, play on it and keep it. In the app, `?` lists every keyboard shortcut.
+
+## What's in a world
+
+| | |
+|---|---|
+| ![The whole continent](media/continent.png) | ![A city with its districts](media/city.png) |
+| The continent: biomes, mountain ranges, cliffs, rivers, waterfalls, seas and volcanoes, with roads between the towns that cross rivers by bridge, ford or ferry. | Cities with walls, wards, markets, graveyards and named districts, streets in grids, rings or radial plans, and quays along their harbours. |
+| ![A street battlemap](media/battlemap.png) | ![Inside an inn](media/interior.png) |
+| Battlemaps everywhere, on a 5-foot grid. | Every building furnished inside, floor by floor. |
+| ![A dungeon under a ruin](media/dungeon.png) | ![A cave of grottoes and mycelium halls](media/cave.png) |
+| Dungeons under ruins, crypts and catacombs, level by level. | Caves with pools, ledges and grottoes. |
+| ![A mine along its haulage way](media/mine.png) | ![A lava tube](media/lava-tube.png) |
+| Mines that follow their ore veins, with a station, a lift and break-ins. | Lava tubes under volcanic ground, with lava flows, forges and fire temples. |
+
+## Getting around
+
+- Drag to pan. Zoom with the scroll wheel, a pinch or the + and − buttons. Home shows the whole map.
+- Click a place to see what it is. Double-click (or double-tap) a building, a ruin or a cave mouth to go inside,
+  and pick the floor or level at the side. `Esc` steps back out.
+- Search (top left, or `/`) finds towns, buildings, people and your notes by name.
+- ☰ (top left) opens the menu. `G` toggles the battlemap grid and `P` the names of inns, shops and temples.
+- `Ctrl+Z` undoes your last change and `Ctrl+Shift+Z` redoes it.
+
+The app has four sections, top right, or keys `1` to `4`:
+
+| Section | What it's for |
+|---|---|
+| World (`1`) | Settings makes a world from a seed, a size and a climate. Sketch draws the continent you want, and the generator follows it. Library saves, opens, backs up and shares your worlds. |
+| Edit (`2`) | Changes the world. See [Editing](#editing). |
+| Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see. |
+| Play (`4`) | Runs a session. See [Playing](#playing). |
+
+## Editing
+
+Edit starts on Select (`A`). Click anything on the map to see what it is, or drag a box around many things
+(hold Shift for a lasso). The card that opens deletes or changes what you picked: buildings, roads, streets,
+lanes, paths and fences, generated or your own, one at a time or everything in the box.
+
+To make something new, pick a group (Settlements, Buildings, Roads & water, Land or Rooms) and then a tool in it,
+or press the tool's key. Each tool keeps its finer options under More options. You can undo every change, and
+the Gazetteer lists the roads and fences you removed so you can bring them back.
+
+| Group › tool | What it does |
+|---|---|
+| Settlements › Places (`S`) | Adds a village, town, city or metropolis, and the world is remade around it. Take back, Undo or Remove on its card takes it away again, and Notes keeps what you made on it. Also adds your own ruins, dungeons, crypts, catacombs, caves, mines, lava tubes, towers, camps and roadside inns, with their size, depth and theme. |
+| Settlements › Streets (`U`) | Re-plans the town in view. Pick its street pattern (grid, rings, radial or linear), drag its ward corners, or move them with brushes (Push, Smudge, Grow, Shrink, Soften, Even out). You can give a ward another use, change, merge or reroll its lots, or clear a ward and build your own. Lay out by hand makes the town's streets yours to draw, join, widen or delete, with each block filled with houses, lots of your choosing or open ground, and a street lined with houses. |
+| Settlements › Town wall (`Shift+U`) | Puts the walls up or takes them down. Click a corner on the wall for a gate or a tower. |
+| Settlements › Join or leave (`Shift+J`) | Anything you build within 300 ft of a town joins it, with its people, style and shops. This tool picks what belongs to a town and what doesn't. Outskirts you take out become a place of their own. |
+| Buildings | Draw a building (`B`) as a rectangle, a polygon or a round tower. One building (`Q`) sets one down facing the nearest street. Row of houses (`E`) lines a street, and can lay a road along it. Fill an area (`L`) with buildings, lots or open ground. Castle & walls (`K`, `W`) raises a castle anywhere. |
+| Roads & water | Roads (`V`): a road over water gets a bridge. Crossing (`X`) puts a bridge, ford or ferry across a river from bank to bank. Water (`I`) paints or outlines lakes, ponds, moats and inlets, and Lava (`Shift+I`) lava rivers and pits that glow and scorch the ground. Docks & islets (`H`) brushes a quay along the shore, or lays piers and breakwaters. |
+| Land › Ground (`M`) | Shapes a battlemap's ground. Raise, lower, smooth or restore it with a brush, draw a plateau, a cliff or a pit (for a castle on a cliff) and change its level later, or raise a hill up to 300 ft, which shows on the map if it's big. Buildings, streets and walls stand on the ground, and a city street that climbs steeply turns to steps. |
+| Land › Fences & hedges (`F`) | Draws hedgerows, clipped hedges, stone walls, rails, wattle, pickets, iron railings, stockades and high walls, and puts gates in them. It also erases a stretch of any fence, including generated ones. |
+| Land › Props (`C`) | Places objects on a battlemap one at a time, to turn, pick up and move again, or brushes them on and erases them. You can upload your own pictures to use as objects. Props here go outdoors, and the ghost turns red where a roof would hide one. Furniture, props and traps inside a building or underground go in Rooms. |
+| Rooms (`D`) | Designs a building, dungeon, cave or mine room by room: walls, doors, stairs, storeys, cellars, and furniture and props placed as on the battlemap. Stairs & passages (`J`) joins a square below ground to another level or another place. |
+
+Sketch (World › Sketch) works at the scale of the continent, and generating from it remakes the world to fit.
+You can draw coastlines, land and sea, mountain ranges, massifs, rivers, lakes, biomes, volcanoes, towns and
+cities, planned sites and roads, and name regions. You can also keep only the roads you draw.
+
+## Playing
+
+Play runs a session on the map: tokens, fog of war, line of sight, lights, doors and secret doors. A second
+players' window, for a TV or another screen, shows only what the players have seen. Each world's session is kept
+in the browser, and it carries over when the world is remade (a settlement added or taken back, or the sketch
+redrawn).
+
+To play with people on their own screens, open the world at [play.worldspr.ing](https://play.worldspr.ing/), sign
+in with Discord or Google, and host a game from Play › Online. Players join by link and type a name. Table
+extensions, such as an initiative tracker or a dice tray, sit beside the map: see
+[extensions.md](extensions.md).
+
+## Your worlds
+
+If you don't sign in, everything you make (worlds, edits, notes, pictures) stays in this browser on this device.
+Clearing the site's data in your browser settings deletes it, so download the worlds you care about.
+
+- To back up, use World › Library. Download file saves a world with all its changes and pictures as one file,
+  and Open a file… brings it back, here or on another device. Back up all saves every world this browser keeps
+  as one file, and Restore… brings them all back. The app reminds you to download a world once you've changed a
+  lot in it.
+- To share a world, use Copy link in World › Library. The link holds the world and its changes while they are
+  few. For more changes, or pictures, send the file. (For a big sketched world, the address bar holds only a
+  short name that works in this browser.)
+- When you open a world that brings its own changes (a file, a link or a saved world) and you've made changes of
+  your own, the app asks which set to keep: yours, its own, or neither. It never mixes them.
+- At play.worldspr.ing you can sign in with Discord or Google, and the Library then also keeps your worlds on
+  your account, under On the server.
+
+## Versions
+
+A newer generator may put rivers, roads and towns in other places, so every version of the generator stays on
+the site. When you open a world made with an older one, you choose: open it as it was made (exactly as before,
+play session too), or upgrade it to the newest and check that your changes still sit where they should. Version
+58 rebuilt every town and site, so a world upgraded across it has what you made on them set aside (Notes ›
+Gazetteer › Set aside), and its play session starts afresh.
+
+## Requirements
+
+Worldspring needs WebGL2, which any current Chrome, Edge, Firefox or Safari has. Very large cities can be heavy on
+phones with little memory.

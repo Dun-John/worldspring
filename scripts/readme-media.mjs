@@ -1,4 +1,4 @@
-// Dev tool: the README's pictures (docs/media/), from the running dev server: one zoom from the
+// Dev tool: the README's and guide's pictures (docs/media/), from the running dev server: one zoom from the
 // whole continent down to an inn's battlemap and inside it (zoom.gif, needs ffmpeg), and stills of
 // the continent, a city, a street battlemap, the inn's interior and underground sites (a dungeon,
 // a cave, a mine, a lava tube or a crypt: the biggest of each, no ice caves, close on the middle of its floor).
