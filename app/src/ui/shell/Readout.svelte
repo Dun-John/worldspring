@@ -7,8 +7,10 @@
     hud: HudState;
     /** Inside a building or site (no buildings to go into). */
     inside?: boolean;
+    /** Playing: the scale bar only (no pointer coordinates, tiers or ground). */
+    play?: boolean;
   }
-  let { hud, inside = false }: Props = $props();
+  let { hud, inside = false, play = false }: Props = $props();
 
   const MILE = 5280;
 
@@ -34,7 +36,7 @@
 <div class="readout" bind:clientHeight={height}>
   <div class="scalebar" style:width="{scale.px}px"></div>
   <div class="mono">{scale.label}</div>
-  {#if hud.cursor}
+  {#if hud.cursor && !play}
     <div class="cursor mono">
       {fmt(hud.cursor.x / MILE, 2)} mi, {fmt(hud.cursor.y / MILE, 2)} mi
       {#if hud.cursor.elev !== null}· {fmt(hud.cursor.elev)} ft{/if}
@@ -47,7 +49,7 @@
       </div>
     {/if}
   {/if}
-  {#if hud.tier === 'Battlemap' && !inside}<div class="hint">Double-click a building to go in</div>{/if}
+  {#if hud.tier === 'Battlemap' && !inside && !play}<div class="hint">Double-click a building to go in</div>{/if}
 </div>
 
 <style>

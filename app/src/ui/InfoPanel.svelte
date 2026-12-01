@@ -69,8 +69,16 @@
     docked?: boolean;
     /** Only the name, what it is and the actions (the sheet is down to its strip). */
     peek?: boolean;
+    /** Playing: the facts, notes and Enter / Go to only (no world-building controls). */
+    play?: boolean;
   }
-  let { selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets = null, onStreets, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit, onRemove, onRestore, onUnsettle, settle = null, docked = false, peek = false }: Props = $props();
+  let { selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, docked = false, peek = false, play = false }: Props = $props();
+  // (Playing shows the place, not its making: no Streets, Edit or Settlement block.)
+  const streets = $derived(play ? null : streetsIn);
+  const onStreets = $derived(play ? undefined : onStreetsIn);
+  const onEdit = $derived(play ? undefined : onEditIn);
+  const onUnsettle = $derived(play ? undefined : onUnsettleIn);
+  const settle = $derived(play ? null : settleIn);
   let cannot = $state(false);
   let confirmDelete = $state(false);
   /** The ⋯ menu (hide, delete). */

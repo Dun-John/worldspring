@@ -486,6 +486,11 @@
 {/snippet}
 
 <div class="search" bind:this={box} onfocusout={focusOut}>
+  <div class="field">
+  <!-- (The "where" choice is remembered between searches, so it shows in the box and comes off there.) -->
+  {#if place}
+    <button class="ws-chip where" onclick={() => setPlace(place as 'view' | 'near')} title="Search everywhere again" aria-label="{place === 'near' ? 'Near here' : 'Only in view'}: remove">{place === 'near' ? 'Near here' : 'Only in view'} <Icon name="x" size={12} /></button>
+  {/if}
   <input
     bind:this={input_}
     id="map-search"
@@ -501,6 +506,7 @@
     role="combobox"
     autocomplete="off"
   />
+  </div>
   {#if open && needle}
     <!-- (Pressing in the list keeps the box focused, so it stays open for the click.) -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -547,7 +553,7 @@
       {/each}
       {#if under.length && !underShown.length}<div class="note">No underground sites with these chips</div>{/if}
       {#if searching}<div class="note">Searching…</div>{/if}
-      {#if !searching && !rows.length && needle.length >= 3}<div class="note">Nothing found{place === 'view' ? ' in view' : place === 'near' ? ' near here' : ''}</div>{/if}
+      {#if !searching && !rows.length && needle.length >= 3}<div class="note">Nothing found{place === 'view' ? ' in view' : place === 'near' ? ' near here' : ''}{#if place} <button class="ws-chip" onclick={() => setPlace(place as 'view' | 'near')}>Search everywhere</button>{/if}</div>{/if}
       {#if !rows.length && needle.length < 3}<div class="note">Keep typing…</div>{/if}
     </div>
   {/if}
@@ -561,7 +567,17 @@
     font: 13px/1.4 var(--font);
     color: var(--ink);
   }
+  .field {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .where {
+    flex: none;
+  }
   input[type='search'] {
+    flex: 1;
+    min-width: 0;
     width: 100%;
     box-sizing: border-box;
     min-height: var(--tap);

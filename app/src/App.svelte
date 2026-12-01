@@ -318,6 +318,11 @@
     view.flyTo({ cx: view.cam.cx, cy: view.cam.cy, zoom: clampZoom(Math.max(view.cam.zoom, 3)) }, 2);
   }
 
+  // Going into a building while playing puts its card away (it would stay open over the map after Esc).
+  $effect(() => {
+    if (inside && shell.section === 'play') selection = null;
+  });
+
   function stopPlay() {
     if (!playOn) return;
     playOn = false;
@@ -1522,7 +1527,7 @@
    * unsaved design that would be dropped are asked about first. */
   function go(to: Section | null, tab?: string) {
     const t = to && to !== 'play' ? (tab ?? shell.tabs[to]) : tab;
-    if (busy && (to === 'edit' || to === 'play')) return;
+    if (busy && (to === 'edit' || to === 'play')) return to === 'play' ? toast('The map is still being made') : undefined;
     if (to === 'edit' && t === 'design' && !D.designer && !canDesign && !L.canLink && !L.linkOn) return toast(playOn ? 'Stop playing to design a site' : 'Go into a building, or down into a dungeon, cave or mine, to design it');
     const keepSketch = to === 'world';
     const keepDesign = to === 'edit' && t === 'design';
@@ -3578,7 +3583,7 @@
   {/snippet}
   {#if selection && !shell.phone}
     <!-- (Short landscape screens fold the card down while a panel is open.) -->
-    {@render placeCard(selection, false, shell.short && !!shell.section)}
+    {@render placeCard(selection, false, (shell.short && !!shell.section) || shell.section === 'play')}
   {/if}
   {#if shell.phone && selection && shell.section && !shell.card}
     <button class="chip" onclick={() => ((shell.card = true), (shell.snap = 'half'))}><Icon name="pin" size={16} /><span>{here?.name ?? 'Selected place'}</span><Icon name="chevron-up" size={16} /></button>
@@ -3588,6 +3593,7 @@
     <InfoPanel
       {docked}
       {peek}
+      play={shell.section === 'play'}
       selection={sel}
       {renames}
       notes={placeNotes}
@@ -3681,7 +3687,7 @@
     {/if}
   {/if}
   {#if hud}
-    <Readout {hud} inside={!!inside} />
+    <Readout {hud} inside={!!inside} play={shell.section === 'play'} />
     {#if shell.stats}<DevStats {hud} {bench} {benchRunning} onBench={startBench} onClose={() => shell.setStats(false)} />{/if}
   {/if}
   <Toasts {toasts} onDismiss={dismiss} />
