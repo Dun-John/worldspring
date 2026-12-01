@@ -124,7 +124,8 @@
   .controls {
     position: fixed;
     z-index: var(--z-hud);
-    right: calc(var(--dock-w, 0px) + 12px);
+    /* (At the right edge, under the dock, which ends above them; beside it on a window too short for both.) */
+    right: 12px;
     bottom: 12px;
     display: flex;
     flex-direction: column;
@@ -225,6 +226,9 @@
     font-size: 11px;
   }
 
+  :global([data-short]) .controls:not(.phone) {
+    right: calc(var(--dock-w, 0px) + 12px);
+  }
   .phone {
     right: 8px;
     bottom: calc(var(--tabbar-h, 0px) + var(--sheet-h, 0px) + 10px);

@@ -175,7 +175,8 @@
     top: calc(12px + var(--bar-h, 44px) + 8px);
     right: 12px;
     width: 340px;
-    max-height: calc(100dvh - 12px - var(--bar-h, 44px) - 8px - 12px);
+    /* (It ends above the map's buttons, which keep to the right edge as in Play.) */
+    max-height: max(240px, calc(100dvh - 12px - var(--bar-h, 44px) - 8px - var(--controls-h, 0px) - 24px));
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -249,6 +250,7 @@
   }
   :global([data-short]) .dock:not(.phone) {
     width: 300px;
+    max-height: calc(100dvh - 12px - var(--bar-h, 44px) - 8px - 12px);
   }
   /* A panel with its own foot (Places) scrolls inside, above it. */
   .body:has(> :global(.sites)) {
