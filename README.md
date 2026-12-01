@@ -66,7 +66,8 @@ sign in with Discord or Google, and your players join by link and type a name.
 ## Questions
 
 **Is it free?**
-Yes. The app and online play are both free.
+Yes. The app and online play are both free. If you'd like to, you can leave a tip on
+[Ko-fi](https://ko-fi.com/dunjohn).
 
 **Do I need an account?**
 No. You need one only to keep your worlds on a server or to host a game online, and then you sign in at
