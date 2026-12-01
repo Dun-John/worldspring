@@ -37,6 +37,16 @@ export interface Place {
   sewers?: Sewers;
 }
 
+/** A thing the players don't see (or saw only since the Vision menu opened), for its Hidden
+ * items: a token (`id` its id), a secret door of this level (`id` its index) or a secret cave
+ * (`id` its site). `found`: the players see it. */
+export interface HiddenItem {
+  kind: 'token' | 'cave' | 'door';
+  id: string;
+  name: string;
+  found: boolean;
+}
+
 /** The section of a building, site or the sewers under a square: its plan and level, where
  * its grid starts in the place's, and the location its doors' states are kept under. */
 interface Section {
@@ -2986,23 +2996,59 @@ export class PlayController implements PointerTool {
   }
 
   /** DM: everything the players don't know about here, for the Vision menu's Hidden items: the
-   * hidden tokens and secret doors of this place and, on the surface, the secret caves in view
-   * (at most `n` tokens and caves). `found` is whether the players have it (a token: shown). */
-  hiddenInView(n = 8): { kind: 'token' | 'cave' | 'door'; id: string; name: string; found: boolean }[] {
-    if (this.role !== 'dm') return [];
-    const out: { kind: 'token' | 'cave' | 'door'; id: string; name: string; found: boolean }[] = [];
+   * hidden tokens (and those in `keep`, shown since) and secret doors of this place and, on the
+   * surface, the secret caves in view (at most `n` tokens and caves; none while the view is wider
+   * than a region: `cavesFar`). `found` is whether the players have it (a token: shown). */
+  hiddenInView(n = 8, keep?: ReadonlySet<string>): { items: HiddenItem[]; cavesFar: boolean } {
+    const items: HiddenItem[] = [];
     const place = this.place;
-    if (!place) return out;
+    if (this.role !== 'dm' || !place) return { items, cavesFar: false };
     let tokens = 0;
     for (const t of Object.values(this.state.tokens)) {
-      if (t.loc === place.loc && t.hidden && tokens++ < n) out.push({ kind: 'token', id: t.id, name: t.name || 'Unnamed token', found: false });
+      if (t.loc === place.loc && (t.hidden || keep?.has(t.id)) && tokens++ < n) items.push({ kind: 'token', id: t.id, name: t.name || 'Unnamed token', found: !t.hidden });
     }
-    const doors = place.it && !place.sewers ? (place.it.levels[place.level]?.doors ?? []) : [];
-    doors.forEach((d, k) => {
-      if (d.kind === 'secret') out.push({ kind: 'door', id: String(k), name: `Secret door ${k + 1}`, found: !!this.door(place.loc, k).found });
+    const it = place.it && !place.sewers ? place.it : null;
+    const lv = it?.levels[place.level];
+    const room = (ri: number) => (ri < 0 ? 'outside' : lv?.rooms[ri] ? (place.layer?.roomName(place.level, ri) ?? lv.rooms[ri].kind).trim() : '');
+    const named: Record<string, number> = {};
+    (lv?.doors ?? []).forEach((d, k) => {
+      if (d.kind !== 'secret') return;
+      const [a, b] = (d.rooms ?? []).map(room);
+      let name = a && b ? `${a[0].toUpperCase()}${a.slice(1)} – ${b}` : `Secret door ${k + 1}`;
+      named[name] = (named[name] ?? 0) + 1;
+      if (named[name] > 1) name += ` (${named[name]})`;
+      items.push({ kind: 'door', id: String(k), name, found: !!this.door(place.loc, k).found });
     });
-    for (const c of this.secretSitesInView(n)) out.push({ kind: 'cave', id: c.site, name: c.name, found: c.found });
-    return out;
+    const cavesFar = !it && !place.sewers && 1 / this.view.cam.ppf > 150;
+    if (!cavesFar) for (const c of this.secretSitesInView(n)) items.push({ kind: 'cave', id: c.site, name: c.name, found: c.found });
+    return { items, cavesFar };
+  }
+
+  /** DM: fly the map to a hidden item of `hiddenInView` and mark it with a ping on this window
+   * only (the players' aren't sent it). */
+  findHidden(h: HiddenItem) {
+    const place = this.place;
+    if (this.role !== 'dm' || !place) return;
+    let at: [number, number] | null = null;
+    if (h.kind === 'token') {
+      const t = this.state.tokens[h.id];
+      if (t && t.loc === place.loc) at = [t.x, t.y];
+    } else if (h.kind === 'door') {
+      const d = place.it?.levels[place.level]?.doors[Number(h.id)];
+      if (d) at = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
+    } else {
+      const f = this.secretSites().find((f) => f.site === h.id);
+      if (f) at = place.toGrid(f.x, f.y);
+    }
+    if (!at) return;
+    const [cx, cy] = place.toWorld(at[0], at[1]);
+    const cam = this.view.cam;
+    // (A cave: about the Site tier, 4 ft a pixel; else about 40 px a square, as Find mine.)
+    const zoom = h.kind === 'cave' ? Math.max(cam.zoom, Math.log2(1 / 4)) : 5 * cam.ppf < 8 ? Math.log2(40 / 5) : cam.zoom;
+    this.view.flyTo({ cx, cy, zoom });
+    const mark = { loc: place.loc, x: at[0], y: at[1], color: PING_DM };
+    this.pings.push({ ...mark, t: performance.now() });
+    setTimeout(() => this.pings.push({ ...mark, t: performance.now() }), 1200);
   }
 
   /** DM: show the secret door `k` of this place to the players, or hide it again. */
