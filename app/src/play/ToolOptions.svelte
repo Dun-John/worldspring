@@ -54,8 +54,9 @@
   /** The tool's how-to line, while it has not been used yet (after that it is the tool's tooltip). */
   const hint = $derived(shell.isUsed(`play.${v.tool}`) ? null : (touch && PLAY_TOOL[v.tool].touch) || PLAY_TOOL[v.tool].hint);
   const fog = $derived(v.tool === 'fog' || v.tool === 'hex');
-  /** Tools work at every zoom; only the battle grid needs the view close (a hex crawl is played zoomed out). */
-  const zoom = $derived(!close && (v.tool === 'token' || v.tool === 'measure' || v.tool === 'shape'));
+  /** Tools work at every zoom; only the battle grid needs the view close (a hex crawl is played zoomed out).
+   * The fog brush paints grid squares, too small to see from far out (the Hexes brush is for that). */
+  const zoom = $derived(!close && (v.tool === 'token' || v.tool === 'measure' || v.tool === 'shape' || v.tool === 'fog'));
   /** The bar has something in it (Select has its hint only). */
   const bar = $derived(zoom || fog || v.tool === 'token' || v.tool === 'shape');
 

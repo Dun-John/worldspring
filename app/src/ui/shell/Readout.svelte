@@ -49,7 +49,7 @@
       </div>
     {/if}
   {/if}
-  {#if hud.tier === 'Battlemap' && !inside && !play}<div class="hint">Double-click a building to go in</div>{/if}
+  {#if hud.tier === 'Battlemap' && !inside && !play}<div class="hint">{matchMedia('(pointer: coarse)').matches ? 'Double-tap' : 'Double-click'} a building to go in</div>{/if}
 </div>
 
 <style>

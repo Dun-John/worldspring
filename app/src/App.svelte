@@ -3831,7 +3831,7 @@
     <TokenMenu {play} version={playVersion} ids={tokenMenu.ids} box={tokenMenu.box} onPicture={(ids) => openPicker(ids)} onClose={closeTokenMenu} />
   {/if}
   {#if tokenAnchor && playOn && !tokenMenu}
-    {@const label = selCount > 1 ? `Options for ${selCount} tokens` : 'Token options'}
+    {@const label = selCount > 1 ? `Menu for ${selCount} tokens` : 'Token menu'}
     <button
       class="ws-icon-btn token-more"
       style:left="clamp(4px, {tokenAnchor[2] + 4}px, calc(100vw - max(var(--tap), 32px) - 4px))"
