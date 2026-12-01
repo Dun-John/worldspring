@@ -178,7 +178,7 @@ body {
 .ws-seg > button:first-child {
   border-left: none;
 }
-.ws-seg > button:hover:not(:disabled) {
+.ws-seg > button:hover:not(:disabled, .on, [aria-pressed='true'], [aria-selected='true']) {
   background: var(--btn-hover);
 }
 .ws-seg > button.on,
