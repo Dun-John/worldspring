@@ -219,14 +219,14 @@
     gap: 6px;
     padding: 5px 8px;
     border-radius: var(--radius-sm);
-    background: #efe2c2;
+    background: var(--tint);
     color: var(--ink-2);
     font-size: 12px;
   }
   .bar {
     height: 5px;
-    background: #d9cfb5;
-    border: 1px solid #8b7b5e;
+    background: var(--track);
+    border: 1px solid var(--line-field);
     border-radius: 3px;
     overflow: hidden;
   }

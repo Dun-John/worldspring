@@ -3,6 +3,7 @@ import { CanvasTextMetrics } from 'pixi.js';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import './app.css';
+import './ui/theme.svelte';
 import { checkSupport } from './ui/support';
 
 // Letter-spaced labels (continents, seas, ranges, towns) drawn with the canvas's own letter

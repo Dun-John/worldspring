@@ -428,16 +428,16 @@
     flex: 1;
   }
   .over {
-    color: #8a2a1a;
+    color: var(--danger);
   }
   .conflicts > summary {
-    color: #8a2a1a;
+    color: var(--danger);
   }
   .conflict {
     text-align: left;
     font: 12px var(--font);
     color: var(--ink);
-    background: #f1e2c8;
+    background: var(--tint);
     border: 1px solid var(--line-soft);
     border-radius: var(--radius-sm);
     padding: 4px 6px;

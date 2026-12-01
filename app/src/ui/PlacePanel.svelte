@@ -291,7 +291,7 @@
     padding: 6px 2px 4px;
     font: 12px var(--font);
     color: var(--ink);
-    background: #efe6cf;
+    background: var(--btn);
     border: 1px solid var(--line-soft);
     border-radius: var(--radius-sm);
     cursor: pointer;
@@ -371,7 +371,7 @@
     gap: 8px;
     padding: 6px 8px;
     border-radius: var(--radius-sm);
-    background: #efe2c2;
+    background: var(--tint);
     font-style: italic;
   }
 </style>

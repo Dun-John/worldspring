@@ -239,13 +239,13 @@
     position: fixed;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(243, 236, 216, 0.94);
-    border: 1px solid #3a322a;
+    background: var(--paper);
+    border: 1px solid var(--line);
     border-radius: 4px;
     padding: 6px 12px;
-    color: #2b241d;
-    font: 15px/1.4 Georgia, 'Times New Roman', serif;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    color: var(--ink);
+    font: 15px/1.4 var(--font);
+    box-shadow: var(--panel-edge), var(--shadow);
   }
   .status {
     top: 40%;
@@ -264,12 +264,12 @@
     gap: 8px;
     width: min(320px, 90vw);
     padding: 14px;
-    background: rgba(243, 236, 216, 0.97);
-    border: 1px solid #3a322a;
+    background: var(--paper);
+    border: 1px solid var(--line);
     border-radius: 6px;
-    color: #2b241d;
-    font: 15px/1.4 Georgia, 'Times New Roman', serif;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    color: var(--ink);
+    font: 15px/1.4 var(--font);
+    box-shadow: var(--panel-edge), var(--shadow-lg);
   }
   /* The bar and, under it, the open extension's pane (the corner itself lets the map have the pointer). */
   .corner {
@@ -291,10 +291,10 @@
     gap: 2px;
     max-width: 100%;
     padding: 2px;
-    background: rgba(243, 236, 216, 0.94);
-    border: 1px solid #3a322a;
+    background: var(--paper);
+    border: 1px solid var(--line);
     border-radius: 8px;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    box-shadow: var(--panel-edge), var(--shadow);
     pointer-events: auto;
     transition:
       opacity 0.3s,
@@ -310,18 +310,18 @@
     width: 44px;
     height: 44px;
     padding: 0;
-    color: #2b241d;
+    color: var(--ink);
     background: transparent;
     border: 0;
     border-radius: 6px;
     cursor: pointer;
   }
   .bar button:hover {
-    background: rgba(58, 50, 42, 0.12);
+    background: var(--btn-hover);
   }
   .bar button[aria-pressed='true'] {
-    color: #f3ecd8;
-    background: #3a322a;
+    color: var(--accent-ink);
+    background: var(--accent);
   }
   .bar button[aria-disabled='true'] {
     opacity: 0.4;
@@ -329,7 +329,7 @@
     cursor: default;
   }
   .bar button:focus-visible {
-    outline: 2px solid #3a322a;
+    outline: 2px solid var(--line);
     outline-offset: -2px;
   }
   .extpane {
@@ -339,11 +339,11 @@
     overflow: auto;
     pointer-events: auto;
     padding: 8px;
-    background: rgba(243, 236, 216, 0.97);
-    border: 1px solid #3a322a;
+    background: var(--paper);
+    border: 1px solid var(--line);
     border-radius: 6px;
-    color: #2b241d;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    color: var(--ink);
+    box-shadow: var(--panel-edge), var(--shadow-lg);
   }
   .notice {
     position: fixed;
@@ -352,8 +352,8 @@
     transform: translateX(-50%);
     max-width: min(420px, 90vw);
     padding: 6px 12px;
-    background: rgba(43, 36, 29, 0.92);
-    color: #f3ecd8;
+    background: var(--toast);
+    color: var(--toast-ink);
     border-radius: 4px;
     font: 13px/1.4 system-ui, sans-serif;
   }

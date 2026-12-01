@@ -593,7 +593,7 @@
     gap: 8px;
     padding: 4px 4px 4px 8px;
     border-radius: var(--radius-sm);
-    background: #efe2c2;
+    background: var(--tint);
   }
   .card {
     display: flex;

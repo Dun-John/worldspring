@@ -400,8 +400,8 @@
     right: 2px;
   }
   .tiny.warn {
-    background: var(--danger);
-    color: #fff;
+    background: var(--danger-btn);
+    color: var(--on-strong);
   }
   .rows .cell:has(.tiny) .grp {
     margin-right: 46px;

@@ -78,7 +78,7 @@
     min-height: var(--tap);
     font: bold 13px var(--font);
     color: var(--ink);
-    background: #ece2c6;
+    background: var(--btn);
     border: 1px solid var(--line-soft);
     border-radius: var(--radius-sm);
     cursor: pointer;

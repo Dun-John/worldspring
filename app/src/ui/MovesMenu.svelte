@@ -35,10 +35,10 @@
     flex-direction: column;
     gap: 3px;
     padding: 5px;
-    background: rgba(243, 236, 216, 0.97);
+    background: var(--paper);
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--panel-edge), var(--shadow-lg);
     font: 13px/1.35 var(--font);
     max-width: min(320px, calc(100vw - 16px));
   }
@@ -51,7 +51,7 @@
     padding: 4px 8px;
     border: 1px solid var(--line-soft);
     border-radius: 3px;
-    background: #ece2c6;
+    background: var(--btn);
     color: var(--ink);
     cursor: pointer;
     font: inherit;
@@ -61,6 +61,6 @@
   }
   .icon {
     width: 12px;
-    color: #6b4a2c;
+    color: var(--ink-warm);
   }
 </style>

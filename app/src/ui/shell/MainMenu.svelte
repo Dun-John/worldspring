@@ -1,12 +1,13 @@
 <script lang="ts">
   // The ☰ menu: the world, its library and files, the account (on a site that serves rooms), the
   // keyboard shortcuts, the tool hints, resetting a play session (while one is on), the Discord and
-  // the performance stats. Everything else lives in the sections.
+  // the look and the performance stats. Everything else lives in the sections.
   import { onMount } from 'svelte';
   import type { WorldFile } from '../../gen/protocol';
   import { online, probeOnline } from '../../online/online.svelte';
   import { download } from '../../world/world';
   import Icon from '../Icon.svelte';
+  import { theme, type ThemePref } from '../theme.svelte';
   import { shell } from './layout.svelte';
 
   interface Props {
@@ -27,6 +28,12 @@
   // (Whether this site serves rooms, and who is signed in: asked once per page; the Online rows show
   // once the answer is in.)
   onMount(() => void probeOnline());
+
+  const LOOKS: [ThemePref, string, string][] = [
+    ['light', 'Parchment', 'Light parchment panels'],
+    ['dark', 'Dark', 'Dark leather panels'],
+    ['auto', 'Device', "Follow this device's light or dark setting"],
+  ];
 
   function act(fn: () => void) {
     onClose();
@@ -66,6 +73,14 @@
     {/if}
     <a role="menuitem" href="https://discord.gg/8ZS4nHWWVv" target="_blank" rel="noopener" onclick={onClose}><Icon name="chat" /> Discord community<span class="sub">help, ideas, bugs</span></a>
     <div class="blk">Display</div>
+    <div class="look">
+      <Icon name="moon" /> Look
+      <div class="ws-seg" role="radiogroup" aria-label="Look">
+        {#each LOOKS as [v, label, tip] (v)}
+          <button role="radio" aria-checked={theme.pref === v} class:on={theme.pref === v} title={tip} onclick={() => theme.set(v)}>{label}</button>
+        {/each}
+      </div>
+    </div>
     <label class="row">
       <Icon name="activity" /> Performance stats
       <input type="checkbox" class="ws-switch" checked={shell.stats} onchange={(e) => shell.setStats(e.currentTarget.checked)} />
@@ -101,9 +116,10 @@
     font-size: 16px;
     letter-spacing: 0.04em;
   }
-  button:not(.ws-btn),
-  a,
-  .row {
+  .menu > button:not(.ws-btn),
+  .menu > a,
+  .row,
+  .look {
     all: unset;
     box-sizing: border-box;
     display: flex;
@@ -115,11 +131,11 @@
     cursor: pointer;
     color: var(--ink);
   }
-  button:not(.ws-btn):hover,
-  a:hover,
+  .menu > button:not(.ws-btn):hover,
+  .menu > a:hover,
   .row:hover,
-  button:not(.ws-btn):focus-visible,
-  a:focus-visible {
+  .menu > button:not(.ws-btn):focus-visible,
+  .menu > a:focus-visible {
     background: var(--btn-hover);
   }
   .sub {
@@ -136,6 +152,18 @@
   kbd,
   .row input {
     margin-left: auto;
+  }
+  .look {
+    cursor: default;
+  }
+  .look .ws-seg {
+    flex: 1;
+    margin-left: 6px;
+    font-size: 12px;
+  }
+  .look .ws-seg > button {
+    flex: auto;
+    padding: 0 5px;
   }
   .confirm {
     display: flex;

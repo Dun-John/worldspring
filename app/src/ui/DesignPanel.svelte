@@ -429,7 +429,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    border: 1.5px solid #1d1a14;
+    border: 1.5px solid var(--line);
   }
   .tools .ws-icon-btn {
     width: auto;
@@ -448,7 +448,7 @@
     padding: 8px;
     border: 1px solid var(--line-soft);
     border-radius: var(--radius);
-    background: rgba(255, 255, 255, 0.35);
+    background: var(--sunk);
   }
   .badge {
     font-weight: normal;
@@ -456,7 +456,7 @@
     color: var(--warn);
   }
   .badge.blocking {
-    color: #b91c1c;
+    color: var(--danger);
   }
   .ok {
     font-weight: normal;
@@ -476,10 +476,10 @@
   .problems button {
     all: unset;
     cursor: pointer;
-    color: #92400e;
+    color: var(--warn);
   }
   .problems .blocking button {
-    color: #b91c1c;
+    color: var(--danger);
   }
   .problems button:hover {
     text-decoration: underline;

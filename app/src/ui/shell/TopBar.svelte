@@ -107,8 +107,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     padding: 2px 10px;
-    background: rgba(243, 236, 216, 0.88);
-    border: 1px solid rgba(58, 50, 42, 0.45);
+    background: var(--chip);
+    border: 1px solid var(--chip-line);
     border-radius: 999px;
     font: 12px var(--font);
     color: var(--ink);
@@ -123,7 +123,7 @@
   }
   .sep {
     margin: 0 5px;
-    color: #7a6a55;
+    color: var(--ink-3);
   }
   .status {
     display: flex;

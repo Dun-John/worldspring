@@ -86,7 +86,7 @@
   .tab.on .ws-kbd {
     background: transparent;
     color: var(--accent-ink);
-    border-color: rgba(245, 236, 214, 0.5);
+    border-color: color-mix(in srgb, var(--accent-ink) 50%, transparent);
   }
   .icon {
     position: relative;

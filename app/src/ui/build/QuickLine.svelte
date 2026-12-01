@@ -30,7 +30,7 @@
     text-align: center;
   }
   .quick.bad span {
-    color: var(--danger, #dc2626);
+    color: var(--danger);
   }
   /* A disabled button keeps its ink (the page's 50% fade made it grey on beige). */
   .stack button:disabled {

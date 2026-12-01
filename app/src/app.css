@@ -26,13 +26,39 @@ body {
   --accent: #5a4632;
   --accent-ink: #f5ecd6;
   --gold: #b45309;
+  --gold-ink: #fff7ed;
   --danger: #8b2e2e;
   --warn: #9a3412;
   --ok: #3f6212;
+  /* A warm brown for kinds and marks in a list. */
+  --ink-warm: #7a5530;
+  /* Text on a strong colour (a danger button, a gold badge). */
+  --on-strong: #fff;
+  --accent-hover: #4a3826;
+  --danger-btn: #8b2e2e;
+  --danger-btn-hover: #7a2525;
+  --danger-line: #6b1f1f;
+  /* A tinted box inside a panel (a note, a selected group), a warning box, a well sunk into it. */
+  --tint: #efe2c2;
+  --warn-bg: #fff4e0;
+  --sunk: rgba(255, 255, 255, 0.35);
+  /* A hover or found-text tint, a switch's or a bar's track. */
+  --hilite: rgba(226, 213, 176, 0.55);
+  --track: #c9bb9a;
+  /* The dimmed map behind a dialog; a toast. */
+  --scrim: rgba(30, 24, 18, 0.35);
+  /* A small chip over the map (the place's crumbs, the save state). */
+  --chip: rgba(243, 236, 216, 0.88);
+  --chip-line: rgba(58, 50, 42, 0.45);
+  --toast: rgba(43, 36, 29, 0.92);
+  --toast-ink: #f3ecd8;
   --radius: 6px;
   --radius-sm: 4px;
   --shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
   --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.3);
+  /* A panel's inner edge (only the dark look draws one). */
+  --panel-edge: inset 0 0 0 0 transparent;
+  color-scheme: light;
   --font: Georgia, 'Times New Roman', serif;
   --mono: ui-monospace, Consolas, monospace;
   /* The height of a button, a field or a row you can tap. */
@@ -53,6 +79,52 @@ body {
   --z-progress: 45;
 }
 
+/* The dark look: a candle-lit tome. Smoked-leather panels, parchment-cream ink, bronze rules and
+   brass for what's chosen. `ui/theme.svelte.ts` sets `data-theme` (the viewer's choice, or the
+   device's). */
+:root[data-theme='dark'] {
+  --paper: rgba(38, 31, 23, 0.95);
+  --paper-solid: #2a2219;
+  --field: #1c1611;
+  --btn: #3a2f23;
+  --btn-hover: #46392a;
+  --btn-on: #5a4730;
+  --ink: #eadfc4;
+  --ink-2: #cdbd9a;
+  --ink-3: #b09f82;
+  --line: #8a6d3f;
+  --line-soft: #4e4030;
+  --line-field: #7d6648;
+  --line-faint: rgba(234, 223, 196, 0.14);
+  --accent: #d0a85c;
+  --accent-ink: #1e1710;
+  --gold: #e0a64a;
+  --gold-ink: #1e1710;
+  --danger: #e8826f;
+  --warn: #eb9a5c;
+  --ok: #a3c46a;
+  --ink-warm: #d6b27a;
+  --on-strong: #fff;
+  --accent-hover: #ddb872;
+  --danger-btn: #9a3a30;
+  --danger-btn-hover: #ab4438;
+  --danger-line: #c25a4a;
+  --tint: #3a2f22;
+  --warn-bg: #3b2818;
+  --sunk: rgba(0, 0, 0, 0.22);
+  --hilite: rgba(208, 168, 92, 0.16);
+  --track: #4d3f2e;
+  --scrim: rgba(0, 0, 0, 0.5);
+  --chip: rgba(38, 31, 23, 0.9);
+  --chip-line: rgba(138, 109, 63, 0.7);
+  --toast: rgba(20, 15, 10, 0.94);
+  --toast-ink: #eadfc4;
+  --shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 4px 18px rgba(0, 0, 0, 0.6);
+  --panel-edge: inset 0 0 0 1px rgba(208, 168, 92, 0.13);
+  color-scheme: dark;
+}
+
 @media (pointer: coarse) {
   :root {
     --tap: 44px;
@@ -69,7 +141,7 @@ body {
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  box-shadow: var(--panel-edge), var(--shadow);
   color: var(--ink);
   font: 13px/1.45 var(--font);
 }
@@ -100,15 +172,15 @@ body {
   font-weight: bold;
 }
 .ws-btn.primary:hover:not(:disabled) {
-  background: #4a3826;
+  background: var(--accent-hover);
 }
 .ws-btn.danger {
-  background: var(--danger);
-  border-color: #6b1f1f;
-  color: #fff;
+  background: var(--danger-btn);
+  border-color: var(--danger-line);
+  color: var(--on-strong);
 }
 .ws-btn.danger:hover:not(:disabled) {
-  background: #7a2525;
+  background: var(--danger-btn-hover);
 }
 .ws-btn.quiet {
   background: transparent;
@@ -220,7 +292,7 @@ body {
 }
 .ws-strip > button:hover:not(:disabled) {
   color: var(--ink);
-  background: rgba(226, 213, 176, 0.5);
+  background: var(--hilite);
 }
 .ws-strip > button[aria-selected='true'],
 .ws-strip > button.on {
@@ -327,7 +399,7 @@ input[type='checkbox'].ws-switch {
   height: 17px;
   margin: 0;
   border-radius: 999px;
-  background: #c9bb9a;
+  background: var(--track);
   border: 1px solid var(--line-field);
   cursor: pointer;
   transition: background 0.12s;

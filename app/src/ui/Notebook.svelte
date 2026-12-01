@@ -540,15 +540,15 @@
     font-size: 11px;
     padding: 0 5px;
     border-radius: 3px;
-    background: #d6c9a8;
+    background: var(--btn-on);
   }
   .status.active {
     background: var(--gold);
-    color: #fff7ed;
+    color: var(--gold-ink);
   }
   .status.resolved {
-    background: #c9c2b0;
-    color: #6b6255;
+    background: var(--btn);
+    color: var(--ink-3);
   }
   .where {
     font-weight: bold;

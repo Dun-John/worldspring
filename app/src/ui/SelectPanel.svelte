@@ -190,7 +190,7 @@
     background: var(--btn-hover);
   }
   .item.open {
-    background: #efe2c2;
+    background: var(--tint);
     border-radius: var(--radius-sm);
   }
   .kind {

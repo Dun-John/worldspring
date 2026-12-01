@@ -66,11 +66,11 @@
     gap: 8px;
     max-width: min(480px, calc(100vw - 32px));
     padding: 5px 6px 5px 11px;
-    background: rgba(43, 36, 29, 0.92);
-    color: #f3ecd8;
+    background: var(--toast);
+    color: var(--toast-ink);
     border-radius: 4px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-    font: 13px/1.35 Georgia, 'Times New Roman', serif;
+    font: 13px/1.35 var(--font);
   }
   /* the sheet's width, not a narrow column over the map. */
   :global(:root[data-layout='phone']) .toasts {

@@ -672,8 +672,8 @@
     box-sizing: border-box;
     font: inherit;
     color: inherit;
-    background: #fbf7ec;
-    border: 1px solid #8a7a60;
+    background: var(--field);
+    border: 1px solid var(--line-field);
     border-radius: 3px;
     padding: 2px 5px;
     min-width: 0;
@@ -734,7 +734,7 @@
   .mark {
     display: inline-flex;
     align-self: center;
-    color: #7a6a55;
+    color: var(--ink-3);
     flex: none;
   }
   .noted {
@@ -750,7 +750,7 @@
   }
   .noted:hover,
   .noted:focus-visible {
-    background: rgba(226, 213, 176, 0.6);
+    background: var(--hilite);
   }
   .noted > span {
     overflow: hidden;
@@ -786,7 +786,7 @@
   }
   .hint {
     font-size: 11px;
-    color: #7a6a55;
+    color: var(--ink-3);
   }
   ul {
     list-style: none;
@@ -815,7 +815,7 @@
     border-radius: 3px;
   }
   .row:hover {
-    background: rgba(226, 213, 176, 0.6);
+    background: var(--hilite);
   }
   .row.flash {
     background: rgba(201, 162, 39, 0.35);
@@ -825,7 +825,7 @@
     display: inline-flex;
     align-self: center;
     flex: none;
-    color: #7a5530;
+    color: var(--ink-warm);
   }
   .what,
   .in {
@@ -837,7 +837,7 @@
   }
   .in {
     all: unset;
-    color: #7a6a55;
+    color: var(--ink-3);
     font-size: 12px;
     cursor: pointer;
     min-width: 0;
@@ -850,7 +850,7 @@
     text-decoration: underline;
   }
   .head {
-    border-top: 1px solid rgba(58, 50, 42, 0.2);
+    border-top: 1px solid var(--line-faint);
     padding-top: 2px;
     margin-top: 2px;
   }
@@ -874,7 +874,7 @@
     text-transform: uppercase;
   }
   .name.renamed {
-    color: #6b3a10;
+    color: var(--ink-warm);
     font-weight: bold;
   }
   .name:hover,
@@ -896,11 +896,11 @@
     all: unset;
     cursor: pointer;
     padding: 0 3px;
-    color: #7a5530;
+    color: var(--ink-warm);
     flex: none;
   }
   .icon:hover {
-    color: #2b241d;
+    color: var(--ink);
   }
   .caret,
   .pad {
@@ -910,7 +910,7 @@
     padding: 0;
   }
   .muted {
-    color: #7a6a55;
+    color: var(--ink-3);
     font-size: 12px;
   }
   li.muted {

@@ -163,7 +163,7 @@
     position: fixed;
     inset: 0;
     z-index: var(--z-overlay);
-    background: rgba(30, 24, 18, 0.35);
+    background: var(--scrim);
   }
   .box {
     position: fixed;

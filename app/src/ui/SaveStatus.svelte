@@ -85,8 +85,8 @@
     min-height: 22px;
     padding: 1px 9px;
     color: var(--ink-2);
-    background: rgba(243, 236, 216, 0.88);
-    border-color: rgba(58, 50, 42, 0.45);
+    background: var(--chip);
+    border-color: var(--chip-line);
   }
   .save-chip.bad {
     color: var(--warn);

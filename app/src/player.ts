@@ -5,6 +5,7 @@ import { CanvasTextMetrics } from 'pixi.js';
 import { mount } from 'svelte';
 import Player from './play/Player.svelte';
 import './app.css';
+import './ui/theme.svelte';
 import { checkSupport } from './ui/support';
 
 CanvasTextMetrics.experimentalLetterSpacing = true;

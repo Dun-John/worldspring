@@ -92,7 +92,7 @@
     position: fixed;
     inset: 0;
     z-index: var(--z-overlay);
-    background: rgba(30, 24, 18, 0.35);
+    background: var(--scrim);
   }
   .box {
     position: fixed;
@@ -129,7 +129,7 @@
     padding: 4px;
     border: 1px solid var(--line-soft);
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.35);
+    background: var(--sunk);
     color: var(--ink);
     font: 11px/1.2 var(--font);
     cursor: pointer;
@@ -148,7 +148,7 @@
     height: 64px;
     object-fit: cover;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.08);
+    background: var(--hilite);
   }
   .label {
     max-width: 100%;

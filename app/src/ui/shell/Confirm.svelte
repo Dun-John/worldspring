@@ -63,7 +63,7 @@
     flex-direction: column;
     gap: 8px;
     padding: 10px 12px;
-    background: #fff4e0;
+    background: var(--warn-bg);
     border: 1px solid var(--warn);
     border-radius: var(--radius);
     color: var(--ink);

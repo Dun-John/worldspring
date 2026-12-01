@@ -466,7 +466,7 @@
     padding: 8px 10px;
     border: 1px solid var(--line-soft);
     border-radius: var(--radius);
-    background: rgba(255, 255, 255, 0.35);
+    background: var(--sunk);
   }
   .title {
     font-weight: bold;
@@ -493,7 +493,7 @@
     border-radius: var(--radius-sm);
   }
   .list li.open {
-    background: rgba(205, 187, 140, 0.35);
+    background: color-mix(in srgb, var(--btn-on) 35%, transparent);
   }
   .item {
     all: unset;
@@ -566,21 +566,21 @@
     font-style: italic;
   }
   .error {
-    color: #8a2a1a;
+    color: var(--danger);
     font-size: 12px;
   }
   .unexported {
-    color: #8a5a1a;
+    color: var(--warn);
     font-size: 12px;
   }
   .danger-zone > summary {
     color: var(--danger);
   }
   .confirm {
-    border: 1px solid #8a2a1a;
+    border: 1px solid var(--danger);
     border-radius: var(--radius-sm);
     padding: 6px 8px;
-    background: rgba(138, 42, 26, 0.06);
+    background: color-mix(in srgb, var(--danger) 7%, transparent);
     display: flex;
     flex-direction: column;
     gap: 6px;
