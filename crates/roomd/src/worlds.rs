@@ -10,8 +10,10 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
 use crate::db::{MAX_WORLD, Put, WorldRow};
+use crate::room::Cmd;
 use crate::{Server, blocking, body_json, clean_name, now_secs, random_id};
 
 /// Worlds one user may keep.
@@ -39,6 +41,26 @@ fn world_file(body: &Value) -> Result<(String, i64), StatusCode> {
 fn world_name(body: &Value) -> String {
     let n = clean_name(body.get("name").and_then(Value::as_str).unwrap_or(""), WORLD_NAME_MAX);
     if n.is_empty() { "World".to_string() } else { n }
+}
+
+/// A 413 for a world past the user's quota (one past `MAX_WORLD` is a bare 413).
+fn over_quota() -> Response {
+    (StatusCode::PAYLOAD_TOO_LARGE, axum::Json(json!({ "error": "quota" }))).into_response()
+}
+
+/// A room of the owner's bound to the world is being played (`Cmd::Hosting`): the room keeps the
+/// world then, and its next write would put its own file over anything put meanwhile.
+async fn hosted(s: &Server, world: &str, owner: i64) -> Result<bool, StatusCode> {
+    let (db, w) = (s.db.clone(), world.to_string());
+    for room in blocking(move || db.rooms_bound(&w, owner)).await? {
+        if let Some(tx) = s.live(&room) {
+            let (reply, wait) = oneshot::channel();
+            if tx.send(Cmd::Hosting { reply }).await.is_ok() && wait.await.unwrap_or(false) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// The signed-in user's id (a state-changing request also needs `same_origin`).
@@ -78,21 +100,25 @@ pub async fn create(State(s): State<Arc<Server>>, headers: HeaderMap, body: Resu
     let w = WorldRow { id: random_id(16), owner: u, name: world_name(&body), version, revision: 1, updated: now_secs() };
     let (db, quota) = (s.db.clone(), s.store.quota);
     let id = w.id.clone();
-    blocking(move || {
+    let added = blocking(move || {
         if db.worlds_of(u)?.len() >= WORLDS_PER_USER {
             return Ok(Err(StatusCode::TOO_MANY_REQUESTS));
         }
         if db.usage(u)? + file.len() as i64 > quota {
-            return Ok(Err(StatusCode::PAYLOAD_TOO_LARGE));
+            return Ok(Ok(false));
         }
-        db.add_world(&w, &file).map(Ok)
+        db.add_world(&w, &file).map(|()| Ok(true))
     })
     .await??;
+    if !added {
+        return Ok(over_quota());
+    }
     Ok(axum::Json(json!({ "id": id, "revision": 1 })).into_response())
 }
 
 /// `PUT /api/worlds/<id> {file, base_revision}`: `{revision}`; 409 `{revision, file}` when
-/// `base_revision` is not the current one (nothing stored: the client merges and tries again).
+/// `base_revision` is not the current one (nothing stored: the client merges and tries again);
+/// 409 `{error: "hosted"}` while a room bound to it is played (`hosted`).
 pub async fn put(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: HeaderMap, body: Result<axum::Json<Value>, JsonRejection>) -> Res {
     let u = user(&s, &headers, true).await?;
     let body = body_json(body)?;
@@ -100,6 +126,9 @@ pub async fn put(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: 
     let base = body.get("base_revision").and_then(Value::as_i64).ok_or(StatusCode::BAD_REQUEST)?;
     if s.store.full() {
         return Err(StatusCode::INSUFFICIENT_STORAGE);
+    }
+    if hosted(&s, &id, u).await? {
+        return Ok((StatusCode::CONFLICT, axum::Json(json!({ "error": "hosted" }))).into_response());
     }
     let (db, quota) = (s.db.clone(), s.store.quota);
     match blocking(move || db.put_world(&id, u, &file, version, base, now_secs(), quota)).await? {
@@ -109,7 +138,7 @@ pub async fn put(State(s): State<Arc<Server>>, Path(id): Path<String>, headers: 
             Ok((StatusCode::CONFLICT, axum::Json(json!({ "revision": rev, "file": file }))).into_response())
         }
         Put::Missing => Err(StatusCode::NOT_FOUND),
-        Put::Quota => Err(StatusCode::PAYLOAD_TOO_LARGE),
+        Put::Quota => Ok(over_quota()),
     }
 }
 

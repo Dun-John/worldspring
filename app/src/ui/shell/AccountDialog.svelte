@@ -5,7 +5,7 @@
   import { onMount, tick } from 'svelte';
   import Icon from '../Icon.svelte';
   import { deleteAccount, login, logout, online, probeOnline, refreshStorage, signInUrl, spaceError } from '../../online/online.svelte';
-  import { refreshRooms, signedOut } from '../../online/rooms.svelte';
+  import { refreshRooms, sessionLost, signedOut } from '../../online/rooms.svelte';
 
   interface Props {
     /** Leave the room this tab hosts, if any (before signing out or deleting the account). */
@@ -26,11 +26,15 @@
     // (What had the focus gets it back when the dialog closes, if it is still on the page.)
     const before = document.activeElement as HTMLElement | null;
     // (The space taken is asked for again: saves since the page opened changed it.)
-    void probeOnline().then(refreshStorage).then(tick).then(() => {
-      if (!box) return;
-      const first = box.querySelector<HTMLElement>('input[type=password]') ?? box.querySelector<HTMLElement>('a.ws-btn') ?? box.querySelector<HTMLElement>('header button');
-      first?.focus();
-    });
+    void probeOnline()
+      .then(refreshStorage)
+      .then((r) => r === 'lost' && sessionLost())
+      .then(tick)
+      .then(() => {
+        if (!box) return;
+        const first = box.querySelector<HTMLElement>('input[type=password]') ?? box.querySelector<HTMLElement>('a.ws-btn') ?? box.querySelector<HTMLElement>('header button');
+        first?.focus();
+      });
     return () => {
       if (before?.isConnected) before.focus();
     };

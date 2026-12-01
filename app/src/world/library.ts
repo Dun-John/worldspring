@@ -219,6 +219,96 @@ export async function linked(key: string): Promise<WorldFile | null> {
   }
 }
 
+// What this browser knows of a world's copy in an account, beside its edits and keyed the same way
+// (`editsKey`): the account world, and the revision and file those edits were last saved over. A
+// reload measures the edits against that file, so only what changed here goes over the account's
+// copy (merged with what it got since). In a database of its own, as `FILES_DB` is.
+
+export interface AccountBase {
+  /** The account (its user id) and the world in it. */
+  user: string;
+  id: string;
+  revision: number;
+  /** The account's copy at `revision`, as this browser last saved it (or brought it here). */
+  base: WorldFile;
+}
+
+const ACCOUNT_DB = 'pfm-account';
+const BASES = 'bases';
+let accountDb: Promise<IDBDatabase> | null = null;
+function openAccount(): Promise<IDBDatabase> {
+  return (accountDb ??= openDb(ACCOUNT_DB, 1, (d) => d.objectStoreNames.contains(BASES) || d.createObjectStore(BASES), () => (accountDb = null)));
+}
+/** Those read or written by this page, and when (another tab may write one meanwhile: read again
+ * after a while). */
+const bases = new Map<string, { at: number; v: AccountBase | null }>();
+const BASE_FRESH_MS = 10000;
+
+function isBase(v: unknown): v is AccountBase {
+  const b = v as AccountBase | null;
+  return !!b && typeof b === 'object' && typeof b.user === 'string' && typeof b.id === 'string' && typeof b.revision === 'number' && !!b.base && typeof b.base === 'object';
+}
+
+/** The account copy noted for the world whose edits are kept under `key`, or null. */
+export async function loadAccountBase(key: string): Promise<AccountBase | null> {
+  const had = bases.get(key);
+  if (had && Date.now() - had.at < BASE_FRESH_MS) return had.v;
+  try {
+    const d = await openAccount();
+    const v = await new Promise<unknown>((resolve, reject) => {
+      const req = d.transaction(BASES, 'readonly').objectStore(BASES).get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    // (One written meanwhile is newer.)
+    const now = bases.get(key);
+    if (now && now !== had) return now.v;
+    const b = isBase(v) ? v : null;
+    bases.set(key, { at: Date.now(), v: b });
+    return b;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAccountBase(key: string, b: AccountBase): Promise<void> {
+  bases.set(key, { at: Date.now(), v: b });
+  try {
+    const d = await openAccount();
+    await new Promise<void>((resolve, reject) => {
+      const t = d.transaction(BASES, 'readwrite');
+      t.objectStore(BASES).put(b, key);
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error ?? new Error('not saved'));
+    });
+  } catch (e) {
+    console.warn('[library] account copy not noted', e);
+  }
+}
+
+/** Forget the account copy noted under `key` (only if it is world `id`, when given). */
+export async function forgetAccountBase(key: string, id?: string): Promise<void> {
+  const had = bases.get(key)?.v;
+  if (!id || had?.id === id) bases.set(key, { at: Date.now(), v: null });
+  else bases.delete(key);
+  try {
+    const d = await openAccount();
+    await new Promise<void>((resolve, reject) => {
+      const t = d.transaction(BASES, 'readwrite');
+      const s = t.objectStore(BASES);
+      const req = s.get(key);
+      req.onsuccess = () => {
+        if (!id || (isBase(req.result) && req.result.id === id)) s.delete(key);
+      };
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error);
+    });
+  } catch {
+    /* kept: a reload finds the account copy gone, or asks again */
+  }
+}
+
 // A backup of the whole library in one file: every saved world, every world's edits, the
 // worlds links name and every picture; restored in another browser, or in this one after its
 // site data was cleared.

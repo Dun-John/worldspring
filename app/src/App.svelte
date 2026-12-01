@@ -83,7 +83,7 @@
   import { hooks as serverHooks, openRoom, pageLeaving } from './online/worlds.svelte';
   import { recall, syncHosted } from './online/rooms.svelte';
   import * as worlds from './online/worlds.svelte';
-  import { savesToAccount, trackWorld } from './online/saveStatus.svelte';
+  import { openedOver, savesToAccount, trackWorld } from './online/saveStatus.svelte';
   import * as assetsMod from './world/assets';
   import { buildUrl, keptVersions, ownHash, PINNED, renumberedSince } from './world/versions';
   import { asideCount, asideList, asideWhat, forgetAside } from './world/setaside';
@@ -707,12 +707,12 @@
   })();
   /** The address bar's newest link (an older one finishing later is dropped). */
   let linkSeq = 0;
-  function writeLink() {
+  function writeLink(): Promise<void> {
     if (linkTimer) clearTimeout(linkTimer);
     linkTimer = null;
     const w = world;
     const seq = ++linkSeq;
-    void linkFor(w, keepLinked)
+    return linkFor(w, keepLinked)
       .then((link) => {
         if (seq !== linkSeq) return;
         if (link.edits) ownLink(editsStamp(w.edits));
@@ -963,6 +963,7 @@
   async function offerOpened(c: { from: Source; theirs: Edits }) {
     const pick = await pickEdits(c.from, world, c.theirs, edits, true);
     if (!pick?.replaced) return;
+    openedOver(world);
     const what = c.from === 'link' ? 'link' : c.from === 'library' ? 'saved world' : 'file';
     applyEdits(keepPlaces(edits, pick.edits), { tool: 'open_edits', label: changeList(pick.edits).length ? `Opened the changes the ${what} brought` : 'Opened the world without changes' }, 'user');
   }
@@ -1062,8 +1063,9 @@
    * redrawn sketch takes away on purpose, whose changes are set aside, never handed to a
    * neighbour; `upgrade`: one settled before a question, said once the world is made; `remade`:
    * mapd remade it (an agent's sketch change): mapd's copy of its edits, which followed their
-   * places there as they do here, is the one kept). */
-  type GenerateOptions = { keepSketch?: boolean; from?: Source | null; confirmed?: boolean; quiet?: boolean; gone?: Gone[]; upgrade?: Upgrade | null; remade?: boolean };
+   * places there as they do here, is the one kept; `exact`: the world shown with the sketch and
+   * edits given, the account's copy merged here: made anew round them, the edits not moved). */
+  type GenerateOptions = { keepSketch?: boolean; from?: Source | null; confirmed?: boolean; quiet?: boolean; gone?: Gone[]; upgrade?: Upgrade | null; remade?: boolean; exact?: boolean };
 
   /**
    * Generate `w`. `keepSketch`: with the sketch being drawn (or else the world's), stretched
@@ -1109,7 +1111,8 @@
     // kept for it. A world opened (a file, a saved world, a link) brings its own edits, or none:
     // where they differ from those, the user picks.
     // (A world just upgraded is never the one shown: it brings the edits made on its version.)
-    const shown = !upgrade && worldShown && sameWorld(w, world) && world.gen_version === w.gen_version;
+    // (Exact: taken as another world is, with the edits it brings and no question.)
+    const shown = !o.exact && !upgrade && worldShown && sameWorld(w, world) && world.gen_version === w.gen_version;
     const redrawn = shown && !sameSketch(w.sketch, world.sketch);
     const before = overlay;
     // (Not opened: the edits an upgrade carried over, else those kept.)
@@ -1133,6 +1136,8 @@
       // (Sites made here keep their places, removed: the ids after them are indices.)
       if (replaced) kept = keepPlaces(mine, kept);
       if (!Object.keys(mine).length && Object.keys(kept).length) openCheck = { from, theirs: kept };
+      // (Its edits over those this browser had: the account's copy of it no longer stands for them.)
+      if (diffEdits(mine, kept).length) openedOver(w);
     }
     // Another world, while a game is hosted here: the game is left first. (Its link would carry
     // this world to the server, which keeps what the GM sends as the game's world.)
@@ -1148,7 +1153,7 @@
     const { edits: _, ...bare } = w;
     world = Object.keys(kept).length ? { ...bare, edits: kept } : bare;
     // (A trace picture belongs to the world it was laid over: another world opened or made drops it.)
-    if (!shown && !fromSketch) {
+    if (!shown && !fromSketch && !o.exact) {
       underlay.remove();
       townUnderlay.remove();
       tracer.dropPicture();
@@ -1695,6 +1700,15 @@
     return generate(w, { from: 'library' });
   };
   serverHooks.setEdits = (e) => applyEdits(keepPlaces(edits, e), { tool: 'server', label: 'Merged changes saved in your account' }, 'user');
+  serverHooks.redraw = async (w) => {
+    for (let i = 0; busy && i < 1200; i++) await new Promise((r) => setTimeout(r, 100));
+    const ok = await generate(w, { exact: true, confirmed: true, quiet: true });
+    if (ok) toast('Redrawn with the sketch saved in your account');
+    return ok;
+  };
+  serverHooks.flush = async () => {
+    await Promise.all([writeLink(), saveNow()]);
+  };
   // A world in the account saves itself there a few seconds after each change (saveStatus).
   $effect(() => trackWorld(world, busy));
   if (import.meta.env.DEV) Object.assign(window, { __srv: { worlds, assets: assetsMod, online } });

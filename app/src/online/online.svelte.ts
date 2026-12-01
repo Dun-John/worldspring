@@ -98,13 +98,20 @@ export function probeOnline(): Promise<void> {
   })());
 }
 
-/** Asks the server again what the signed-in account keeps (the Account dialog shows it). */
-export async function refreshStorage(): Promise<void> {
+/** Asks the server again what the signed-in account keeps (the Account dialog shows it). `lost`:
+ * the server says nobody is signed in any more, though this page has someone (the caller says so:
+ * `sessionLost`). The user is set again only when it is someone else (so what follows it doesn't
+ * run again for nothing). */
+export async function refreshStorage(): Promise<'lost' | void> {
   if (!online.config) return;
   try {
     const me = await call<{ user: OnlineUser | null; storage?: AccountStorage | null }>('GET', 'api/me');
-    online.user = me.user;
-    online.storage = me.user ? (me.storage ?? null) : null;
+    if (!me.user) {
+      online.storage = null;
+      return online.user ? 'lost' : undefined;
+    }
+    if (me.user.id !== online.user?.id) online.user = me.user;
+    online.storage = me.storage ?? null;
   } catch {
     // (Kept as it was: the dialog shows the last figure.)
   }

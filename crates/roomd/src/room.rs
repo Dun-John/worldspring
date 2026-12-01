@@ -40,6 +40,9 @@ pub enum Cmd {
     Shutdown { done: oneshot::Sender<()> },
     /// Whether the room's world or tokens refer to a picture (`filter::refers_to`).
     Refers { asset: String, player: bool, reply: oneshot::Sender<bool> },
+    /// Whether the room keeps its bound world now: its GM (or a connection of its owner's) is in it,
+    /// or a world the GM sent is still to be written.
+    Hosting { reply: oneshot::Sender<bool> },
     /// The room was deleted: close everything, write nothing.
     Delete { done: oneshot::Sender<()> },
 }
@@ -253,6 +256,10 @@ impl Room {
             Cmd::Refers { asset, player, reply } => {
                 let world = self.snap.as_ref().map_or(&Value::Null, |s| &s.world);
                 let _ = reply.send(filter::refers_to(world, &self.tokens, &asset, player));
+            }
+            Cmd::Hosting { reply } => {
+                let gm = self.conns.values().any(|c| c.gm || c.owner);
+                let _ = reply.send(gm || self.batch.world.is_some() || self.batch.snapshot.is_some());
             }
             Cmd::Shutdown { .. } | Cmd::Delete { .. } => {}
         }

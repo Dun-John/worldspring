@@ -116,23 +116,25 @@ fragment, so it never reaches the server's or a proxy's logs.
 
 A signed-in user's world files, owner only (another user's world is a 404). Each has a `revision`
 that every stored change raises by one. A world file is a JSON object with an integer
-`gen_version` (else 400), at most 16 MB (413); 500 worlds per user. A new world or a save that grows one is refused with 413 past the
-user's quota and 507 when the server is full (`--quota-mb`, `--max-data-mb`).
+`gen_version` (else 400), at most 16 MB (a bare 413); 500 worlds per user. A new world or a save that grows one is refused with
+413 `{error: "quota"}` past the user's quota and 507 when the server is full (`--quota-mb`, `--max-data-mb`).
 
 | request | answer |
 |---|---|
 | `GET /api/worlds` | `{worlds: [{id, name, gen, updated, revision}]}`, the last changed first |
 | `GET /api/worlds/<id>` | `{id, name, gen, updated, revision, file}` |
 | `POST /api/worlds {name, file}` | `{id, revision: 1}` |
-| `PUT /api/worlds/<id> {file, base_revision}` | `{revision}`; 409 `{revision, file}` (the current ones, nothing stored) when `base_revision` is not the current revision: the client merges its changes into `file` (the edits travel as `EditOp`s, `app/src/sync/ops.ts`) and puts again over `revision` |
+| `PUT /api/worlds/<id> {file, base_revision}` | `{revision}`; 409 `{revision, file}` (the current ones, nothing stored) when `base_revision` is not the current revision: the client merges its changes into `file` (the edits travel as `EditOp`s, `app/src/sync/ops.ts`) and puts again over `revision`; 409 `{error: "hosted"}` (nothing stored) while a room of the user's bound to it is played: a GM or an owner is in it, or its world is still to be written |
 | `PATCH /api/worlds/<id> {name}` | 204 |
 | `DELETE /api/worlds/<id>` | 204; its rooms keep their play, bound to no world |
 
 A room bound to a world keeps it up to date: when the room writes (about once a second) a GM
 `snapshot` or `edits` whose world differs from the stored file, the world gets that file (as the GM
 sent it, unfiltered) as a new revision, and the room its `gen_version`. So while a GM plays a bound
-room, the app needn't put the world itself; when it does, it may get a 409 for the room's own
-revisions (whose file is its own). The room plays whatever world its GM sends: open the bound one.
+room, the app doesn't put the world itself, and a put from elsewhere (another tab, another device)
+gets 409 `{error: "hosted"}`: the room's next write would put the GM's file over it. The app stops
+autosaving that world then ("A game is keeping this world"). The room plays whatever world its GM
+sends: open the bound one.
 
 ### Pictures
 

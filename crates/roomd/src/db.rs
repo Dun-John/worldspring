@@ -186,6 +186,13 @@ impl Db {
         q.query_map([owner], Self::room_row)?.collect()
     }
 
+    /// The owner's rooms bound to a world (their ids).
+    pub fn rooms_bound(&self, world: &str, owner: i64) -> rusqlite::Result<Vec<String>> {
+        let c = self.conn();
+        let mut q = c.prepare("SELECT id FROM rooms WHERE world_id = ?1 AND owner = ?2")?;
+        q.query_map(params![world, owner], |r| r.get::<_, String>(0))?.collect()
+    }
+
     /// Removes a room and everything in it.
     pub fn delete_room(&self, id: &str) -> rusqlite::Result<()> {
         let mut c = self.conn();
