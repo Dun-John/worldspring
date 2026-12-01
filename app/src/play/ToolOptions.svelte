@@ -154,7 +154,7 @@
               <button class="ws-btn" onclick={() => play.setSettingsHere({ fog: true })}>Turn it on</button>
             </div>
           {/if}
-          <div class="more"><button class="ws-link" onclick={() => (shell.playMenu = 'fog')} title="Fog, dark and line of sight, and the hidden caves in view">Fog settings</button></div>
+          <div class="more"><button class="ws-link" onclick={() => (shell.playMenu = 'vision')} title="Fog, dark and line of sight, and the hidden caves in view">Vision settings</button></div>
         {:else}
           {#if v.inside}<div class="ws-hint warn">Hexes are explored on the surface map.</div>{/if}
           {#if v.hexMode !== 'crawl'}

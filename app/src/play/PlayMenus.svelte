@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Play's menus in the play bar's slot: Players (their view, the players' window), Fog (this
+  // Play's menus in the play bar's slot: Players (their view, the players' window), Vision (this
   // place's fog and dark, line of sight, hidden caves), Grid (scale, diagonals, hexes), Extensions
   // (the table's extensions, the open one's pane under them) and Online (account, hosting, seats).
   // The extension's pane stays mounted, unseen, while another menu is open or the slot is shut, so
@@ -10,7 +10,7 @@
   import ExtPane from './ext/ExtPane.svelte';
   import { hasPanel } from './ext/host';
   import PlayersMenu from './menus/PlayersMenu.svelte';
-  import FogMenu from './menus/FogMenu.svelte';
+  import VisionMenu from './menus/VisionMenu.svelte';
   import GridMenu from './menus/GridMenu.svelte';
   import OnlineMenu from './menus/OnlineMenu.svelte';
 
@@ -49,8 +49,8 @@
   {#if extOpen}<ExtPane {play} ext={extOpen} hidden={menu !== 'ext'} />{/if}
   {#if menu === 'players'}
     <PlayersMenu {play} {version} />
-  {:else if menu === 'fog'}
-    <FogMenu {play} {version} />
+  {:else if menu === 'vision'}
+    <VisionMenu {play} {version} />
   {:else if menu === 'grid'}
     <GridMenu {play} {version} />
   {:else if menu === 'online'}

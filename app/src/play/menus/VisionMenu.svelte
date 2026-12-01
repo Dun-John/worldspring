@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Play's Fog menu: this place's fog and dark (kept per place), line of sight (every place), and
+  // Play's Vision menu: this place's fog and dark (kept per place), line of sight (every place), and
   // the hidden caves in view, to show to the players or hide again.
   import type { PlayController } from '../controller';
 
