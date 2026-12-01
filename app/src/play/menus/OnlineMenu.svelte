@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Play's Online menu: where this world's changes are kept (SaveStatus), the account (signing in is the Account dialog), hosting the world in a room,
+  // Play's Online menu: the account and where this world's changes are kept (one row, SaveStatus; signing in is the Account dialog), hosting the world in a room,
   // its invite link, and who is seated. The other games (open, delete) are in World › Library.
   // Shows only on a site that serves rooms (the play bar's Online button needs `online.config`).
   import { onMount, untrack } from 'svelte';
@@ -135,10 +135,6 @@
 {#if online.config}
   <div class="ws-opts">
     <SaveStatus row />
-    <div class="ws-opt">
-      <span class="ws-opt-text"><span>Account</span><span class="ws-opt-sub">{online.user ? online.user.name : 'Not signed in'}</span></span>
-      <button class="ws-btn" onclick={() => (shell.account = true)}>{online.user ? 'Account' : 'Sign in'}</button>
-    </div>
     {#if (online.lost || hosting) && !online.user}<div class="ws-hint warn">You were signed out.</div>{/if}
     {#if hosting}
       <div class="ws-opt">
@@ -153,7 +149,7 @@
       {#if warn}<div class="ws-hint warn">This server has no copy of the map version this game was made with. Players may see a different map.</div>{/if}
     {:else}
       <div class="ws-opt">
-        <span class="ws-opt-text"><span>Host this world</span><span class="ws-opt-sub">{!online.user ? 'Sign in first' : rooms.list.length ? 'Your games are in World › Library' : 'Players on other screens can join'}</span></span>
+        <span class="ws-opt-text"><span>Invite players</span><span class="ws-opt-sub">{!online.user ? 'Sign in first' : 'Host this world online; players join from a link'}</span></span>
         <button class="ws-btn" onclick={() => (online.user ? void host() : (shell.account = true))} disabled={busy || !online.user} title={online.user ? undefined : 'Sign in first'}>Host</button>
       </div>
     {/if}

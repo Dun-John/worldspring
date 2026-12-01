@@ -20,12 +20,13 @@
 </script>
 
 <div class="ws-opts">
+  <div class="ws-opt-head">This place: {v.place}</div>
   <label class="ws-opt" title="Players see only what is revealed or seen here">
-    <span class="ws-opt-text"><span>Fog of war</span><span class="ws-opt-sub">Here: {v.place}</span></span>
+    <span class="ws-opt-text"><span>Fog of war</span></span>
     <input type="checkbox" class="ws-switch" checked={v.settings.fog} onchange={(e) => play.setSettingsHere({ fog: checked(e) })} />
   </label>
   <div class="ws-opt" title="How the fog shows to the players here: a colour, or the map blurred so its rough layout shows">
-    <span class="ws-opt-text"><span>Fog look</span><span class="ws-opt-sub">Here: {v.place}</span></span>
+    <span class="ws-opt-text"><span>Fog look</span></span>
     <div class="ws-seg" role="group" aria-label="Fog look">
       {#each FOG_COLORS as c (c.color)}
         <button class="swatch" aria-pressed={(v.settings.look ?? 0) === c.color} title={c.name} aria-label={c.name} onclick={() => play.setSettingsHere({ look: c.color || undefined })}>
@@ -36,11 +37,12 @@
     </div>
   </div>
   <label class="ws-opt" title="Characters see only what light reaches">
-    <span class="ws-opt-text"><span>Dark</span><span class="ws-opt-sub">Here: {v.place}</span></span>
+    <span class="ws-opt-text"><span>Darkness</span><span class="ws-opt-sub">Only what light reaches is seen</span></span>
     <input type="checkbox" class="ws-switch" checked={v.settings.dark} onchange={(e) => play.setSettingsHere({ dark: checked(e) })} />
   </label>
+  <div class="ws-opt-head">Every place</div>
   <label class="ws-opt" title="Players see what their tokens see">
-    <span class="ws-opt-text"><span>Line of sight</span><span class="ws-opt-sub">Every place</span></span>
+    <span class="ws-opt-text"><span>Line of sight</span></span>
     <input type="checkbox" class="ws-switch" checked={v.los} onchange={(e) => play.dispatch({ t: 'settings', los: checked(e) })} />
   </label>
 

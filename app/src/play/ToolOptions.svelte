@@ -79,6 +79,8 @@
     ['line', 'line', 'Line'],
     ['cone', 'cone', 'Cone'],
   ];
+  /** The swatches' names, in `SHAPE_COLORS`' order. */
+  const COLOR_NAMES = ['Orange', 'Blue', 'Green', 'Purple', 'Yellow'];
   const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
   function setShape(kind: ShapeKind | null, color: number | null) {
@@ -114,7 +116,7 @@
       <div class="bar">
         <div class="modes">
           {#if v.tool === 'token'}
-            <div class="ws-seg" role="radiogroup" aria-label="New token's role">
+            <div class="ws-seg roles" role="radiogroup" aria-label="New token's role">
               {#each ROLES as [k, label, title] (k)}<button class:on={draftRole(v.draft) === k} role="radio" aria-checked={draftRole(v.draft) === k} {title} onclick={() => setDraftRole(k)}>{label}</button>{/each}
             </div>
           {:else if v.tool === 'shape'}
@@ -124,8 +126,9 @@
               {/each}
             </div>
             <div class="swatches" role="radiogroup" aria-label="Colour">
-              {#each SHAPE_COLORS as c (c)}
-                <button class="sw" class:on={v.shapeColor === c} role="radio" aria-checked={v.shapeColor === c} style:background={hex(c)} aria-label="Colour" title="Colour" onclick={() => setShape(null, c)}></button>
+              {#each SHAPE_COLORS as c, i (c)}
+                {@const name = COLOR_NAMES[i] ?? 'Colour'}
+                <button class="sw" class:on={v.shapeColor === c} role="radio" aria-checked={v.shapeColor === c} style:background={hex(c)} aria-label={name} title={name} onclick={() => setShape(null, c)}></button>
               {/each}
             </div>
           {:else if fog}
@@ -171,7 +174,7 @@
             <button class="ws-btn" onclick={() => play.hexAll(false)} disabled={!v.hexAll && !v.hexSeen} title="Hide every hex again">Hide all</button>
           {/if}
           {#if fog}
-            <button class="ws-btn quiet" onclick={() => (shell.playMenu = 'vision')} title="Vision settings: fog, dark and line of sight, and the hidden caves in view"><Icon name="sliders" size={16} />Vision</button>
+            <button class="ws-btn quiet icon" onclick={() => (shell.playMenu = 'vision')} title="Fog look and settings (Vision menu)" aria-label="Fog look and settings (Vision menu)"><Icon name="sliders" size={16} /></button>
           {/if}
           {#if v.tool === 'hex' && v.hexMode !== 'crawl'}
             <button class="ws-chip" onclick={() => (shell.playMenu = 'grid')} title="The hexes the players see, and the explored hexes (the Grid menu)">Players see {v.hexMode === 'off' ? 'no hexes' : 'every hex'} · Change</button>
@@ -243,6 +246,16 @@
   .bar .ws-seg > button {
     min-height: calc(var(--tap-sm) - 2px);
     padding: 0 8px;
+  }
+  /* Role names ("Creature") get room to breathe. */
+  .bar .ws-seg.roles > button {
+    min-width: 3.2em;
+    padding: 0 11px;
+  }
+  .bar .ws-btn.icon {
+    min-width: var(--tap-sm);
+    padding: 0;
+    justify-content: center;
   }
   .bar .ws-seg > button.icon {
     min-width: calc(var(--tap-sm) - 2px);

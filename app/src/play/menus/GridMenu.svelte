@@ -34,7 +34,7 @@
   ];
   const HEX_MODES: [HexMode, string, string][] = [
     ['off', 'Off', 'The players see no hexes'],
-    ['grid', 'Grid', 'The players see the hex grid'],
+    ['grid', 'Hexes', 'The players see the hex grid'],
     ['crawl', 'Crawl', 'The players see only the hexes they have explored; the rest is washed over'],
   ];
   const explored = $derived(v.hexAll ? (v.hexSeen ? `Every hex explored but ${v.hexSeen} hidden again` : 'Every hex explored') : `${v.hexSeen} ${v.hexSeen === 1 ? 'hex' : 'hexes'} explored`);

@@ -92,12 +92,12 @@
   let vw = $state(innerWidth);
   let vh = $state(innerHeight);
   // Beside the token: to its right, or its left when there is no room; kept inside the window
-  // (it is never taller than the window: it scrolls instead).
+  // (12 px off the edges; it is never taller than the window: it scrolls instead).
   const left = $derived.by(() => {
     const right = box[2] + 8;
-    return Math.max(8, Math.min(right + w + 8 <= vw ? right : box[0] - 8 - w, vw - w - 8));
+    return Math.max(12, Math.min(right + w + 12 <= vw ? right : box[0] - 8 - w, vw - w - 12));
   });
-  const top = $derived(Math.max(8, Math.min(box[1], vh - h - 8)));
+  const top = $derived(Math.max(12, Math.min(box[1], vh - h - 12)));
 
   // A touch that opened it lifts after it appears: it takes no presses for a moment.
   let ready = $state(false);
@@ -256,8 +256,8 @@
     gap: 8px;
     padding: 8px 10px;
     width: 296px;
-    max-width: calc(100vw - 16px);
-    max-height: calc(100dvh - 16px);
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
     overflow-y: auto;
     overscroll-behavior: contain;
     box-sizing: border-box;

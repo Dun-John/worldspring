@@ -5,6 +5,8 @@
   import type { PlayController } from '../controller';
   import { roleOf } from '../state';
   import Icon from '../../ui/Icon.svelte';
+  import { shell } from '../../ui/shell/layout.svelte';
+  import { online } from '../../online/online.svelte';
 
   interface Props {
     play: PlayController;
@@ -24,6 +26,8 @@
       hosting: play.hosting,
       seats: play.seatList(),
       here: play.place?.loc ?? null,
+      /** What the players' view does now (Free when nothing else is on). */
+      mode: (play.lock ? 'lock' : play.followTarget === 'party' ? 'party' : play.follow ? 'me' : 'free') as 'free' | 'me' | 'party' | 'lock',
       pcs: Object.values(play.state.tokens).filter((t) => t.kind === 'character' && roleOf(t) === 'pc'),
     };
   });
@@ -68,10 +72,10 @@
   <div class="ws-opt-head">What they see</div>
   <div class="ws-opt choice">
     <div class="ws-seg tight" role="radiogroup" aria-label="The players' view">
-      <button class:on={!v.follow && !v.lock && !v.target} onclick={() => play.setFollow(false, false)} title="Players move their own view">Free</button>
-      <button class:on={v.follow && !v.lock} onclick={() => play.setFollow(true, false)} title="Their view goes where you look, now and as you move">Follow me</button>
-      <button class:on={v.target === 'party'} onclick={() => play.setFollowTarget('party')} title="Their view goes where the PCs are and keeps them all in sight">Follow party</button>
-      <button class:on={v.lock} onclick={() => play.setFollow(true, true)} title="Their view goes where you look, and they can't move it"><Icon name="lock" size={14} /> Locked</button>
+      <button class:on={v.mode === 'free'} role="radio" aria-checked={v.mode === 'free'} onclick={() => play.setFollow(false, false)} title="Players move their own view">Free</button>
+      <button class:on={v.mode === 'me'} role="radio" aria-checked={v.mode === 'me'} onclick={() => play.setFollow(true, false)} title="Their view goes where you look, now and as you move">Follow me</button>
+      <button class:on={v.mode === 'party'} role="radio" aria-checked={v.mode === 'party'} onclick={() => play.setFollowTarget('party')} title="Their view goes where the PCs are and keeps them all in sight">Follow party</button>
+      <button class:on={v.mode === 'lock'} role="radio" aria-checked={v.mode === 'lock'} onclick={() => play.setFollow(true, true)} title="Their view goes where you look, and they can't move it"><Icon name="lock" size={14} /> Locked</button>
     </div>
   </div>
   {#if v.following !== null}
@@ -84,6 +88,12 @@
     <span class="ws-opt-text"><span>Players' window</span><span class="ws-opt-sub">{#if v.players}<i class="dot"></i> Open{:else}For a second screen{/if}</span></span>
     <button class="ws-btn" onclick={() => play.openPlayerWindow()} title="A window for a second screen or a projector: it shows only what the players may see">Open</button>
   </div>
+  {#if online.config}
+    <div class="ws-opt">
+      <span class="ws-opt-text"><span>Players on other screens</span><span class="ws-opt-sub">Invite them from Online</span></span>
+      <button class="ws-btn" onclick={() => (shell.playMenu = 'online')}>Online</button>
+    </div>
+  {/if}
 </div>
 
 <style>

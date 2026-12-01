@@ -42,11 +42,11 @@
       title: playersOpen ? "What the players see, their window (it is open)" : "What the players see, their window",
       dot: playersOpen,
     },
-    { key: 'vision', icon: 'eye', label: 'Vision', short: 'Vision', title: "This place's fog and dark, line of sight, hidden caves in view" },
+    { key: 'vision', icon: 'eye', label: 'Vision', short: 'Vision', title: "This place's fog and darkness, line of sight, hidden caves in view" },
     { key: 'grid', icon: 'grid', label: 'Grid', short: 'Grid', title: "The grid's scale and diagonals, the hexes the players see" },
     { key: 'ext', icon: 'puzzle', label: 'Extensions', short: 'Extensions', title: "The table's extensions" },
     ...(online
-      ? [{ key: 'online' as const, icon: 'globe' as const, label: 'Online', short: 'Online', title: seated ? 'Your account, hosting this world, the seated players (players are connected)' : 'Your account, hosting this world, the seated players', dot: seated }]
+      ? [{ key: 'online' as const, icon: 'link' as const, label: 'Online', short: 'Online', title: seated ? 'Your account, hosting this world, the seated players (players are connected)' : 'Your account, hosting this world, the seated players', dot: seated }]
       : []),
   ]);
   const open = $derived(buttons.find((b) => b.key === menu) ?? null);

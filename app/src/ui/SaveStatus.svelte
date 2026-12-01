@@ -49,10 +49,18 @@
     </button>
   {/if}
 {:else if row}
+  <!-- (The account and where the changes are kept, in one row: signed out, one Sign in button.) -->
   <div class="ws-opt" class:warn={account.kind === 'failed'}>
-    <span class="ws-opt-text" title={words.tip}><span>{words.text}</span><span class="ws-opt-sub">{note || words.tip}</span></span>
-    {#if words.action}
+    <span class="ws-opt-text" title={words.tip}>
+      <span>{online.user ? online.user.name : 'Not signed in'}</span>
+      <span class="ws-opt-sub">{note || (online.user ? words.text : 'This world is only in this browser')}</span>
+    </span>
+    {#if !online.user}
+      <button class="ws-btn" onclick={() => (shell.account = true)}>Sign in</button>
+    {:else if words.action === 'save' || words.action === 'retry'}
       <button class="ws-btn" onclick={act} disabled={working}>{working ? 'Saving…' : words.actionLabel}</button>
+    {:else}
+      <button class="ws-btn" onclick={() => (shell.account = true)}>Account</button>
     {/if}
   </div>
 {:else}
@@ -72,6 +80,8 @@
   /* As tall as the breadcrumbs beside it. */
   .save-chip {
     flex: none;
+    /* (The bar it sits in lets clicks through to the map.) */
+    pointer-events: auto;
     min-height: 22px;
     padding: 1px 9px;
     color: var(--ink-2);
