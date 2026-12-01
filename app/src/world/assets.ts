@@ -38,15 +38,55 @@ export const TOKEN_PICTURE_SIDE = 512;
 /** A picture this small that is already WebP is kept as it is (bytes). */
 const KEEP_BYTES = 150 * 1024;
 
+async function looksLikeSvg(blob: Blob): Promise<boolean> {
+  const head = (await blob.slice(0, 512).text()).trimStart();
+  return head.startsWith('<svg') || head.startsWith('<?xml');
+}
+
+/** An SVG drawn through an image element (the room server takes only bitmaps) to WebP, its longest side
+ * `side`: its own size, else its viewBox, else `side`. Null when that can't be done (no DOM, bad SVG). */
+async function rasteriseSvg(blob: Blob, side: number): Promise<Blob | null> {
+  if (typeof Image === 'undefined' || typeof document === 'undefined') return null;
+  const url = URL.createObjectURL(blob.type === 'image/svg+xml' ? blob : new Blob([blob], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    let w = img.naturalWidth;
+    let h = img.naturalHeight;
+    if (!(w > 0 && h > 0)) {
+      // No intrinsic size: the viewBox, else a square.
+      const vb = /viewBox\s*=\s*["']\s*[-\d.eE]+[\s,]+[-\d.eE]+[\s,]+([\d.eE]+)[\s,]+([\d.eE]+)/.exec(await blob.text());
+      w = vb ? Number(vb[1]) : side;
+      h = vb ? Number(vb[2]) : side;
+      if (!(w > 0 && h > 0)) w = h = side;
+    }
+    const k = side / Math.max(w, h);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k));
+    c.height = Math.max(1, Math.round(h * k));
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise<Blob | null>((res) => c.toBlob(res, 'image/webp', 0.9));
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /** A picture fit to keep: refused over `MAX_PICTURE_BYTES`, drawn down to `side` if larger, and
- * re-encoded as WebP (alpha kept) when that is smaller. GIFs are only drawn down when over `side`; one
- * the browser can't decode, such as some SVGs, is kept as it is. */
+ * re-encoded as WebP (alpha kept) when that is smaller. GIFs are only drawn down when over `side`.
+ * An SVG is rasterised to WebP (so it can reach the account); if that fails it is kept as it is, as is
+ * any other picture the browser can't decode. */
 export async function fitPicture(blob: Blob, side = MAX_PICTURE_SIDE): Promise<Blob> {
   if (blob.size > MAX_PICTURE_BYTES) throw new Error(`That picture is too big (${Math.round(MAX_PICTURE_BYTES / 1048576)} MB at most)`);
+  if (blob.type === 'image/svg+xml') return (await rasteriseSvg(blob, side)) ?? blob;
   let bmp: ImageBitmap;
   try {
     bmp = await createImageBitmap(blob);
   } catch {
+    // An SVG with no type, or one the browser can't decode as a bitmap.
+    if (await looksLikeSvg(blob)) return (await rasteriseSvg(blob, side)) ?? blob;
     return blob;
   }
   try {
