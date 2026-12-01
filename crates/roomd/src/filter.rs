@@ -1,6 +1,7 @@
 //! What players may see: the one place that decides it. Everything a player receives from the GM
 //! passes through here first. Messages are the app's JSON (`play/channel.ts` `Msg`, `play/state.ts`
-//! `Op`); byte arrays inside (`{ "$u8": base64 }`) are left as they are.
+//! `Op`); byte arrays inside (`{ "$u8": base64 }`, or run-length coded `{ "$r8": base64 }`) are left
+//! as they are.
 
 use std::collections::HashSet;
 

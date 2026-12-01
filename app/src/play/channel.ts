@@ -147,13 +147,79 @@ function fromB64(t: string): Uint8Array {
   return b;
 }
 
-/** A message as JSON: byte arrays (`fogbits.bits`) travel as `{ $u8: base64 }`. */
-export function encodeMsg(env: unknown): string {
-  return JSON.stringify(env, (_k, v) => (v instanceof Uint8Array ? { $u8: toB64(v) } : v));
+/** The longest byte array a `$r8` may unpack to (a corrupt length allocates no more). */
+const R8_MAX = 1 << 24;
+
+/** `b` run-length coded: its length, then a (run, byte) pair per run, numbers as LEB128 varints.
+ * Null when that is not shorter than `b` (noise, tiny arrays). */
+function toRle(b: Uint8Array): Uint8Array | null {
+  if (b.length > R8_MAX) return null;
+  const out = new Uint8Array(b.length);
+  let n = 0;
+  const put = (v: number) => {
+    for (; v > 127; v >>>= 7) {
+      if (n >= out.length) return false;
+      out[n++] = (v & 127) | 128;
+    }
+    if (n >= out.length) return false;
+    out[n++] = v;
+    return true;
+  };
+  if (!put(b.length)) return null;
+  for (let i = 0; i < b.length; ) {
+    let j = i + 1;
+    while (j < b.length && b[j] === b[i]) j++;
+    if (!put(j - i) || n >= out.length) return null;
+    out[n++] = b[i];
+    i = j;
+  }
+  return n < b.length ? out.subarray(0, n) : null;
 }
 
+function fromRle(t: string): Uint8Array {
+  const r = fromB64(t);
+  let i = 0;
+  const get = () => {
+    let v = 0;
+    for (let s = 0; s < 28 && i < r.length; s += 7) {
+      const c = r[i++];
+      v |= (c & 127) << s;
+      if (c < 128) return v;
+    }
+    throw new Error('bad $r8');
+  };
+  const len = get();
+  if (len > R8_MAX) throw new Error('bad $r8');
+  const b = new Uint8Array(len);
+  let o = 0;
+  while (i < r.length) {
+    const run = get();
+    if (i >= r.length || run === 0 || run > len - o) throw new Error('bad $r8');
+    b.fill(r[i++], o, o + run);
+    o += run;
+  }
+  if (o !== len) throw new Error('bad $r8');
+  return b;
+}
+
+/** A message as JSON: byte arrays (fog chunks, `fogbits.bits`) travel as `{ $r8: base64 }` (run-length
+ * coded) when that is shorter, else `{ $u8: base64 }`. */
+export function encodeMsg(env: unknown): string {
+  return JSON.stringify(env, (_k, v) => {
+    if (!(v instanceof Uint8Array)) return v;
+    const r = toRle(v);
+    return r ? { $r8: toB64(r) } : { $u8: toB64(v) };
+  });
+}
+
+/** Reads both forms (snapshots stored before `$r8` use `$u8`); throws on a bad one. */
 export function decodeMsg(text: string): unknown {
-  return JSON.parse(text, (_k, v) => (v && typeof v === 'object' && typeof v.$u8 === 'string' ? fromB64(v.$u8) : v));
+  return JSON.parse(text, (_k, v) => {
+    if (!v || typeof v !== 'object') return v;
+    if (typeof v.$u8 === 'string') return fromB64(v.$u8);
+    if (typeof v.$r8 === 'string') return fromRle(v.$r8);
+    return v;
+  });
 }
 
 const HEARTBEAT_MS = 10_000;
