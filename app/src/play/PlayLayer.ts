@@ -14,6 +14,9 @@ import { INK } from '../render/pen';
 
 /** Local drawing units per square (tokens, shapes, rulers). */
 const TPX = 64;
+/** A token's picture sits this much inside its disc (px, across): the token's colour shows as a ring
+ * between the picture and the rim. */
+const PIC_INSET = 14;
 const SELECT = 0x38bdf8;
 /** The blurred fog's map is taken at this fraction of the screen's size (then blurred, then drawn
  * stretched back): cheap, and soft already. */
@@ -661,7 +664,7 @@ export class PlayLayer {
     if (first.img) {
       const sp = new Sprite(first.img);
       sp.anchor.set(0.5);
-      sp.width = sp.height = r * 2 - 6;
+      sp.width = sp.height = r * 2 - PIC_INSET;
       pv.face.addChild(sp);
     } else {
       const txt = new Text({ text: initialsOf(t?.name ?? ''), style: initialsStyle, anchor: 0.5, resolution: 2 });
@@ -783,7 +786,7 @@ export class PlayLayer {
       if (tex) {
         const sp = new Sprite(tex);
         sp.anchor.set(0.5);
-        sp.width = sp.height = r * 2 - 6;
+        sp.width = sp.height = r * 2 - PIC_INSET;
         v.face.addChild(sp);
       } else if (obj) {
         // A small chest: lit from the upper left, two close tones, ink outline.
