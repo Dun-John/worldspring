@@ -84,6 +84,7 @@
   import { recall, syncHosted } from './online/rooms.svelte';
   import * as worlds from './online/worlds.svelte';
   import { openedOver, savesToAccount, trackWorld } from './online/saveStatus.svelte';
+  import { attachTable, tableAsk } from './online/tableSync.svelte';
   import * as assetsMod from './world/assets';
   import { buildUrl, keptVersions, ownHash, PINNED, renumberedSince } from './world/versions';
   import { asideCount, asideList, asideWhat, forgetAside } from './world/setaside';
@@ -184,6 +185,8 @@
   let playVersion = $state(0);
   play.onChange = () => playVersion++;
   play.onToolUsed = (t) => shell.markUsed(`play.${t}`);
+  // (The table of a world in the account goes there too.)
+  attachTable(play);
   /** The play tool in hand; the players' window open (Players' dot); seats online (Online's dot). */
   const playToolNow = $derived((void playVersion, play.tool));
   const playersOpen = $derived((void playVersion, play.players));
@@ -3705,6 +3708,21 @@
   <Toasts {toasts} onDismiss={dismiss} />
   {#if shell.help}<ShortcutsHelp list={keymap} onClose={() => (shell.help = false)} />{/if}
   {#if shell.account}<AccountDialog onLeave={() => play.leaveRoom()} onClose={() => (shell.account = false)} />{/if}
+  {#if tableAsk.choose}
+    {@const choose = tableAsk.choose}
+    <Choice
+      title="This table changed on another device"
+      icon="pawn"
+      buttons={[
+        { label: 'Keep this one', value: 'keep', kind: 'quiet' },
+        { label: 'Use that one', value: 'use', kind: 'primary' },
+      ]}
+      onChoose={(v) => choose(v === 'keep')}
+    >
+      <p>This world’s play table (tokens, fog, doors and drawings) was changed on another device, and here too since it was last saved to your account.</p>
+      <p class="ws-muted">Use that one to take the other device’s table here; keep this one to save this table over it.</p>
+    </Choice>
+  {/if}
   {#if versionAsk}<VersionAsk from={versionAsk.from} to={GEN_VERSION} kept={versionAsk.kept} edited={versionAsk.edited} played={versionAsk.played} anew={versionAsk.anew} canCancel={versionAsk.canCancel} onChoose={versionAsk.choose} />{/if}
   {#if openAsk}
     {@const what = openAsk.from === 'link' ? 'link' : openAsk.from === 'library' ? 'saved world' : 'file'}

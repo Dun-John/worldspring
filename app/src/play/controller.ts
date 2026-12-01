@@ -253,6 +253,13 @@ export class PlayController implements PointerTool {
   get worldSeed() {
     return this.world?.seed ?? null;
   }
+  /** The world loaded (without its notes), and its play state as it is now. */
+  get worldFile(): WorldFile | null {
+    return this.world;
+  }
+  get table(): PlayState {
+    return this.state;
+  }
   /** DM: play over this room (the signed-in GM: the server knows the cookie). */
   host(room: string) {
     if (!this.links) return;
@@ -301,6 +308,10 @@ export class PlayController implements PointerTool {
   dmPlaces = false;
   /** Something the panel shows changed. */
   onChange: () => void = () => {};
+  /** DM: the play state changed (kept, a moment later, in this browser; the account keeps a copy). */
+  onTable: () => void = () => {};
+  /** DM: another world's play state was loaded. */
+  onTableWorld: () => void = () => {};
   /** A tool did its work on the map (its how-to line is shown no more). */
   onToolUsed: (t: Tool) => void = () => {};
   /** Something went wrong that the DM should hear about (a picture refused). */
@@ -837,6 +848,8 @@ export class PlayController implements PointerTool {
         if (id) void this.fetchInterior(id);
       }
       this.hexesChanged();
+      if (how === 'carried') this.onTable();
+      this.onTableWorld();
     }
     this.snapshot();
     this.onChange();
@@ -852,9 +865,15 @@ export class PlayController implements PointerTool {
     if (!this.worldHash) return;
     const room = this.takeRoomState(this.worldHash);
     if (!room) return;
+    this.takeState(room);
+    this.onChange();
+  }
+
+  /** The play state replaced (kept here too): the room's, or the account's copy of the table. */
+  private takeState(state: PlayState) {
     const before = this.fogKeys();
-    this.state = room;
-    void saveSession(this.worldHash, room);
+    this.state = state;
+    void saveSession(this.worldHash, state);
     this.layer.fogChanged([...before, ...this.fogKeys()]);
     this.selection.clear();
     this.vision = this.sentVision = null;
@@ -864,6 +883,20 @@ export class PlayController implements PointerTool {
       if (id) void this.fetchInterior(id);
     }
     this.hexesChanged();
+  }
+
+  /** DM: this world's table as the account keeps it (changed on another device), in place of this one. */
+  replaceTable(state: PlayState) {
+    if (this.role !== 'dm' || !this.worldHash) return;
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.takeState(state);
+    this.ruler = null;
+    this.bridgesChanged();
+    const ft = this.followTarget;
+    if (ft && ft !== 'party' && !this.state.tokens[ft]) this.setFollowTarget(null);
+    // (The players' window takes it whole.)
+    this.snapshot();
     this.onChange();
   }
 
@@ -1543,6 +1576,7 @@ export class PlayController implements PointerTool {
     if (this.role !== 'dm' || !this.worldHash) return;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.flushSave(), 700);
+    this.onTable();
   }
 
   private flushSave() {

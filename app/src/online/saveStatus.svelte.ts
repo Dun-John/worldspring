@@ -40,6 +40,8 @@ class AccountSave {
   detail = $state('');
   /** Saving waits for Retry (the space is full, the world too big, or a game keeps it). */
   held = $state(false);
+  /** The play table has changes the account's copy doesn't have yet (`tableSync`). */
+  table = $state(false);
 
   /** The open world is the account's one. */
   here = $derived(!!online.user && !!server.link && !!this.world && sameWorld(server.link.base, this.world));
@@ -48,7 +50,7 @@ class AccountSave {
     if (!this.here) return 'offer';
     if (server.room) return 'room';
     if (this.error) return 'failed';
-    return this.saving || this.dirty ? 'saving' : 'saved';
+    return this.saving || this.dirty || this.table ? 'saving' : 'saved';
   });
 }
 export const account = new AccountSave();

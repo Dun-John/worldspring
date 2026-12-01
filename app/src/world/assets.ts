@@ -88,9 +88,11 @@ function headers(): Record<string, string> {
   const seat = seatHeader();
   return seat ? { 'X-Seat': seat } : hostedRoom ? { 'X-Room': hostedRoom } : {};
 }
-/** Keep a picture on the server (SVGs and odd ids stay in the browser and travel by `picture?`). */
-export async function serverPut(id: string, blob: Blob) {
-  if (!online.user || !SERVER_ID.test(id) || sent.has(id) || /svg/.test(blob.type)) return;
+/** Keep a picture on the server (SVGs and odd ids stay in the browser and travel by `picture?`).
+ * True: it is there (or on its way). */
+export async function serverPut(id: string, blob: Blob): Promise<boolean> {
+  if (!online.user || !SERVER_ID.test(id) || /svg/.test(blob.type)) return false;
+  if (sent.has(id)) return true;
   sent.add(id);
   // (Sent anyway, a body past the server's limit is cut off mid-upload: the browser sees only a network error.)
   const max = online.config?.max_picture;
@@ -99,11 +101,11 @@ export async function serverPut(id: string, blob: Blob) {
       toldOnce = true;
       online.notice = 'A picture is too big to keep in your account. Players will ask you for it instead.';
     }
-    return;
+    return false;
   }
   try {
     const r = await fetch(`${location.origin}/api/assets/${id}`, { method: 'PUT', credentials: 'same-origin', headers: { 'X-Requested-With': 'roomd' }, body: blob });
-    if (r.ok) return;
+    if (r.ok) return true;
     // Too big, no room left or a refused type won't change by asking again; anything else may.
     if (r.status !== 413 && r.status !== 415) sent.delete(id);
     const e = (await r.json().catch(() => null)) as { error?: string } | null;
@@ -116,6 +118,7 @@ export async function serverPut(id: string, blob: Blob) {
   } catch {
     sent.delete(id);
   }
+  return false;
 }
 /** Put the pictures these ids name on the server (those this browser has). */
 export async function serverShare(ids: Iterable<string>) {
@@ -124,6 +127,21 @@ export async function serverShare(ids: Iterable<string>) {
     const a = await getAsset(id);
     if (a) await serverPut(id, a.blob);
   }
+}
+/** Put these token pictures (`img-a-` ids, read by `get` from this browser's session store) on the
+ * server, skipping those `known` to be there; returns the ids now known to be there. */
+export async function serverShareImages(ids: Iterable<string>, known: Set<string>, get: (id: string) => Promise<Blob | null>): Promise<string[]> {
+  const there: string[] = [];
+  for (const id of new Set(ids)) {
+    if (!id.startsWith('img-a-') || !SERVER_ID.test(id.slice(6))) continue;
+    if (known.has(id)) {
+      there.push(id);
+      continue;
+    }
+    const blob = await get(id);
+    if (blob && (await serverPut(id.slice(6), blob))) there.push(id);
+  }
+  return there;
 }
 /** A picture from the server, or null (absent, or not for this window to see). */
 export async function serverGet(id: string): Promise<Blob | null> {

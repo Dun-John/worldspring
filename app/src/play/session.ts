@@ -1,5 +1,6 @@
 // Play sessions kept in this browser (IndexedDB): each world's play state (tokens, fog, doors,
-// shapes, settings), keyed by the world's hash, and token pictures. The player window reads
+// shapes, settings), keyed by the world's hash, token pictures, and what this browser knows of the
+// copy an account world keeps (`TableSync`). The player window reads
 // pictures from here too (same origin), so only their ids travel between windows.
 import { TOKEN_PICTURE_SIDE, fitPicture, hashOf, remoteImage, serverPut } from '../world/assets';
 import { openDb } from '../world/library';
@@ -11,10 +12,12 @@ let db: Promise<IDBDatabase> | null = null;
 function open(): Promise<IDBDatabase> {
   return (db ??= openDb(
     DB,
-    1,
+    2,
     (d) => {
-      d.createObjectStore('sessions');
-      d.createObjectStore('images');
+      const names = d.objectStoreNames;
+      if (!names.contains('sessions')) d.createObjectStore('sessions');
+      if (!names.contains('images')) d.createObjectStore('images');
+      if (!names.contains('tables')) d.createObjectStore('tables');
     },
     () => (db = null),
   ));
@@ -83,5 +86,41 @@ export async function hasImage(id: string): Promise<boolean> {
     return (await run<number>('images', 'readonly', (st) => st.count(id))) > 0;
   } catch {
     return false;
+  }
+}
+
+/** A picture this browser has (null: none; nothing is fetched). */
+export async function localImage(id: string): Promise<Blob | null> {
+  try {
+    return (await run<Blob | undefined>('images', 'readonly', (st) => st.get(id))) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** What this browser knows of an account world's table (by the world's server id): the account
+ * (user id), the revision last synced, whether changes here aren't there yet, and the pictures
+ * known to be on the server. */
+export interface TableSync {
+  user: string;
+  rev: number;
+  dirty: boolean;
+  pics: string[];
+}
+
+export async function loadTableSync(id: string): Promise<TableSync | null> {
+  try {
+    const r = await run<TableSync | undefined>('tables', 'readonly', (st) => st.get(id));
+    return r && typeof r.rev === 'number' ? { ...r, pics: Array.isArray(r.pics) ? r.pics : [] } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveTableSync(id: string, r: TableSync): Promise<void> {
+  try {
+    await run('tables', 'readwrite', (st) => st.put({ ...r, pics: [...r.pics] }, id));
+  } catch (e) {
+    console.warn('[play] table sync not noted', e);
   }
 }
