@@ -27,9 +27,10 @@
   import Icon from './ui/Icon.svelte';
   import Readout from './ui/shell/Readout.svelte';
   import DevStats from './ui/shell/DevStats.svelte';
-  import { SECTIONS, shell, store, stored, type Ask, type NotesTab, type PlayTab, type Remake, type Section } from './ui/shell/layout.svelte';
+  import { SECTIONS, shell, store, stored, type Ask, type NotesTab, type Remake, type Section } from './ui/shell/layout.svelte';
   import EditStrip from './ui/shell/EditStrip.svelte';
-  import PlayStrip from './ui/shell/PlayStrip.svelte';
+  import PlayToolbar from './ui/shell/PlayToolbar.svelte';
+  import PlayBar, { type PlayMenu } from './ui/shell/PlayBar.svelte';
   import { TOOL, toolOf, type ToolKey } from './ui/shell/editTools';
   import Confirm from './ui/shell/Confirm.svelte';
   import { UndoHistory } from './ui/shell/history.svelte';
@@ -100,7 +101,8 @@
     design: lazy(() => import('./ui/DesignPanel.svelte')),
     gazetteer: lazy(() => import('./ui/Gazetteer.svelte')),
     notebook: lazy(() => import('./ui/Notebook.svelte')),
-    play: lazy(() => import('./play/PlayPanel.svelte')),
+    play: lazy(() => import('./play/PlayMenus.svelte')),
+    playOptions: lazy(() => import('./play/ToolOptions.svelte')),
   };
 
   const params = new URLSearchParams(location.search);
@@ -186,11 +188,23 @@
   const playersHere = $derived((void playVersion, play.players || play.seatsOnline().length > 0));
   /** The online game this tab hosts (null: none). */
   const hostingRoom = $derived((void playVersion, play.hosting));
-  /** A play tool picked (its button or key): its options are on the Table tab. */
+  /** A play tool picked (its button, its key, Fog's brush switch): its options show over the tool bar. */
   function pickPlayTool(t: PlayTool) {
     play.setTool(t);
-    shell.tabs.play = 'table';
   }
+  /** The table's extensions with a panel (Play's Extensions button; PlayMenus reports them). */
+  let playExts = $state.raw<{ id: string; name: string }[]>([]);
+  const playExtButton = $derived(
+    playExts.length === 0
+      ? null
+      : playExts.length === 1
+        ? { label: playExts[0].name, title: `${playExts[0].name}, the table's extension` }
+        : { label: 'Extensions', title: `The table's extensions: ${playExts.map((e) => e.name).join(', ')}` },
+  );
+  $effect(() => {
+    // (Its last extension gone, the Extensions menu shuts.)
+    if (shell.playMenu === 'ext' && !playExtButton) shell.playMenu = null;
+  });
   // While a room bound to a server world is hosted the room keeps that world: this tab doesn't save it.
   $effect(() => {
     void playVersion;
@@ -311,8 +325,9 @@
     play.setOn(false);
     tokenAnchor = null;
     if (shell.section === 'play') shell.section = null;
-    // (The next session's panel opens on the Table.)
-    shell.tabs.play = 'table';
+    // (The next session starts with no menu open.)
+    shell.playMenu = null;
+    playExts = [];
     syncTool();
   }
   const edits = $derived<Edits>(world.edits ?? {});
@@ -1503,7 +1518,7 @@
   /** Open a section (on a tab), or with null shut the panel. New sketch strokes or a site's
    * unsaved design that would be dropped are asked about first. */
   function go(to: Section | null, tab?: string) {
-    const t = to ? (tab ?? shell.tabs[to]) : undefined;
+    const t = to && to !== 'play' ? (tab ?? shell.tabs[to]) : tab;
     if (busy && (to === 'edit' || to === 'play')) return;
     if (to === 'edit' && t === 'design' && !D.designer && !canDesign && !L.canLink && !L.linkOn) return toast(playOn ? 'Stop playing to design a site' : 'Go into a building, or down into a dungeon, cave or mine, to design it');
     const keepSketch = to === 'world';
@@ -1530,7 +1545,10 @@
       shell.snap = shell.phone && to === 'edit' ? 'peek' : 'half';
     }
     shell.section = to;
-    if (to && t) (shell.tabs as Record<string, string>)[to] = t;
+    // (Play has menus, not tabs: `go('play', 'players')` opens Play on its Players menu.)
+    if (to === 'play') {
+      if (t) shell.playMenu = t as PlayMenu;
+    } else if (to && t) (shell.tabs as Record<string, string>)[to] = t;
     if (editTab === 'scatter') S.armScatter();
     if (editTab === 'build') B.armBuild();
     if (editTab === 'town') T.armTown();
@@ -2888,6 +2906,7 @@
       () => (shell.account ? ((shell.account = false), true) : false),
       () => (shell.menu || moves ? ((shell.menu = null), (moves = null), true) : false),
       () => (picker ? ((picker = null), true) : tokenMenu ? (closeTokenMenu(), true) : false),
+      () => (shell.section === 'play' && shell.playMenu ? ((shell.playMenu = null), true) : false),
       () => (shell.ask ? (void answer('keep'), true) : false),
       () => {
         const el = document.activeElement as HTMLElement | null;
@@ -3057,10 +3076,6 @@
       designed={!!edits.designs?.[inside.id]}
     />
   {/if}
-{/snippet}
-
-{#snippet stopPlaying()}
-  <button class="ws-btn" onclick={stopPlay} title="End the session: tokens and fog leave the players' window"><Icon name="stop" size={14} /> Stop playing</button>
 {/snippet}
 
 {#if ready}
@@ -3490,30 +3505,24 @@
       {/snippet}
     </Dock>
   {:else if shell.section === 'play'}
-    {#snippet playStrip()}
-      <PlayStrip tool={playToolNow} onTool={pickPlayTool} />
-    {/snippet}
-    <Dock
+    <PlayToolbar tool={playToolNow} onTool={pickPlayTool}>
+      {#snippet options()}
+        {@const ToolOptions = Panels.playOptions.c}
+        {#if ToolOptions}<ToolOptions {play} version={playVersion} onTool={pickPlayTool} />{/if}
+      {/snippet}
+    </PlayToolbar>
+    <PlayBar
+      menu={shell.playMenu}
+      onMenu={(m) => (shell.playMenu = m)}
+      {playersHere}
+      ext={playExtButton}
+      onStop={stopPlay}
       waiting={Q.waitBar}
-      title="Play"
-      icon="pawn"
-      strip={playStrip}
-      tabs={[
-        { key: 'table', label: 'Table', icon: 'pawn', title: 'The tool in hand and this location' },
-        { key: 'players', label: 'Players', icon: 'users', dot: playersHere, title: playersHere ? 'What the players see, their window, the online game (players are at the table)' : 'What the players see, their window, the online game' },
-        { key: 'setup', label: 'Setup', icon: 'sliders', title: 'The grid, line of sight, extensions, reset' },
-      ]}
-      tab={shell.tabs.play}
-      onTab={(k) => (shell.tabs.play = k as PlayTab)}
-      onClose={() => go(null)}
-      actions={stopPlaying}
       ask={shell.ask ? askBar : undefined}
     >
-      {#snippet children(peek)}
-        {@const PlayPanel = Panels.play.c}
-        {#if PlayPanel}<PlayPanel {play} version={playVersion} tab={shell.tabs.play} {peek} />{/if}
-      {/snippet}
-    </Dock>
+      {@const PlayMenus = Panels.play.c}
+      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} onClose={() => (shell.playMenu = null)} onExts={(e) => (playExts = e)} />{/if}
+    </PlayBar>
   {:else if shell.ask}
     <div class="asking">{@render askBar()}</div>
   {:else if Q.waitBar}

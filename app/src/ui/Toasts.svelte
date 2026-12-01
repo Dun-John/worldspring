@@ -50,7 +50,7 @@
   .toasts {
     position: fixed;
     left: 50%;
-    bottom: calc(var(--tabbar-h, 0px) + var(--sheet-h, 0px) + 12px + var(--readout-h, 40px) + 8px);
+    bottom: calc(var(--tabbar-h, 0px) + var(--sheet-h, 0px) + var(--tools-h, 0px) + 12px + var(--readout-h, 40px) + 8px);
     transform: translateX(-50%);
     z-index: var(--z-toast);
     display: flex;

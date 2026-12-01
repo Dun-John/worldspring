@@ -58,9 +58,15 @@
     el.value = String(out);
     return out;
   }
+
+  // Its height, for what hangs down the right side above it (Play's menus).
+  let height = $state(0);
+  $effect(() => {
+    document.documentElement.style.setProperty('--controls-h', `${height}px`);
+  });
 </script>
 
-<div class="controls" class:phone={shell.phone} data-map-controls>
+<div class="controls" class:phone={shell.phone} data-map-controls bind:clientHeight={height}>
   {#if floors}{@render floors()}{/if}
   {#if north}
     <button class="ctl" class:on={north.on} onclick={() => north.set(!north.on)} aria-label="North up" aria-pressed={north.on} title={north.on ? 'Back to the map as it lies (Shift+N)' : 'Turn the plan north up (Shift+N)'}><Icon name="north" /></button>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Play's Players tab: what the players' view does (free, following, locked), the players'
+  // Play's Players menu: what the players' view does (free, following, locked), the players'
   // window for a second screen, and the online game.
   import type { PlayController } from '../controller';
   import Icon from '../../ui/Icon.svelte';

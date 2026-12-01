@@ -3,14 +3,13 @@
 // a bottom sheet and a tab bar; everything else (short landscape phones too) a dock on the right.
 import { EDIT_TOOLS, type GroupKey, type ToolKey } from './editTools';
 import { PLAY_TOOLS, type PlayHintKey } from '../../play/tools';
+import type { PlayMenu } from './PlayBar.svelte';
 
 export type Section = 'world' | 'edit' | 'notes' | 'play';
 export type WorldTab = 'generate' | 'sketch' | 'library';
 export type EditTab = 'sites' | 'build' | 'town' | 'ground' | 'scatter' | 'design';
 export type NotesTab = 'npcs' | 'plots' | 'notes' | 'gazetteer';
-/** Play: the table (tools, this location), the players (their view, second screen, online game), the setup. */
-export type PlayTab = 'table' | 'players' | 'setup';
-export type Tabs = { world: WorldTab; edit: EditTab; notes: NotesTab; play: PlayTab };
+export type Tabs = { world: WorldTab; edit: EditTab; notes: NotesTab };
 /** A tool whose one-line hint shows until it has been used: Edit's, and play's. */
 export type HintKey = ToolKey | PlayHintKey;
 const HINT_KEYS: HintKey[] = [...EDIT_TOOLS.map((t) => t.key), ...PLAY_TOOLS.map((t): PlayHintKey => `play.${t.key}`)];
@@ -70,8 +69,10 @@ const bench = typeof location !== 'undefined' && new URLSearchParams(location.se
 class Shell {
   /** The section whose panel is open. */
   section = $state<Section | null>(null);
-  /** Each section's tab, kept while the panel is shut. */
-  tabs = $state<Tabs>({ world: 'generate', edit: 'sites', notes: 'npcs', play: 'table' });
+  /** Each section's tab, kept while the panel is shut (Play has menus instead). */
+  tabs = $state<Tabs>({ world: 'generate', edit: 'sites', notes: 'npcs' });
+  /** Play's menu open under its bar (none at the start of each session). */
+  playMenu = $state<PlayMenu | null>(null);
   /** Desktop: the dock folded down to its header and tool strip. */
   collapsed = $state(false);
   snap = $state<Snap>('peek');

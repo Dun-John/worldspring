@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Play's Setup tab, what is set once for a table: the grid's scale and how diagonals count,
+  // Play's Settings menu, what is set once for a table: the grid's scale and how diagonals count,
   // line of sight, the table's extensions, and the session's reset.
   import type { Measure } from '../state';
   import type { PlayController } from '../controller';

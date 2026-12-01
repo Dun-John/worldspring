@@ -1,7 +1,7 @@
 <script lang="ts">
   // The play panel's Extensions (the GM's, under Setup): those enabled for the table (remove), one
   // added by its manifest's address (read and checked first), and the built-in ones offered with one
-  // click. Those with a panel are opened from the Table tab.
+  // click. Those with a panel are opened from the play bar's Extensions menu.
   import Icon from '../../ui/Icon.svelte';
   import type { PlayController } from '../controller';
   import type { ExtRef } from '../state';
@@ -56,7 +56,7 @@
     <button class="ws-btn" type="submit" disabled={busy || !url.trim()}>Add</button>
   </form>
   {#if error}<div class="ws-hint warn" role="alert">{error}</div>{/if}
-  <div class="ws-hint">Extensions run in a sandbox beside the map. Those with a panel get a button on the Table tab, and in the players’ windows.</div>
+  <div class="ws-hint">Extensions run in a sandbox beside the map. Those with a panel open from the Extensions button on the play bar, and in the players’ windows.</div>
 </section>
 
 <style>
