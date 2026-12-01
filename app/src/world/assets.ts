@@ -33,9 +33,15 @@ export const MAX_PICTURE_BYTES = 20 * 1024 * 1024;
 /** Longest side (px) a picture is kept at. */
 const MAX_PICTURE_SIDE = 2048;
 
-/** A picture fit to keep: refused over `MAX_PICTURE_BYTES`, drawn down to `MAX_PICTURE_SIDE` if larger
- * (as WebP; one the browser can't decode, such as some SVGs, is kept as it is). */
-export async function fitPicture(blob: Blob): Promise<Blob> {
+/** Longest side (px) of a token picture. */
+export const TOKEN_PICTURE_SIDE = 512;
+/** A picture this small that is already WebP is kept as it is (bytes). */
+const KEEP_BYTES = 150 * 1024;
+
+/** A picture fit to keep: refused over `MAX_PICTURE_BYTES`, drawn down to `side` if larger, and
+ * re-encoded as WebP (alpha kept) when that is smaller. GIFs are only drawn down when over `side`; one
+ * the browser can't decode, such as some SVGs, is kept as it is. */
+export async function fitPicture(blob: Blob, side = MAX_PICTURE_SIDE): Promise<Blob> {
   if (blob.size > MAX_PICTURE_BYTES) throw new Error(`That picture is too big (${Math.round(MAX_PICTURE_BYTES / 1048576)} MB at most)`);
   let bmp: ImageBitmap;
   try {
@@ -44,11 +50,15 @@ export async function fitPicture(blob: Blob): Promise<Blob> {
     return blob;
   }
   try {
-    const k = MAX_PICTURE_SIDE / Math.max(bmp.width, bmp.height);
-    if (k >= 1 || typeof OffscreenCanvas === 'undefined') return blob;
+    const k = Math.min(1, side / Math.max(bmp.width, bmp.height));
+    if (typeof OffscreenCanvas === 'undefined') return blob;
+    const gif = blob.type === 'image/gif';
+    if (k >= 1 && (gif || (blob.type === 'image/webp' && blob.size <= KEEP_BYTES))) return blob;
     const c = new OffscreenCanvas(Math.max(1, Math.round(bmp.width * k)), Math.max(1, Math.round(bmp.height * k)));
     c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
-    return await c.convertToBlob({ type: 'image/webp', quality: 0.9 });
+    const out = await c.convertToBlob({ type: 'image/webp', quality: k < 1 ? 0.9 : 0.85 });
+    // (An unscaled picture is only swapped for a smaller one.)
+    return k >= 1 && out.size >= blob.size ? blob : out;
   } finally {
     bmp.close();
   }

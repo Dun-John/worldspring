@@ -1,7 +1,7 @@
 // Play sessions kept in this browser (IndexedDB): each world's play state (tokens, fog, doors,
 // shapes, settings), keyed by the world's hash, and token pictures. The player window reads
 // pictures from here too (same origin), so only their ids travel between windows.
-import { fitPicture, hashOf, remoteImage, serverPut } from '../world/assets';
+import { TOKEN_PICTURE_SIDE, fitPicture, hashOf, remoteImage, serverPut } from '../world/assets';
 import { openDb } from '../world/library';
 import { emptyState, normalize, type PlayState } from './state';
 
@@ -53,7 +53,8 @@ export async function saveSession(world: string, state: PlayState): Promise<void
  * page can't hash. With `id` (a picture copied from the world's assets): stored under it, once. */
 export async function putImage(picture: Blob, id?: string): Promise<string> {
   if (id && (await hasImage(id))) return id;
-  const blob = await fitPicture(picture);
+  // (A copy of a world asset is kept byte for byte: the server checks that the id is the bytes' hash.)
+  const blob = id ? picture : await fitPicture(picture, TOKEN_PICTURE_SIDE);
   if (!id) {
     const h = await hashOf(await blob.arrayBuffer());
     id = h.length === 32 ? `img-a-${h}` : `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
