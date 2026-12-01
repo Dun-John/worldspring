@@ -14,9 +14,13 @@ import { INK } from '../render/pen';
 
 /** Local drawing units per square (tokens, shapes, rulers). */
 const TPX = 64;
-/** A token's picture sits this much inside its disc (px, across): the token's colour shows as a ring
- * between the picture and the rim. */
-const PIC_INSET = 14;
+/** A token's picture sits this much inside its disc (px, across), its edge under the rim. */
+const PIC_INSET = 4;
+/** A token's rim (its colour) and, outside it, the hairline that tells whether the players see by it. */
+function rim(body: (r: number) => Graphics, r: number, color: number, vision: boolean) {
+  body(r).stroke({ width: 5, color });
+  body(r + 3.5).stroke({ width: 2.5, color: vision ? 0xf5ecd6 : INK });
+}
 const SELECT = 0x38bdf8;
 /** The blurred fog's map is taken at this fraction of the screen's size (then blurred, then drawn
  * stretched back): cheap, and soft already. */
@@ -672,7 +676,7 @@ export class PlayLayer {
       txt.scale.set(Math.min(1.6, (r * 1.1) / 30));
       pv.face.addChild(txt);
     }
-    top.circle(0, 0, r).stroke({ width: 4, color: 0xf5ecd6 });
+    rim((k) => top.circle(0, 0, k), r, color, true);
     if (sel) top.circle(0, 0, r + 10).stroke({ width: 5, color: SELECT });
     if (fol) ring(top, r, TPX / (PIN * this.tableScale), false);
     if (inside) doorMark(top, r);
@@ -779,7 +783,7 @@ export class PlayLayer {
       g.circle(0, 0, r * 0.75).fill({ color: 0xffb02e, alpha: 0.35 });
       g.moveTo(0, -r * 0.55).quadraticCurveTo(r * 0.42, -r * 0.05, 0, r * 0.4).quadraticCurveTo(-r * 0.42, -r * 0.05, 0, -r * 0.55).fill(0xffd36b).stroke({ width: 3, color: 0x7c2d12 });
     } else {
-      // Drop shadow, body, picture or initials, rim (pale for those the players see by).
+      // Drop shadow, body, picture or initials, rim in its colour (`rim`: a pale hairline for those the players see by).
       body(r, 5, 5).fill({ color: 0x000000, alpha: 0.35 });
       body(r).fill(t.color);
       const tex = this.image(t.image);
@@ -814,7 +818,7 @@ export class PlayLayer {
         txt.scale.set(Math.min(1.6, (r * 1.1) / 30));
         v.face.addChild(txt);
       }
-      body(r).stroke({ width: 4, color: t.vision ? 0xf5ecd6 : INK });
+      rim(body, r, t.color, !!t.vision);
     }
     if (t.hidden && !player) body(r + 6).stroke({ width: 3, color: 0x9333ea, alpha: 0.9 });
     if (v.key.includes('|sel|')) body(r + 10).stroke({ width: 5, color: SELECT });
