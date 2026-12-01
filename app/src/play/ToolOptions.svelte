@@ -94,7 +94,7 @@
 </script>
 
 {#if hint || v.tool === 'token' || v.tool === 'shape' || v.tool === 'fog' || v.tool === 'hex'}
-  <div class="opts ws-panel" role="group" aria-label="{PLAY_TOOL[v.tool === 'hex' ? 'fog' : v.tool].short} options">
+  <div class="opts ws-panel" class:fog={v.tool === 'fog' || v.tool === 'hex'} role="group" aria-label="{PLAY_TOOL[v.tool === 'hex' ? 'fog' : v.tool].short} options">
     {#if hint}<div class="ws-hint">{hint}</div>{/if}
 
     {#if v.tool === 'token'}
@@ -125,15 +125,15 @@
           <button role="radio" aria-checked={v.tool === 'hex'} class:on={v.tool === 'hex'} onclick={() => onTool('hex')} title="Explore hexes, for a hex crawl ({PLAY_TOOL.hex.kbd})">Hexes</button>
         </div>
         {#if v.tool === 'fog'}
-          <div class="ws-seg">
-            <button class:on={v.fogReveal} onclick={() => setFog({ reveal: true })}>Reveal</button>
-            <button class:on={!v.fogReveal} onclick={() => setFog({ reveal: false })}>Hide</button>
-            {#if v.inside}<button class:on={v.fogRooms} onclick={() => setFog({ rooms: !v.fogRooms })} title="Click a room to reveal or hide all of it">Whole rooms</button>{/if}
+          <div class="ws-seg" role="group" aria-label="What the brush does">
+            <button aria-pressed={v.fogReveal} class:on={v.fogReveal} onclick={() => setFog({ reveal: true })}>Reveal</button>
+            <button aria-pressed={!v.fogReveal} class:on={!v.fogReveal} onclick={() => setFog({ reveal: false })}>Hide</button>
+            {#if v.inside}<button aria-pressed={v.fogRooms} class:on={v.fogRooms} onclick={() => setFog({ rooms: !v.fogRooms })} title="Click a room to reveal or hide all of it">Whole rooms</button>{/if}
           </div>
         {:else}
-          <div class="ws-seg" title="What the brush does">
-            <button class:on={v.hexReveal} onclick={() => setHexBrush(true)}>Reveal</button>
-            <button class:on={!v.hexReveal} onclick={() => setHexBrush(false)}>Hide</button>
+          <div class="ws-seg" role="radiogroup" aria-label="What the brush does" title="What the brush does">
+            <button role="radio" aria-checked={v.hexReveal} class:on={v.hexReveal} onclick={() => setHexBrush(true)}>Reveal</button>
+            <button role="radio" aria-checked={!v.hexReveal} class:on={!v.hexReveal} onclick={() => setHexBrush(false)}>Hide</button>
           </div>
         {/if}
       </div>
@@ -145,12 +145,17 @@
           {#if v.inside}<button class="ws-btn" onclick={() => play.fogAll(true)}>Reveal all</button>{/if}
           <button class="ws-btn" onclick={() => play.fogAll(false)} title="Hide everything here again, including what the characters have seen">Hide all</button>
         </div>
-        {#if !v.settings.fog}<div class="ws-hint warn">Fog is off here: the players see everything.</div>{/if}
+        {#if !v.settings.fog}
+          <div class="ws-hint warn fogoff">
+            <span>Fog is off for this place: the players see everything.</span>
+            <button class="ws-btn" onclick={() => play.setSettingsHere({ fog: true })}>Turn it on</button>
+          </div>
+        {/if}
       {:else}
         <div class="line">
           <span class="ws-label">Players see</span>
           <div class="ws-seg" role="radiogroup" aria-label="The hexes the players see">
-            {#each HEX_MODES as [m, label, title] (m)}<button class:on={v.hexMode === m} {title} onclick={() => play.setHexMode(m)}>{label}</button>{/each}
+            {#each HEX_MODES as [m, label, title] (m)}<button role="radio" aria-checked={v.hexMode === m} class:on={v.hexMode === m} {title} onclick={() => play.setHexMode(m)}>{label}</button>{/each}
           </div>
           <button class="ws-btn" onclick={() => play.hexAll(true)} disabled={v.hexAll && !v.hexSeen}>Reveal all</button>
           <button class="ws-btn" onclick={() => play.hexAll(false)} disabled={!v.hexAll && !v.hexSeen}>Hide all</button>
@@ -162,7 +167,7 @@
         {#if v.hexMode === 'crawl'}
           <div class="ws-hint">{v.hexAll ? (v.hexSeen ? `Every hex explored but ${v.hexSeen} hidden again.` : 'Every hex explored.') : `${v.hexSeen} ${v.hexSeen === 1 ? 'hex' : 'hexes'} explored.`} PCs explore the hex they enter.</div>
         {:else}
-          <div class="ws-hint warn">The players see {v.hexMode === 'off' ? 'no hexes' : 'every hex'}: Crawl shows them only the explored ones.</div>
+          <div class="ws-hint">Players see {v.hexMode === 'off' ? 'no hexes' : 'every hex'}. Pick Crawl to show them only the explored ones.</div>
         {/if}
       {/if}
     {/if}
@@ -178,6 +183,19 @@
     max-width: min(92vw, 640px);
     margin: 0 auto;
     padding: 8px 10px;
+  }
+  /* Fog's card keeps one width for both brushes, so the Area | Hexes switch stays put. */
+  .opts.fog {
+    width: 30rem;
+  }
+  .fogoff {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .fogoff span {
+    flex: 1;
+    min-width: 0;
   }
   :global([data-layout='phone']) .opts {
     max-width: calc(100vw - 16px);

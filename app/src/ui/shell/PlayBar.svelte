@@ -58,6 +58,23 @@
       shell.dockLeft = Infinity;
     };
   });
+  // Phones: the open menu's sheet, for PlayToolbar (which sets --sheet-h and sheetTop from it, so
+  // the map's controls and readout sit over the sheet).
+  let slotH = $state(0);
+  $effect(() => {
+    void slotH;
+    const on = !!open && shell.phone;
+    const measure = () => {
+      const r = on && slot ? slot.getBoundingClientRect() : null;
+      shell.playSheet = r && r.height > 0 ? { h: r.height, top: r.top } : { h: 0, top: Infinity };
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      shell.playSheet = { h: 0, top: Infinity };
+    };
+  });
 </script>
 
 <div class="playbar" class:phone={shell.phone}>
@@ -76,7 +93,7 @@
     </div>
   {/if}
   {#if ask}<div class="ask">{@render ask()}</div>{/if}
-  <section class="slot ws-panel" class:shut={!open} aria-label={open?.label ?? 'Play menu'} bind:this={slot}>
+  <section class="slot ws-panel" class:shut={!open} aria-label={open?.label ?? 'Play menu'} bind:this={slot} bind:offsetHeight={slotH}>
     <header>
       {#if open}<Icon name={open.icon} size={16} /><b>{open.label}</b>{/if}
       <button class="ws-icon-btn" onclick={() => onMenu(null)} aria-label="Close {open?.label ?? 'the menu'}" title="Close (Esc)"><Icon name="x" /></button>
@@ -234,7 +251,7 @@
     right: 0;
     bottom: var(--tabbar-h, 0px);
     max-width: none;
-    max-height: 70dvh;
+    max-height: 55dvh;
     border-radius: 12px 12px 0 0;
     border-left: none;
     border-right: none;

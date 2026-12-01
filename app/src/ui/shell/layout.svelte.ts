@@ -91,6 +91,9 @@ class Shell {
    * window's edges while there is none), for what floats over the map beside it. */
   sheetTop = $state(Infinity);
   dockLeft = $state(Infinity);
+  /** Phones in Play: the open menu's sheet, its height and top (px; 0 and Infinity while none is
+   * open). PlayBar measures it; PlayToolbar alone turns it into `--sheet-h` and `sheetTop`. */
+  playSheet = $state.raw({ h: 0, top: Infinity });
   /** the Edit group whose tools the tool row shows (the open tool's, or the last one picked). */
   group = $state<GroupKey>('settlements');
   /** How far in the open tool needs the map ("L14 or a battlemap"), for its Zoom in banner; App sets it. */

@@ -20,14 +20,17 @@
   const lit = (k: Tool) => tool === k || (k === 'fog' && tool === 'hex');
 
   // Room it takes at the bottom: on a phone the map's controls and readout sit over it (as over a
-  // sheet's strip); on wide screens only the toasts move up.
+  // sheet's strip), or over the play menu's sheet while one covers it; on wide screens only the
+  // toasts move up. (This alone sets --sheet-h and sheetTop in Play.)
   let h = $state(0);
   let el: HTMLElement | undefined = $state();
+  /** Phones: a play menu's sheet covers the bar (its options card hidden meanwhile). */
+  const sheet = $derived(shell.phone && shell.playSheet.h > 0 ? shell.playSheet : null);
   $effect(() => {
     const root = document.documentElement.style;
-    root.setProperty('--sheet-h', shell.phone ? `${h}px` : '0px');
+    root.setProperty('--sheet-h', shell.phone ? `${sheet ? sheet.h : h}px` : '0px');
     root.setProperty('--tools-h', shell.phone ? '0px' : `${h}px`);
-    const measure = () => (shell.sheetTop = shell.phone && el ? el.getBoundingClientRect().top : Infinity);
+    const measure = () => (shell.sheetTop = sheet ? sheet.top : shell.phone && el ? el.getBoundingClientRect().top : Infinity);
     measure();
     window.addEventListener('resize', measure);
     return () => {
@@ -40,7 +43,7 @@
 </script>
 
 <div class="playtools" class:phone={shell.phone} bind:clientHeight={h} bind:this={el}>
-  {#if options}{@render options()}{/if}
+  {#if options && !sheet}{@render options()}{/if}
   <div class="bar ws-seg" role="toolbar" aria-label="Play tools">
     {#each PLAY_BAR_TOOLS as t (t.key)}
       <button class:on={lit(t.key)} aria-pressed={lit(t.key)} title="{t.label} ({t.kbd}{t.key === 'fog' ? ', hex brush H' : ''}): {t.hint}" aria-label={t.label} onclick={() => onTool(t.key)}>

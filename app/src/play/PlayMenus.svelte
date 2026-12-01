@@ -19,24 +19,31 @@
     version: number;
     menu: PlayMenu | null;
     onClose: () => void;
-    /** The table's extensions with a panel (the play bar's Extensions button). */
-    onExts: (exts: { id: string; name: string }[]) => void;
+    /** The table's extensions with a panel (the play bar's Extensions button); `settled` once
+     * every manifest has been read (or failed to be), so an empty list before then isn't final. */
+    onExts: (exts: { id: string; name: string }[], settled: boolean) => void;
   }
   let { play, version, menu, onClose, onExts }: Props = $props();
 
   const exts = $derived((void version, play.state.exts ?? []));
   /** By manifest address: whether the extension has a panel (missing: not read yet). */
   let panels = $state<Record<string, boolean>>({});
+  /** Manifest addresses asked at least once (read or not). */
+  let answered = $state<Record<string, true>>({});
   $effect(() => {
     // (A manifest that could not be read is asked for again when the menu changes.)
     void menu;
     for (const e of exts) {
       if (e.url in panels) continue;
-      void hasPanel(e).then((has) => has !== null && (panels = { ...panels, [e.url]: has }));
+      void hasPanel(e).then((has) => {
+        if (has !== null) panels = { ...panels, [e.url]: has };
+        if (!answered[e.url]) answered = { ...answered, [e.url]: true };
+      });
     }
   });
   const withPanel = $derived(exts.filter((e) => panels[e.url]));
-  $effect(() => onExts(withPanel.map((e) => ({ id: e.id, name: e.name }))));
+  const settled = $derived(exts.every((e) => answered[e.url]));
+  $effect(() => onExts(withPanel.map((e) => ({ id: e.id, name: e.name })), settled));
   /** The table extension open (its pane, kept unseen behind the other menus). */
   let openExt = $state<string | null>(null);
   const extOpen = $derived(withPanel.find((e) => e.id === openExt) ?? null);

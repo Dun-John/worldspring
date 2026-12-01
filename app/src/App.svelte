@@ -201,6 +201,18 @@
         ? { label: playExts[0].name, title: `${playExts[0].name}, the table's extension` }
         : { label: 'Extensions', title: `The table's extensions: ${playExts.map((e) => e.name).join(', ')}` },
   );
+  /** PlayMenus' report. Until every manifest is read, the extensions known before stay unless they
+   * left the table (PlayMenus starts afresh on each return to Play, its manifests read again). */
+  function setPlayExts(list: { id: string; name: string }[], settled: boolean) {
+    untrack(() => {
+      if (!settled) {
+        const onTable = new Set((play.state.exts ?? []).map((e) => e.id));
+        const have = new Set(list.map((e) => e.id));
+        list = [...list, ...playExts.filter((e) => onTable.has(e.id) && !have.has(e.id))];
+      }
+      playExts = list;
+    });
+  }
   $effect(() => {
     // (Its last extension gone, the Extensions menu shuts.)
     if (shell.playMenu === 'ext' && !playExtButton) shell.playMenu = null;
@@ -2906,7 +2918,6 @@
       () => (shell.account ? ((shell.account = false), true) : false),
       () => (shell.menu || moves ? ((shell.menu = null), (moves = null), true) : false),
       () => (picker ? ((picker = null), true) : tokenMenu ? (closeTokenMenu(), true) : false),
-      () => (shell.section === 'play' && shell.playMenu ? ((shell.playMenu = null), true) : false),
       () => (shell.ask ? (void answer('keep'), true) : false),
       () => {
         const el = document.activeElement as HTMLElement | null;
@@ -2914,6 +2925,7 @@
         el!.blur();
         return true;
       },
+      () => (shell.section === 'play' && shell.playMenu ? ((shell.playMenu = null), true) : false),
       () => !!S.placer()?.escape(),
       () => !!G.groundArmed?.escape(),
       () => (Sel.tool ? Sel.clear() : false),
@@ -3521,7 +3533,7 @@
       ask={shell.ask ? askBar : undefined}
     >
       {@const PlayMenus = Panels.play.c}
-      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} onClose={() => (shell.playMenu = null)} onExts={(e) => (playExts = e)} />{/if}
+      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} onClose={() => (shell.playMenu = null)} onExts={setPlayExts} />{/if}
     </PlayBar>
   {:else if shell.ask}
     <div class="asking">{@render askBar()}</div>
@@ -3911,7 +3923,8 @@
   }
   .pinned {
     position: fixed;
-    bottom: calc(12px + env(safe-area-inset-bottom));
+    /* (Over Play's tool bar while it shows: --tools-h, plus a 6px gap.) */
+    bottom: calc(12px + env(safe-area-inset-bottom) + var(--tools-h, 0px) + min(var(--tools-h, 0px), 6px));
     left: 50%;
     transform: translateX(-50%);
     z-index: var(--z-chip);
