@@ -1,0 +1,7 @@
+# Pull the prebuilt image instead of building from source (see docs/selfhost.md):
+#   docker compose -f compose.yaml -f compose.prebuilt.yaml up -d
+# Pin a release with WORLDSPRING_TAG=v66.1 (default: latest).
+services:
+  roomd:
+    image: ghcr.io/dun-john/worldspring-roomd:${WORLDSPRING_TAG:-latest}
+    pull_policy: always

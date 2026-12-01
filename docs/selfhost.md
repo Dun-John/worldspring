@@ -10,14 +10,28 @@ browser, so the server does no heavy work.
 
 ## Quick start (Docker Compose)
 
+A prebuilt image of `roomd` (with the app) is published to the GitHub Container Registry, so there is
+no source build. Get `compose.yaml`, `compose.prebuilt.yaml` and `.env.example` (clone the repository or
+download the three files), then:
+
 ```
 git clone https://github.com/Dun-John/worldspring && cd worldspring
 cp .env.example .env          # set ROOMD_ADMIN_PASSWORD and ROOMD_PUBLIC_URL
+docker compose -f compose.yaml -f compose.prebuilt.yaml up -d
+```
+
+The image is `ghcr.io/dun-john/worldspring-roomd`. It follows `latest`; to pin a release, set
+`WORLDSPRING_TAG=v66.1` in `.env` or the environment. The image holds only the newest generator's
+build (see "Upgrading, and older builds" below).
+
+To build from source instead, leave out the second file; the first build compiles the generator and the
+server and takes 15 minutes or more:
+
+```
 docker compose up -d --build
 ```
 
-The first build compiles the generator and the server and takes a while. The server then listens on
-`127.0.0.1:7782` only; put TLS in front of it (below) and open your `ROOMD_PUBLIC_URL`. Sign in with the
+The server listens on `127.0.0.1:7782` only; put TLS in front of it (below) and open your `ROOMD_PUBLIC_URL`. Sign in with the
 admin password, make a room and copy its invite link.
 
 Data lives in the `roomd-data` volume (mounted at `/data` in the container). The container runs as a
@@ -89,7 +103,7 @@ client, and never expose roomd's port directly when it is on.
 - If you protect anything with Cloudflare Access, protect only admin paths; players must reach
   `/r/...`, `/player.html`, `/assets/...` and the WebSocket without logging in.
 - Use a long admin password, or sign in with Discord or Google only (leave `ROOMD_ADMIN_PASSWORD` unset).
-- Update regularly: rebuild with `git pull && docker compose up -d --build`, or let a tool such as
+- Update regularly: with the prebuilt image, `docker compose -f compose.yaml -f compose.prebuilt.yaml pull && docker compose -f compose.yaml -f compose.prebuilt.yaml up -d`; from source, `git pull && docker compose up -d --build`. Or let a tool such as
   Watchtower or your distribution's unattended upgrades handle the base system.
 
 ## Backups
