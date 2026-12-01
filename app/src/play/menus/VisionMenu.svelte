@@ -1,6 +1,6 @@
 <script lang="ts">
   // Play's Vision menu: this place's fog, what the players see by under it (line of sight, a radius
-  // round each character, or only what is revealed), the fog's look and darkness (all kept per place),
+  // round each character, or only what is revealed), darkness and the fog's look (all kept per place),
   // and the hidden items here (tokens, secret doors, caves in view), to show to the players or hide again.
   import type { HiddenItem, PlayController } from '../controller';
   import { FOG_COLORS, type Sight } from '../state';
@@ -56,14 +56,15 @@
   }
 
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
-  const SIGHT_OPTS: { key: Sight; label: string; title: string }[] = [
-    { key: 'los', label: 'Line of sight', title: 'Walls block their sight' },
-    { key: 'radius', label: 'Radius', title: 'A circle round each character, through walls' },
-    { key: 'none', label: 'Revealed', title: 'Only what you reveal with the Fog brush' },
+  const SIGHT_OPTS: { key: Sight; label: string; sub: string }[] = [
+    { key: 'los', label: 'Line of sight', sub: 'Each character sees its sight range; walls block it' },
+    { key: 'radius', label: 'Radius', sub: "Everything within each character's sight range, through walls" },
+    { key: 'none', label: 'Manual', sub: 'Only what you reveal with the Fog brush' },
   ];
-  // (Darkness needs line of sight: under fog with another sight it can't be set; with fog off,
-  // turning it on sees by line of sight there.)
-  const darkOff = $derived(v.settings.fog && v.settings.sight !== 'los');
+  const sightSub = $derived(SIGHT_OPTS.find((o) => o.key === v.settings.sight)?.sub ?? '');
+  // (Darkness works with line of sight: under fog, only while the players see by it; without fog,
+  // it alone has them see by line of sight in the dark. It never changes what they see by.)
+  const darkShown = $derived(!v.settings.fog || v.settings.sight === 'los');
 </script>
 
 <div class="ws-opts">
@@ -77,10 +78,21 @@
       <span class="ws-opt-text"><span>Players see</span></span>
       <div class="ws-seg tight" role="radiogroup" aria-label="Players see">
         {#each SIGHT_OPTS as o (o.key)}
-          <button class:on={v.settings.sight === o.key} role="radio" aria-checked={v.settings.sight === o.key} title={o.title} onclick={() => play.setSettingsHere({ sight: o.key })}>{o.label}</button>
+          <button class:on={v.settings.sight === o.key} role="radio" aria-checked={v.settings.sight === o.key} title={o.sub} onclick={() => play.setSettingsHere({ sight: o.key })}>{o.label}</button>
         {/each}
       </div>
+      <span class="ws-opt-sub">{sightSub}</span>
     </div>
+  {/if}
+  {#if darkShown}
+    <label class="ws-opt" title="Characters see only what light reaches (by line of sight)">
+      <span class="ws-opt-text"
+        ><span>Darkness</span><span class="ws-opt-sub">{v.settings.fog ? 'Only what light reaches is seen' : 'Characters see by line of sight, only what light reaches'}</span></span
+      >
+      <input type="checkbox" class="ws-switch" checked={v.settings.dark} onchange={(e) => play.setSettingsHere({ dark: checked(e) })} />
+    </label>
+  {/if}
+  {#if v.settings.fog}
     <div class="ws-opt" title="How the fog shows to the players here: a colour, or the map blurred so its rough layout shows">
       <span class="ws-opt-text"><span>Fog look</span></span>
       <div class="ws-seg" role="group" aria-label="Fog look">
@@ -93,12 +105,6 @@
       </div>
     </div>
   {/if}
-  <label class="ws-opt" class:off={darkOff} title="Characters see only what light reaches (by line of sight)">
-    <span class="ws-opt-text"
-      ><span>Darkness</span><span class="ws-opt-sub">{darkOff ? (v.settings.sight === 'radius' ? 'Radius vision sees in the dark' : 'Only with Line of sight') : 'Only what light reaches is seen'}</span></span
-    >
-    <input type="checkbox" class="ws-switch" disabled={darkOff} checked={v.settings.dark && !darkOff} onchange={(e) => play.setSettingsHere(checked(e) ? { dark: true, sight: 'los' } : { dark: false })} />
-  </label>
 
   <details class="ws-group" bind:open>
     <summary>Hidden items{#if hidden.count}<span class="count" title="{hidden.count} hidden from the players">{hidden.count}</span>{/if}</summary>
@@ -123,14 +129,8 @@
 </div>
 
 <style>
-  .off {
-    cursor: default;
-  }
-  .off > * {
-    opacity: 0.55;
-  }
-  .off > .ws-switch {
-    cursor: default;
+  .choice > .ws-opt-sub {
+    white-space: normal;
   }
   .count {
     padding: 0 7px;

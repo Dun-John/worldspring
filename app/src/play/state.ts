@@ -51,9 +51,11 @@ export interface Token {
 
 /** How far a token sees when it has no `sight` of its own (ft). */
 export const DEFAULT_SIGHT_FT = 30;
+/** The farthest a token sees (ft): 60 squares, the reach line of sight always had. */
+export const MAX_SIGHT_FT = 300;
 
 /** A token's sight in squares (a battlemap square is always 5 ft; the grid's scale is a label). */
-export const sightSquares = (t: Token) => (t.sight ?? DEFAULT_SIGHT_FT) / 5;
+export const sightSquares = (t: Token) => Math.min(MAX_SIGHT_FT, t.sight ?? DEFAULT_SIGHT_FT) / 5;
 
 /** A character token's role (older tokens carry none). */
 export function roleOf(t: Token): TokenRole {
@@ -217,8 +219,8 @@ export interface PlayState {
   doors: Record<string, DoorState>;
   /** Locations' settings, where changed from the defaults (`locDefaults`). */
   locs: Record<string, LocSettings>;
-  /** Legacy (no longer written): line of sight in every place, before each place had its `sight`;
-   * places with no `sight` of their own see by line of sight while it is set. */
+  /** Legacy: line of sight in every place, before each place had its `sight`. `normalize` folds it
+   * into the places' settings and clears it; always false since. */
   los: boolean;
   grid: GridSettings;
   /** The overland hexes in the players' window. */
@@ -277,22 +279,41 @@ export function locDefaults(loc: string): LocSettings {
   return inside ? { fog: true, dark: isUnderground(loc), look: 'blur', sight: 'los' } : { fog: false, dark: false, look: 0, sight: 'radius' };
 }
 
-/** A place's settings, every field filled: what was set there over its defaults (a place set before
- * it had a `sight` of its own sees by line of sight while the old global switch is on). */
-export function settingsOf(s: PlayState, loc: string): Required<LocSettings> {
-  const d = locDefaults(loc) as Required<LocSettings>;
+/** Filled settings, by the stored entry they were made from (an entry is replaced, never changed,
+ * by `apply`), and each place's defaults: read every frame, made once. Shared: never change one. */
+const filled = new WeakMap<LocSettings, Required<LocSettings>>();
+const defaults = new Map<string, Required<LocSettings>>();
+
+/** A place's settings, every field filled: what was set there over its defaults. */
+export function settingsOf(s: PlayState, loc: string): Readonly<Required<LocSettings>> {
   const set = s.locs[loc];
-  if (!set) return s.los ? { ...d, sight: 'los' } : d;
-  const sight = SIGHTS.includes(set.sight as Sight) ? set.sight! : s.los ? 'los' : d.sight;
-  return { fog: !!set.fog, dark: !!set.dark, look: set.look ?? d.look, sight };
+  let out = set ? filled.get(set) : defaults.get(loc);
+  if (out) return out;
+  const d = locDefaults(loc) as Required<LocSettings>;
+  if (!set) {
+    if (defaults.size > 256) defaults.clear();
+    defaults.set(loc, d);
+    return d;
+  }
+  out = { fog: !!set.fog, dark: !!set.dark, look: set.look ?? d.look, sight: SIGHTS.includes(set.sight as Sight) ? set.sight! : d.sight };
+  filled.set(set, out);
+  return out;
 }
 
-/** What the players see by in a place, if their characters' sight is worked out there: line of
- * sight under fog or in Darkness, radius vision under fog; null: only what is revealed (or all). */
+/** What the players see by in a place, if their characters' sight is worked out there: under fog,
+ * the place's `sight` ('none': only what is revealed); without fog, line of sight in Darkness, else
+ * nothing (all shows). */
 export function sightOf(set: LocSettings): 'los' | 'radius' | null {
-  if (set.sight === 'los' && (set.fog || set.dark)) return 'los';
-  if (set.sight === 'radius' && set.fog) return 'radius';
-  return null;
+  if (set.fog) return set.sight === 'los' || set.sight === 'radius' ? set.sight : null;
+  return set.dark ? 'los' : null;
+}
+
+/** A place's settings as stored before each place had its `sight`: line of sight where the old
+ * global switch was on, else only what is revealed; no `look` was Black (now: the default, Blur
+ * inside, which would show the layout of places kept black). Settings already current stay. */
+function migrateLoc(set: LocSettings, los: boolean): LocSettings {
+  if (SIGHTS.includes(set.sight as Sight) && set.look !== undefined) return set;
+  return { ...set, look: set.look ?? 0, sight: SIGHTS.includes(set.sight as Sight) ? set.sight : los ? 'los' : 'none' };
 }
 
 export type Op =
@@ -353,10 +374,12 @@ export function apply(s: PlayState, op: Op): string[] {
       s.doors[op.key] = op.state;
       return [];
     case 'loc':
-      s.locs[op.loc] = op.settings;
+      // (An older client's settings have no `sight` or `look`: made current as `normalize` does.)
+      s.locs[op.loc] = migrateLoc(op.settings, false);
       return [];
     case 'settings':
-      s.los = op.los;
+      // An older client's global line of sight switch: ignored, every place has its own `sight`
+      // now (kept, it would force line of sight everywhere for as long as the session lives).
       return [];
     case 'grid':
       s.grid = op.grid;
@@ -433,7 +456,9 @@ export function apply(s: PlayState, op: Op): string[] {
  */
 export function normalize(raw: unknown): PlayState {
   const r = (raw ?? {}) as Record<string, unknown> & Partial<PlayState>;
-  const s: PlayState = { ...emptyState(), fog: r.fog ?? {}, doors: r.doors ?? {}, locs: r.locs ?? {}, los: !!r.los };
+  const s: PlayState = { ...emptyState(), fog: r.fog ?? {}, doors: r.doors ?? {}, locs: {} };
+  // Places set before each had its `sight` (`migrateLoc`); the global switch goes with it.
+  for (const [loc, set] of Object.entries(r.locs ?? {})) s.locs[loc] = migrateLoc(set, !!r.los);
   const old: Record<string, number> = { tiny: 0.5, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
   for (const t of Object.values((r.tokens ?? {}) as unknown as Record<string, Record<string, unknown>>)) {
     const kind = t.kind === 'light' ? 'light' : 'character';
@@ -443,7 +468,7 @@ export function normalize(raw: unknown): PlayState {
     if (t.hidden) token.hidden = true;
     if (typeof t.owner === 'string' && t.owner) token.owner = t.owner;
     if (t.vision || t.kind === 'pc') token.vision = true;
-    if (typeof t.sight === 'number' && t.sight >= 0 && Number.isFinite(t.sight)) token.sight = t.sight;
+    if (typeof t.sight === 'number' && t.sight >= 0 && Number.isFinite(t.sight)) token.sight = Math.min(MAX_SIGHT_FT, t.sight);
     if (kind === 'character') token.role = ROLES.includes(t.role as TokenRole) ? (t.role as TokenRole) : token.vision ? 'pc' : 'npc';
     // Older sessions gave light in feet.
     if (Number(t.light) > 0) token.light = r.grid ? Number(t.light) : Number(t.light) / 5;

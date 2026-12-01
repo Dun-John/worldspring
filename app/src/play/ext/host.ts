@@ -3,7 +3,7 @@
 // it reads what this window has (a player's frame sees only what that player was sent), keeps the
 // extension to its own id's data, and lets a player change only its own token. See docs/extensions.md.
 
-import { EXT_ID, EXT_MAX, extUrlOk, jsonSize, ROLES, type ExtRef, type Op, type Shape, type Token, type TokenRole } from '../state';
+import { EXT_ID, EXT_MAX, extUrlOk, jsonSize, MAX_SIGHT_FT, ROLES, type ExtRef, type Op, type Shape, type Token, type TokenRole } from '../state';
 import type { ExtEvent, PlayController } from '../controller';
 
 /** An extension's manifest, its addresses made absolute. */
@@ -131,7 +131,7 @@ const TOKEN_FIELDS: Record<string, (v: unknown) => boolean> = {
   owner: (v) => v === undefined || v === null || (typeof v === 'string' && v.length <= 64),
   vision: (v) => v === undefined || v === null || typeof v === 'boolean',
   light: (v) => v === undefined || v === null || (typeof v === 'number' && v >= 0 && v <= 200),
-  sight: (v) => v === undefined || v === null || (typeof v === 'number' && v >= 0 && v <= 10000),
+  sight: (v) => v === undefined || v === null || (typeof v === 'number' && v >= 0 && v <= MAX_SIGHT_FT),
 };
 
 /** Ops and messages an extension may send a second (the room allows a player 30 moves and 10 messages). */

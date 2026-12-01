@@ -1400,7 +1400,7 @@ export class PlayController implements PointerTool {
     await this.view.move({ kind: 'site', label: l.label, to: l.to, from: '', at, far: { level: l.level, x: l.x, y: l.y } });
   }
 
-  settingsHere(): Required<LocSettings> {
+  settingsHere(): Readonly<Required<LocSettings>> {
     return settingsOf(this.state, this.place?.loc ?? 'surface');
   }
 

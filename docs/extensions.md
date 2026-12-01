@@ -62,7 +62,7 @@ refuses it or does not answer within 10 seconds.
 | `ready()` | `{ ext, role: 'gm' \| 'player', player: { id, name } \| null, online }`. Call it first: events start after it. `player` is the seat over a room (null for the GM or at a local table). |
 | `tokens.list()` | The tokens this window has. |
 | `tokens.get(id)` | One of them, or null. |
-| `tokens.update(id, patch)` | The GM: any of `name`, `loc`, `x`, `y`, `size`, `color`, `kind`, `role`, `image`, `hidden`, `owner`, `vision`, `sight` (ft), `light` (null clears an optional one). A player: `x` and `y` of its own token only. |
+| `tokens.update(id, patch)` | The GM: any of `name`, `loc`, `x`, `y`, `size`, `color`, `kind`, `role`, `image`, `hidden`, `owner`, `vision`, `sight` (ft, 0 to 300), `light` (null clears an optional one). A player: `x` and `y` of its own token only. |
 | `tokens.setMeta(id, value)` | This extension's data on a token (null deletes it). The GM: any token; a player: its own token. |
 | `shapes.list()` | The shapes drawn on the map. |
 | `shapes.setMeta(id, value)` | This extension's data on a shape (the GM). |
@@ -74,7 +74,8 @@ refuses it or does not answer within 10 seconds.
 | `on(event, cb)`, `off(event, cb)` | Events, below. |
 
 A token is `{ id, loc, x, y, name, kind, role, size, color, hidden?, owner?, vision?, sight?, light?, image?,
-meta }`, positions in squares of its location's grid, `meta` this extension's value (other extensions'
+meta }`, positions in squares of its location's grid, `sight` in ft (5 to a square, whatever the grid's unit;
+missing: 30), `meta` this extension's value (other extensions'
 data is never shown). A shape is `{ id, loc, kind, x, y, dx, dy, color, meta }`.
 
 Events:

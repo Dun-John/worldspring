@@ -6,7 +6,7 @@
   // floor, step across, its player), then icon buttons: picture, duplicate, remove. Several
   // tokens: their role, hide or show, duplicate and remove. Kept inside the window (scrolling on
   // a short screen); Escape, a press elsewhere or the map moving closes it.
-  import { DEFAULT_SIGHT_FT, roleOf, SIZES, type Token, type TokenRole } from './state';
+  import { DEFAULT_SIGHT_FT, MAX_SIGHT_FT, roleOf, SIZES, type Token, type TokenRole } from './state';
   import { TOKEN_COLORS, type PlayController } from './controller';
   import Icon from '../ui/Icon.svelte';
   import { WAY_ICONS } from '../ui/icons';
@@ -120,10 +120,19 @@
     play.updateToken(t.id, { light: value(e) / grid.scale || undefined });
   }
 
-  /** The Sight field as it is typed (ft; the default kept as none). */
+  /** A token's sight in the grid's unit (kept in ft, 5 to a square, as `sightSquares` reads it). */
+  const sightShown = (t: Token) => Math.round((Math.min(MAX_SIGHT_FT, t.sight ?? DEFAULT_SIGHT_FT) / 5) * grid.scale * 10) / 10;
+  /** The Sight field once changed (not as typed, so a half-typed number never applies); empty or
+   * not a number puts the old value back. Up to 60 squares; the default kept as none. */
   function setSight(t: Token, e: Event) {
-    if ((e.target as HTMLInputElement).validity.badInput) return;
-    const ft = Math.max(0, value(e));
+    const input = e.target as HTMLInputElement;
+    const v = input.valueAsNumber;
+    if (input.value.trim() === '' || !Number.isFinite(v) || v < 0) {
+      input.value = String(sightShown(t));
+      return;
+    }
+    const ft = Math.min(MAX_SIGHT_FT, Math.round((v / grid.scale) * 5 * 1000) / 1000);
+    input.value = String(Math.round((ft / 5) * grid.scale * 10) / 10);
     play.updateToken(t.id, { sight: ft === DEFAULT_SIGHT_FT ? undefined : ft });
   }
 
@@ -201,8 +210,8 @@
         {#if t.vision}
           <div class="ws-opt" title="How far it sees: the reach of its line of sight or radius vision">
             <span class="ws-opt-text">Sight</span>
-            <input class="ws-input num" type="number" min="0" step="5" value={t.sight ?? DEFAULT_SIGHT_FT} oninput={(e) => setSight(t, e)} aria-label="Sight (ft)" />
-            <span class="unit">ft</span>
+            <input class="ws-input num" type="number" min="0" max={60 * grid.scale} step={grid.scale} value={sightShown(t)} onchange={(e) => setSight(t, e)} aria-label="Sight ({grid.unit})" />
+            <span class="unit">{grid.unit}</span>
           </div>
         {/if}
         <label class="ws-opt" title="The players' window goes where it is and keeps it in the middle">

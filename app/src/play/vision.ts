@@ -314,8 +314,9 @@ export function computeVision(grid: TacticalGrid, eyes: Eye[], lights: Eye[], da
   for (const e of eyes) {
     x0 = Math.min(x0, Math.floor(e.x - e.range));
     y0 = Math.min(y0, Math.floor(e.y - e.range));
-    x1 = Math.max(x1, Math.ceil(e.x + e.range));
-    y1 = Math.max(y1, Math.ceil(e.y + e.range));
+    // (The eye's own square too, at a range under one square.)
+    x1 = Math.max(x1, Math.ceil(e.x + e.range), Math.floor(e.x) + 1);
+    y1 = Math.max(y1, Math.ceil(e.y + e.range), Math.floor(e.y) + 1);
   }
   const b = grid.bounds;
   if (b) [x0, y0, x1, y1] = [Math.max(x0, b[0]), Math.max(y0, b[1]), Math.min(x1, b[2]), Math.min(y1, b[3])];
@@ -335,9 +336,11 @@ export function computeVision(grid: TacticalGrid, eyes: Eye[], lights: Eye[], da
         const dy = j + 0.5 - e.y;
         for (let i = Math.max(x0, Math.floor(e.x - e.range)); i < Math.min(x1, Math.ceil(e.x + e.range)); i++) {
           const dx = i + 0.5 - e.x;
-          if (dx * dx + dy * dy <= R2 || (i === oi && j === oj)) bits[(j - y0) * w + (i - x0)] = 1;
+          if (dx * dx + dy * dy <= R2) bits[(j - y0) * w + (i - x0)] = 1;
         }
       }
+      // (Its own square always, which the loops miss at range 0.)
+      if (oi >= x0 && oi < x1 && oj >= y0 && oj < y1) bits[(oj - y0) * w + (oi - x0)] = 1;
     }
     return { x0, y0, w, h, bits };
   }
