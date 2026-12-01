@@ -1,8 +1,9 @@
 <script lang="ts">
   // Play's Vision menu: this place's fog and dark (kept per place), line of sight (every place), and
-  // the hidden caves in view, to show to the players or hide again.
+  // the hidden items here (tokens, secret doors, caves in view), to show to the players or hide again.
   import type { PlayController } from '../controller';
   import { FOG_COLORS } from '../state';
+  import Icon from '../../ui/Icon.svelte';
 
   interface Props {
     play: PlayController;
@@ -13,8 +14,22 @@
 
   const v = $derived.by(() => {
     void version;
-    return { settings: play.settingsHere(), los: play.state.los, place: play.placeName === 'The surface' ? 'Outdoors' : play.placeName, caves: play.secretSitesInView() };
+    return { settings: play.settingsHere(), los: play.state.los, place: play.placeName === 'The surface' ? 'Outdoors' : play.placeName, hidden: play.hiddenInView() };
   });
+
+  // (Folded each time the menu opens.)
+  let open = $state(false);
+  const KIND = { token: 'Token', door: 'Secret door', cave: 'Cave' } as const;
+  const TIP = {
+    token: ['Hide the token from the players again', 'Show the token to the players'],
+    door: ['Hide the door from the players again', 'Show the door to the players: it can then be opened'],
+    cave: ['Hide it from the players again', 'Show its mouth and its way in to the players (or right-click the mouth)'],
+  } as const;
+  function toggle(h: { kind: 'token' | 'door' | 'cave'; id: string; found: boolean }) {
+    if (h.kind === 'token') play.updateToken(h.id, { hidden: false });
+    else if (h.kind === 'door') play.revealDoor(Number(h.id), !h.found);
+    else play.revealSecret(h.id, !h.found);
+  }
 
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
 </script>
@@ -46,21 +61,33 @@
     <input type="checkbox" class="ws-switch" checked={v.los} onchange={(e) => play.dispatch({ t: 'settings', los: checked(e) })} />
   </label>
 
-  {#if v.caves.length}
-    <div class="ws-opt-head">Hidden caves in view</div>
-    {#each v.caves as c (c.site)}
+  <button class="ws-opt-head fold" aria-expanded={open} onclick={() => (open = !open)}>
+    <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
+    <span>Hidden items{v.hidden.length ? ` · ${v.hidden.length}` : ''}</span>
+  </button>
+  {#if open}
+    {#each v.hidden as h (h.kind + h.id)}
       <div class="ws-opt">
-        <span class="ws-opt-text">{c.name}</span>
-        <button class="ws-btn" aria-pressed={c.found} title={c.found ? 'Hide it from the players again' : 'Show its mouth and its way in to the players (or right-click the mouth)'} onclick={() => play.revealSecret(c.site, !c.found)}>{c.found ? 'Hide' : 'Show'}</button>
+        <span class="ws-opt-text"><span>{h.name}</span><span class="ws-opt-sub">{KIND[h.kind]}</span></span>
+        <button class="ws-btn" aria-pressed={h.found} title={TIP[h.kind][h.found ? 0 : 1]} onclick={() => toggle(h)}>{h.found ? 'Hide' : 'Show'}</button>
       </div>
+    {:else}
+      <div class="ws-hint">Nothing hidden in view.</div>
     {/each}
-  {:else}
-    <div class="ws-opt-head">Hidden caves in view</div>
-    <div class="ws-hint" title="Caves the players haven't found show here when the map is over them">None in view.</div>
   {/if}
 </div>
 
 <style>
+  .fold {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    background: none;
+    border: 0;
+    cursor: pointer;
+    text-align: left;
+  }
   .ws-seg > .swatch {
     padding: 0 7px;
   }

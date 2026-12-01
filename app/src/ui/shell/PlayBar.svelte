@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** Play's menus: the players (their view, second screen), fog (this place's fog and dark, line of
-   * sight, hidden caves), the grid (scale, diagonals, hexes), the table's extensions, and online
+   * sight, hidden items), the grid (scale, diagonals, hexes), the table's extensions, and online
    * (account, hosting, seats). */
   export type PlayMenu = 'players' | 'vision' | 'grid' | 'ext' | 'online';
 </script>
@@ -42,7 +42,7 @@
       title: playersOpen ? "What the players see, their window (it is open)" : "What the players see, their window",
       dot: playersOpen,
     },
-    { key: 'vision', icon: 'eye', label: 'Vision', short: 'Vision', title: "This place's fog and darkness, line of sight, hidden caves in view" },
+    { key: 'vision', icon: 'eye', label: 'Vision', short: 'Vision', title: "This place's fog and darkness, line of sight, hidden items in view" },
     { key: 'grid', icon: 'grid', label: 'Grid', short: 'Grid', title: "The grid's scale and diagonals, the hexes the players see" },
     { key: 'ext', icon: 'puzzle', label: 'Extensions', short: 'Extensions', title: "The table's extensions" },
     ...(online

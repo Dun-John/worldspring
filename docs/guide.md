@@ -69,7 +69,7 @@ redrawn).
 
 The tools are along the bottom and the selected tool's options sit just above them: modes on the left, actions on
 the right. The menus are top right: Players (what the players see, Follow me, the party and who is connected, with
-Find), Vision (this place: Fog of war, Fog look, Dark; every place: Line of sight), Grid, Extensions and Online.
+Find), Vision (this place: Fog of war, Fog look, Dark; every place: Line of sight; Hidden items: hidden tokens, secret doors and caves in view, folded, each with Show), Grid, Extensions and Online.
 Click a token that is selected, or its ⋯ button, to open its menu.
 
 Fog is on by itself inside buildings and underground. Elsewhere it turns on at your first fog stroke, and Undo takes

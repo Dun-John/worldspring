@@ -2985,6 +2985,35 @@ export class PlayController implements PointerTool {
       .map((f) => ({ site: f.site!, name: f.name, found: fallCaveFound(this.state, f.site!) }));
   }
 
+  /** DM: everything the players don't know about here, for the Vision menu's Hidden items: the
+   * hidden tokens and secret doors of this place and, on the surface, the secret caves in view
+   * (at most `n` tokens and caves). `found` is whether the players have it (a token: shown). */
+  hiddenInView(n = 8): { kind: 'token' | 'cave' | 'door'; id: string; name: string; found: boolean }[] {
+    if (this.role !== 'dm') return [];
+    const out: { kind: 'token' | 'cave' | 'door'; id: string; name: string; found: boolean }[] = [];
+    const place = this.place;
+    if (!place) return out;
+    let tokens = 0;
+    for (const t of Object.values(this.state.tokens)) {
+      if (t.loc === place.loc && t.hidden && tokens++ < n) out.push({ kind: 'token', id: t.id, name: t.name || 'Unnamed token', found: false });
+    }
+    const doors = place.it && !place.sewers ? (place.it.levels[place.level]?.doors ?? []) : [];
+    doors.forEach((d, k) => {
+      if (d.kind === 'secret') out.push({ kind: 'door', id: String(k), name: `Secret door ${k + 1}`, found: !!this.door(place.loc, k).found });
+    });
+    for (const c of this.secretSitesInView(n)) out.push({ kind: 'cave', id: c.site, name: c.name, found: c.found });
+    return out;
+  }
+
+  /** DM: show the secret door `k` of this place to the players, or hide it again. */
+  revealDoor(k: number, found: boolean) {
+    const place = this.place;
+    if (this.role !== 'dm' || !place?.it) return;
+    const st = this.door(place.loc, k);
+    this.dispatch({ t: 'door', key: `${place.loc}#${k}`, state: { ...st, found, open: found ? st.open : false } });
+    this.onChange();
+  }
+
   /** DM: reveal the secret site `site` to the players, or hide it again. */
   revealSecret(site: string, found: boolean) {
     if (this.role !== 'dm') return;
