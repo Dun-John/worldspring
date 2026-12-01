@@ -46,7 +46,7 @@
 
 <div class="menus">
   {#if menu === 'ext'}<ExtList {play} {exts} {panels} open={extOpen?.id ?? null} onOpen={(id) => (openExt = id)} />{/if}
-  {#if extOpen}<ExtPane {play} ext={extOpen} hidden={menu !== 'ext'} onClose={() => (openExt = null)} />{/if}
+  {#if extOpen}<ExtPane {play} ext={extOpen} hidden={menu !== 'ext'} />{/if}
   {#if menu === 'players'}
     <PlayersMenu {play} {version} />
   {:else if menu === 'fog'}

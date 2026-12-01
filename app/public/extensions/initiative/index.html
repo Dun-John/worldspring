@@ -5,14 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Initiative</title>
     <style>
+      /* The app's look: parchment, Georgia, bordered buttons (its digits lining, as in its menus). */
+      @font-face {
+        font-family: 'ws-digits';
+        src: local('Times New Roman'), local('TimesNewRomanPSMT'), local('Liberation Serif'), local('Tinos');
+        unicode-range: U+0030-0039;
+      }
       :root {
         color-scheme: light;
-        --bg: #f6f1e4;
+        --bg: #f3ecd8;
         --ink: #2b241d;
-        --muted: #6b5f52;
-        --line: #d6ccb6;
-        --on: #f1dca7;
-        --btn: #fffaf0;
+        --muted: #7a6a55;
+        --line: rgba(58, 50, 42, 0.2);
+        --edge: #3a322a;
+        --on: #e2d5b0;
+        --btn: #e6dcc2;
+        --btn-hover: #e2d5b0;
+        --field: #fbf7ec;
       }
       * {
         box-sizing: border-box;
@@ -25,7 +34,8 @@
         padding: 8px;
         background: var(--bg);
         color: var(--ink);
-        font: 13px/1.4 system-ui, sans-serif;
+        font: 13px/1.4 'ws-digits', Georgia, 'Times New Roman', serif;
+        font-variant-numeric: lining-nums tabular-nums;
       }
       .row {
         display: flex;
@@ -38,10 +48,14 @@
         font: inherit;
         color: inherit;
         background: var(--btn);
-        border: 1px solid var(--line);
+        border: 1px solid var(--edge);
         border-radius: 4px;
-        padding: 3px 8px;
+        min-height: 22px;
+        padding: 0 9px;
         cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        background: var(--btn-hover);
       }
       button:disabled {
         opacity: 0.5;
@@ -74,9 +88,9 @@
         width: 48px;
         font: inherit;
         color: inherit;
-        background: var(--btn);
-        border: 1px solid var(--line);
-        border-radius: 3px;
+        background: var(--field);
+        border: 1px solid var(--edge);
+        border-radius: 4px;
         padding: 1px 4px;
       }
       .muted {

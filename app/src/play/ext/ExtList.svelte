@@ -49,7 +49,7 @@
     <div class="ws-opt">
       {#if e.icon}<img src={e.icon} alt="" width="16" height="16" />{:else}<Icon name="puzzle" size={16} />{/if}
       <span class="ws-opt-text" title={e.url}>{e.name}</span>
-      {#if panels[e.url]}<button class="ws-btn" aria-pressed={open === e.id} onclick={() => onOpen(open === e.id ? null : e.id)} title={open === e.id ? 'Close its panel' : 'Open its panel'}>Open</button>{/if}
+      {#if panels[e.url]}<button class="ws-btn" aria-pressed={open === e.id} onclick={() => onOpen(open === e.id ? null : e.id)} title={open === e.id ? 'Close its panel' : 'Open its panel'}>{open === e.id ? 'Close' : 'Open'}</button>{/if}
       <button class="ws-btn" onclick={() => remove(e.id)} title="Remove it from the table (its data stays)">Remove</button>
     </div>
   {:else}
@@ -62,9 +62,12 @@
       <button class="ws-btn" disabled={busy} onclick={() => add(b.url)}>Add</button>
     </div>
   {/each}
-  <form class="ws-opt" onsubmit={(ev) => (ev.preventDefault(), url.trim() && add(url))}>
-    <input class="ws-input ws-grow" type="url" placeholder="https://…/manifest.json" bind:value={url} aria-label="An extension's manifest address" />
-    <button class="ws-btn" type="submit" disabled={busy || !url.trim()}>Add</button>
+  <form class="ws-opt choice" onsubmit={(ev) => (ev.preventDefault(), url.trim() && add(url))}>
+    <label class="ws-opt-text" for="ext-url">Add from an address</label>
+    <div class="ws-row">
+      <input id="ext-url" class="ws-input ws-grow" type="url" placeholder="https://…/manifest.json" bind:value={url} title="An extension's manifest address" />
+      <button class="ws-btn" type="submit" disabled={busy || !url.trim()}>Add</button>
+    </div>
   </form>
   {#if error}<div class="ws-hint warn" role="alert">{error}</div>{/if}
 </div>

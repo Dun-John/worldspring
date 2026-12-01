@@ -89,10 +89,12 @@
     {#if hint}<div class="ws-hint">{hint}</div>{/if}
 
     {#if v.tool === 'token'}
-      <div class="line">
-        <span class="ws-label">New token</span>
-        <div class="ws-seg tight grow" role="radiogroup" aria-label="New token's role">
-          {#each ROLES as [k, label] (k)}<button class:on={draftRole(v.draft) === k} role="radio" aria-checked={draftRole(v.draft) === k} onclick={() => setDraftRole(k)}>{label}</button>{/each}
+      <div class="ws-opts">
+        <div class="ws-opt">
+          <span class="ws-opt-text">New token</span>
+          <div class="ws-seg tight" role="radiogroup" aria-label="New token's role">
+            {#each ROLES as [k, label] (k)}<button class:on={draftRole(v.draft) === k} role="radio" aria-checked={draftRole(v.draft) === k} onclick={() => setDraftRole(k)}>{label}</button>{/each}
+          </div>
         </div>
       </div>
     {:else if v.tool === 'shape'}
@@ -110,48 +112,59 @@
         <button class="ws-btn" onclick={() => play.clearShapes()} disabled={!v.shapes}>Clear ({v.shapes})</button>
       </div>
     {:else if v.tool === 'fog' || v.tool === 'hex'}
-      <div class="line">
-        <div class="ws-seg" role="radiogroup" aria-label="Fog brush">
-          <button role="radio" aria-checked={v.tool === 'fog'} class:on={v.tool === 'fog'} onclick={() => onTool('fog')} title="Reveal or hide any area ({PLAY_TOOL.fog.kbd})">Area</button>
-          <button role="radio" aria-checked={v.tool === 'hex'} class:on={v.tool === 'hex'} onclick={() => onTool('hex')} title="Explore hexes, for a hex crawl ({PLAY_TOOL.hex.kbd})">Hexes</button>
+      <div class="ws-opts">
+        <div class="ws-opt">
+          <span class="ws-opt-text">Brush</span>
+          <div class="ws-seg" role="radiogroup" aria-label="Fog brush">
+            <button role="radio" aria-checked={v.tool === 'fog'} class:on={v.tool === 'fog'} onclick={() => onTool('fog')} title="Reveal or hide any area ({PLAY_TOOL.fog.kbd})">Area</button>
+            <button role="radio" aria-checked={v.tool === 'hex'} class:on={v.tool === 'hex'} onclick={() => onTool('hex')} title="Explore hexes, for a hex crawl ({PLAY_TOOL.hex.kbd})">Hexes</button>
+          </div>
+        </div>
+        <div class="ws-opt">
+          <span class="ws-opt-text">Paint</span>
+          {#if v.tool === 'fog'}
+            <div class="ws-seg" role="group" aria-label="What the brush does">
+              <button aria-pressed={v.fogReveal} class:on={v.fogReveal} onclick={() => setFog({ reveal: true })}>Reveal</button>
+              <button aria-pressed={!v.fogReveal} class:on={!v.fogReveal} onclick={() => setFog({ reveal: false })}>Hide</button>
+              {#if v.inside}<button aria-pressed={v.fogRooms} class:on={v.fogRooms} onclick={() => setFog({ rooms: !v.fogRooms })} title="Click a room to reveal or hide all of it">Whole rooms</button>{/if}
+            </div>
+          {:else}
+            <div class="ws-seg" role="radiogroup" aria-label="What the brush does" title="What the brush does">
+              <button role="radio" aria-checked={v.hexReveal} class:on={v.hexReveal} onclick={() => setHexBrush(true)}>Reveal</button>
+              <button role="radio" aria-checked={!v.hexReveal} class:on={!v.hexReveal} onclick={() => setHexBrush(false)}>Hide</button>
+            </div>
+          {/if}
         </div>
         {#if v.tool === 'fog'}
-          <div class="ws-seg" role="group" aria-label="What the brush does">
-            <button aria-pressed={v.fogReveal} class:on={v.fogReveal} onclick={() => setFog({ reveal: true })}>Reveal</button>
-            <button aria-pressed={!v.fogReveal} class:on={!v.fogReveal} onclick={() => setFog({ reveal: false })}>Hide</button>
-            {#if v.inside}<button aria-pressed={v.fogRooms} class:on={v.fogRooms} onclick={() => setFog({ rooms: !v.fogRooms })} title="Click a room to reveal or hide all of it">Whole rooms</button>{/if}
+          {#if !(v.inside && v.fogRooms)}
+            <label class="ws-opt size">
+              <span class="ws-opt-text">Size</span>
+              <input type="range" min="1" max="12" value={v.fogRadius} oninput={(e) => setFog({ radius: value(e) })} />
+              <output>{formatDistance(v.fogRadius, v.grid)}</output>
+            </label>
+          {/if}
+          <div class="ws-opt">
+            <span class="ws-opt-text">Everything</span>
+            {#if v.inside}<button class="ws-btn" onclick={() => play.fogAll(true)}>Reveal all</button>{/if}
+            <button class="ws-btn" onclick={() => play.fogAll(false)} title="Hide everything here again, including what the characters have seen">Hide all</button>
           </div>
+          {#if !v.settings.fog}
+            <div class="ws-opt warn">
+              <span class="ws-opt-text">Fog is off for this place: the players see everything.</span>
+              <button class="ws-btn" onclick={() => play.setSettingsHere({ fog: true })}>Turn it on</button>
+            </div>
+          {/if}
+          <div class="more"><button class="ws-link" onclick={() => (shell.playMenu = 'fog')} title="Fog, dark and line of sight, and the hidden caves in view">Fog settings</button></div>
         {:else}
-          <div class="ws-seg" role="radiogroup" aria-label="What the brush does" title="What the brush does">
-            <button role="radio" aria-checked={v.hexReveal} class:on={v.hexReveal} onclick={() => setHexBrush(true)}>Reveal</button>
-            <button role="radio" aria-checked={!v.hexReveal} class:on={!v.hexReveal} onclick={() => setHexBrush(false)}>Hide</button>
-          </div>
+          {#if v.inside}<div class="ws-hint warn">Hexes are explored on the surface map.</div>{/if}
+          {#if v.hexMode !== 'crawl'}
+            <div class="ws-opt">
+              <span class="ws-opt-text">Players see {v.hexMode === 'off' ? 'no hexes' : 'every hex'}.</span>
+              <button class="ws-btn" onclick={() => (shell.playMenu = 'grid')} title="The hexes the players see, and the explored hexes (the Grid menu)">Change</button>
+            </div>
+          {/if}
         {/if}
       </div>
-      {#if v.tool === 'fog'}
-        <div class="line">
-          {#if !(v.inside && v.fogRooms)}
-            <label class="ws-slider grow"><span>Brush</span><output>{formatDistance(v.fogRadius, v.grid)}</output><input type="range" min="1" max="12" value={v.fogRadius} oninput={(e) => setFog({ radius: value(e) })} /></label>
-          {/if}
-          {#if v.inside}<button class="ws-btn" onclick={() => play.fogAll(true)}>Reveal all</button>{/if}
-          <button class="ws-btn" onclick={() => play.fogAll(false)} title="Hide everything here again, including what the characters have seen">Hide all</button>
-        </div>
-        {#if !v.settings.fog}
-          <div class="ws-hint warn fogoff">
-            <span>Fog is off for this place: the players see everything.</span>
-            <button class="ws-btn" onclick={() => play.setSettingsHere({ fog: true })}>Turn it on</button>
-          </div>
-        {/if}
-        <div class="line"><button class="ws-link" onclick={() => (shell.playMenu = 'fog')} title="Fog, dark and line of sight, and the hidden caves in view">Fog settings</button></div>
-      {:else}
-        {#if v.inside}<div class="ws-hint warn">Hexes are explored on the surface map.</div>{/if}
-        {#if v.hexMode !== 'crawl'}
-          <div class="line">
-            <span class="ws-hint">Players see {v.hexMode === 'off' ? 'no hexes' : 'every hex'}.</span>
-            <button class="ws-link" onclick={() => (shell.playMenu = 'grid')} title="The hexes the players see, and the explored hexes">Change it in Grid</button>
-          </div>
-        {/if}
-      {/if}
     {/if}
   </div>
 {/if}
@@ -170,14 +183,17 @@
   .opts.fog {
     width: 30rem;
   }
-  .fogoff {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  /* The card's rows, a little denser than a menu's. */
+  .opts .ws-opt {
+    min-height: calc(var(--tap) + 4px);
+    padding: 2px 0;
   }
-  .fogoff span {
-    flex: 1;
-    min-width: 0;
+  .size > .ws-opt-text {
+    flex: none;
+    width: 5rem;
+  }
+  .more {
+    padding-top: 4px;
   }
   :global([data-layout='phone']) .opts {
     max-width: calc(100vw - 16px);
@@ -194,9 +210,6 @@
   }
   .grow {
     flex: 1 1 auto;
-  }
-  .ws-slider.grow {
-    min-width: 160px;
   }
   .tight > button {
     font-size: 12px;
@@ -217,8 +230,5 @@
   }
   .sw.on {
     box-shadow: 0 0 0 2px #38bdf8;
-  }
-  .warn {
-    color: #8b2e2e;
   }
 </style>

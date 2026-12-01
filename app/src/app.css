@@ -473,7 +473,14 @@ input[type='checkbox'].ws-switch:focus-visible {
    its control(s) on the right: a `.ws-switch`, compact `.ws-btn`s or a compact `.ws-input`/select.
    (A row that is a <label> toggles its switch from anywhere on it.) `.ws-opt.choice`: a label line
    over a full-width `.ws-seg`. `.ws-opt-head`: a small heading over a group of rows. A warning is a
-   `.ws-hint.warn` in the list. `.ws-link`: a small link-style button (to another menu). */
+   `.ws-hint.warn` in the list. `.ws-link`: a small link-style button (to another menu). Fields in a
+   row (`.ws-input`, select) have the compact button's height, font, border and radius. Digits in
+   rows are lining (Georgia's are old-style: its 0 reads as an o), from `ws-digits`. */
+@font-face {
+  font-family: 'ws-digits';
+  src: local('Times New Roman'), local('TimesNewRomanPSMT'), local('Liberation Serif'), local('Tinos');
+  unicode-range: U+0030-0039;
+}
 .ws-opts {
   display: flex;
   flex-direction: column;
@@ -483,10 +490,12 @@ input[type='checkbox'].ws-switch:focus-visible {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: calc(var(--tap) + 8px);
+  min-height: max(calc(var(--tap) + 8px), 42px);
   padding: 4px 0;
   border-top: 1px solid var(--line-faint);
+  font-family: 'ws-digits', var(--font);
   font-size: 13px;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 label.ws-opt {
   cursor: pointer;
@@ -515,8 +524,10 @@ label.ws-opt {
   line-height: 1.25;
   color: var(--ink-3);
 }
-.ws-opt > .ws-btn {
+.ws-opt > .ws-btn,
+.ws-opt > .ws-row > .ws-btn {
   flex: none;
+  min-width: 76px;
   min-height: calc(var(--tap) - 6px);
   padding: 0 9px;
 }
@@ -524,9 +535,48 @@ label.ws-opt {
   background: var(--btn-hover);
   box-shadow: inset 0 0 0 1px var(--ink-3);
 }
-.ws-opt > .ws-input {
+.ws-opt .ws-input,
+.ws-opt select {
+  box-sizing: border-box;
+  height: calc(var(--tap) - 6px);
+  min-height: 0;
+  padding: 0 7px;
+  font: inherit;
+  font-variant-numeric: inherit;
+  color: var(--ink);
+  background-color: var(--field);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.ws-opt > .ws-input:not(.ws-grow),
+.ws-opt > select {
   flex: none;
+}
+.ws-opt select {
+  appearance: none;
+  padding-right: 22px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%232b241d' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  cursor: pointer;
+}
+.ws-opt > .ws-seg {
+  flex: none;
+}
+.ws-opt > .ws-seg > button {
   min-height: calc(var(--tap) - 6px);
+  padding: 0 10px;
+}
+.ws-opt > input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.ws-opt > output {
+  flex: none;
+  min-width: 3.5em;
+  text-align: right;
+  color: var(--ink-2);
 }
 .ws-opt > .ws-switch {
   flex: none;
@@ -555,9 +605,13 @@ label.ws-opt {
 .ws-opts > .ws-hint {
   padding: 4px 0 6px;
 }
-.ws-hint.warn {
+.ws-opts .ws-hint.warn,
+.ws-opt.warn {
   color: var(--danger);
   font-style: normal;
+}
+.ws-opt.warn > .ws-opt-text {
+  white-space: normal;
 }
 .ws-link {
   all: unset;

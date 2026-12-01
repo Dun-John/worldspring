@@ -40,11 +40,11 @@
     </div>
   {/if}
   <div class="ws-opt">
-    <span class="ws-opt-text">Show them my view</span>
+    <span class="ws-opt-text"><span>Show them my view</span><span class="ws-opt-sub">Moves their view to yours, once</span></span>
     <button class="ws-btn" onclick={() => play.sendCamera(true)} title="Bring the players' view to yours, once">Show</button>
   </div>
   <div class="ws-opt">
-    <span class="ws-opt-text"><span>Players' window</span><span class="ws-opt-sub">{#if v.players}<i class="on"></i> Open{:else}For a second screen{/if}</span></span>
+    <span class="ws-opt-text"><span>Players' window</span><span class="ws-opt-sub">{#if v.players}<i class="dot"></i> Open{:else}For a second screen{/if}</span></span>
     <button class="ws-btn" onclick={() => play.openPlayerWindow()} title="A window for a second screen or a projector: it shows only what the players may see">Open</button>
   </div>
 </div>
@@ -54,7 +54,7 @@
     padding: 0 2px;
     font-size: 12px;
   }
-  .on {
+  .dot {
     display: inline-block;
     width: 7px;
     height: 7px;

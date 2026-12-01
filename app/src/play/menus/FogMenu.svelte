@@ -32,13 +32,17 @@
     <input type="checkbox" class="ws-switch" checked={v.los} onchange={(e) => play.dispatch({ t: 'settings', los: checked(e) })} />
   </label>
 
-  <div class="ws-opt-head">Hidden caves in view</div>
-  {#each v.caves as c (c.site)}
-    <div class="ws-opt">
-      <span class="ws-opt-text">{c.name}</span>
-      <button class="ws-btn" aria-pressed={c.found} title={c.found ? 'Hide it from the players again' : 'Show its mouth and its way in to the players (or right-click the mouth)'} onclick={() => play.revealSecret(c.site, !c.found)}>{c.found ? 'Hide' : 'Show'}</button>
-    </div>
+  {#if v.caves.length}
+    <div class="ws-opt-head">Hidden caves in view</div>
+    {#each v.caves as c (c.site)}
+      <div class="ws-opt">
+        <span class="ws-opt-text">{c.name}</span>
+        <button class="ws-btn" aria-pressed={c.found} title={c.found ? 'Hide it from the players again' : 'Show its mouth and its way in to the players (or right-click the mouth)'} onclick={() => play.revealSecret(c.site, !c.found)}>{c.found ? 'Hide' : 'Show'}</button>
+      </div>
+    {/each}
   {:else}
-    <div class="ws-hint">None in view. Caves the players haven't found show here when the map is over them.</div>
-  {/each}
+    <div class="ws-opt" title="Caves the players haven't found show here when the map is over them">
+      <span class="ws-opt-text"><span>Hidden caves</span><span class="ws-opt-sub">None in view</span></span>
+    </div>
+  {/if}
 </div>

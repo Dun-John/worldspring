@@ -1,6 +1,9 @@
 <script lang="ts">
   // An open table extension: its manifest read, its page in a sandboxed frame, and the host that
   // answers the page (`host.ts`) for as long as the pane is open. Hidden (not closed) keeps the page.
+  // In Play's Extensions menu (no onClose) it has no header: its row's button in the list above opens
+  // and closes it, and the frame is the manifest's height up to 16rem, so the menu needs no scrollbar.
+  // In the players' window it has a header with its own close button.
   import { onDestroy } from 'svelte';
   import Icon from '../../ui/Icon.svelte';
   import type { PlayController } from '../controller';
@@ -10,7 +13,8 @@
   interface Props {
     play: PlayController;
     ext: ExtRef;
-    onClose: () => void;
+    /** Its own close button (the players' window); none in Play's menu. */
+    onClose?: () => void;
     /** Kept but not shown (the panel folded down). */
     hidden?: boolean;
   }
@@ -50,17 +54,19 @@
   onDestroy(() => host?.dispose());
 </script>
 
-<section class="ext" class:hidden aria-label={ext.name}>
-  <header>
-    {#if manifest?.icon || ext.icon}<img src={manifest?.icon ?? ext.icon} alt="" width="16" height="16" />{:else}<Icon name="puzzle" size={16} />{/if}
-    <b class="ws-grow">{manifest?.name ?? ext.name}</b>
-    <button class="ws-icon-btn" onclick={onClose} aria-label="Close {ext.name}" title="Close"><Icon name="x" size={16} /></button>
-  </header>
+<section class="ext" class:hidden class:inmenu={!onClose} aria-label={ext.name}>
+  {#if onClose}
+    <header>
+      {#if manifest?.icon || ext.icon}<img src={manifest?.icon ?? ext.icon} alt="" width="16" height="16" />{:else}<Icon name="puzzle" size={16} />{/if}
+      <b class="ws-grow">{manifest?.name ?? ext.name}</b>
+      <button class="ws-icon-btn" onclick={onClose} aria-label="Close {ext.name}" title="Close"><Icon name="x" size={16} /></button>
+    </header>
+  {/if}
   {#if error}
     <div class="ws-hint warn">{error}</div>
   {:else if manifest}
     {#key manifest.panel!.url}
-      <iframe use:frame={manifest} title={manifest.name} sandbox={sandboxFor(manifest.panel!.url)} referrerpolicy="no-referrer" allow="" style:height="{manifest.panel!.height}px"></iframe>
+      <iframe use:frame={manifest} title={manifest.name} sandbox={sandboxFor(manifest.panel!.url)} referrerpolicy="no-referrer" allow="" style:height={onClose ? `${manifest.panel!.height}px` : `min(${manifest.panel!.height}px, 16rem)`}></iframe>
     {/key}
   {:else}
     <div class="ws-hint">Loading…</div>
@@ -73,6 +79,10 @@
     flex-direction: column;
     gap: 4px;
     min-height: 0;
+  }
+  .inmenu {
+    padding-top: 8px;
+    border-top: 1px solid var(--line-faint);
   }
   .hidden {
     display: none;
@@ -91,7 +101,12 @@
     border-radius: var(--radius);
     background: var(--paper-solid);
   }
+  .inmenu iframe {
+    border: none;
+    border-radius: 0;
+  }
   .warn {
-    color: #8b2e2e;
+    color: var(--danger);
+    font-style: normal;
   }
 </style>

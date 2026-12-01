@@ -52,8 +52,8 @@
       {#each MEASURES as [m, label] (m)}<option value={m}>{label}</option>{/each}
     </select>
   </div>
-  <div class="ws-opt choice">
-    <span class="ws-opt-text">Hexes players see</span>
+  <div class="ws-opt">
+    <span class="ws-opt-text">Hex map for players</span>
     <div class="ws-seg" role="radiogroup" aria-label="The hexes the players see">
       {#each HEX_MODES as [m, label, title] (m)}<button role="radio" aria-checked={v.hexMode === m} class:on={v.hexMode === m} {title} onclick={() => play.setHexMode(m)}>{label}</button>{/each}
     </div>

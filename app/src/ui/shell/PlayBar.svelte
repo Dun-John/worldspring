@@ -44,7 +44,7 @@
     },
     { key: 'fog', icon: 'eye', label: 'Fog', short: 'Fog', title: "This place's fog and dark, line of sight, hidden caves in view" },
     { key: 'grid', icon: 'grid', label: 'Grid', short: 'Grid', title: "The grid's scale and diagonals, the hexes the players see" },
-    { key: 'ext', icon: 'puzzle', label: 'Extensions', short: 'Ext.', title: "The table's extensions" },
+    { key: 'ext', icon: 'puzzle', label: 'Extensions', short: 'Extensions', title: "The table's extensions" },
     ...(online
       ? [{ key: 'online' as const, icon: 'globe' as const, label: 'Online', short: 'Online', title: seated ? 'Your account, hosting this world, the seated players (players are connected)' : 'Your account, hosting this world, the seated players', dot: seated }]
       : []),
@@ -146,7 +146,9 @@
     padding: 0 8px;
     white-space: nowrap;
   }
-  .row > button[aria-pressed='true'] {
+  /* (Over the quiet button's hover too, which a tap leaves behind on a phone.) */
+  .row > button[aria-pressed='true'],
+  .row > button[aria-pressed='true']:hover:not(:disabled) {
     background: var(--accent);
     color: var(--accent-ink);
   }
@@ -237,10 +239,11 @@
     flex: 1 1 0;
     min-width: 0;
     flex-direction: column;
-    gap: 0;
-    padding: 2px;
-    font-size: 11px;
+    gap: 1px;
+    padding: 2px 1px;
+    font-size: 10px;
     line-height: 1.2;
+    text-align: center;
   }
   .phone .row > button .dot {
     position: absolute;
