@@ -493,6 +493,19 @@ impl Db {
         )
     }
 
+    /// What the user keeps, by kind (bytes): pictures, saved worlds, games (their rooms' play). The three add
+    /// up to `usage`.
+    pub fn usage_parts(&self, user: i64) -> rusqlite::Result<(i64, i64, i64)> {
+        self.conn().query_row(
+            "SELECT (SELECT COALESCE(SUM(a.size), 0) FROM asset_owners o JOIN assets a ON a.id = o.asset WHERE o.user = ?1),
+                    (SELECT COALESCE(SUM(octet_length(file)), 0) FROM worlds WHERE owner = ?1),
+                    (SELECT COALESCE(SUM(octet_length(s.world) + octet_length(s.state) + octet_length(s.extra)), 0) FROM snapshots s JOIN rooms r ON r.id = s.room WHERE r.owner = ?1)
+                  + (SELECT COALESCE(SUM(octet_length(p.op)), 0) FROM ops p JOIN rooms r ON r.id = p.room WHERE r.owner = ?1)",
+            [user],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
+
     /// What the user's pictures take (each distinct one once, bytes).
     pub fn asset_bytes(&self, user: i64) -> rusqlite::Result<i64> {
         self.conn().query_row("SELECT COALESCE(SUM(a.size), 0) FROM asset_owners o JOIN assets a ON a.id = o.asset WHERE o.user = ?1", [user], |r| r.get(0))

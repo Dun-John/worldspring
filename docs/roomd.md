@@ -93,7 +93,7 @@ https/wss, nothing framing it from another site. `Strict-Transport-Security` (on
 | request | answer |
 |---|---|
 | `GET /api/config` | `{modes: ["password"?, "oauth"?], providers: ["discord"?, "google"?], version, open_create, max_picture}` (bytes) |
-| `GET /api/me` | `{user: {id, name, provider} \| null}` (`provider` is `local` for the admin) |
+| `GET /api/me` | `{user: {id, name, provider} \| null, storage?}` (`provider` is `local` for the admin); signed in, `storage: {used, quota, pictures, worlds, games}` in bytes (`games`: their rooms' play; the three add up to `used`), or null if it couldn't be read |
 | `POST /api/login {password}` | `{user}` and the session cookie; 401 wrong password, 429 too many tries |
 | `POST /api/logout` | 204, the session ended and the cookie cleared |
 | `DELETE /api/me` | 204: the account deleted with its rooms (play, seats; connections closed), worlds, sessions and the pictures no other account uploaded; the cookie cleared |

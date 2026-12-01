@@ -222,12 +222,20 @@ pub async fn config(State(s): State<Arc<Server>>) -> Response {
     axum::Json(json!({ "modes": modes, "providers": providers, "version": env!("CARGO_PKG_VERSION"), "open_create": s.cfg.open_create, "max_picture": s.cfg.max_picture })).into_response()
 }
 
-/// `GET /api/me`: `{user: {id, name, provider}}` or `{user: null}`; renews the cookie.
+/// `GET /api/me`: `{user: {id, name, provider}, storage: {used, quota, pictures, worlds, games}}` (bytes;
+/// `storage` is null if it couldn't be read) or `{user: null}`; renews the cookie.
 pub async fn me(State(s): State<Arc<Server>>, headers: HeaderMap) -> Response {
     match s.session_user(&headers).await {
         Some(u) => {
             let c = s.set_cookie(SESSION_COOKIE, cookie(&headers, SESSION_COOKIE).unwrap_or(""), "/", SESSION_SECS);
-            ([(SET_COOKIE, c)], axum::Json(json!({ "user": user_json(&u) }))).into_response()
+            let (db, id) = (s.db.clone(), u.id);
+            let storage = match blocking(move || db.usage_parts(id)).await {
+                Ok((pictures, worlds, games)) => {
+                    json!({ "used": pictures + worlds + games, "quota": s.store.quota, "pictures": pictures, "worlds": worlds, "games": games })
+                }
+                Err(_) => Value::Null,
+            };
+            ([(SET_COOKIE, c)], axum::Json(json!({ "user": user_json(&u), "storage": storage }))).into_response()
         }
         None => axum::Json(json!({ "user": null })).into_response(),
     }
