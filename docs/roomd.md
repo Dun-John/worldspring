@@ -23,7 +23,8 @@ roomd serve [--listen 127.0.0.1:7782] [--data DIR] [--app DIR] [--origin URL]...
   worlds) and the pictures (`assets/<id>`).
 - `--listen` defaults to localhost. Put a TLS reverse proxy in front of it (see Deployment).
 - `--app DIR`: serves a built app (`app/dist`) at `/`; a page load of `/r/<room>` (an invite link)
-  gets its `index.html`. It may hold older generators' builds too (see Generator versions).
+  gets its `index.html`. HTML pages carry `Cache-Control: no-cache`, so a browser revalidates and never runs a stale
+  `index.html` after an update. It may hold older generators' builds too (see Generator versions).
 - `--origin URL` (repeatable): only pages from these origins may connect (requests without an
   `Origin` header, i.e. not from a browser page, are let through). A page from one of them, or from
   `ROOMD_PUBLIC_URL`, may also act as the signed-in GM.

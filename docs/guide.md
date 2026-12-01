@@ -67,6 +67,15 @@ players' window, for a TV or another screen, shows only what the players have se
 in the browser, and it carries over when the world is remade (a settlement added or taken back, or the sketch
 redrawn).
 
+The tools are along the bottom and the selected tool's options sit just above them: modes on the left, actions on
+the right. The menus are top right: Players (what the players see, Follow me, the party and who is connected, with
+Find), Vision (this place: Fog of war, Fog look, Dark; every place: Line of sight), Grid, Extensions and Online.
+Click a token that is selected, or its ⋯ button, to open its menu.
+
+Fog is on by itself inside buildings and underground. Elsewhere it turns on at your first fog stroke, and Undo takes
+it back. Fog look, in Vision, is a colour or a blur of the map, chosen for each place. The place card is folded in
+Play; Details opens it.
+
 To play with people on their own screens, open the world at [play.worldspr.ing](https://play.worldspr.ing/), sign
 in with Discord or Google, and host a game from Play › Online. Players join by link and type a name. Table
 extensions, such as an initiative tracker or a dice tray, sit beside the map: see
@@ -88,6 +97,9 @@ Clearing the site's data in your browser settings deletes it, so download the wo
   your own, the app asks which set to keep: yours, its own, or neither. It never mixes them.
 - At play.worldspr.ing you can sign in with Discord or Google, and the Library then also keeps your worlds on
   your account, under On the server.
+- The chip by the breadcrumbs says where the world is kept. Signed in, a world in your account saves itself a few
+  seconds after each change, and if it changed elsewhere meanwhile the two sets of changes are merged. Signed out,
+  it is only in this browser. The Account dialog shows how much storage you use and what holds it.
 
 ## Versions
 
