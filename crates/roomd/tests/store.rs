@@ -151,13 +151,23 @@ async fn uploads_must_be_the_picture_they_name_and_fit_the_quota() {
 async fn stale_world_writes_are_refused_and_live_edits_bump_the_revision() {
     let (srv, _dir) = start().await;
     let admin = srv.login().await;
-    let (wid, _room, _, mut gm) = table(&srv, &admin, world("x", "first")).await;
+    let r: Value = srv.api(Method::POST, "/api/worlds", &admin, Some(json!({ "name": "Vale", "file": world("x", "first") }))).await.json().await.unwrap();
+    let wid = r["id"].as_str().unwrap().to_string();
     let path = format!("/api/worlds/{wid}");
     let r = srv.api(Method::PUT, &path, &admin, Some(json!({ "file": world("x", "second"), "base_revision": 1 }))).await;
     assert_eq!(r.json::<Value>().await.unwrap(), json!({ "revision": 2 }));
     let r = srv.api(Method::PUT, &path, &admin, Some(json!({ "file": world("x", "stale"), "base_revision": 1 }))).await;
     assert_eq!(r.status(), 409);
     assert_eq!(r.json::<Value>().await.unwrap(), json!({ "revision": 2, "file": world("x", "second") }));
+
+    // While a game plays it, the room keeps the world: a library write is refused, not overwritten later.
+    let r: Value = srv.api(Method::POST, "/api/rooms", &admin, Some(json!({ "name": "Table", "world_id": wid }))).await.json().await.unwrap();
+    let room = r["room"].as_str().unwrap().to_string();
+    let mut gm = Client::connect(srv.addr, &room, Some(&admin), Some(&srv.base)).await;
+    assert!(gm.gm_by_cookie().await);
+    let r = srv.api(Method::PUT, &path, &admin, Some(json!({ "file": world("x", "tab"), "base_revision": 2 }))).await;
+    assert_eq!(r.status(), 409);
+    assert_eq!(r.json::<Value>().await.unwrap(), json!({ "error": "hosted" }));
 
     // The GM plays it: its snapshot, then its edits, each a new revision once the room writes.
     let get = || async { srv.api(Method::GET, &path, &admin, None).await.json::<Value>().await.unwrap() };

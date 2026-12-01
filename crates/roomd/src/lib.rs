@@ -597,12 +597,18 @@ const CSP: &str = concat!(
 );
 
 /// Headers every response carries (a response that sets its own CSP, as pictures do, keeps it). HSTS only when
-/// the server's public address is https.
+/// the server's public address is https. Pages (index.html and the app's other HTML) are asked again on every
+/// visit, so an updated app is never served from a stale cached page whose scripts are gone; the hashed scripts
+/// and styles they load keep the browser's usual caching.
 fn security_headers(mut res: Response, hsts: bool) -> Response {
     use axum::http::{HeaderValue, header};
     let h = res.headers_mut();
     if !h.contains_key(header::CONTENT_SECURITY_POLICY) {
         h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+    }
+    let html = h.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/html"));
+    if html && !h.contains_key(header::CACHE_CONTROL) {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
