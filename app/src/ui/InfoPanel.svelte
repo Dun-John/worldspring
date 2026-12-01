@@ -71,8 +71,10 @@
     peek?: boolean;
     /** Playing: the facts, notes and Enter / Go to only (no world-building controls). */
     play?: boolean;
+    /** Folded down (`peek`): a Details button that opens it up (Play folds the card so the table shows). */
+    onMore?: () => void;
   }
-  let { selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, docked = false, peek = false, play = false }: Props = $props();
+  let { selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, docked = false, peek = false, play = false, onMore }: Props = $props();
   // (Playing shows the place, not its making: no Streets, Edit or Settlement block.)
   const streets = $derived(play ? null : streetsIn);
   const onStreets = $derived(play ? undefined : onStreetsIn);
@@ -163,6 +165,7 @@
     <button class="ws-btn" onclick={onFly}><Icon name="target" size={16} /> Go to</button>
     {#if selection.kind === 'building'}<button class="ws-btn" onclick={enter}><Icon name="enter" size={16} /> Enter</button>{/if}
     {#if onGoIn && selection.kind === 'feature'}<button class="ws-btn" onclick={onGoIn}><Icon name="enter" size={16} /> Enter</button>{/if}
+    {#if peek && onMore}<button class="ws-btn" onclick={onMore} title="What it is, who is here and your notes"><Icon name="chevron-down" size={16} /> Details</button>{/if}
     {#if streets && onStreets}<button class="ws-btn" onclick={onStreets} disabled={!streets.ok} title={streets.why}><Icon name="wards" size={16} /> Streets</button>{#if !streets.ok}<span class="muted why">{streets.why}</span>{/if}{/if}
     {#if onDown}<button class="ws-btn" onclick={onDown} title="Into the site underground"><Icon name="stairs" size={16} /> Go down</button>{/if}
     {#if onEdit}<button class="ws-btn" onclick={onEdit} title="Change what it is, its storeys and roof, or draw it again"><Icon name="pencil" size={16} /> Edit</button>{/if}

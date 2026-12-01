@@ -318,9 +318,17 @@
     view.flyTo({ cx: view.cam.cx, cy: view.cam.cy, zoom: clampZoom(Math.max(view.cam.zoom, 3)) }, 2);
   }
 
-  // Going into a building while playing puts its card away (it would stay open over the map after Esc).
+  // Going into a building while playing puts its card away (it would stay open over the map after Esc):
+  // once, on the way in, so what is picked inside still shows.
+  let wentIn = $derived(!!inside && shell.section === 'play');
   $effect(() => {
-    if (inside && shell.section === 'play') selection = null;
+    if (wentIn) untrack(() => (selection = null));
+  });
+  /** Play's place card opened up by its Details button (folded again for the next place). */
+  let cardOpen = $state(false);
+  $effect(() => {
+    void selection;
+    cardOpen = false;
   });
 
   function stopPlay() {
@@ -3582,8 +3590,8 @@
     />
   {/snippet}
   {#if selection && !shell.phone}
-    <!-- (Short landscape screens fold the card down while a panel is open.) -->
-    {@render placeCard(selection, false, (shell.short && !!shell.section) || shell.section === 'play')}
+    <!-- (Short landscape screens fold the card down while a panel is open; Play folds it until Details.) -->
+    {@render placeCard(selection, false, (shell.short && !!shell.section) || (shell.section === 'play' && !cardOpen))}
   {/if}
   {#if shell.phone && selection && shell.section && !shell.card}
     <button class="chip" onclick={() => ((shell.card = true), (shell.snap = 'half'))}><Icon name="pin" size={16} /><span>{here?.name ?? 'Selected place'}</span><Icon name="chevron-up" size={16} /></button>
@@ -3594,6 +3602,7 @@
       {docked}
       {peek}
       play={shell.section === 'play'}
+      onMore={shell.section === 'play' && !(shell.short && !!shell.section) ? () => (cardOpen = true) : undefined}
       selection={sel}
       {renames}
       notes={placeNotes}
