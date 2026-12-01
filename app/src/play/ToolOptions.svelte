@@ -1,12 +1,16 @@
 <script lang="ts">
-  // The options of the play tool in hand, a card over the tool bar (its how-to line until it has
-  // been used once, and its warnings). Fog has two brushes: Area (tool `fog`) and Hexes (`hex`).
-  // (Tokens are edited in their menu at the token.)
+  // The options of the play tool in hand, a compact bar over the tool bar: what a drag does on the
+  // left (modes), one-shot commands and links on the right (actions, after a thin divider), the
+  // tool's how-to line over it until the tool has been used once. On a narrow screen it wraps (the
+  // divider is clipped when the actions start a line). Fog has two brushes: Area (tool `fog`) and
+  // Hexes (`hex`). (Tokens are edited in their menu at the token.)
   import type { ShapeKind, TokenRole } from './state';
   import { SHAPE_COLORS, type PlayController, type Tool } from './controller';
   import { formatDistance } from './vision';
   import { PLAY_TOOL } from './tools';
   import { shell } from '../ui/shell/layout.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import type { IconName } from '../ui/icons';
 
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 
@@ -16,17 +20,24 @@
     version: number;
     /** Pick a tool (Fog's brush switch), the way the tool bar does. */
     onTool: (t: Tool) => void;
+    /** The view is close enough for the grid and to-scale play. */
+    close: boolean;
+    /** Zoom the camera in to that level. */
+    onZoomIn: () => void;
   }
-  let { play, version, onTool }: Props = $props();
+  let { play, version, onTool, close, onZoomIn }: Props = $props();
 
   const v = $derived.by(() => {
     void version;
     const loc = play.place?.loc ?? 'surface';
+    const inside = !!play.view.interior;
     return {
       tool: play.tool,
       settings: play.settingsHere(),
       grid: { ...play.state.grid },
-      inside: !!play.view.interior,
+      inside,
+      /** The overland hexes are explored on the surface map only. */
+      surface: loc === 'surface' && !inside,
       shapes: Object.values(play.state.shapes).filter((s) => s.loc === loc).length,
       draft: { ...play.draft },
       shapeKind: play.shapeKind,
@@ -36,17 +47,24 @@
       fogRooms: play.fogRooms,
       hexMode: play.state.hexMode,
       hexReveal: play.hexReveal,
+      hexSeen: play.state.hexSeen.length,
+      hexAll: play.state.hexAll,
     };
   });
   /** The tool's how-to line, while it has not been used yet (after that it is the tool's tooltip). */
-  const hint = $derived(shell.isUsed(`play.${v.tool}`) ? null : ((touch && PLAY_TOOL[v.tool].touch) || PLAY_TOOL[v.tool].hint));
+  const hint = $derived(shell.isUsed(`play.${v.tool}`) ? null : (touch && PLAY_TOOL[v.tool].touch) || PLAY_TOOL[v.tool].hint);
+  const fog = $derived(v.tool === 'fog' || v.tool === 'hex');
+  /** Tools work at every zoom; only the battle grid needs the view close (a hex crawl is played zoomed out). */
+  const zoom = $derived(!close && (v.tool === 'token' || v.tool === 'measure' || v.tool === 'shape'));
+  /** The bar has something in it (Select has its hint only). */
+  const bar = $derived(zoom || fog || v.tool === 'token' || v.tool === 'shape');
 
-  const ROLES: [TokenRole | 'light', string][] = [
-    ['pc', 'PC'],
-    ['npc', 'NPC'],
-    ['creature', 'Creature'],
-    ['object', 'Object'],
-    ['light', 'Light'],
+  const ROLES: [TokenRole | 'light', string, string][] = [
+    ['pc', 'PC', 'New tokens are player characters'],
+    ['npc', 'NPC', 'New tokens are non-player characters'],
+    ['creature', 'Creature', 'New tokens are creatures'],
+    ['object', 'Object', 'New tokens are objects'],
+    ['light', 'Light', 'New tokens are lights'],
   ];
   /** The role a new token has (Light is a kind of its own). */
   const draftRole = (d: typeof play.draft): TokenRole | 'light' => (d.kind === 'light' ? 'light' : d.role);
@@ -55,11 +73,11 @@
     play.draft = r === 'light' ? { kind: 'light', role: play.draft.role } : { kind: 'character', role: r };
     play.onChange();
   }
-  const SHAPES: [ShapeKind, string][] = [
-    ['circle', 'Circle'],
-    ['rect', 'Rectangle'],
-    ['line', 'Line'],
-    ['cone', 'Cone'],
+  const SHAPES: [ShapeKind, IconName, string][] = [
+    ['circle', 'circle', 'Circle'],
+    ['rect', 'square', 'Rectangle'],
+    ['line', 'line', 'Line'],
+    ['cone', 'cone', 'Cone'],
   ];
   const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
@@ -80,90 +98,85 @@
     play.hexReveal = reveal;
     play.onChange();
   }
+  /** What the brush paints (Area's or Hexes'). */
+  const paintReveal = $derived(v.tool === 'hex' ? v.hexReveal : v.fogReveal);
+  const setPaint = (reveal: boolean) => (v.tool === 'hex' ? setHexBrush(reveal) : setFog({ reveal }));
 
   const value = (e: Event) => Number((e.target as HTMLInputElement).value) || 0;
 </script>
 
-{#if hint || v.tool === 'token' || v.tool === 'shape' || v.tool === 'fog' || v.tool === 'hex'}
-  <div class="opts ws-panel" class:fog={v.tool === 'fog' || v.tool === 'hex'} role="group" aria-label="{PLAY_TOOL[v.tool === 'hex' ? 'fog' : v.tool].short} options">
-    {#if hint}<div class="ws-hint">{hint}</div>{/if}
+{#if hint || bar}
+  <div class="opts ws-panel" class:fog role="group" aria-label="{PLAY_TOOL[v.tool === 'hex' ? 'fog' : v.tool].short} options">
+    {#if hint}<div class="ws-hint" class:fit={bar}>{hint}</div>{/if}
+    {#if v.tool === 'hex' && !v.surface}<div class="ws-hint warn" class:fit={bar}>Hexes are explored on the surface map.</div>{/if}
 
-    {#if v.tool === 'token'}
-      <div class="ws-opts">
-        <div class="ws-opt">
-          <span class="ws-opt-text">New token</span>
-          <div class="ws-seg tight" role="radiogroup" aria-label="New token's role">
-            {#each ROLES as [k, label] (k)}<button class:on={draftRole(v.draft) === k} role="radio" aria-checked={draftRole(v.draft) === k} onclick={() => setDraftRole(k)}>{label}</button>{/each}
-          </div>
+    {#if bar}
+      <div class="bar">
+        <div class="modes">
+          {#if v.tool === 'token'}
+            <div class="ws-seg" role="radiogroup" aria-label="New token's role">
+              {#each ROLES as [k, label, title] (k)}<button class:on={draftRole(v.draft) === k} role="radio" aria-checked={draftRole(v.draft) === k} {title} onclick={() => setDraftRole(k)}>{label}</button>{/each}
+            </div>
+          {:else if v.tool === 'shape'}
+            <div class="ws-seg" role="radiogroup" aria-label="Shape">
+              {#each SHAPES as [s, icon, label] (s)}
+                <button class="icon" class:on={v.shapeKind === s} role="radio" aria-checked={v.shapeKind === s} aria-label={label} title={label} onclick={() => setShape(s, null)}><Icon name={icon} size={16} /></button>
+              {/each}
+            </div>
+            <div class="swatches" role="radiogroup" aria-label="Colour">
+              {#each SHAPE_COLORS as c (c)}
+                <button class="sw" class:on={v.shapeColor === c} role="radio" aria-checked={v.shapeColor === c} style:background={hex(c)} aria-label="Colour" title="Colour" onclick={() => setShape(null, c)}></button>
+              {/each}
+            </div>
+          {:else if fog}
+            <div class="ws-seg" role="radiogroup" aria-label="What the brush does">
+              <button role="radio" aria-checked={paintReveal} class:on={paintReveal} title="The brush reveals (shift-drag hides)" onclick={() => setPaint(true)}><Icon name="eye" size={16} />Reveal</button>
+              <button role="radio" aria-checked={!paintReveal} class:on={!paintReveal} title="The brush hides (shift-drag reveals)" onclick={() => setPaint(false)}><Icon name="eye-off" size={16} />Hide</button>
+            </div>
+            {#if v.surface || v.tool === 'hex'}
+              <div class="ws-seg" role="radiogroup" aria-label="Fog brush">
+                <button role="radio" aria-checked={v.tool === 'fog'} class:on={v.tool === 'fog'} onclick={() => onTool('fog')} title="Reveal or hide any area ({PLAY_TOOL.fog.kbd})">Area</button>
+                <button role="radio" aria-checked={v.tool === 'hex'} class:on={v.tool === 'hex'} onclick={() => onTool('hex')} title="Explore hexes, for a hex crawl ({PLAY_TOOL.hex.kbd})">Hexes</button>
+              </div>
+            {/if}
+            {#if v.tool === 'fog'}
+              {#if v.inside}
+                <div class="ws-seg">
+                  <button aria-pressed={v.fogRooms} class:on={v.fogRooms} onclick={() => setFog({ rooms: !v.fogRooms })} title="Whole rooms: click a room to reveal or hide all of it"><Icon name="room" size={16} />Rooms</button>
+                </div>
+              {/if}
+              {#if !(v.inside && v.fogRooms)}
+                <label class="size" title="Brush size">
+                  <Icon name="brush" size={16} />
+                  <input type="range" min="1" max="12" value={v.fogRadius} aria-label="Brush size" oninput={(e) => setFog({ radius: value(e) })} />
+                  <output>{formatDistance(v.fogRadius, v.grid)}</output>
+                </label>
+              {/if}
+            {/if}
+          {/if}
         </div>
-      </div>
-    {:else if v.tool === 'shape'}
-      <div class="line">
-        <div class="ws-seg grow">
-          {#each SHAPES as [s, label] (s)}<button class:on={v.shapeKind === s} onclick={() => setShape(s, null)}>{label}</button>{/each}
-        </div>
-      </div>
-      <div class="line">
-        <div class="swatches ws-grow">
-          {#each SHAPE_COLORS as c (c)}
-            <button class="sw" class:on={v.shapeColor === c} style:background={hex(c)} aria-label="Colour" onclick={() => setShape(null, c)}></button>
-          {/each}
-        </div>
-        <button class="ws-btn" onclick={() => play.clearShapes()} disabled={!v.shapes}>Clear ({v.shapes})</button>
-      </div>
-    {:else if v.tool === 'fog' || v.tool === 'hex'}
-      <div class="ws-opts">
-        <div class="ws-opt">
-          <span class="ws-opt-text">Brush</span>
-          <div class="ws-seg" role="radiogroup" aria-label="Fog brush">
-            <button role="radio" aria-checked={v.tool === 'fog'} class:on={v.tool === 'fog'} onclick={() => onTool('fog')} title="Reveal or hide any area ({PLAY_TOOL.fog.kbd})">Area</button>
-            <button role="radio" aria-checked={v.tool === 'hex'} class:on={v.tool === 'hex'} onclick={() => onTool('hex')} title="Explore hexes, for a hex crawl ({PLAY_TOOL.hex.kbd})">Hexes</button>
-          </div>
-        </div>
-        <div class="ws-opt">
-          <span class="ws-opt-text">Paint</span>
+
+        <div class="acts">
+          {#if v.tool === 'shape'}
+            <button class="ws-btn" onclick={() => play.clearShapes()} disabled={!v.shapes} title="Take away every shape here"><Icon name="trash" size={16} />Clear ({v.shapes})</button>
+          {/if}
+          {#if zoom}
+            <button class="ws-btn" onclick={onZoomIn} title="The battle grid shows when you zoom into a town or site"><Icon name="grid" size={16} />Zoom in for the battle grid</button>
+          {/if}
           {#if v.tool === 'fog'}
-            <div class="ws-seg" role="group" aria-label="What the brush does">
-              <button aria-pressed={v.fogReveal} class:on={v.fogReveal} onclick={() => setFog({ reveal: true })}>Reveal</button>
-              <button aria-pressed={!v.fogReveal} class:on={!v.fogReveal} onclick={() => setFog({ reveal: false })}>Hide</button>
-              {#if v.inside}<button aria-pressed={v.fogRooms} class:on={v.fogRooms} onclick={() => setFog({ rooms: !v.fogRooms })} title="Click a room to reveal or hide all of it">Whole rooms</button>{/if}
-            </div>
-          {:else}
-            <div class="ws-seg" role="radiogroup" aria-label="What the brush does" title="What the brush does">
-              <button role="radio" aria-checked={v.hexReveal} class:on={v.hexReveal} onclick={() => setHexBrush(true)}>Reveal</button>
-              <button role="radio" aria-checked={!v.hexReveal} class:on={!v.hexReveal} onclick={() => setHexBrush(false)}>Hide</button>
-            </div>
+            {#if v.inside}<button class="ws-btn" onclick={() => play.fogAll(true)} title="Reveal every square of this level">Reveal all</button>{/if}
+            <button class="ws-btn" onclick={() => play.fogAll(false)} title="Hide everything here again, including what the characters have seen">Hide all</button>
+          {:else if v.tool === 'hex'}
+            <button class="ws-btn" onclick={() => play.hexAll(true)} disabled={v.hexAll && !v.hexSeen} title="Explore every hex on the map">Reveal all</button>
+            <button class="ws-btn" onclick={() => play.hexAll(false)} disabled={!v.hexAll && !v.hexSeen} title="Hide every hex again">Hide all</button>
+          {/if}
+          {#if fog}
+            <button class="ws-btn quiet" onclick={() => (shell.playMenu = 'vision')} title="Vision settings: fog, dark and line of sight, and the hidden caves in view"><Icon name="sliders" size={16} />Vision</button>
+          {/if}
+          {#if v.tool === 'hex' && v.hexMode !== 'crawl'}
+            <button class="ws-chip" onclick={() => (shell.playMenu = 'grid')} title="The hexes the players see, and the explored hexes (the Grid menu)">Players see {v.hexMode === 'off' ? 'no hexes' : 'every hex'} · Change</button>
           {/if}
         </div>
-        {#if v.tool === 'fog'}
-          {#if !(v.inside && v.fogRooms)}
-            <label class="ws-opt size">
-              <span class="ws-opt-text">Size</span>
-              <input type="range" min="1" max="12" value={v.fogRadius} oninput={(e) => setFog({ radius: value(e) })} />
-              <output>{formatDistance(v.fogRadius, v.grid)}</output>
-            </label>
-          {/if}
-          <div class="ws-opt">
-            <span class="ws-opt-text">Everything</span>
-            {#if v.inside}<button class="ws-btn" onclick={() => play.fogAll(true)}>Reveal all</button>{/if}
-            <button class="ws-btn" onclick={() => play.fogAll(false)} title="Hide everything here again, including what the characters have seen">Hide all</button>
-          </div>
-          {#if !v.settings.fog}
-            <div class="ws-opt warn">
-              <span class="ws-opt-text">Fog is off for this place: the players see everything.</span>
-              <button class="ws-btn" onclick={() => play.setSettingsHere({ fog: true })}>Turn it on</button>
-            </div>
-          {/if}
-          <div class="more"><button class="ws-link" onclick={() => (shell.playMenu = 'vision')} title="Fog, dark and line of sight, and the hidden caves in view">Vision settings</button></div>
-        {:else}
-          {#if v.inside}<div class="ws-hint warn">Hexes are explored on the surface map.</div>{/if}
-          {#if v.hexMode !== 'crawl'}
-            <div class="ws-opt">
-              <span class="ws-opt-text">Players see {v.hexMode === 'off' ? 'no hexes' : 'every hex'}.</span>
-              <button class="ws-btn" onclick={() => (shell.playMenu = 'grid')} title="The hexes the players see, and the explored hexes (the Grid menu)">Change</button>
-            </div>
-          {/if}
-        {/if}
       </div>
     {/if}
   </div>
@@ -173,55 +186,94 @@
   .opts {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
     width: max-content;
-    max-width: min(92vw, 640px);
+    max-width: min(calc(100vw - 16px), 720px);
     margin: 0 auto;
-    padding: 8px 10px;
+    padding: 6px 8px;
   }
   /* Fog's card keeps one width for both brushes, so the Area | Hexes switch stays put. */
   .opts.fog {
-    width: 30rem;
+    min-width: min(calc(100vw - 16px), 36rem);
   }
-  /* The card's rows, a little denser than a menu's. */
-  .opts .ws-opt {
-    min-height: calc(var(--tap) + 4px);
-    padding: 2px 0;
+  /* The how-to line wraps to the bar's width rather than widening the card. */
+  .fit {
+    width: 0;
+    min-width: 100%;
   }
-  .size > .ws-opt-text {
-    flex: none;
-    width: 5rem;
+  .warn {
+    color: var(--warn);
   }
-  .more {
-    padding-top: 4px;
-  }
-  :global([data-layout='phone']) .opts {
-    max-width: calc(100vw - 16px);
-  }
-  /* A row of options, wrapping when it doesn't fit. */
-  .line {
+
+  /* Modes, then actions: one wrapping row of same-height controls. The divider is the first
+   * action's; it falls outside the clip when the actions start a line. */
+  .bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 10px;
+    overflow: clip;
+    overflow-clip-margin: 3px;
   }
-  .line > .ws-seg > button {
-    padding: 0 10px;
+  .modes,
+  .acts {
+    display: contents;
   }
-  .grow {
-    flex: 1 1 auto;
+  .acts > :first-child {
+    position: relative;
   }
-  .tight > button {
+  .acts > :first-child::before {
+    content: '';
+    position: absolute;
+    left: -6px;
+    top: 3px;
+    bottom: 3px;
+    width: 1px;
+    background: var(--line-soft);
+    pointer-events: none;
+  }
+  .bar .ws-btn,
+  .bar .ws-chip {
+    min-height: var(--tap-sm);
+    padding: 0 8px;
+  }
+  .bar .ws-chip {
+    border-radius: var(--radius-sm);
+  }
+  .bar .ws-seg > button {
+    min-height: calc(var(--tap-sm) - 2px);
+    padding: 0 8px;
+  }
+  .bar .ws-seg > button.icon {
+    min-width: calc(var(--tap-sm) - 2px);
+    padding: 0;
+  }
+  .size {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: var(--tap-sm);
+    color: var(--ink-2);
+  }
+  .size input {
+    width: 64px;
+    margin: 0;
+  }
+  .size output {
+    min-width: 3em;
     font-size: 12px;
+    white-space: nowrap;
   }
+
   .swatches {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    align-items: center;
+    gap: 4px;
+    min-height: var(--tap-sm);
   }
   .sw {
-    width: 22px;
-    height: 22px;
+    width: calc(var(--tap-sm) - 8px);
+    height: calc(var(--tap-sm) - 8px);
     padding: 0;
     border-radius: 50%;
     border: 2px solid var(--paper-solid);

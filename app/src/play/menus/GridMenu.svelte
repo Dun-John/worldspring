@@ -1,7 +1,7 @@
 <script lang="ts">
   // Play's Grid menu, set once for a table: the grid's scale and how diagonals count, and the hexes
-  // the players see (off, the grid, a crawl of the explored ones) with the explored hexes' controls.
-  // (Exploring hexes by hand is Fog's Hexes brush.)
+  // the players see (off, the grid, a crawl of the explored ones), the ring of six and how many are
+  // explored. (Exploring hexes, and revealing or hiding them all, is Fog's Hexes brush.)
   import type { HexMode, Measure } from '../state';
   import type { PlayController } from '../controller';
 
@@ -9,8 +9,11 @@
     play: PlayController;
     /** Bumped whenever the play state or the controller changes. */
     version: number;
+    /** The battlemap grid shown on the map (the same switch as Layers). */
+    grid: boolean;
+    onGrid: (on: boolean) => void;
   }
-  let { play, version }: Props = $props();
+  let { play, version, grid, onGrid }: Props = $props();
 
   const v = $derived.by(() => {
     void version;
@@ -41,6 +44,10 @@
 </script>
 
 <div class="ws-opts">
+  <label class="ws-opt">
+    <span class="ws-opt-text">Show grid</span>
+    <input type="checkbox" class="ws-switch" checked={grid} onchange={(e) => onGrid(checked(e))} />
+  </label>
   <div class="ws-opt">
     <span class="ws-opt-text">One square is</span>
     <input class="ws-input num" type="number" min="0.1" step="0.5" aria-label="Distance across one square" value={v.grid.scale} onchange={(e) => value(e) > 0 && play.setGrid({ scale: value(e) })} />
@@ -65,9 +72,7 @@
     </label>
   {/if}
   <div class="ws-opt">
-    <span class="ws-opt-text" title={explored}>{explored}</span>
-    <button class="ws-btn" onclick={() => play.hexAll(true)} disabled={v.hexAll && !v.hexSeen}>Reveal all</button>
-    <button class="ws-btn" onclick={() => play.hexAll(false)} disabled={!v.hexAll && !v.hexSeen}>Hide all</button>
+    <span class="ws-opt-text" title={explored}><span>{explored}</span><span class="ws-opt-sub">Fog's Hexes brush explores them, or reveals or hides them all</span></span>
   </div>
 </div>
 

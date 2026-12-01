@@ -71,7 +71,9 @@
   {#if north}
     <button class="ctl" class:on={north.on} onclick={() => north.set(!north.on)} aria-label="North up" aria-pressed={north.on} title={north.on ? 'Back to the map as it lies (Shift+N)' : 'Turn the plan north up (Shift+N)'}><Icon name="north" /></button>
   {/if}
-  {#if !shell.phone}
+  {#if shell.section === 'play'}
+    <!-- (Play has no undo of its own: the world's undo would only confuse a session.) -->
+  {:else if !shell.phone}
     <div class="stack">
       <button class="ctl" onclick={onUndo} disabled={!canUndo} aria-label="Undo" title={undoLabel ? `Undo: ${undoLabel} (${ctrl}Z)` : `Undo (${ctrl}Z)`}><Icon name="undo" /></button>
       <button class="ctl" onclick={onRedo} disabled={!canRedo} aria-label="Redo" title={redoLabel ? `Redo: ${redoLabel} (${ctrl}Y)` : `Redo (${ctrl}Y)`}><Icon name="redo" /></button>

@@ -299,6 +299,8 @@ export class PlayController implements PointerTool {
   onPickPicture: (ids: string[]) => void = () => {};
   /** Where the camera was when the token menu opened (it closes once the map moves). */
   private menuCam: [number, number, number] | null = null;
+  /** When the token menu last closed (performance.now ms). */
+  private menuShut = -Infinity;
   /** DM: where the "⋯" button for the selected tokens goes (their box on screen; null: none,
    * while nothing is selected, a press or drag is under way, the menu is open or the map moves). */
   onTokenAnchor: (box: [number, number, number, number] | null) => void = () => {};
@@ -383,6 +385,9 @@ export class PlayController implements PointerTool {
     pts?: number[];
     /** Dragged from a pin (zoomed out): lands on the ground, never inside a building. */
     pin?: boolean;
+    /** Pressed on a token already selected (DM): let go without dragging, its menu opens there.
+     * (`cx`, `cy`: the press in window px; `moved`: it went further than a click's wobble.) */
+    again?: { id: string; cx: number; cy: number; moved: boolean };
   } | null = null;
   private rulerTimer: ReturnType<typeof setTimeout> | null = null;
   private lastDragSend = 0;
@@ -656,8 +661,8 @@ export class PlayController implements PointerTool {
     return measure(r.a, r.b, this.state.grid);
   }
 
-  /** What the ruler reads: across, and (where the ground is known at both ends) up or down
-   * and straight from end to end. */
+  /** What the ruler reads: the distance, and (where the ground is known at both ends and it
+   * rises or falls a square or more) a short line for that. */
   rulerText(r: Ruler): string {
     const g = this.state.grid;
     const place = this.place;
@@ -1107,7 +1112,8 @@ export class PlayController implements PointerTool {
     const d = as ? { kind: 'character' as TokenKind, role: as.role ?? ('npc' as TokenRole) } : this.draft;
     const light = d.kind === 'light';
     const name = as?.name.trim() || (light ? 'Light' : ROLE_NAMES[d.role]);
-    const t: Token = { id: newId(), loc: place.loc, x: 0, y: 0, name: this.numbered(name), kind: d.kind, size: 1, color: light ? LIGHT_COLOR : ROLE_COLORS[d.role] };
+    // (A role's name is always numbered, "PC 1" on: a name given is bare until it repeats.)
+    const t: Token = { id: newId(), loc: place.loc, x: 0, y: 0, name: this.numbered(name, [], !as?.name.trim()), kind: d.kind, size: 1, color: light ? LIGHT_COLOR : ROLE_COLORS[d.role] };
     if (as?.image) t.image = as.image;
     if (d.kind === 'light') t.light = 4;
     else {
@@ -1121,11 +1127,18 @@ export class PlayController implements PointerTool {
     return t;
   }
 
-  /** `base` numbered after the tokens already named so (as `addToken` does). */
-  private numbered(base: string, taken: Token[] = []): string {
-    const names = [...Object.values(this.state.tokens), ...taken];
-    const same = names.filter((t) => t.name.replace(/ \d+$/, '') === base).length;
-    return same ? `${base} ${same + 1}` : base;
+  /** `base` numbered after the highest number the tokens named so carry (a bare `base` is 1;
+   * removed ones leave gaps, never a repeat); bare when none is (unless `always`). */
+  private numbered(base: string, taken: Token[] = [], always = false): string {
+    let top = 0;
+    for (const t of [...Object.values(this.state.tokens), ...taken]) {
+      if (t.name === base) top = Math.max(top, 1);
+      else if (t.name.startsWith(`${base} `)) {
+        const n = Number(t.name.slice(base.length + 1));
+        if (Number.isInteger(n) && n > 0) top = Math.max(top, n);
+      }
+    }
+    return top || always ? `${base} ${top + 1}` : base;
   }
 
   updateToken(id: string, patch: Partial<Token>) {
@@ -1250,6 +1263,7 @@ export class PlayController implements PointerTool {
   closeTokenMenu() {
     if (!this.menuCam) return;
     this.menuCam = null;
+    this.menuShut = performance.now();
     this.onTokenMenu(null);
   }
 
@@ -1376,9 +1390,24 @@ export class PlayController implements PointerTool {
   }
 
   setSettingsHere(patch: Partial<LocSettings>) {
-    const loc = this.place?.loc ?? 'surface';
-    this.dispatch({ t: 'loc', loc, settings: { ...settingsOf(this.state, loc), ...patch } });
+    this.setSettingsAt(this.place?.loc ?? 'surface', patch);
   }
+
+  private setSettingsAt(loc: string, patch: Partial<LocSettings>) {
+    const settings = { ...settingsOf(this.state, loc), ...patch };
+    if (settings.look === undefined) delete settings.look;
+    this.dispatch({ t: 'loc', loc, settings });
+  }
+
+  /** A fog brush stroke where fog is off turns it on there (as the Vision switch does), with a
+   * notice that takes it back (`onFogOn`). */
+  private fogOnAtStroke(loc: string) {
+    if (settingsOf(this.state, loc).fog) return;
+    this.setSettingsAt(loc, { fog: true });
+    this.onFogOn(() => this.setSettingsAt(loc, { fog: false }));
+  }
+  /** Fog turned on by a brush stroke: `undo` turns it off again. */
+  onFogOn: (undo: () => void) => void = () => {};
 
   setGrid(patch: Partial<GridSettings>) {
     this.dispatch({ t: 'grid', grid: { ...this.state.grid, ...patch } });
@@ -1537,6 +1566,10 @@ export class PlayController implements PointerTool {
             this.onChange();
             return true;
           }
+          // (Already selected, with no menu open: a click opens the menu; the first click only selects.
+          // The menu shut by this very press, a press outside it, counts as open: that click only closes it.)
+          const noMenu = !this.menuCam && performance.now() - this.menuShut > 100;
+          const again = this.selection.has(id) && noMenu ? { id, cx: e.clientX, cy: e.clientY, moved: false } : undefined;
           if (!this.selection.has(id)) {
             this.selection.clear();
             this.selection.add(id);
@@ -1550,7 +1583,7 @@ export class PlayController implements PointerTool {
             });
           this.dragging.clear();
           for (const g of group) this.dragging.add(g.id);
-          this.press = { kind: 'token', x: gx, y: gy, group };
+          this.press = { kind: 'token', x: gx, y: gy, group, again };
           if (e.pointerType !== 'mouse') this.startHold(id, e, group);
           this.onChange();
           return true;
@@ -1603,6 +1636,7 @@ export class PlayController implements PointerTool {
       }
       case 'fog': {
         const reveal = this.fogReveal !== e.shiftKey;
+        this.fogOnAtStroke(place.loc);
         if (this.fogRooms && (place.it || place.sewers)) {
           this.fogRoom(place, gx, gy, reveal);
           this.onToolUsed('fog');
@@ -1788,6 +1822,7 @@ export class PlayController implements PointerTool {
     const place = this.place;
     const p = this.press;
     if (this.hold && Math.hypot(e.clientX - this.hold.x, e.clientY - this.hold.y) > 8) this.endHold();
+    if (p?.again && Math.hypot(e.clientX - p.again.cx, e.clientY - p.again.cy) > 6) p.again.moved = true;
     if (!place || !p) return;
     if (this.cancelOwn()) return;
     const [gx, gy] = place.toGrid(x, y);
@@ -1836,7 +1871,7 @@ export class PlayController implements PointerTool {
     }
   }
 
-  up(x: number, y: number) {
+  up(x: number, y: number, e?: PointerEvent) {
     const place = this.place;
     const p = this.press;
     this.press = null;
@@ -1875,6 +1910,9 @@ export class PlayController implements PointerTool {
           if (t && p.pin && !place.it && !place.sewers) landed.push(t.id);
         }
         if (landed.length) void this.clearOfBuildings(landed);
+        // A click (no drag) on a token that was already selected: its menu, at the token.
+        const a = p.again;
+        if (a && !a.moved && still && (!e || Math.hypot(e.clientX - a.cx, e.clientY - a.cy) <= 6)) this.openTokenMenu({ id: a.id, x: a.cx, y: a.cy });
         break;
       }
       case 'box': {

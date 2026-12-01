@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Play's Online menu: the account (signing in is the Account dialog), hosting the world in a room,
+  // Play's Online menu: where this world's changes are kept (SaveStatus), the account (signing in is the Account dialog), hosting the world in a room,
   // its invite link, and who is seated. The other games (open, delete) are in World › Library.
   // Shows only on a site that serves rooms (the play bar's Online button needs `online.config`).
   import { onMount, untrack } from 'svelte';
@@ -8,6 +8,7 @@
   import { known, recall, refreshRooms, remember, roomPages, rooms, sessionLost, setPages } from '../../online/rooms.svelte';
   import { bindWorld, hooks, linked, openRoom, refreshServerWorlds, server } from '../../online/worlds.svelte';
   import { inviteLink } from '../joinroom';
+  import SaveStatus from '../../ui/SaveStatus.svelte';
   import type { PlayController } from '../controller';
 
   interface Props {
@@ -133,6 +134,7 @@
 
 {#if online.config}
   <div class="ws-opts">
+    <SaveStatus row />
     <div class="ws-opt">
       <span class="ws-opt-text"><span>Account</span><span class="ws-opt-sub">{online.user ? online.user.name : 'Not signed in'}</span></span>
       <button class="ws-btn" onclick={() => (shell.account = true)}>{online.user ? 'Account' : 'Sign in'}</button>
@@ -152,7 +154,7 @@
     {:else}
       <div class="ws-opt">
         <span class="ws-opt-text"><span>Host this world</span><span class="ws-opt-sub">{!online.user ? 'Sign in first' : rooms.list.length ? 'Your games are in World › Library' : 'Players on other screens can join'}</span></span>
-        <button class="ws-btn" onclick={() => (online.user ? void host() : (shell.account = true))} disabled={busy}>Host</button>
+        <button class="ws-btn" onclick={() => (online.user ? void host() : (shell.account = true))} disabled={busy || !online.user} title={online.user ? undefined : 'Sign in first'}>Host</button>
       </div>
     {/if}
     {#if ask}

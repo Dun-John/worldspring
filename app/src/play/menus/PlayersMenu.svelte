@@ -1,7 +1,9 @@
 <script lang="ts">
-  // Play's Players menu: what the players' view does (free, following, locked), showing them your
-  // view once, and the players' window for a second screen. (The online game is the Online menu.)
+  // Play's Players menu: the party (the PC tokens; Find centres the view on one), who is connected
+  // (over a room), what the players' view does (free, following me, the party, locked) and the
+  // players' window for a second screen. (The online game and kicking are the Online menu.)
   import type { PlayController } from '../controller';
+  import { roleOf } from '../state';
   import Icon from '../../ui/Icon.svelte';
 
   interface Props {
@@ -19,16 +21,55 @@
       lock: play.lock,
       target: play.followTarget,
       following: play.followedToken?.name ?? null,
+      hosting: play.hosting,
+      seats: play.seatList(),
+      here: play.place?.loc ?? null,
+      pcs: Object.values(play.state.tokens).filter((t) => t.kind === 'character' && roleOf(t) === 'pc'),
     };
   });
+
+  const seatName = (id: string | undefined) => (id ? (v.seats.find((s) => s.id === id)?.name ?? null) : null);
+  const hex = (c: number) => `#${(c & 0xffffff).toString(16).padStart(6, '0')}`;
+
+  /** Centre the view on a token on the place shown (the zoom kept, unless a square is under 8 px). */
+  function find(id: string) {
+    const here = play.place;
+    const t = play.state.tokens[id];
+    if (!here || !t || t.loc !== here.loc) return;
+    const [cx, cy] = here.toWorld(t.x, t.y);
+    const cam = play.view.cam;
+    play.view.flyTo({ cx, cy, zoom: 5 * cam.ppf < 8 ? Math.log2(40 / 5) : cam.zoom });
+  }
 </script>
 
 <div class="ws-opts">
+  <div class="ws-opt-head">Party</div>
+  {#each v.pcs as t (t.id)}
+    {@const who = seatName(t.owner)}
+    <div class="ws-opt">
+      <i class="pc" style:background={hex(t.color)}></i>
+      <span class="ws-opt-text"><span>{t.name || 'Player character'}</span>{#if who}<span class="ws-opt-sub">{who}</span>{/if}</span>
+      <button class="ws-btn" onclick={() => find(t.id)} disabled={t.loc !== v.here} title={t.loc === v.here ? 'Centre your view on this token' : 'This token is on another floor or place'}>Find</button>
+    </div>
+  {:else}
+    <div class="ws-hint">No player characters yet. Place one with the Token tool (PC).</div>
+  {/each}
+  {#if v.hosting}
+    <div class="ws-opt-head">Connected</div>
+    {#each v.seats as s (s.id)}
+      <div class="ws-opt">
+        <i class="pc" class:on={s.online} title={s.online ? 'Connected' : 'Not connected'}></i>
+        <span class="ws-opt-text" title={s.name}>{s.name}</span>
+      </div>
+    {:else}
+      <div class="ws-hint">No one has joined yet.</div>
+    {/each}
+  {/if}
+  <div class="ws-opt-head">What they see</div>
   <div class="ws-opt choice">
-    <span class="ws-opt-text">What they see</span>
     <div class="ws-seg tight" role="radiogroup" aria-label="The players' view">
       <button class:on={!v.follow && !v.lock && !v.target} onclick={() => play.setFollow(false, false)} title="Players move their own view">Free</button>
-      <button class:on={v.follow && !v.lock} onclick={() => play.setFollow(true, false)} title="Their view goes where you look">Follow me</button>
+      <button class:on={v.follow && !v.lock} onclick={() => play.setFollow(true, false)} title="Their view goes where you look, now and as you move">Follow me</button>
       <button class:on={v.target === 'party'} onclick={() => play.setFollowTarget('party')} title="Their view goes where the PCs are and keeps them all in sight">Follow party</button>
       <button class:on={v.lock} onclick={() => play.setFollow(true, true)} title="Their view goes where you look, and they can't move it"><Icon name="lock" size={14} /> Locked</button>
     </div>
@@ -40,10 +81,6 @@
     </div>
   {/if}
   <div class="ws-opt">
-    <span class="ws-opt-text"><span>Show them my view</span><span class="ws-opt-sub">Moves their view to yours, once</span></span>
-    <button class="ws-btn" onclick={() => play.sendCamera(true)} title="Bring the players' view to yours, once">Show</button>
-  </div>
-  <div class="ws-opt">
     <span class="ws-opt-text"><span>Players' window</span><span class="ws-opt-sub">{#if v.players}<i class="dot"></i> Open{:else}For a second screen{/if}</span></span>
     <button class="ws-btn" onclick={() => play.openPlayerWindow()} title="A window for a second screen or a projector: it shows only what the players may see">Open</button>
   </div>
@@ -53,6 +90,16 @@
   .tight > button {
     padding: 0 2px;
     font-size: 12px;
+  }
+  .pc {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #8a8a8a;
+  }
+  .pc.on {
+    background: #3d8a4a;
   }
   .dot {
     display: inline-block;

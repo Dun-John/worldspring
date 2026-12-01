@@ -1,10 +1,10 @@
 <script lang="ts">
   // The account on the site that serves this app (☰ › Account, Play's "Sign in to host online", the
   // Library's "You were signed out"): sign in with a provider or the password, sign out, delete the
-  // account.
+  // account; how much space the account takes, and what is kept where (the account, this browser).
   import { onMount, tick } from 'svelte';
   import Icon from '../Icon.svelte';
-  import { deleteAccount, login, logout, online, probeOnline, signInUrl, spaceError } from '../../online/online.svelte';
+  import { deleteAccount, login, logout, online, probeOnline, refreshStorage, signInUrl, spaceError } from '../../online/online.svelte';
   import { refreshRooms, signedOut } from '../../online/rooms.svelte';
 
   interface Props {
@@ -25,7 +25,8 @@
   onMount(() => {
     // (What had the focus gets it back when the dialog closes, if it is still on the page.)
     const before = document.activeElement as HTMLElement | null;
-    void probeOnline().then(tick).then(() => {
+    // (The space taken is asked for again: saves since the page opened changed it.)
+    void probeOnline().then(refreshStorage).then(tick).then(() => {
       if (!box) return;
       const first = box.querySelector<HTMLElement>('input[type=password]') ?? box.querySelector<HTMLElement>('a.ws-btn') ?? box.querySelector<HTMLElement>('header button');
       first?.focus();
@@ -34,6 +35,16 @@
       if (before?.isConnected) before.focus();
     };
   });
+
+  /** Bytes as "12.3 MB" (the server counts in MiB: its 500 MB is 500 × 2²⁰). */
+  function bytes(b: number): string {
+    const mb = b / 1048576;
+    if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+    if (b > 0 && mb < 0.1) return `${Math.max(1, Math.round(b / 1024))} KB`;
+    return `${mb >= 100 ? Math.round(mb) : Number(mb.toFixed(1))} MB`;
+  }
+  const storage = $derived(online.storage);
+  const share = $derived(storage && storage.quota > 0 ? Math.min(1, storage.used / storage.quota) : 0);
 
   const providerName = (p: string) => (p === 'discord' ? 'Discord' : p === 'google' ? 'Google' : p);
 
@@ -72,7 +83,7 @@
       await refreshRooms();
       await deleteAccount();
       signedOut(true);
-      note = 'Your account and everything it kept on this server are deleted.';
+      note = 'Your account and everything in it are deleted.';
     });
   };
 </script>
@@ -86,7 +97,7 @@
   </header>
   {#if !online.user}
     {#if online.lost}<div class="ws-hint warn">You were signed out.</div>{/if}
-    <p class="ws-hint">An account on this server keeps worlds here and hosts games for players on other screens.</p>
+    <p class="ws-hint">An account keeps your worlds and hosts games for players on other screens.</p>
     {#each online.config?.providers ?? [] as p (p)}
       <a class="ws-btn" href={signInUrl(p)}><Icon name="user" size={16} /> Sign in with {providerName(p)}</a>
     {/each}
@@ -101,9 +112,22 @@
       <span class="ws-grow cut">Signed in as <b>{online.user.name}</b></span>
       <button class="ws-btn quiet" onclick={() => void signOut()} disabled={busy}>Sign out</button>
     </div>
+    {#if storage}
+      <section class="storage" aria-label="Storage">
+        <div class="ws-row"><b class="ws-grow">Storage</b><span>{bytes(storage.used)} of {bytes(storage.quota)}</span></div>
+        <div class="bar" role="meter" aria-label="Space used" aria-valuemin={0} aria-valuemax={storage.quota} aria-valuenow={storage.used} aria-valuetext="{bytes(storage.used)} of {bytes(storage.quota)}">
+          <span style:width="{share * 100}%" class:full={share >= 0.9}></span>
+        </div>
+        <dl>
+          <dt>Worlds</dt><dd>{bytes(storage.worlds)}</dd>
+          <dt>Games</dt><dd>{bytes(storage.games)}</dd>
+          <dt>Pictures</dt><dd>{bytes(storage.pictures)}</dd>
+        </dl>
+      </section>
+    {/if}
     {#if asking}
       <div class="ask" role="alertdialog" aria-label="Delete account">
-        <span>Delete your account on this server? Your games, their players' seats, your saved worlds and your pictures here are deleted, and you are signed out. This can't be undone. Worlds saved in this browser stay.</span>
+        <span>Delete your account? Your games, their players' seats, the worlds in your account and your pictures there are deleted, and you are signed out. This can't be undone. Worlds saved in this browser stay.</span>
         <div class="ws-row">
           <button class="ws-btn danger" onclick={remove}>Delete account</button>
           <button class="ws-btn quiet" onclick={() => (asking = false)}>Cancel</button>
@@ -112,6 +136,18 @@
     {:else}
       <button class="ws-btn quiet danger" onclick={() => (asking = true)} disabled={busy}>Delete account</button>
     {/if}
+  {/if}
+  {#if online.config}
+    <section class="kept">
+      <b>What's kept where</b>
+      {#if online.user}
+        <p><b>Your account:</b> the worlds you saved to it or host, their games, and the pictures they use (uploaded by themselves while you are signed in). A world in your account saves each change there a few seconds after you make it.</p>
+        <p><b>This browser:</b> every world you open, with its changes and play, saved as you go, also offline. Clearing the browser's site data loses what is only here.</p>
+      {:else}
+        <p><b>Your account:</b> nothing while you are signed out. Sign in to keep worlds, games and pictures in it.</p>
+        <p><b>This browser:</b> everything, for now: every world you open, with its changes, play and pictures, saved as you go. Clearing the browser's site data loses it.</p>
+      {/if}
+    </section>
   {/if}
   {#if online.notice}<div class="ws-hint warn">{online.notice}</div>{/if}
   {#if error}<div class="ws-hint warn">{error}</div>{/if}
@@ -172,6 +208,45 @@
   }
   .ask .ws-row {
     flex-wrap: wrap;
+  }
+  .storage,
+  .kept {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line-faint);
+    font-size: 13px;
+  }
+  .kept p {
+    color: var(--ink-2);
+  }
+  /* The share of the space taken: a thin bar. */
+  .bar {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--line-faint);
+    overflow: hidden;
+  }
+  .bar > span {
+    display: block;
+    height: 100%;
+    min-width: 2px;
+    background: var(--accent);
+  }
+  .bar > span.full {
+    background: var(--warn);
+  }
+  dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0 8px;
+    color: var(--ink-2);
+  }
+  dd {
+    margin: 0;
+    text-align: right;
   }
   a.ws-btn {
     text-decoration: none;

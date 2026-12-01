@@ -32,6 +32,14 @@ export interface RoomPages {
   /** False: the server has no build for the room's generator (players may see another map). */
   served: boolean;
 }
+/** What the signed-in account keeps on the server, in bytes (`games`: its games' play). */
+export interface AccountStorage {
+  used: number;
+  quota: number;
+  pictures: number;
+  worlds: number;
+  games: number;
+}
 export interface SeatInfo {
   id: string;
   name: string;
@@ -40,7 +48,8 @@ export interface SeatInfo {
 }
 
 /** `lost`: the server said the session is gone (shown until someone signs in again; see `sessionLost`). */
-export const online = $state<{ checked: boolean; config: OnlineConfig | null; user: OnlineUser | null; lost: boolean; notice: string }>({ checked: false, config: null, user: null, lost: false, notice: '' });
+/** `storage`: the account's space, as of the last `refreshStorage` (null: not known, or an older server). */
+export const online = $state<{ checked: boolean; config: OnlineConfig | null; user: OnlineUser | null; storage: AccountStorage | null; lost: boolean; notice: string }>({ checked: false, config: null, user: null, storage: null, lost: false, notice: '' });
 
 const base = () => `${location.origin}/`;
 
@@ -57,7 +66,7 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
 
 /** What to tell the user when the server is out of room for them (413) or for everyone (507); null: another error. */
 export function spaceError(status: number | undefined): string | null {
-  if (status === 413) return 'Your space on this server is full. Delete games, worlds or pictures you no longer need.';
+  if (status === 413) return 'Your account’s space is full. Delete games, worlds or pictures you no longer need.';
   if (status === 507) return 'This server is out of space for now. Try again later.';
   return null;
 }
@@ -75,9 +84,11 @@ export function probeOnline(): Promise<void> {
       }
       // (Both answers are shown together, so "sign in" doesn't show for a moment before the user.)
       if (config) {
-        const user = (await call<{ user: OnlineUser | null }>('GET', 'api/me')).user;
+        const me = await call<{ user: OnlineUser | null; storage?: AccountStorage | null }>('GET', 'api/me');
+        const user = me.user;
         online.config = config;
         online.user = user;
+        online.storage = me.storage ?? null;
         if (user) online.lost = false;
       }
     } catch {
@@ -87,6 +98,18 @@ export function probeOnline(): Promise<void> {
   })());
 }
 
+/** Asks the server again what the signed-in account keeps (the Account dialog shows it). */
+export async function refreshStorage(): Promise<void> {
+  if (!online.config) return;
+  try {
+    const me = await call<{ user: OnlineUser | null; storage?: AccountStorage | null }>('GET', 'api/me');
+    online.user = me.user;
+    online.storage = me.user ? (me.storage ?? null) : null;
+  } catch {
+    // (Kept as it was: the dialog shows the last figure.)
+  }
+}
+
 export const login = async (password: string) => {
   online.user = (await call<{ user: OnlineUser }>('POST', 'api/login', { password })).user;
   online.lost = false;
@@ -94,11 +117,13 @@ export const login = async (password: string) => {
 export const logout = async () => {
   await call<void>('POST', 'api/logout');
   online.user = null;
+  online.storage = null;
 };
 /** Deletes the signed-in account and all it keeps on the server (rooms, worlds, pictures); signs out. */
 export const deleteAccount = async () => {
   await call<void>('DELETE', 'api/me');
   online.user = null;
+  online.storage = null;
 };
 /** Where a provider's sign-in starts (it comes back to this page). */
 export const signInUrl = (provider: string) => `${base()}auth/${provider}/start?next=${encodeURIComponent(location.pathname + location.search)}`;

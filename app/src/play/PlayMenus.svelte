@@ -19,8 +19,11 @@
     /** Bumped whenever the play state or the controller changes. */
     version: number;
     menu: PlayMenu | null;
+    /** The battlemap grid shown or not (the same switch as Layers). */
+    grid: boolean;
+    onGrid: (on: boolean) => void;
   }
-  let { play, version, menu }: Props = $props();
+  let { play, version, menu, grid, onGrid }: Props = $props();
 
   const exts = $derived((void version, play.state.exts ?? []));
   /** By manifest address: whether the extension has a panel (missing: not read yet). */
@@ -52,7 +55,7 @@
   {:else if menu === 'vision'}
     <VisionMenu {play} {version} />
   {:else if menu === 'grid'}
-    <GridMenu {play} {version} />
+    <GridMenu {play} {version} {grid} {onGrid} />
   {:else if menu === 'online'}
     <OnlineMenu {play} {version} />
   {/if}

@@ -95,6 +95,7 @@ export function signedOut(deleted = false) {
  * sign-in places say so until someone signs in again. */
 export function sessionLost() {
   online.user = null;
+  online.storage = null;
   online.lost = true;
   signedOut();
 }

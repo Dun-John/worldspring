@@ -1,10 +1,11 @@
 <script lang="ts">
-  // A token's menu at the token, the one place a token is edited: the DM opens it with a right
-  // press on a token, a long press (touch or pen), or the "⋯" button beside the selection. One
-  // token: its name, size, role, colour, light, floor, hidden, whether the players see by it,
-  // its player, its picture, duplicate and remove; several: their role, hide or show, duplicate
-  // and remove. Kept inside the window (scrolling on a short screen); Escape, a press elsewhere
-  // or the map moving closes it.
+  // A token's menu at the token, the one place a token is edited: the DM opens it with a click on
+  // a token already selected, a right press on a token, a long press (touch or pen), or the "⋯"
+  // button beside the selection. Role and colour on top, then a list of rows (name, size, light
+  // radius, hidden, whether the players see through its eyes, the players' view following it,
+  // floor, step across, its player), then icon buttons: picture, duplicate, remove. Several
+  // tokens: their role, hide or show, duplicate and remove. Kept inside the window (scrolling on
+  // a short screen); Escape, a press elsewhere or the map moving closes it.
   import { roleOf, SIZES, type Token, type TokenRole } from './state';
   import { TOKEN_COLORS, type PlayController } from './controller';
   import Icon from '../ui/Icon.svelte';
@@ -148,17 +149,7 @@
 <svelte:window onpointerdowncapture={outside} bind:innerWidth={vw} bind:innerHeight={vh} />
 
 <div class="menu ws-panel" onpointerdowncapture={swallow} onpointerupcapture={swallow} onclickcapture={swallow} style:left="{left}px" style:top="{top}px" role="menu" tabindex="-1" bind:this={el} bind:clientWidth={w} bind:clientHeight={h}>
-  {#if one}
-    {@const t = one}
-    <div class="ws-row">
-      <input class="ws-input ws-grow name" value={t.name} oninput={(e) => play.updateToken(t.id, { name: (e.target as HTMLInputElement).value })} onkeydown={key} aria-label="Name" />
-      {#if t.kind === 'character'}
-        <select class="ws-input" value={t.size} onchange={(e) => play.updateToken(t.id, { size: Number((e.target as HTMLSelectElement).value) || 1 })} aria-label="Size">
-          {#each SIZES as n (n)}<option value={n}>{sizeLabel(n)}</option>{/each}
-        </select>
-      {/if}
-    </div>
-  {:else}
+  {#if !one}
     <b class="count">{tokens.length} tokens</b>
   {/if}
   <div class="ws-seg tight" role="radiogroup" aria-label="Role">
@@ -173,49 +164,82 @@
         {/each}
       </div>
     {/if}
-    <div class="ws-row">
-      <label class="ws-field ws-grow" title="How far its light reaches (lights the dark)">
-        Light ({grid.unit})
-        <input class="ws-input" type="number" min="0" step={grid.scale} value={Math.round((t.light ?? 0) * grid.scale * 10) / 10} oninput={(e) => setLight(t, e)} />
-      </label>
-      {#if levels.length > 1}
-        <label class="ws-field ws-grow" title="Move it to another floor of this building">
-          Floor
-          <select class="ws-input" value={Number(t.loc.slice(t.loc.lastIndexOf('@') + 1))} onchange={(e) => play.tokenToLevel(t.id, Number((e.target as HTMLSelectElement).value) || 0)}>
-            {#each levels as l (l.i)}<option value={l.i}>{l.name}</option>{/each}
+    <div class="ws-opts">
+      <div class="ws-opt">
+        <span class="ws-opt-text short">Name</span>
+        <input class="ws-input ws-grow name" value={t.name} oninput={(e) => play.updateToken(t.id, { name: (e.target as HTMLInputElement).value })} onkeydown={key} aria-label="Name" />
+      </div>
+      {#if t.kind === 'character'}
+        <div class="ws-opt">
+          <span class="ws-opt-text">Size</span>
+          <select class="ws-input" value={t.size} onchange={(e) => play.updateToken(t.id, { size: Number((e.target as HTMLSelectElement).value) || 1 })} aria-label="Size">
+            {#each SIZES as n (n)}<option value={n}>{sizeLabel(n)}</option>{/each}
           </select>
+        </div>
+      {/if}
+      <div class="ws-opt" title="How far its light reaches (lights the dark)">
+        <span class="ws-opt-text">Light radius</span>
+        <input class="ws-input num" type="number" min="0" step={grid.scale} value={Math.round((t.light ?? 0) * grid.scale * 10) / 10} oninput={(e) => setLight(t, e)} aria-label="Light radius ({grid.unit})" />
+        <span class="unit">{grid.unit}</span>
+      </div>
+      <label class="ws-opt">
+        <span class="ws-opt-text"><span>Hidden</span><span class="ws-opt-sub">Only you see it</span></span>
+        <input type="checkbox" class="ws-switch" checked={!!t.hidden} onchange={(e) => play.updateToken(t.id, { hidden: checked(e) })} />
+      </label>
+      {#if t.kind === 'character'}
+        <label class="ws-opt" title="What it can see, the players see (its sight lifts their fog)">
+          <span class="ws-opt-text">Players see through its eyes</span>
+          <input type="checkbox" class="ws-switch" checked={!!t.vision} onchange={(e) => play.updateToken(t.id, { vision: checked(e) })} />
+        </label>
+        <label class="ws-opt" title="The players' window goes where it is and keeps it in the middle">
+          <span class="ws-opt-text">Players’ view follows</span>
+          <input type="checkbox" class="ws-switch" checked={following === t.id} onchange={(e) => play.setFollowTarget(checked(e) ? t.id : null)} />
         </label>
       {/if}
-    </div>
-    <label class="ws-switchrow"><span class="ws-grow">Hidden <span class="ws-muted">· only you see it</span></span><input type="checkbox" class="ws-switch" checked={!!t.hidden} onchange={(e) => play.updateToken(t.id, { hidden: checked(e) })} /></label>
-    {#if t.kind === 'character'}
-      <label class="ws-switchrow"><span class="ws-grow">Players see by it</span><input type="checkbox" class="ws-switch" checked={!!t.vision} onchange={(e) => play.updateToken(t.id, { vision: checked(e) })} /></label>
-      {#if play.inRoom}
-        <label class="ws-switchrow" title="The player who can move this token"><span class="ws-grow">Player</span>
+      {#if levels.length > 1}
+        <div class="ws-opt" title="Move it to another floor of this building">
+          <span class="ws-opt-text">Floor</span>
+          <select class="ws-input" aria-label="Floor" value={Number(t.loc.slice(t.loc.lastIndexOf('@') + 1))} onchange={(e) => play.tokenToLevel(t.id, Number((e.target as HTMLSelectElement).value) || 0)}>
+            {#each levels as l (l.i)}<option value={l.i}>{l.name}</option>{/each}
+          </select>
+        </div>
+      {/if}
+      {#if across}
+        {@const a = across}
+        <div class="ws-opt" title="Move it to the other end, and your view with it">
+          <span class="ws-opt-text"><span>Step across</span><span class="ws-opt-sub">{a.label}</span></span>
+          <button class="ws-btn" role="menuitem" onclick={() => (void play.stepAcross(t.id), onClose())}><Icon name={WAY_ICONS[a.way] ?? 'link'} size={16} /> Go</button>
+        </div>
+      {/if}
+      {#if t.kind === 'character' && play.inRoom}
+        <div class="ws-opt" title="The player who can move this token">
+          <span class="ws-opt-text">Player</span>
           <select class="ws-input" value={t.owner ?? ''} onchange={(e) => play.updateToken(t.id, { owner: (e.target as HTMLSelectElement).value || undefined })} aria-label="Player">
             <option value="">Nobody</option>
             {#each seats as s (s.id)}<option value={s.id}>{s.name || 'Player'}{s.online ? '' : ' (away)'}</option>{/each}
             {#if t.owner && !seats.some((s) => s.id === t.owner)}<option value={t.owner}>Player</option>{/if}
           </select>
-        </label>
+        </div>
       {/if}
-      <label class="ws-switchrow" title="The players' window goes where it is and keeps it in the middle"><span class="ws-grow">Players’ view follows</span><input type="checkbox" class="ws-switch" checked={following === t.id} onchange={(e) => play.setFollowTarget(checked(e) ? t.id : null)} /></label>
-      <div class="ws-row">
-        <button class="ws-btn item ws-grow" role="menuitem" onclick={() => onPicture([t.id])}><Icon name="image" size={16} /> Picture…</button>
-        {#if t.image}<button class="ws-btn quiet" role="menuitem" onclick={() => void play.setTokenImage(t.id, null)}>No picture</button>{/if}
-      </div>
-    {/if}
-    {#if across}
-      {@const a = across}
-      <button class="ws-btn item" role="menuitem" title="Move it to the other end, and your view with it" onclick={() => (void play.stepAcross(t.id), onClose())}><Icon name={WAY_ICONS[a.way] ?? 'link'} size={16} /> {a.label}</button>
-    {/if}
+    </div>
   {:else}
-    <button class="ws-btn item" role="menuitem" onclick={() => hideAll(anyShown)}><Icon name="eye" size={16} /> {anyShown ? 'Hide' : 'Show'}</button>
+    <div class="ws-opts">
+      <label class="ws-opt">
+        <span class="ws-opt-text"><span>Hidden</span><span class="ws-opt-sub">Only you see them</span></span>
+        <input type="checkbox" class="ws-switch" checked={!anyShown} onchange={(e) => hideAll(checked(e))} />
+      </label>
+    </div>
     <div class="ws-hint">Drag one to move them all; they come along into buildings, up and down floors, and back out.</div>
   {/if}
-  <div class="ws-row">
-    <button class="ws-btn ws-grow" role="menuitem" onclick={duplicate} title="Duplicate (Ctrl+D)">Duplicate</button>
-    <button class="ws-btn danger ws-grow" role="menuitem" onclick={remove} title="Remove (Delete)"><Icon name="trash" size={16} /> Remove{one ? '' : ` (${tokens.length})`}</button>
+  <div class="actions">
+    {#if one?.kind === 'character'}
+      {@const t = one}
+      <button class="ws-icon-btn" role="menuitem" title="Picture…" aria-label="Picture" onclick={() => onPicture([t.id])}><Icon name="image" size={18} /></button>
+      {#if t.image}<button class="ws-btn quiet" role="menuitem" onclick={() => void play.setTokenImage(t.id, null)}>No picture</button>{/if}
+    {/if}
+    <span class="ws-grow"></span>
+    <button class="ws-icon-btn" role="menuitem" title="Duplicate (Ctrl+D)" aria-label="Duplicate" onclick={duplicate}><Icon name="copy" size={18} /></button>
+    <button class="ws-icon-btn bad" role="menuitem" title={one ? 'Remove (Delete)' : `Remove ${tokens.length} tokens (Delete)`} aria-label={one ? 'Remove' : `Remove ${tokens.length} tokens`} onclick={remove}><Icon name="trash" size={18} /></button>
   </div>
 </div>
 
@@ -229,17 +253,41 @@
     z-index: var(--z-menu);
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    padding: 8px;
-    width: 320px;
+    gap: 8px;
+    padding: 8px 10px;
+    width: 296px;
     max-width: calc(100vw - 16px);
     max-height: calc(100dvh - 16px);
     overflow-y: auto;
+    overscroll-behavior: contain;
     box-sizing: border-box;
     outline: none;
   }
   .menu > * {
     flex-shrink: 0;
+  }
+  .short {
+    flex: none;
+  }
+  .name {
+    font-weight: bold;
+  }
+  .num {
+    width: 64px;
+  }
+  .unit {
+    flex: none;
+    color: var(--ink-2);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line-faint);
+  }
+  .bad {
+    color: var(--danger);
   }
   .swatches {
     display: flex;
@@ -258,11 +306,7 @@
   .sw.on {
     box-shadow: 0 0 0 2px #38bdf8;
   }
-  .name,
   .count {
     font-weight: bold;
-  }
-  .item {
-    justify-content: flex-start;
   }
 </style>

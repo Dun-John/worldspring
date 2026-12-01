@@ -1,9 +1,11 @@
 <script lang="ts">
   // Top left: the ☰ menu and the search box, then where the view is (breadcrumbs, each flies
-  // there), or while a world is being made, how far along it is.
+  // there), or while a world is being made, how far along it is; beside them, where the world's
+  // changes are kept (a chip that opens the Library).
   import type { Snippet } from 'svelte';
   import type { Crumb } from '../gazetteer';
   import Icon from '../Icon.svelte';
+  import SaveStatus from '../SaveStatus.svelte';
   import { shell } from './layout.svelte';
 
   interface Props {
@@ -17,8 +19,10 @@
     search: Snippet;
     /** The ☰ menu, when open. */
     menu: Snippet;
+    /** Open World › Library (the save chip). */
+    onLibrary: () => void;
   }
-  let { crumbs, onFly, working, menuOpen, onMenu, search, menu }: Props = $props();
+  let { crumbs, onFly, working, menuOpen, onMenu, search, menu, onLibrary }: Props = $props();
 
   let height = $state(0);
   $effect(() => {
@@ -35,16 +39,19 @@
   <!-- (A wrapper of this component's own, so the menu takes clicks: the bar itself lets them
        through to the map.) -->
   {#if menuOpen}<div class="menu-wrap">{@render menu()}</div>{/if}
-  {#if working}
-    <div class="status" role="status"><span class="spin"></span>{working}</div>
-  {:else if crumbs.length && !(shell.phone && shell.snap !== 'peek' && shell.section)}
-    <nav class="crumbs" aria-label="Where the view is">
-      {#each crumbs as c, i (c.label + i)}
-        {#if i > 0}<span class="sep">›</span>{/if}
-        <button onclick={() => onFly(c)}>{c.label}</button>
-      {/each}
-    </nav>
-  {/if}
+  <div class="line">
+    {#if working}
+      <div class="status" role="status"><span class="spin"></span>{working}</div>
+    {:else if crumbs.length && !(shell.phone && shell.snap !== 'peek' && shell.section)}
+      <nav class="crumbs" aria-label="Where the view is">
+        {#each crumbs as c, i (c.label + i)}
+          {#if i > 0}<span class="sep">›</span>{/if}
+          <button onclick={() => onFly(c)}>{c.label}</button>
+        {/each}
+      </nav>
+    {/if}
+    <SaveStatus compact onOpen={onLibrary} />
+  </div>
 </div>
 
 <style>
@@ -80,8 +87,20 @@
   .menu-btn.on {
     background: var(--btn-hover);
   }
+  /* The crumbs (or the progress) and the save chip: the crumbs give way. */
+  .line {
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .line > * {
+    pointer-events: auto;
+  }
   .crumbs,
   .status {
+    min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
     white-space: nowrap;

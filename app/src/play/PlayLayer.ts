@@ -4,10 +4,10 @@
 //
 // Everything sits in a location's grid (squares); each item is placed relative to the camera
 // every frame, so nothing is drawn at huge world coordinates.
-import { BufferImageSource, Container, Graphics, RenderTexture, Sprite, Text, TextStyle, Texture } from 'pixi.js';
+import { BlurFilter, BufferImageSource, Container, Graphics, Matrix, RenderTexture, Sprite, Text, TextStyle, Texture } from 'pixi.js';
 import type { MapView } from '../render/MapView';
 import { getImage } from './session';
-import { FOG_N, roleOf, settingsOf, type GridSettings, type Shape, type Token } from './state';
+import { FOG_N, roleOf, settingsOf, type FogLook, type GridSettings, type Shape, type Token } from './state';
 import { bitAt, shapeLabel, shapeOutline, type Bitmap } from './vision';
 import type { PlayController } from './controller';
 import { INK } from '../render/pen';
@@ -15,6 +15,11 @@ import { INK } from '../render/pen';
 /** Local drawing units per square (tokens, shapes, rulers). */
 const TPX = 64;
 const SELECT = 0x38bdf8;
+/** The blurred fog's map is taken at this fraction of the screen's size (then blurred, then drawn
+ * stretched back): cheap, and soft already. */
+const BLUR_DOWN = 8;
+/** Under blurred fog: where the map wasn't taken (beyond its edge while the view moves). */
+const BLUR_BG = 0x24211d;
 /** A PC's pin on screen (px, x `tableScale`): PCs drawn smaller on the surface stay this size. */
 export const PIN = 24;
 /** A pin's point below its middle, as a share of its size (it marks where the PC is). */
@@ -130,13 +135,22 @@ export class PlayLayer {
   /** Pings, the brush or a selection box were drawn last frame. */
   private marksShown = false;
   /** What the fog texture was last drawn for (it is drawn again only when any of it changes). */
-  private fogDrawn = { cx: NaN, cy: NaN, zoom: NaN, w: 0, h: 0, fog: false, los: false, loc: '', rotation: 0, version: -1, player: false };
+  private fogDrawn = { cx: NaN, cy: NaN, zoom: NaN, w: 0, h: 0, fog: false, los: false, loc: '', rotation: 0, version: -1, player: false, look: 0 as FogLook };
   /** Bumped whenever a fog chunk or what is seen changes. */
   private fogVersion = 0;
   private readonly images = new Map<string, Texture | null>();
   // Fog: darkness, revealed chunks and what is seen now erased from it, rendered into `fogRT`.
   private readonly fogScene = new Container();
   private readonly fogBg = new Sprite(Texture.WHITE);
+  /** The fog's ground (first in `fogScene`, so the chunks and sight erase it): `fogBg`, and over it
+   * the blurred map when the fog's look is 'blur'. */
+  private readonly fogBase = new Container();
+  private readonly blurSprite = new Sprite();
+  /** The blurred map (`takeBlur`): the map layers under play taken small (`src`), blurred into `rt`,
+   * and the view it was taken for. */
+  private blur: { src: RenderTexture; rt: RenderTexture; pass: Container; loc: string; cx: number; cy: number; ppf: number; w: number; h: number; at: number; settled: boolean } | null = null;
+  /** The camera last frame (whether it stands still). */
+  private readonly blurCam = { cx: NaN, cy: NaN, zoom: NaN };
   private readonly fogChunks = new Map<string, FogChunk>();
   private readonly fogDirty = new Set<string>();
   private vision: { b: Bitmap; loc: string; src: BufferImageSource; tex: Texture; sprite: Sprite } | null = null;
@@ -174,7 +188,11 @@ export class PlayLayer {
   ) {
     this.under.addChild(this.shapes, this.tokens, this.shapeLabels, this.tokenLabels);
     this.fogBg.tint = 0x000000;
-    this.fogScene.addChild(this.fogBg);
+    this.blurSprite.visible = false;
+    // (The blurred map a little darker than the map, so fog reads as fog.)
+    this.blurSprite.tint = 0xb4b0aa;
+    this.fogBase.addChild(this.fogBg, this.blurSprite);
+    this.fogScene.addChild(this.fogBase);
     this.over.addChild(this.fogSprite, this.ruler, this.draft, this.rulerText, this.marks);
     view.playUnder.addChild(this.under);
     view.playOver.addChild(this.over);
@@ -202,6 +220,11 @@ export class PlayLayer {
     this.vision?.tex.destroy(true);
     this.fogRT?.destroy(true);
     this.fogScene.destroy({ children: true });
+    if (this.blur) {
+      this.blur.src.destroy(true);
+      this.blur.rt.destroy(true);
+      this.blur.pass.destroy({ children: true });
+    }
   }
 
   update(now: number) {
@@ -446,7 +469,7 @@ export class PlayLayer {
     }
 
     // Fog of war and sight.
-    this.updateFog(loc, settings.fog, s.los, player, at, place.rotation, pxPerSq);
+    this.updateFog(loc, settings.fog, settings.look ?? 0, s.los, player, at, place.rotation, pxPerSq);
 
     // The ruler (the DM's, or as the DM is measuring, for the players).
     const r = ctl.ruler && ctl.ruler.loc === loc ? ctl.ruler : null;
@@ -795,10 +818,11 @@ export class PlayLayer {
   }
 
   /**
-   * Fog of war: what the players don't know is black. Line of sight: what the characters
-   * don't see now is greyed, unless they have seen it before (under fog, that is dimmed).
+   * Fog of war: what the players don't know is black (or the place's `look`: a colour, or the map
+   * blurred). Line of sight: what the characters don't see now is greyed, unless they have seen it
+   * before (under fog, that is dimmed).
    */
-  private updateFog(loc: string, fog: boolean, los: boolean, player: boolean, at: (gx: number, gy: number) => [number, number], rotation: number, pxPerSq: number) {
+  private updateFog(loc: string, fog: boolean, look: FogLook, los: boolean, player: boolean, at: (gx: number, gy: number) => [number, number], rotation: number, pxPerSq: number) {
     const cam = this.view.cam;
     const vision = this.ctl.visionOf(loc);
     // Players with line of sight on and no sight worked out here: only what is revealed shows.
@@ -812,10 +836,12 @@ export class PlayLayer {
     const w = Math.max(1, Math.ceil(cam.width));
     const h = Math.max(1, Math.ceil(cam.height));
     this.syncVision(vision);
+    const blur = fog && look === 'blur';
+    if (blur) this.updateBlur(loc, w, h);
     // Unchanged since it was last drawn (the view still, nothing revealed or seen anew): keep it.
     const d = this.fogDrawn;
-    if (d.cx === cam.cx && d.cy === cam.cy && d.zoom === cam.zoom && d.w === w && d.h === h && d.fog === fog && d.los === los && d.loc === loc && d.rotation === rotation && d.version === this.fogVersion && d.player === player) return;
-    Object.assign(d, { cx: cam.cx, cy: cam.cy, zoom: cam.zoom, w, h, fog, los, loc, rotation, version: this.fogVersion, player });
+    if (d.cx === cam.cx && d.cy === cam.cy && d.zoom === cam.zoom && d.w === w && d.h === h && d.fog === fog && d.look === look && d.los === los && d.loc === loc && d.rotation === rotation && d.version === this.fogVersion && d.player === player) return;
+    Object.assign(d, { cx: cam.cx, cy: cam.cy, zoom: cam.zoom, w, h, fog, look, los, loc, rotation, version: this.fogVersion, player });
     // (Its own size is rounded to whole pixels at half resolution: compare what was asked for, or an odd
     // view would make a new one every frame.)
     if (!this.fogRT || this.fogSize[0] !== w || this.fogSize[1] !== h) {
@@ -827,8 +853,19 @@ export class PlayLayer {
     }
     this.fogBg.width = w;
     this.fogBg.height = h;
-    // Unseen and never revealed: black under fog, dimmed when only sight limits the view.
+    // Unseen and never revealed: black (the look's colour, the blurred map) under fog, dimmed when
+    // only sight limits the view.
     this.fogBg.alpha = fog ? 1 : 0.6;
+    this.fogBg.tint = !fog ? 0x000000 : blur ? BLUR_BG : (look as number);
+    const b = this.blur;
+    this.blurSprite.visible = blur && !!b;
+    if (blur && b) {
+      // Moved and scaled with the camera since it was taken.
+      const s = cam.ppf / b.ppf;
+      this.blurSprite.position.set(...cam.worldToScreen(b.cx - b.w / 2 / b.ppf, b.cy - b.h / 2 / b.ppf));
+      this.blurSprite.width = b.src.width * BLUR_DOWN * s;
+      this.blurSprite.height = b.src.height * BLUR_DOWN * s;
+    }
     for (const f of this.fogChunks.values()) {
       const on = (fog || los) && f.loc === loc;
       f.sprite.visible = on;
@@ -852,9 +889,75 @@ export class PlayLayer {
     this.fogSprite.position.set(0, 0);
     this.fogSprite.width = w;
     this.fogSprite.height = h;
-    // The DM sees through it.
-    this.fogSprite.alpha = player ? 1 : 0.42;
-    this.fogSprite.tint = player ? 0xffffff : 0x1a1030;
+    // The DM sees through it (a hint of its look: its colour, the blur lighter).
+    const black = !fog || look === 0;
+    this.fogSprite.alpha = player ? 1 : blur ? 0.5 : 0.42;
+    this.fogSprite.tint = player || !black ? 0xffffff : 0x1a1030;
+  }
+
+  /**
+   * The blurred map under the fog (look 'blur'): taken again when the view has moved on (once it
+   * stands still, or every 300 ms while it keeps moving), half a second after that (the map may
+   * still have been loading), and every 3 s; between takes the last one is moved and scaled with
+   * the camera. Never every frame.
+   */
+  private updateBlur(loc: string, w: number, h: number) {
+    const cam = this.view.cam;
+    const last = this.blurCam;
+    const still = last.cx === cam.cx && last.cy === cam.cy && last.zoom === cam.zoom;
+    last.cx = cam.cx;
+    last.cy = cam.cy;
+    last.zoom = cam.zoom;
+    const b = this.blur;
+    const now = performance.now();
+    if (!b || b.loc !== loc) return this.takeBlur(loc, w, h, now, false);
+    const same = b.cx === cam.cx && b.cy === cam.cy && b.ppf === cam.ppf && b.w === w && b.h === h;
+    const age = now - b.at;
+    if (same ? (!b.settled && age > 500) || age > 3000 : still || age > 300) this.takeBlur(loc, w, h, now, same);
+  }
+
+  /**
+   * Takes the map as it shows now, without anything of play's or over it (tokens, shapes, labels,
+   * tools: from `playUnder` on, hidden meanwhile), small, and blurs it. Fog can never show a token.
+   */
+  private takeBlur(loc: string, w: number, h: number, now: number, settled: boolean) {
+    const app = this.view.app;
+    const stage = app.stage;
+    const from = stage.children.indexOf(this.view.playUnder);
+    if (from < 0) return;
+    const [bw, bh] = [Math.ceil(w / BLUR_DOWN), Math.ceil(h / BLUR_DOWN)];
+    let b = this.blur;
+    if (!b || b.src.width !== bw || b.src.height !== bh) {
+      if (b) {
+        b.src.destroy(true);
+        b.rt.destroy(true);
+        b.pass.destroy({ children: true });
+      }
+      const src = RenderTexture.create({ width: bw, height: bh, resolution: 1 });
+      const rt = RenderTexture.create({ width: bw, height: bh, resolution: 1 });
+      const pass = new Container();
+      const sprite = new Sprite(src);
+      const filter = new BlurFilter({ strength: 3, quality: 3 });
+      filter.repeatEdgePixels = true;
+      sprite.filters = [filter];
+      pass.addChild(sprite);
+      b = this.blur = { src, rt, pass, loc, cx: 0, cy: 0, ppf: 1, w, h, at: 0, settled };
+      this.blurSprite.texture = rt;
+    }
+    const cam = this.view.cam;
+    Object.assign(b, { loc, cx: cam.cx, cy: cam.cy, ppf: cam.ppf, w, h, at: now, settled });
+    const hidden: Container[] = [];
+    for (let k = from; k < stage.children.length; k++) {
+      const c = stage.children[k];
+      if (!c.visible) continue;
+      c.visible = false;
+      hidden.push(c);
+    }
+    // (Unturned: the fog is drawn in the stage's own frame.)
+    app.renderer.render({ container: stage, target: b.src, clear: true, clearColor: [0.14, 0.13, 0.11, 1], transform: new Matrix(1 / BLUR_DOWN, 0, 0, 1 / BLUR_DOWN, 0, 0) });
+    for (const c of hidden) c.visible = true;
+    app.renderer.render({ container: b.pass, target: b.rt, clear: true, clearColor: [0, 0, 0, 0] });
+    this.fogVersion++;
   }
 
   private uploadChunk(key: string) {

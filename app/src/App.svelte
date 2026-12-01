@@ -83,6 +83,7 @@
   import { hooks as serverHooks, openRoom, pageLeaving } from './online/worlds.svelte';
   import { recall, syncHosted } from './online/rooms.svelte';
   import * as worlds from './online/worlds.svelte';
+  import { savesToAccount, trackWorld } from './online/saveStatus.svelte';
   import * as assetsMod from './world/assets';
   import { buildUrl, keptVersions, ownHash, PINNED, renumberedSince } from './world/versions';
   import { asideCount, asideList, asideWhat, forgetAside } from './world/setaside';
@@ -200,6 +201,7 @@
   });
   play.onError = (t) => toast(t);
   play.onNotify = (t) => toast(t);
+  play.onFogOn = (undo) => toast('Fog of war is on here now', undo);
   /** The token menu (a right press on a token) and the picture picker, while open. */
   let tokenMenu = $state<{ ids: string[]; x: number; y: number; box: [number, number, number, number] } | null>(null);
   let picker = $state<{ ids: string[]; items: PictureItem[]; current: string | null } | null>(null);
@@ -303,10 +305,17 @@
   function startPlay() {
     if (playOn) return;
     playOn = true;
+    // (The place card over the map is shut: a click on a place opens it again.)
+    selection = null;
     play.setOn(true);
     // (Whether this site serves rooms: the play bar's Online button waits for the answer.)
     void probeOnline();
     syncTool();
+  }
+
+  /** Play's "Zoom in": to where the grid shows, about the middle of the view. */
+  function zoomToPlay() {
+    view.flyTo({ cx: view.cam.cx, cy: view.cam.cy, zoom: clampZoom(Math.max(view.cam.zoom, 3)) }, 2);
   }
 
   function stopPlay() {
@@ -755,7 +764,7 @@
     const key = editsKey(world);
     const u = noteChanges(key, count);
     unexportedCount = u.n;
-    if (sync.keeps || benchRunning || reminded.has(key) || (u.n < REMIND_CHANGES && Date.now() - u.since < REMIND_AFTER_MS)) return;
+    if (sync.keeps || benchRunning || savesToAccount() || reminded.has(key) || (u.n < REMIND_CHANGES && Date.now() - u.since < REMIND_AFTER_MS)) return;
     reminded.add(key);
     toast('Your changes to this world are kept only in this browser: download the world file to keep a copy', undefined, { sticky: true, action: { label: 'Download', run: () => void downloadWorld() } });
   }
@@ -1685,7 +1694,9 @@
     for (let i = 0; busy && i < 1200; i++) await new Promise((r) => setTimeout(r, 100));
     return generate(w, { from: 'library' });
   };
-  serverHooks.setEdits = (e) => applyEdits(keepPlaces(edits, e), { tool: 'server', label: 'Merged changes saved on the server' }, 'user');
+  serverHooks.setEdits = (e) => applyEdits(keepPlaces(edits, e), { tool: 'server', label: 'Merged changes saved in your account' }, 'user');
+  // A world in the account saves itself there a few seconds after each change (saveStatus).
+  $effect(() => trackWorld(world, busy));
   if (import.meta.env.DEV) Object.assign(window, { __srv: { worlds, assets: assetsMod, online } });
   // A page reloaded into the right build to host a room (`?open=<room>`): that room's world is opened and the room hosted.
   onMount(() => {
@@ -3074,6 +3085,11 @@
     working={busy ? (progress !== null ? `${status} ${Math.round(progress * 100)}%` : status) : null}
     menuOpen={shell.menu === 'main'}
     onMenu={() => (shell.menu = shell.menu === 'main' ? null : 'main')}
+    onLibrary={() => {
+      go('world', 'library');
+      shell.collapsed = false;
+      if (shell.phone && shell.snap === 'peek') shell.snap = 'half';
+    }}
   >
     {#snippet search()}
       {#if overlay}
@@ -3498,7 +3514,7 @@
     <PlayToolbar tool={playToolNow} onTool={pickPlayTool}>
       {#snippet options()}
         {@const ToolOptions = Panels.playOptions.c}
-        {#if ToolOptions}<ToolOptions {play} version={playVersion} onTool={pickPlayTool} />{/if}
+        {#if ToolOptions}<ToolOptions {play} version={playVersion} onTool={pickPlayTool} close={battlemapTier} onZoomIn={zoomToPlay} />{/if}
       {/snippet}
     </PlayToolbar>
     <PlayBar
@@ -3512,7 +3528,7 @@
       ask={shell.ask ? askBar : undefined}
     >
       {@const PlayMenus = Panels.play.c}
-      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} />{/if}
+      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} grid={gridOn} onGrid={setGrid} />{/if}
     </PlayBar>
   {:else if shell.ask}
     <div class="asking">{@render askBar()}</div>
@@ -3789,12 +3805,12 @@
     {@const label = selCount > 1 ? `Options for ${selCount} tokens` : 'Token options'}
     <button
       class="ws-icon-btn token-more"
-      style:left="clamp(4px, {tokenAnchor[2] + 4}px, calc(100vw - var(--tap) - 4px))"
-      style:top="clamp(4px, {tokenAnchor[1] - 4}px, calc(100dvh - var(--tap) - 4px))"
+      style:left="clamp(4px, {tokenAnchor[2] + 4}px, calc(100vw - max(var(--tap), 32px) - 4px))"
+      style:top="clamp(4px, {tokenAnchor[1] - 8}px, calc(100dvh - max(var(--tap), 32px) - 4px))"
       aria-label={label}
       title={label}
       onpointerdown={(e) => e.stopPropagation()}
-      onclick={() => play.openTokenMenu()}><Icon name="more" size={16} /></button>
+      onclick={() => play.openTokenMenu()}><Icon name="more" size={20} /></button>
   {/if}
   {#if picker}
     <PicturePicker items={picker.items} current={picker.current} onPick={(key) => void pickPicture({ key })} onFile={(file) => void pickPicture({ file })} onNone={() => void pickPicture(null)} onClose={() => (picker = null)} />
@@ -3805,6 +3821,9 @@
   .token-more {
     position: fixed;
     z-index: var(--z-card);
+    /* (A comfortable target: never under 32px, the phone's 44px there.) */
+    width: max(var(--tap), 32px);
+    height: max(var(--tap), 32px);
     border-radius: 50%;
     border: 1px solid var(--line);
     background: var(--paper-solid);

@@ -374,17 +374,14 @@ export function formatDistance(squares: number, g: GridSettings): string {
 
 /**
  * A ruler's reading: the distance across the grid (`dist`, squares) and, where the ground
- * at both ends is known, the rise from start to end (`rise`, ft; a square is 5 ft): then
- * also how far up or down, and the straight line between the two (the hypotenuse).
+ * at both ends is known, the rise from start to end (`rise`, ft; a square is 5 ft): one line,
+ * the distance; a second, short one for the rise ("↑ 10 ft") when it is a square or more.
  */
 export function rulerLabel(dist: number, rise: number | null, g: GridSettings): string {
   const across = formatDistance(dist, g);
-  if (rise === null) return across;
-  if (Math.abs(rise) < 1) return `${across} · level`;
-  const up = Math.abs(rise) / 5;
-  return `${across} horizontal
-${formatDistance(up, g)} ${rise > 0 ? 'up' : 'down'}
-${formatDistance(Math.hypot(dist, up), g)} diagonal`;
+  const up = rise === null ? 0 : Math.abs(rise) / 5;
+  if (up < 1) return across;
+  return `${across}\n${rise! > 0 ? '↑' : '↓'} ${formatDistance(up, g)}`;
 }
 
 /**

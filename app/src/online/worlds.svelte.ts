@@ -69,6 +69,8 @@ export async function fetchServerWorld(id: string): Promise<{ file: WorldFile; r
 function link(id: string, name: string, revision: number, file: WorldFile) {
   server.link = { id, name, revision, base: plain(file) };
 }
+/** Link the world open now to a server world again (a reload: the account's copy, `file`, at `revision`). */
+export const relink = (id: string, name: string, revision: number, file: WorldFile) => link(id, name, revision, file);
 
 /** Save a world to the server as a new one, and link it. */
 export async function saveToServer(file: WorldFile, name: string): Promise<string> {
@@ -94,21 +96,27 @@ export function mergeInto(base: WorldFile, mine: WorldFile, theirs: WorldFile): 
 }
 
 /** Save the linked world's changes (to its server copy, merging over what another tab saved meanwhile,
- * which then shows here too). Returns whether something was merged in. */
-export async function pushToServer(file: WorldFile): Promise<boolean> {
+ * which then shows here too). Returns whether something was merged in. `quiet`: the list of worlds
+ * isn't asked for again (an autosave). */
+export async function pushToServer(file: WorldFile, quiet = false): Promise<boolean> {
   const l = server.link;
   if (!l) throw new Error('not linked');
-  let mine = plain(file);
+  const sent = plain(file);
+  let mine = sent;
   let base = l.base;
   let revision = l.revision;
   let merged = false;
   for (let tries = 0; tries < 4; tries++) {
     try {
       const r = await call<{ revision: number }>('PUT', `api/worlds/${l.id}`, { file: mine, base_revision: revision });
-      link(l.id, l.name, r.revision, mine);
-      if (merged) hooks.setEdits(mine.edits ?? {});
+      // (Another world opened from the server meanwhile is the linked one now.)
+      if (server.link && server.link.id !== l.id) return merged;
+      link(l.id, server.link?.name ?? l.name, r.revision, mine);
+      const now = merged ? hooks.current() : null;
+      // (Changes made here while this was on its way stay, put over the merged copy.)
+      if (now && sameWorld(now, sent)) hooks.setEdits(mergeInto(sent, now, mine).edits ?? {});
       void serverShare(assetIds(mine.edits));
-      void refreshServerWorlds();
+      if (!quiet) void refreshServerWorlds();
       return merged;
     } catch (e) {
       const x = e as { status?: number; body?: { revision: number; file: WorldFile } };
@@ -187,7 +195,7 @@ export async function openRoom(id: string, play: PlayController, _arrived = fals
     play.host(id);
     return null;
   } catch (e) {
-    return (e as { status?: number }).status === 404 ? 'That game’s world is no longer on the server.' : 'That did not work. Try again.';
+    return (e as { status?: number }).status === 404 ? 'That game’s world is no longer in your account.' : 'That did not work. Try again.';
   }
 }
 

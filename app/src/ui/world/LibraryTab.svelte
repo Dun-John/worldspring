@@ -1,7 +1,8 @@
 <script lang="ts">
-  // World › Library: this world (save it, download it), the worlds saved in this browser, those on
-  // the room server with their games (host one, delete it), opening a world file, backing the whole
-  // library up (and restoring it), and, folded away, starting this world over.
+  // World › Library: where this world's changes are kept (this browser, the account), this world
+  // (save it, download it), the worlds saved in this browser, those in the account with their games
+  // (host one, delete it), opening a world file, backing the whole library up (and restoring it),
+  // and, folded away, starting this world over.
   import { onMount } from 'svelte';
   import type { WorldFile } from '../../gen/protocol';
   import { unbundleAssets } from '../../world/assets';
@@ -10,8 +11,10 @@
   import { download, sameWorld, validate } from '../../world/world';
   import { deleteRoom, online, probeOnline, spaceError, type RoomInfo } from '../../online/online.svelte';
   import { forget, refreshRooms, rooms, sessionLost } from '../../online/rooms.svelte';
-  import { deleteServerWorld, linked, openFromServer, pushToServer, refreshServerWorlds, renameServerWorld, saveToServer, server } from '../../online/worlds.svelte';
+  import { account, saveToAccount } from '../../online/saveStatus.svelte';
+  import { deleteServerWorld, linked, openFromServer, refreshServerWorlds, renameServerWorld, server } from '../../online/worlds.svelte';
   import Icon from '../Icon.svelte';
+  import SaveStatus from '../SaveStatus.svelte';
   import { shell } from '../shell/layout.svelte';
 
   /** Largest world file read (the heaviest test world is about 6 MB, plus its pictures). */
@@ -65,7 +68,7 @@
 
   onMount(async () => (saved = await listWorlds()));
 
-  // Worlds kept on the room server, and the games hosted from them, when signed in to it.
+  // Worlds kept in the account (on the room server), and the games hosted from them, when signed in.
   void probeOnline();
   $effect(() => {
     if (online.user) {
@@ -92,16 +95,20 @@
   const worldName = (id: string) => server.list.find((w) => w.id === id)?.name ?? 'a saved world';
   /** The menu and confirm key of a game (world ids never start so). */
   const gameKey = (id: string) => `room:${id}`;
-  let serverNaming = $state(false);
+  /** Naming the world to save to the account: asked from the status at the top, or from the account's list. */
+  let serverNaming = $state<'top' | 'list' | null>(null);
   let serverName = $state('');
   let renaming = $state<{ id: string; name: string } | null>(null);
   let serverBusy = $state(false);
   let serverNote = $state('');
+  /** The note is about saving from the status at the top (shown there). */
+  let noteTop = $state(false);
   const here = $derived(linked(world) ? server.link : null);
   /** Run a step on the server; `gone` is said when what it was about is no longer there. */
-  async function serverDo(f: () => Promise<string | void>, gone = 'That world is no longer on the server.') {
+  async function serverDo(f: () => Promise<string | void>, gone = 'That world is no longer in your account.', top = false) {
     serverBusy = true;
     serverNote = '';
+    noteTop = top;
     try {
       serverNote = (await f()) || '';
     } catch (e) {
@@ -113,12 +120,12 @@
   }
   const saveNew = () =>
     serverDo(async () => {
-      await saveToServer($state.snapshot(world), serverName.trim() || `World ${world.seed}`);
+      const failed = await saveToAccount(serverName.trim() || `World ${world.seed}`);
+      if (failed) return failed;
       serverName = '';
-      serverNaming = false;
-      return 'Saved to the server.';
-    });
-  const saveHere = () => serverDo(async () => ((await pushToServer($state.snapshot(world))) ? 'Saved. Changes made elsewhere were merged in.' : 'Saved to the server.'));
+      serverNaming = null;
+      return 'Saved to your account: from now on every change goes there by itself.';
+    }, undefined, serverNaming === 'top');
   const openServer = (id: string) => serverDo(async () => void (await openFromServer(id)));
   const rename = () =>
     serverDo(async () => {
@@ -150,7 +157,7 @@
       } finally {
         await refreshRooms();
       }
-    }, 'That game is no longer on the server.');
+    }, 'That game is no longer in your account.');
   /** Open a game's world and host it. */
   function host(id: string) {
     menu = null;
@@ -249,10 +256,23 @@
 
 <div class="lib">
   <section class="card">
+    <SaveStatus onSave={() => (serverNaming = 'top')} />
+    {#if serverNaming === 'top'}{@render nameForAccount()}{/if}
+    {#if serverNote && noteTop}<div class="ws-muted">{serverNote}</div>{/if}
+  </section>
+  {#snippet nameForAccount()}
+    <div class="ws-row">
+      <!-- svelte-ignore a11y_autofocus -->
+      <input class="ws-input grow" placeholder="Name this world" bind:value={serverName} autofocus onkeydown={(e) => (e.key === 'Enter' ? saveNew() : e.key === 'Escape' && (serverNaming = null))} />
+      <button class="ws-btn primary" onclick={saveNew} disabled={serverBusy}>Save</button>
+    </div>
+  {/snippet}
+
+  <section class="card">
     <div class="ws-label">This world</div>
     <div class="title">Seed {world.seed} <span class="ws-muted">· {size}</span></div>
     <div class="ws-muted">{changes.length ? `Your changes: ${changes.join(', ')}.` : 'No changes yet.'}</div>
-    {#if unexported > 0 && !keeps}
+    {#if unexported > 0 && !keeps && !account.here}
       <div class="unexported">Kept only in this browser: {unexported} {unexported === 1 ? 'change' : 'changes'} since you last downloaded this world.</div>
     {/if}
     {#if naming}
@@ -263,7 +283,7 @@
       </div>
     {:else}
       <div class="ws-row">
-        <button class="ws-btn grow" onclick={() => (naming = true)}><Icon name="save" size={16} /> Save to library</button>
+        <button class="ws-btn grow" onclick={() => (naming = true)}><Icon name="save" size={16} /> Save in this browser</button>
         <button class="ws-btn grow" class:primary={unexported > 0 && !keeps} onclick={onDownload} title="A .world.json file with your changes and pictures"><Icon name="download" size={16} /> Download file</button>
       </div>
       <button class="ws-btn quiet block" onclick={onCopyLink} title="A link that opens this world in any browser, with your changes while they are few"><Icon name="link" size={16} /> Copy link</button>
@@ -303,7 +323,7 @@
 
   {#if online.user}
     <section>
-      <div class="ws-label">On the server</div>
+      <div class="ws-label">In your account</div>
       <ul class="list">
         {#each server.list as w (w.id)}
           {@const game = gameOf.get(w.id)}
@@ -346,22 +366,13 @@
             {/if}
           </li>
         {:else}
-          <li class="ws-muted empty">{server.listFailed ? "Couldn't load your worlds from the server." : 'Nothing on the server yet.'}</li>
+          <li class="ws-muted empty">{server.listFailed ? "Couldn't load the worlds in your account." : 'Nothing in your account yet.'}</li>
         {/each}
       </ul>
-      {#if serverNaming}
-        <div class="ws-row">
-          <!-- svelte-ignore a11y_autofocus -->
-          <input class="ws-input grow" placeholder="Name this world" bind:value={serverName} autofocus onkeydown={(e) => (e.key === 'Enter' ? saveNew() : e.key === 'Escape' && (serverNaming = false))} />
-          <button class="ws-btn primary" onclick={saveNew} disabled={serverBusy}>Save</button>
-        </div>
+      {#if serverNaming === 'list'}
+        {@render nameForAccount()}
       {:else}
-        <div class="ws-row">
-          {#if here}
-            <button class="ws-btn grow primary" onclick={saveHere} disabled={serverBusy || !!server.room} title={server.room ? 'The game you are hosting keeps this world on the server' : `Save this world's changes to “${here.name}”`}><Icon name="save" size={16} /> Save changes</button>
-          {/if}
-          <button class="ws-btn grow" onclick={() => (serverNaming = true)} disabled={serverBusy}><Icon name="save" size={16} /> {here ? 'Save as new' : 'Save to server'}</button>
-        </div>
+        <button class="ws-btn block" onclick={() => (serverNaming = 'list')} disabled={serverBusy} title={here ? 'Save a copy of this world to your account under another name: the copy is the one saved from then on' : 'Keep this world in your account too: from then on every change goes there by itself'}><Icon name="cloud-up" size={16} /> {here ? 'Save as a new world' : 'Save to account'}</button>
       {/if}
       {#if loose.length}
         <div class="ws-label">{looseExtra ? 'Other games' : 'Games without a saved world'}</div>
@@ -376,7 +387,7 @@
               {:else}
                 <span class="item still">
                   <span class="name" title={r.name}>{r.name}</span>
-                  {#if r.world_id && orphan(r)}<span class="ws-muted cut">its world wasn't found on the server</span>
+                  {#if r.world_id && orphan(r)}<span class="ws-muted cut">its world wasn't found in your account</span>
                   {:else if r.world_id}<span class="ws-muted cut">another game of {worldName(r.world_id)}</span>{/if}
                 </span>
                 {#if hosting === r.id}
@@ -390,11 +401,11 @@
           {/each}
         </ul>
       {/if}
-      {#if serverNote}<div class="ws-muted">{serverNote}</div>{/if}
+      {#if serverNote && !noteTop}<div class="ws-muted">{serverNote}</div>{/if}
     </section>
   {:else if online.config && online.lost}
     <section>
-      <div class="ws-label">On the server</div>
+      <div class="ws-label">In your account</div>
       <div class="ws-row">
         <span class="ws-muted grow">You were signed out.</span>
         <button class="ws-btn primary" onclick={() => (shell.account = true)}><Icon name="user" size={16} /> Sign in</button>
@@ -404,7 +415,7 @@
 
   <section>
     <div class="ws-label">Everything in this browser</div>
-    <div class="ws-muted">Worlds, changes and pictures live only in this browser: clearing its site data loses them. A backup keeps them all in one file.</div>
+    <div class="ws-muted">This browser keeps every world you open, with its changes, play and pictures, saved as you go: clearing its site data loses what is only here. A backup keeps them all in one file.</div>
     <div class="ws-row">
       <button class="ws-btn grow" onclick={makeBackup} disabled={busy || backingUp} title="Every world, its changes and pictures, in one file"><Icon name="download" size={16} /> {backingUp ? 'Backing up…' : 'Back up all'}</button>
       <button class="ws-btn grow" onclick={() => backupInput?.click()} disabled={busy} title="Bring back the worlds, changes and pictures of a backup"><Icon name="upload" size={16} /> Restore…</button>

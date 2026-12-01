@@ -87,7 +87,7 @@ export async function serverPut(id: string, blob: Blob) {
   if (max && blob.size > max) {
     if (!toldOnce) {
       toldOnce = true;
-      online.notice = 'A picture is too big for the server. Players will ask you for it instead.';
+      online.notice = 'A picture is too big to keep in your account. Players will ask you for it instead.';
     }
     return;
   }
@@ -101,7 +101,7 @@ export async function serverPut(id: string, blob: Blob) {
     const why = e?.error ?? (r.status === 413 ? 'size' : undefined);
     if (r.status === 415 || !toldOnce) {
       toldOnce = true;
-      online.notice = why === 'quota' ? 'Your space on this server is full. Players will ask you for your pictures instead.' : why === 'full' ? 'The server is out of space for now. Players will ask you for your pictures instead.' : why === 'size' ? 'A picture is too big for the server. Players will ask you for it instead.' : why === 'type' ? '' : 'A picture could not be kept on the server. Players will ask you for it instead.';
+      online.notice = why === 'quota' ? 'Your account’s space is full. Players will ask you for your pictures instead.' : why === 'full' ? 'The server is out of space for now. Players will ask you for your pictures instead.' : why === 'size' ? 'A picture is too big to keep in your account. Players will ask you for it instead.' : why === 'type' ? '' : 'A picture could not be kept in your account. Players will ask you for it instead.';
     }
   } catch {
     sent.delete(id);

@@ -37,6 +37,8 @@ body {
   --mono: ui-monospace, Consolas, monospace;
   /* The height of a button, a field or a row you can tap. */
   --tap: 28px;
+  /* A compact button's height (a tool's options bar), still big enough to tap on a touch screen. */
+  --tap-sm: 28px;
   /* Layers over the map. */
   --z-ring: 5;
   --z-hud: 10;
@@ -54,10 +56,12 @@ body {
 @media (pointer: coarse) {
   :root {
     --tap: 44px;
+    --tap-sm: 36px;
   }
 }
 :root[data-layout='phone'] {
   --tap: 44px;
+  --tap-sm: 36px;
 }
 
 .ws-panel {

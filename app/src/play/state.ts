@@ -155,7 +155,20 @@ export interface LocSettings {
   fog: boolean;
   /** Darkness: characters see only what light reaches. */
   dark: boolean;
+  /** How the fog shows to the players: a colour (missing: black) or the map blurred. */
+  look?: FogLook;
 }
+
+/** Fog drawn in a colour (0xRRGGBB) or as the map blurred, so its rough layout shows. */
+export type FogLook = number | 'blur';
+
+/** The fog colours the GM picks from (black first: the default). */
+export const FOG_COLORS: { color: number; name: string }[] = [
+  { color: 0x000000, name: 'Black' },
+  { color: 0x3d2c1c, name: 'Parchment brown' },
+  { color: 0x1c2747, name: 'Deep blue' },
+  { color: 0x4f5157, name: 'Grey' },
+];
 
 /** How the ruler counts a diagonal: as one square, as one then two alternately, as the
  * straight-line distance, or as two (one across and one along). */
@@ -240,10 +253,10 @@ export function parseLoc(loc: string): { interior: string | null; level: number 
 /** Underground sites (behind entrances, sewers, keeps' dungeons), not buildings. */
 export const isUnderground = (interior: string) => /^[uwk]:/.test(interior);
 
-/** Underground sites start fogged and dark; the surface and buildings in plain view. */
+/** Every place inside (buildings, underground sites) starts fogged, underground sites dark too; the
+ * surface in plain view. */
 export function locDefaults(loc: string): LocSettings {
-  const under = isUnderground(loc);
-  return { fog: under, dark: under };
+  return { fog: loc !== 'surface', dark: isUnderground(loc) };
 }
 
 export const settingsOf = (s: PlayState, loc: string): LocSettings => s.locs[loc] ?? locDefaults(loc);
