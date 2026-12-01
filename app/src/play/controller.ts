@@ -398,10 +398,17 @@ export class PlayController implements PointerTool {
     pts?: number[];
     /** Dragged from a pin (zoomed out): lands on the ground, never inside a building. */
     pin?: boolean;
+    /** Pressed on a pin: it stays put until dragged past a click's wobble from (`cx`, `cy`, window
+     * px), then folds (`on`: its disc on its spot, under the pointer). */
+    fold?: { cx: number; cy: number; on: boolean };
     /** Pressed on a token already selected (DM): let go without dragging, its menu opens there.
      * (`cx`, `cy`: the press in window px; `moved`: it went further than a click's wobble.) */
     again?: { id: string; cx: number; cy: number; moved: boolean };
   } | null = null;
+  /** The pins being dragged are folded (their discs drawn on their spots). */
+  get pinFolded(): boolean {
+    return !!this.press?.fold?.on;
+  }
   private rulerTimer: ReturnType<typeof setTimeout> | null = null;
   private lastDragSend = 0;
   private lastRulerSend = 0;
@@ -1559,7 +1566,7 @@ export class PlayController implements PointerTool {
     }
     // (Ping armed: the press is the map's, so it can still pan or pinch; a tap pings, in `tap`. Before any grab of a token.)
     if (this.pingArmed) return false;
-    if (this.role === 'player') return e.button === 0 && this.pressOwn(x, y, gx, gy);
+    if (this.role === 'player') return e.button === 0 && this.pressOwn(x, y, gx, gy, e);
     if (!this.on) return false;
     if (e.button === 2) return this.rightClick(place, gx, gy, x, y, e);
     if (e.button !== 0) return false;
@@ -1693,7 +1700,7 @@ export class PlayController implements PointerTool {
           });
     this.dragging.clear();
     for (const g of group) this.dragging.add(g.id);
-    this.press = group.length ? { kind: 'token', x: gx, y: gy, group, pin: true } : { kind: 'none', x: gx, y: gy };
+    this.press = group.length ? { kind: 'token', x: gx, y: gy, group, pin: true, fold: { cx: e.clientX, cy: e.clientY, on: false } } : { kind: 'none', x: gx, y: gy };
     if (e.pointerType !== 'mouse') this.startHold(ids[0], e, group);
     this.onChange();
     return true;
@@ -1745,7 +1752,7 @@ export class PlayController implements PointerTool {
   }
 
   /** Players' window: a press on a token the DM gave this seat picks it up (it moves as the DM's do). */
-  private pressOwn(x: number, y: number, gx: number, gy: number): boolean {
+  private pressOwn(x: number, y: number, gx: number, gy: number, e: PointerEvent): boolean {
     const seat = this.channel.seat;
     // (No grab without a live link: a kicked seat's window has none.)
     const hit = seat && this.channel.open ? this.tokenAt(x, y) : null;
@@ -1756,7 +1763,9 @@ export class PlayController implements PointerTool {
     this.dragging.clear();
     this.dragging.add(hit.t.id);
     this.owned = { ...hit.t };
-    this.press = { kind: 'token', x: gx, y: gy, group: [{ id: hit.t.id, dx: wx - x, dy: wy - y }] };
+    // (Its pin, zoomed out: folds when dragged, as the DM's do.)
+    const fold = this.layer.isPin(hit.t.id) ? { cx: e.clientX, cy: e.clientY, on: false } : undefined;
+    this.press = { kind: 'token', x: gx, y: gy, group: [{ id: hit.t.id, dx: wx - x, dy: wy - y }], fold };
     this.onChange();
     return true;
   }
@@ -1845,6 +1854,15 @@ export class PlayController implements PointerTool {
     if (p.kind === 'token' && p.group) {
       // (Held still for the menu: the tokens stay put until the finger moves away.)
       if (this.hold) return;
+      // A pin stays put through a click's wobble; dragged further it folds: its PCs move up to the
+      // disc's middle (each pin's by the same step, so nothing jumps on screen).
+      const f = p.fold;
+      if (f && !f.on) {
+        if (Math.hypot(e.clientX - f.cx, e.clientY - f.cy) <= 6) return;
+        f.on = true;
+        const lift = this.layer.pinLift();
+        for (const g of p.group) if (this.layer.isPin(g.id)) g.dy -= lift;
+      }
       // Live, for the DM (each in its own grid); the players see them move a few times a second.
       const now = performance.now();
       const send = now - this.lastDragSend > 120;

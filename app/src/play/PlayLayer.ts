@@ -31,6 +31,8 @@ const BLUR_BG = 0x24211d;
 export const PIN = 24;
 /** A pin's point below its middle, as a share of its size (it marks where the PC is). */
 const PIN_TIP = 0.8;
+/** A folded pin's label below its spot's ring, as a share of the pin's size. */
+const FOLD_LABEL = 0.8;
 
 interface TokenView {
   id: string;
@@ -39,6 +41,8 @@ interface TokenView {
   reach: Graphics;
   /** A PC's pin point and the mark of one inside somewhere (shown only on a pin). */
   pin: Graphics;
+  /** The faint ring round a PC's spot while its pin is dragged folded. */
+  spot: Graphics;
   door: Graphics;
   g: Graphics;
   face: Container;
@@ -74,6 +78,8 @@ interface TokenView {
   /** Drawn as a pin this frame (`inside`: at the way in to where it is). */
   pinned: boolean;
   inside: boolean;
+  /** A pin being dragged: folded, its disc on its spot (no point). */
+  fold: boolean;
   /** Where it is this frame: world ft and screen px. */
   ax: number;
   ay: number;
@@ -86,6 +92,9 @@ interface TokenView {
 /** PCs' pins that overlap on screen, drawn as one: the first one's face, how many, the names. */
 interface PartyView {
   c: Container;
+  /** Its point, and the ring round its spot while folded (see `TokenView`). */
+  point: Graphics;
+  spot: Graphics;
   g: Graphics;
   face: Container;
   top: Graphics;
@@ -312,6 +321,7 @@ export class PlayLayer {
     let lk = mix(mix(1, pxPerSq * 10), ts * 100);
     const surface = loc === 'surface';
     const pinPx = PIN * ts;
+    const folding = ctl.pinFolded;
     for (const { t, place: tp, where, at: way } of ctl.tokensInView()) {
       if (player && where === 'here' && (t.hidden || (sight && !t.vision && !seen(t)))) continue;
       // (Crawling: only the PCs are seen in a hex not explored.)
@@ -322,17 +332,19 @@ export class PlayLayer {
         const c = new Container();
         const reach = new Graphics();
         const pin = new Graphics();
+        const spot = new Graphics();
+        spot.visible = false;
         const door = new Graphics();
         const g = new Graphics();
         const face = new Container();
         const ring = new Graphics();
-        c.addChild(reach, pin, g, face, ring, door);
+        c.addChild(reach, spot, pin, g, face, ring, door);
         const label = new Text({ text: '', style: labelStyle, anchor: { x: 0.5, y: 0 }, resolution: 2 });
         const plate = new Graphics();
         plate.visible = false;
         this.tokens.addChild(c);
         this.tokenLabels.addChild(plate, label);
-        v = { id: t.id, c, reach, pin, door, g, face, ring, ringKey: 0, label, plate, pw: 0, ph: 0, platedStyle: false, idHash: strHash(t.id), nameHash: 0, keyHash: 0, pg: 0, key: '', tok: null, sel: false, img: null, grid: null, want: false, pc: false, x: t.x, y: t.y, loc: t.loc, pinned: false, inside: false, ax: 0, ay: 0, tx: 0, ty: 0, fol: false };
+        v = { id: t.id, c, reach, pin, spot, door, g, face, ring, ringKey: 0, label, plate, pw: 0, ph: 0, platedStyle: false, idHash: strHash(t.id), nameHash: 0, keyHash: 0, pg: 0, key: '', tok: null, sel: false, img: null, grid: null, want: false, pc: false, x: t.x, y: t.y, loc: t.loc, pinned: false, inside: false, fold: false, ax: 0, ay: 0, tx: 0, ty: 0, fol: false };
         this.uprightToken(v);
         this.tokenViews.set(t.id, v);
       }
@@ -364,12 +376,15 @@ export class PlayLayer {
       // (A disc turns into a pin below `pinPx` and back only above a quarter more.)
       v.pinned = surface && t.kind === 'character' && roleOf(t) === 'pc' && (where === 'entrance' || side * pxPerSq < (v.pinned ? pinPx * 1.25 : pinPx));
       v.inside = where === 'entrance';
+      // (A pin dragged past a click: folded, its disc on the spot it will land on.)
+      v.fold = v.pinned && !v.inside && folding && ctl.dragging.has(t.id);
       [v.ax, v.ay, v.tx, v.ty] = [wx, wy, sx, sy];
-      v.pin.visible = v.pinned;
+      v.pin.visible = v.pinned && !v.fold;
+      v.spot.visible = v.fold;
       v.door.visible = v.inside;
       v.reach.visible = !v.pinned;
       if (v.pinned) {
-        v.c.position.set(sx, sy - PIN_TIP * pinPx);
+        v.c.position.set(sx, v.fold ? sy : sy - PIN_TIP * pinPx);
         v.c.scale.set(pinPx / (side * TPX));
       } else {
         v.c.position.set(sx, sy);
@@ -386,11 +401,11 @@ export class PlayLayer {
       }
       // Inside a building seen from outside: the DM's faint marker on the roof.
       v.c.alpha = where === 'inside' && !ctl.dragging.has(t.id) ? 0.4 : t.hidden ? 0.55 : 1;
-      v.label.position.set(sx, v.pinned ? sy + 3 * ts : sy + (t.size * pxPerSq) / 2 + 2 * ts);
+      v.label.position.set(sx, v.fold ? sy + FOLD_LABEL * pinPx + 2 * ts : v.pinned ? sy + 3 * ts : sy + (t.size * pxPerSq) / 2 + 2 * ts);
       v.want = (pxPerSq >= 22 || v.pinned) && !!v.label.text && where !== 'inside' && (!(t.kind === 'character' && roleOf(t) === 'object') || (!player && sel));
       v.pc = t.kind === 'character' && roleOf(t) === 'pc';
       v.c.visible = pxPerSq >= 2 || v.pinned;
-      lk = mix(mix(mix(mix(mix(mix(lk, v.idHash), sx), sy), (v.want ? 1 : 0) | (sel ? 2 : 0) | (v.pc ? 4 : 0) | (v.pinned ? 8 : 0) | (v.c.visible ? 16 : 0)), v.nameHash), t.size * 4);
+      lk = mix(mix(mix(mix(mix(mix(lk, v.idHash), sx), sy), (v.want ? 1 : 0) | (sel ? 2 : 0) | (v.pc ? 4 : 0) | (v.pinned ? 8 : 0) | (v.c.visible ? 16 : 0) | (v.fold ? 32 : 0)), v.nameHash), t.size * 4);
     }
     for (const [id, v] of this.tokenViews) {
       if (live.has(id)) continue;
@@ -403,7 +418,7 @@ export class PlayLayer {
     // Pins that overlap on screen: one party pin at their middle (who is in it is worked out
     // again only when the zoom or a pin's place changes; panning moves them together).
     let pk = mix(mix(1, Math.log(cam.ppf) * 1000), pinPx);
-    for (const v of this.tokenViews.values()) if (v.pinned) pk = mix(mix(mix(pk, v.idHash), v.ax), v.ay);
+    for (const v of this.tokenViews.values()) if (v.pinned) pk = mix(mix(mix(mix(pk, v.idHash), v.ax), v.ay), v.fold ? 1 : 0);
     if (pk !== this.partyKey) {
       this.partyKey = pk;
       this.parties = partiesOf([...this.tokenViews.values()].filter((v) => v.pinned), pinPx / cam.ppf, () => ++this.pgSeq);
@@ -432,13 +447,17 @@ export class PlayLayer {
         pv.inside = inside;
         this.drawParty(pv, first, members, inside, sel && !player, fol);
       }
+      // (Folded while dragged, as a PC's pin: its members are all dragged or none, `partiesOf`.)
+      const fold = first.fold;
       pv.c.visible = true;
-      pv.c.position.set(sx, sy - PIN_TIP * pinPx);
+      pv.point.visible = !fold;
+      pv.spot.visible = fold;
+      pv.c.position.set(sx, fold ? sy : sy - PIN_TIP * pinPx);
       pv.c.scale.set(pinPx / TPX);
-      pv.label.position.set(sx, sy + 3 * ts);
+      pv.label.position.set(sx, fold ? sy + FOLD_LABEL * pinPx + 2 * ts : sy + 3 * ts);
       pv.want = !!pv.label.text;
       pv.sel = sel;
-      lk = mix(mix(mix(mix(lk, pv.ids.length), strHash(pv.ids[0])), sx), sy);
+      lk = mix(mix(mix(mix(mix(lk, pv.ids.length), strHash(pv.ids[0])), sx), sy), fold ? 1 : 0);
     }
     for (let k = nParty; k < this.partyViews.length; k++) {
       const pv = this.partyViews[k];
@@ -621,22 +640,36 @@ export class PlayLayer {
     return best;
   }
 
+  /** Whether a token is drawn as a pin (alone or in a party pin). */
+  isPin(id: string): boolean {
+    return !!this.tokenViews.get(id)?.pinned;
+  }
+
+  /** From a pin's point up to its disc's middle (world ft): a folding pin's PCs move up by it. */
+  pinLift(): number {
+    return (PIN_TIP * PIN * this.tableScale) / this.view.cam.ppf;
+  }
+
   /** The party pin at `k` in the pool (made the first time so many are shown). */
   private partyView(k: number): PartyView {
     let pv = this.partyViews[k];
     if (pv) return pv;
     const c = new Container();
+    const point = new Graphics();
+    const spot = new Graphics();
+    spotRing(spot, TPX / 2 - 4, 1);
+    spot.visible = false;
     const g = new Graphics();
     const face = new Container();
     const top = new Graphics();
     const count = new Text({ text: '', style: countStyle, anchor: 0.5, resolution: 2 });
-    c.addChild(g, face, top, count);
+    c.addChild(spot, point, g, face, top, count);
     const label = new Text({ text: '', style: plateStyle, anchor: { x: 0.5, y: 0 }, resolution: 2 });
     const plate = new Graphics();
     plate.visible = false;
     this.tokens.addChild(c);
     this.tokenLabels.addChild(plate, label);
-    pv = { c, g, face, top, count, label, plate, pw: 0, ph: 0, key: 0, ids: [], inside: false, want: false, sel: false, pc: true };
+    pv = { c, point, spot, g, face, top, count, label, plate, pw: 0, ph: 0, key: 0, ids: [], inside: false, want: false, sel: false, pc: true };
     this.partyViews[k] = pv;
     this.uprightParty(pv);
     return pv;
@@ -659,10 +692,11 @@ export class PlayLayer {
     const { g, top } = pv;
     g.clear();
     top.clear();
+    pv.point.clear();
     pv.face.removeChildren().forEach((c) => c.destroy());
     const r = TPX / 2 - 4;
     const color = t?.color ?? 0x2f5d8a;
-    pinPoint(g, r, PIN_TIP * TPX, color);
+    pinPoint(pv.point, r, PIN_TIP * TPX, color);
     g.circle(5, 5, r).fill({ color: 0x000000, alpha: 0.35 });
     g.circle(0, 0, r).fill(color);
     if (first.img) {
@@ -765,6 +799,7 @@ export class PlayLayer {
     g.clear();
     v.reach.clear();
     v.pin.clear();
+    v.spot.clear();
     v.door.clear();
     v.face.removeChildren().forEach((c) => c.destroy());
     const side = Math.max(0.5, t.size);
@@ -777,6 +812,7 @@ export class PlayLayer {
     // A PC's pin: its point below, and a door on it while it is inside somewhere.
     if (t.kind === 'character' && roleOf(t) === 'pc') {
       pinPoint(v.pin, r, PIN_TIP * side * TPX, t.color);
+      spotRing(v.spot, r, side);
       doorMark(v.door, r);
     }
     if (t.kind === 'light') {
@@ -1043,6 +1079,8 @@ function partiesOf(pins: TokenView[], near: number, seq: () => number): TokenVie
     for (let j = i + 1; j < pins.length; j++) {
       const d = (pins[i].ax - pins[j].ax) ** 2 + (pins[i].ay - pins[j].ay) ** 2;
       const together = pins[i].pg !== 0 && pins[i].pg === pins[j].pg;
+      // (A folded pin, being dragged, never merges with one at rest.)
+      if (pins[i].fold !== pins[j].fold) continue;
       if (d < near * near || (together && d < near * near * 1.44)) root[find(i)] = find(j);
     }
   }
@@ -1065,6 +1103,13 @@ function partiesOf(pins: TokenView[], near: number, seq: () => number): TokenVie
 /** A pin's point: from under a body of radius `r` down to `tip` (local units). */
 function pinPoint(g: Graphics, r: number, tip: number, color: number) {
   g.moveTo(-r * 0.5, r * 0.6).lineTo(0, tip).lineTo(r * 0.5, r * 0.6).closePath().fill(color).stroke({ width: 4, color: INK, join: 'round' });
+}
+
+/** Where a folded pin will land: a faint ring a little outside its disc of radius `r` (`k`: the
+ * token's side, so it is the same size on screen for any). */
+function spotRing(g: Graphics, r: number, k: number) {
+  g.circle(0, 0, r + 18 * k).stroke({ width: 5 * k, color: INK, alpha: 0.4 });
+  g.circle(0, 0, r + 18 * k).stroke({ width: 2.5 * k, color: 0xf5ecd6, alpha: 0.75 });
 }
 
 /** The ring of what the players' view follows: warm gold, 6 px x table scale, ink inside and out
