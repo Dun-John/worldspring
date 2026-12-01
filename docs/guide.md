@@ -64,7 +64,7 @@ cities, planned sites and roads, and name regions. You can also keep only the ro
 
 Play runs a session on the map: tokens, fog of war, line of sight, lights, doors and secret doors. A second
 players' window, for a TV or another screen, shows only what the players have seen. Each world's session is kept
-in the browser, and it carries over when the world is remade (a settlement added or taken back, or the sketch
+in the browser (and in your account, for a world kept there), and it carries over when the world is remade (a settlement added or taken back, or the sketch
 redrawn).
 
 The tools are along the bottom and the selected tool's options sit just above them: modes on the left, actions on
@@ -103,8 +103,9 @@ Clearing the site's data in your browser settings deletes it, so download the wo
 - At play.worldspr.ing you can sign in with Discord or Google, and the Library then also keeps your worlds on
   your account, under On the server.
 - The chip by the breadcrumbs says where the world is kept. Signed in, a world in your account saves itself a few
-  seconds after each change, and if it changed elsewhere meanwhile the two sets of changes are merged. Signed out,
-  it is only in this browser. The Account dialog shows how much storage you use and what holds it.
+  seconds after each change, and if it changed elsewhere meanwhile the two sets of changes are merged. Its Play
+  session (tokens and their pictures, fog, doors) goes with it, so another device opens the game as you left it;
+  if the session changed on both devices, the app asks which one to keep. Signed out, it is only in this browser. The Account dialog shows how much storage you use and what holds it.
 
 ## Versions
 

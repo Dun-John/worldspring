@@ -31,8 +31,8 @@ server and takes 15 minutes or more:
 docker compose up -d --build
 ```
 
-The server listens on `127.0.0.1:7782` only; put TLS in front of it (below) and open your `ROOMD_PUBLIC_URL`. Sign in with the
-admin password, make a room and copy its invite link.
+The server listens on `127.0.0.1:7782` only; put TLS in front of it (below) and open your `ROOMD_PUBLIC_URL`.
+Sign in with the admin password, make a room and copy its invite link.
 
 Data lives in the `roomd-data` volume (mounted at `/data` in the container). The container runs as a
 non-root user with a read-only filesystem and no extra capabilities.
@@ -103,8 +103,10 @@ client, and never expose roomd's port directly when it is on.
 - If you protect anything with Cloudflare Access, protect only admin paths; players must reach
   `/r/...`, `/player.html`, `/assets/...` and the WebSocket without logging in.
 - Use a long admin password, or sign in with Discord or Google only (leave `ROOMD_ADMIN_PASSWORD` unset).
-- Update regularly: with the prebuilt image, `docker compose -f compose.yaml -f compose.prebuilt.yaml pull && docker compose -f compose.yaml -f compose.prebuilt.yaml up -d`; from source, `git pull && docker compose up -d --build`. Or let a tool such as
-  Watchtower or your distribution's unattended upgrades handle the base system.
+- Update regularly. With the prebuilt image:
+  `docker compose -f compose.yaml -f compose.prebuilt.yaml pull && docker compose -f compose.yaml -f compose.prebuilt.yaml up -d`.
+  From source: `git pull && docker compose up -d --build`. Let a tool such as Watchtower or your
+  distribution's unattended upgrades handle the base system.
 
 ## Backups
 
