@@ -31,6 +31,8 @@ uniform vec4 uPat1;
 // Up to four active volcanoes' craters near the tile: [i] (x, y, lava radius, scorch radius) in tile
 // units (lava radius 0 ends the list), [4 + i] (edge phase, 0, 0, 0).
 uniform vec4 uCraters[8];
+// Candidate palettes B and C: T0 cells (origin mod 256, cells per tile, -) for the biome jitter.
+uniform vec4 uCell;
 // The parts a tile or a zoom can do without, compiled out (`TileLayer`'s lean programs: Direct3D
 // runs a part behind a uniform that is 0 all the same): LAVA the craters, FOREST the woods' tufts
 // (uForestAlpha 0), PATTERN the symbols and hachures (uPatAlpha 0), SYMBOLS the symbols (uSymAlpha 0),
@@ -67,6 +69,9 @@ uniform float uSymAlpha;
 uniform float uForestAlpha;
 // Candidate palettes B and C (`render/palette.ts`): the woods' area tint by zoom (0 close in).
 uniform float uForestTint;
+// ...and how far the biome read is jittered there (0 to 1), so the T0 cells' squares don't show as
+// stair-stepped forest edges.
+uniform float uBioJit;
 
 const vec3 INK = vec3(0.20, 0.18, 0.16);
 const vec3 CONTOUR_INK = vec3(0.42, 0.33, 0.24);
@@ -144,6 +149,17 @@ float hash21(vec2 p) {
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
 }
+
+#if PAL >= 2
+// Smooth value noise in 0..1, its lattice repeating every 256 (seamless where `uCell`'s origin wraps).
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = p - i;
+    f = f * f * (3.0 - 2.0 * f);
+    vec2 i1 = mod(i + 1.0, 256.0);
+    i = mod(i, 256.0);
+    return mix(mix(hash21(i), hash21(vec2(i1.x, i.y)), f.x), mix(hash21(vec2(i.x, i1.y)), hash21(i1), f.x), f.y);
+}
+#endif
 
 vec2 hash22(vec2 p) {
     float a = hash21(p);
@@ -292,7 +308,26 @@ void main() {
     bool wet = depth > 0.0;
 
     ivec2 texel = ivec2(clamp(floor(vUV * SAMPLES), 0.0, SAMPLES - 1.0));
+#if PAL >= 2
+    vec4 bio;
+    // B, C: zoomed out, the biome is read from a point up to about half a T0 cell away along a
+    // smooth noise, so the cells' squares become ragged, drawn-looking edges. Not at the tile's edge
+    // (the shared samples agree), and never onto water (the sample under the pixel instead).
+    if (uBioJit > 0.0) {
+        vec2 cq = uCell.xy + vLocal * uCell.z;
+        vec2 jit = vec2(vnoise(cq * 0.8), vnoise(cq * 0.8 + vec2(71.3, 19.7))) - 0.5;
+        float amp = uBioJit * 256.0 / uCell.z;
+        vec2 e2 = min(vLocal, 1.0 - vLocal) * 256.0;
+        float room = clamp(min(e2.x, e2.y) / (0.5 * amp), 0.0, 1.0);
+        ivec2 jt = ivec2(clamp(floor(vUV * SAMPLES + jit * amp * room), 0.0, SAMPLES - 1.0));
+        bio = texelFetch(uBio, jt, 0);
+        if (bio.r * 255.0 < 1.5) bio = texelFetch(uBio, texel, 0);
+    } else {
+        bio = texelFetch(uBio, texel, 0);
+    }
+#else
     vec4 bio = texelFetch(uBio, texel, 0);
+#endif
     int b1 = int(bio.r * 255.0 + 0.5);
     int b2 = int(bio.g * 255.0 + 0.5);
     // Dry ground whose coarse cell was water (sub-cell coastlines): borrow a land biome.
@@ -311,6 +346,11 @@ void main() {
     vec2 p1 = uPat1.xy + vLocal * uPat1.z;
     vec2 lx = dFdx(vLocal);
     vec2 ly = dFdy(vLocal);
+#if PAL >= 3
+    // C: the woods' outline, where the primary biome turns to or from woods between neighbouring
+    // pixels (taken here, in uniform flow).
+    float woodEdge = fwidth(WOOD[b1] != 0 ? 1.0 : 0.0);
+#endif
     vec3 col;
     if (wet) {
         float d = clamp(depth / 6000.0, 0.0, 1.0);
@@ -362,13 +402,14 @@ void main() {
             col *= 1.0 - uForestTint * smoothstep(0.3, 0.7, wood);
 #endif
 #if PAL >= 3
-            // C: a blue-green cast on the woods and a darker band at their edge (the biome blend's
-            // feather: `wood` is 0.5 on the boundary).
-            float tk = uForestTint * 6.6667; // 0..1 (1 / FOREST_TINT in palette.ts)
-            col *= mix(vec3(1.0), vec3(0.95, 1.0, 1.01), tk * smoothstep(0.3, 0.7, wood));
-            col *= 1.0 - 0.12 * tk * smoothstep(0.15, 0.4, wood) * (1.0 - smoothstep(0.45, 0.7, wood));
+            // C: a blue-green cast on the woods.
+            col *= mix(vec3(1.0), vec3(0.94, 1.0, 1.02), uForestTint * 6.6667 * smoothstep(0.3, 0.7, wood));
 #endif
         }
+#endif
+#if PAL >= 3
+        // C: a thin darker line round each wood (6.6667 = 1 / FOREST_TINT in palette.ts).
+        col *= 1.0 - 0.22 * uForestTint * 6.6667 * min(woodEdge, 1.0);
 #endif
         float above = h - water;
         bool beachy = b1 != 2 && b1 != 3 && b1 != 5 && b1 != 14;

@@ -187,6 +187,7 @@ export class TileLayer {
     uSymAlpha: { value: 1, type: 'f32' },
     uForestAlpha: { value: 1, type: 'f32' },
     uForestTint: { value: 0, type: 'f32' },
+    uBioJit: { value: 0, type: 'f32' },
   });
   readonly riverFrame = new UniformGroup({
     uPpf: { value: 1, type: 'f32' },
@@ -567,6 +568,9 @@ export class TileLayer {
         craters.set([ph, 0, 0, 0], 16 + 4 * nc++);
       }
     }
+    // T0 cells on the tile (`uCell`, candidate palettes B and C): origin mod 256, cells per tile.
+    const cpt = ts / this.geom.t0_cell_ft;
+    const cell = new Float32Array([(((m.x * cpt) % 256) + 256) % 256, (((m.y * cpt) % 256) + 256) % 256, cpt, 0]);
     const uniforms = new UniformGroup({
       uBase: { value: m.base, type: 'f32' },
       uAlpha: { value: 0, type: 'f32' },
@@ -576,6 +580,7 @@ export class TileLayer {
       uPat0: { value: pat0, type: 'vec4<f32>' },
       uPat1: { value: pat1, type: 'vec4<f32>' },
       uCraters: { value: craters, type: 'vec4<f32>', size: 8 },
+      uCell: { value: cell, type: 'vec4<f32>' },
     });
     const shader = new Shader({
       glProgram: this.program,

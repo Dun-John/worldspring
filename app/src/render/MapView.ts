@@ -2054,6 +2054,11 @@ export class MapView {
     // (4 to 24 ft/px), where the tufts' fine hatch averages away.
     const wide = Math.min(1, Math.max(0, (ftPerPx - 4) / 20));
     u.uForestTint = PAL >= 2 ? FOREST_TINT * wide * wide * (3 - 2 * wide) : 0;
+    // ...and the biome read's jitter (up to 0.9 T0 cell), while a cell is 30 px or less on screen
+    // (gone by 60: a tile holds 4 cells or more wherever it is on).
+    const cellPx = (this.geom?.t0_cell_ft ?? 0) / ftPerPx;
+    const jit = Math.min(1, Math.max(0, (60 - cellPx) / 30));
+    u.uBioJit = PAL >= 2 && cellPx > 0 ? 0.9 * jit * jit * (3 - 2 * jit) : 0;
     if (ftPerPx > 300) [u.uContour, u.uIndexEvery] = [1000, 5];
     else if (ftPerPx > 30) [u.uContour, u.uIndexEvery] = [200, 5];
     else if (ftPerPx > 3) [u.uContour, u.uIndexEvery] = [50, 5];

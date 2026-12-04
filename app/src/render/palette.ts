@@ -1,7 +1,10 @@
 // Temporary: the three candidate continent palettes (Desk item 2), picked with `?pal=a|b|c`
 // (none: the current look). A: greener land, deeper woods. B: A and an area tint on the woods out
-// at region and continent zoom (`uForestTint`). C: B and a blue-green shift with an outline at the
-// woods' edge. Removed, with the `PAL` branches in `terrain.frag`, once one is chosen.
+// at region and continent zoom (`uForestTint`), with the biome read jittered there (`uBioJit`) so
+// the T0 cells don't show as stair-stepped edges. C: B and a blue-green cast with a thin outline
+// round the woods. Removed, with the `PAL` branches in `terrain.frag`, once one is chosen.
+// Shader cost per land pixel at far zoom: A none; B one multiply for the tint, two value noises
+// (~40 ALU) and a texelFetch moved (not added) for the jitter; C B's plus an fwidth and ~3 ops.
 
 type Rgb = [number, number, number];
 
