@@ -1,12 +1,13 @@
 #version 300 es
-// Sea lane: a dotted line of round pale dots with a thin soft sea-blue rim. The dots are spaced
-// in feet along the line, the spacing a power of two in feet blended with the next one up, so
-// they keep their place while panning and part or fill in smoothly while zooming (a screen-pixel
-// spacing would slide along the line).
+// Sea lane: a thin inked dashed route (short round-ended dashes in sepia) with a hairline pale
+// halo. The dash period is a power of two in feet along the line blended with the next one up,
+// so the dashes keep their place while panning and part or fill in smoothly while zooming (a
+// screen-pixel period would slide along the line). Port ends fade out short of the harbour.
 
 in float vLat;
 in float vS;
 flat in float vHalf;
+in vec2 vEnd;
 
 out vec4 finalColor;
 
@@ -14,19 +15,20 @@ uniform float uPpf;
 uniform float uAlpha;
 uniform float uPeriodPx;
 uniform vec3 uInk;
-uniform vec3 uRim;
+uniform vec3 uHalo;
+uniform float uDuty;     // the dash's share of the period
+uniform float uEndFt;    // port ends fade out over this (ft; 0: no fade)
 
-const float RIM_W = 0.8;     // rim width (px)
-const float RIM_A = 0.65;    // rim strength
+const float HALO_W = 0.7;  // halo width beyond the ink (px)
+const float HALO_A = 0.4;  // halo strength
 
-// Coverage of the disc (outer radius vHalf) of the dot nearest along the line.
-float dotAt(float s, float period) {
+// Distance (px) to the nearest dash's core segment (round ends), for a period in feet. Dashes
+// centre on multiples of the period, so each 2p dash sits on every other p dash.
+float dashDist(float s, float period) {
     float pPx = period * uPpf;
     float x = (fract(s / period + 0.5) - 0.5) * pPx;
-    float d = length(vec2(x, vLat));
-    float outer = clamp(vHalf + 0.5 - d, 0.0, 1.0);
-    float fill = clamp(vHalf - RIM_W + 0.5 - d, 0.0, 1.0);
-    return outer * mix(RIM_A, 1.0, fill);
+    float half_len = max(0.0, 0.5 * uDuty * pPx - vHalf);
+    return length(vec2(max(0.0, abs(x) - half_len), vLat));
 }
 
 void main() {
@@ -34,14 +36,13 @@ void main() {
     float k = floor(u);
     float p0 = exp2(k);
     float t = smoothstep(0.0, 1.0, u - k);
-    // The fill share (for the colour) comes from the same blend.
-    float x0 = (fract(vS / p0 + 0.5) - 0.5) * p0 * uPpf;
-    float x1 = (fract(vS / (2.0 * p0) + 0.5) - 0.5) * 2.0 * p0 * uPpf;
-    float x = abs(mix(x0, x1, t));
-    float d = length(vec2(x, vLat));
-    float fill = clamp(vHalf - RIM_W + 0.5 - d, 0.0, 1.0);
-    float a = mix(dotAt(vS, p0), dotAt(vS, 2.0 * p0), t) * uAlpha;
+    float d0 = dashDist(vS, p0);
+    float d1 = dashDist(vS, 2.0 * p0);
+    float ink = mix(clamp(vHalf + 0.5 - d0, 0.0, 1.0), clamp(vHalf + 0.5 - d1, 0.0, 1.0), t);
+    float halo = mix(clamp(vHalf + HALO_W + 0.5 - d0, 0.0, 1.0), clamp(vHalf + HALO_W + 0.5 - d1, 0.0, 1.0), t) * HALO_A;
+    float end = uEndFt > 0.0 ? smoothstep(0.25 * uEndFt, uEndFt, min(vEnd.x, vEnd.y)) : 1.0;
+    float a = max(ink, halo) * uAlpha * end;
     if (a <= 0.002) discard;
-    vec3 col = mix(uRim, uInk, fill);
+    vec3 col = mix(uHalo, uInk, ink / max(ink, halo));
     finalColor = vec4(col * a, a);
 }

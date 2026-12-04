@@ -17,7 +17,7 @@ import { Labels } from './Labels';
 import { BridgeMarks } from './BridgeMarks';
 import { TownStandins } from './TownStandins';
 import { FallMarks } from './FallMarks';
-import { ferryFade, laneFade, SeaLanes, seaLaneProgram } from './SeaLanes';
+import { ferryFade, SeaLanes, seaLaneProgram } from './SeaLanes';
 import { Waters } from './Waters';
 import { HexLayer, hexPrograms, type CrawlMode } from './HexLayer';
 import { HEX_DEFAULTS, hexGrid, NO_HEXES, type Hex, type HexSeen } from './hex';
@@ -88,8 +88,6 @@ const STAGE_WEIGHT: [string, number][] = [
   ['done', 0.048],
 ];
 
-/** Sea lanes fade out between these many levels before the site plans (`SITE_MIN_LEVEL`). */
-const LANE_FADE: [number, number] = [1.3, 0.4];
 /** A wall's length (ft). */
 export function wallLength(pts: [number, number][], closed: boolean): number {
   let s = 0;
@@ -1921,10 +1919,13 @@ export class MapView {
         this.gen.want(want);
       }
       const t1 = performance.now();
-      // Sea lanes from the continent to region zoom, gone before the towns' plans show.
+      // Sea lanes at every overland zoom, gone as the battlemap comes in over it (like the water
+      // layer: not cut off chunk by chunk under it) and inside an interior; the ferries' legs hand
+      // over to the tiles' ferry line at `FERRY_HAND_OVER`.
       const level = Math.log2((this.geom!.domain_ft * this.cam.ppf * this.app.renderer.resolution) / TILE_N);
-      this.lanes?.update(this.cam, this.interior ? 0 : laneFade(level, SITE_MIN_LEVEL - LANE_FADE[0], SITE_MIN_LEVEL - LANE_FADE[1]), level);
-      this.ferryLanes?.update(this.cam, this.interior ? 0 : ferryFade(level), level);
+      const overland = this.interior ? 0 : 1 - Math.min(1, Math.max(0, this.battle?.stats.alpha ?? 0));
+      this.lanes?.update(this.cam, overland, level);
+      this.ferryLanes?.update(this.cam, overland * ferryFade(level), level);
       // The hex grid over the surface (not inside a building or site, nor in the sewers).
       // (A players' crawl washes with the whole-map tile's land and water, made once it is here.)
       if (this.hexLayer && this.hexCrawl === 1 && !this.hexLayer.washed) {
