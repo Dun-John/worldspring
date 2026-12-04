@@ -31,7 +31,8 @@ uniform vec4 uPat1;
 // Up to four active volcanoes' craters near the tile: [i] (x, y, lava radius, scorch radius) in tile
 // units (lava radius 0 ends the list), [4 + i] (edge phase, 0, 0, 0).
 uniform vec4 uCraters[8];
-// Candidate palettes B and C: T0 cells (origin mod 256, cells per tile, -) for the biome jitter.
+// Candidate palettes, the biome jitter (`JIT`): its noise's lattice on the tile (origin mod 256,
+// lattice cells per tile, -; `JIT_FREQ` per T0 cell).
 uniform vec4 uCell;
 // The parts a tile or a zoom can do without, compiled out (`TileLayer`'s lean programs: Direct3D
 // runs a part behind a uniform that is 0 all the same): LAVA the craters, FOREST the woods' tufts
@@ -52,6 +53,9 @@ uniform vec4 uCell;
 #ifndef PAL
 #define PAL 0
 #endif
+#ifndef JIT
+#define JIT 0
+#endif
 #ifndef CLIFFS
 #define CLIFFS 1
 #endif
@@ -69,8 +73,8 @@ uniform float uSymAlpha;
 uniform float uForestAlpha;
 // Candidate palettes B and C (`render/palette.ts`): the woods' area tint by zoom (0 close in).
 uniform float uForestTint;
-// ...and how far the biome read is jittered there (0 to 1), so the T0 cells' squares don't show as
-// stair-stepped forest edges.
+// ...and how far the biome read is jittered (`JIT`; in T0 cells), so the T0 cells' squares don't
+// show as stair-stepped edges.
 uniform float uBioJit;
 
 const vec3 INK = vec3(0.20, 0.18, 0.16);
@@ -150,7 +154,7 @@ float hash21(vec2 p) {
     return fract(p.x * p.y);
 }
 
-#if PAL >= 2
+#if JIT
 // Smooth value noise in 0..1, its lattice repeating every 256 (seamless where `uCell`'s origin wraps).
 float vnoise(vec2 p) {
     vec2 i = floor(p), f = p - i;
@@ -308,17 +312,17 @@ void main() {
     bool wet = depth > 0.0;
 
     ivec2 texel = ivec2(clamp(floor(vUV * SAMPLES), 0.0, SAMPLES - 1.0));
-#if PAL >= 2
+#if JIT
     vec4 bio;
-    // B, C: zoomed out, the biome is read from a point up to about half a T0 cell away along a
-    // smooth noise, so the cells' squares become ragged, drawn-looking edges. Not at the tile's edge
-    // (the shared samples agree), and never onto water (the sample under the pixel instead).
+    // The jitter: zoomed out, the biome is read from a point up to about half a T0 cell away along
+    // a smooth noise, so the cells' squares become ragged, drawn-looking edges. Near a tile's edge
+    // only the move across it shrinks (to 0 on it): along it the neighbour reads the same shared
+    // samples with the same noise. Never onto water (the sample under the pixel instead).
     if (uBioJit > 0.0) {
         vec2 cq = uCell.xy + vLocal * uCell.z;
-        vec2 jit = vec2(vnoise(cq * 0.8), vnoise(cq * 0.8 + vec2(71.3, 19.7))) - 0.5;
+        vec2 jit = vec2(vnoise(cq), vnoise(cq + vec2(71.0, 19.0))) - 0.5;
         float amp = uBioJit * 256.0 / uCell.z;
-        vec2 e2 = min(vLocal, 1.0 - vLocal) * 256.0;
-        float room = clamp(min(e2.x, e2.y) / (0.5 * amp), 0.0, 1.0);
+        vec2 room = clamp(min(vLocal, 1.0 - vLocal) * 256.0 / (0.5 * amp), 0.0, 1.0);
         ivec2 jt = ivec2(clamp(floor(vUV * SAMPLES + jit * amp * room), 0.0, SAMPLES - 1.0));
         bio = texelFetch(uBio, jt, 0);
         if (bio.r * 255.0 < 1.5) bio = texelFetch(uBio, texel, 0);

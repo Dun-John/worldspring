@@ -7,7 +7,7 @@ import { SITE_MIN_LEVEL, TILE_N, TILE_SAMPLES, halfToFloat, tileId, type Geom, t
 import { buildRiverGeometry, buildSiteGeometry, type RiverGeometry } from '../gen/tileGeometry';
 import type { Camera } from './camera';
 import rawFragment from './shaders/terrain.frag?raw';
-import { withPal } from './palette';
+import { JIT_FREQ, withPal } from './palette';
 import vertex from './shaders/terrain.vert?raw';
 import riverFragment from './shaders/tileriver.frag?raw';
 import riverVertex from './shaders/tileriver.vert?raw';
@@ -568,8 +568,9 @@ export class TileLayer {
         craters.set([ph, 0, 0, 0], 16 + 4 * nc++);
       }
     }
-    // T0 cells on the tile (`uCell`, candidate palettes B and C): origin mod 256, cells per tile.
-    const cpt = ts / this.geom.t0_cell_ft;
+    // The biome jitter's noise lattice on the tile (`uCell`, candidate palettes): origin mod 256,
+    // lattice cells per tile.
+    const cpt = (ts / this.geom.t0_cell_ft) * JIT_FREQ;
     const cell = new Float32Array([(((m.x * cpt) % 256) + 256) % 256, (((m.y * cpt) % 256) + 256) % 256, cpt, 0]);
     const uniforms = new UniformGroup({
       uBase: { value: m.base, type: 'f32' },

@@ -1,10 +1,13 @@
 // Temporary: the three candidate continent palettes (Desk item 2), picked with `?pal=a|b|c`
 // (none: the current look). A: greener land, deeper woods. B: A and an area tint on the woods out
-// at region and continent zoom (`uForestTint`), with the biome read jittered there (`uBioJit`) so
-// the T0 cells don't show as stair-stepped edges. C: B and a blue-green cast with a thin outline
-// round the woods. Removed, with the `PAL` branches in `terrain.frag`, once one is chosen.
-// Shader cost per land pixel at far zoom: A none; B one multiply for the tint, two value noises
-// (~40 ALU) and a texelFetch moved (not added) for the jitter; C B's plus an fwidth and ~3 ops.
+// at region and continent zoom (`uForestTint`). C: B, the biome jitter, a blue-green cast and a
+// thin outline round the woods. The jitter (`JIT`, `uBioJit`: the biome read moved along a smooth
+// noise when zoomed out, so the T0 cells don't show as stair-stepped edges) is C's by default and
+// can be set on any variant with `&jit=1` or `&jit=0`. Removed, with the `PAL` and `JIT` branches
+// in `terrain.frag`, once one is chosen.
+// Shader cost per land pixel at far zoom: A none; B one multiply; jitter two value noises (~40
+// ALU), a dependent texelFetch in place of the plain one (a second where it lands on water) and a
+// uniform branch; C the tint, the jitter, an fwidth and ~4 ops.
 
 type Rgb = [number, number, number];
 
@@ -12,8 +15,15 @@ const q = typeof location === 'undefined' ? '' : (new URLSearchParams(location.s
 /** 0 current, 1 A, 2 B, 3 C. */
 export const PAL = q === 'a' ? 1 : q === 'b' ? 2 : q === 'c' ? 3 : 0;
 
-/** The terrain shader with the variant's `PAL` define. */
-export const withPal = (frag: string) => frag.replace(/^(#version[^\n]*\n)/, `$1#define PAL ${PAL}\n`);
+const j = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('jit');
+/** The biome jitter: C's, or as `&jit=` says. */
+export const JIT = PAL > 0 && (j === null ? PAL === 3 : j === '1');
+
+/** The terrain shader with the variant's `PAL` and `JIT` defines. */
+export const withPal = (frag: string) => frag.replace(/^(#version[^\n]*\n)/, `$1#define PAL ${PAL}\n#define JIT ${JIT ? 1 : 0}\n`);
+
+/** The jitter noise's frequency, per T0 cell. */
+export const JIT_FREQ = 0.8;
 
 /** The biome palette by biome id (`terrain.frag` PALETTE), for the hex wash and the sketch preview. */
 export const BIOME_RGB: Rgb[] = PAL
