@@ -6,6 +6,7 @@ import type { Sketcher } from '../editor/sketcher';
 import type { Camera } from './camera';
 import { underlay } from '../editor/trace/underlay.svelte';
 import { TraceSprite } from './TraceSprite';
+import { BIOME_NAMES, BIOME_RGB, PAL } from './palette';
 import { tracer } from '../editor/trace/tracer.svelte';
 
 const BIOME_COLORS: Record<string, number> = {
@@ -27,6 +28,8 @@ const BIOME_COLORS: Record<string, number> = {
   blighted_woods: 0x8c8390,
   ashlands: 0x998f82,
 };
+// The candidate palettes (`?pal=`): the preview from the terrain's own colours.
+if (PAL) BIOME_NAMES.forEach((n, i) => (BIOME_COLORS[n] = BIOME_RGB[i].reduce((a, c) => (a << 8) | Math.round(c * 255), 0)));
 
 const COLORS: Record<string, number> = { land: 0x4f7a37, sea: 0x2f6390, range: 0x6b4423, massif: 0x6b4423, river: 0x2a6db5, lake: 0x2a6db5, pin: 0x8a2a1a, volcano: 0x8a3a1a, region: 0x6a4a8a, site: 0x3a322a };
 /** Elevation strokes: raised, lowered. */

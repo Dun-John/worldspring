@@ -6,7 +6,8 @@ import type { GenClient } from '../gen/client';
 import { SITE_MIN_LEVEL, TILE_N, TILE_SAMPLES, halfToFloat, tileId, type Geom, type Rect, type TileMsg, type WantTile } from '../gen/protocol';
 import { buildRiverGeometry, buildSiteGeometry, type RiverGeometry } from '../gen/tileGeometry';
 import type { Camera } from './camera';
-import fragment from './shaders/terrain.frag?raw';
+import rawFragment from './shaders/terrain.frag?raw';
+import { JIT_FREQ, withPal } from './palette';
 import vertex from './shaders/terrain.vert?raw';
 import riverFragment from './shaders/tileriver.frag?raw';
 import riverVertex from './shaders/tileriver.vert?raw';
@@ -18,6 +19,8 @@ import inkFragment from './shaders/tileink.frag?raw';
 import inkVertex from './shaders/tileink.vert?raw';
 import { precompile } from './precompile';
 import { tundraSource } from './tundraTexture';
+/** The terrain shader, in the palette `?pal=` picks (temporary: `palette.ts`). */
+const fragment = withPal(rawFragment);
 
 /** Discharge (mm·cells) of the smallest mapped river; matches worldgen RIVER_Q. */
 export const RIVER_Q = 90_000;
@@ -184,6 +187,8 @@ export class TileLayer {
     uSymAlpha: { value: 1, type: 'f32' },
     uGrainAlpha: { value: 1, type: 'f32' },
     uForestAlpha: { value: 1, type: 'f32' },
+    uForestTint: { value: 0, type: 'f32' },
+    uBioJit: { value: 0, type: 'f32' },
   });
   readonly riverFrame = new UniformGroup({
     uPpf: { value: 1, type: 'f32' },
@@ -564,6 +569,10 @@ export class TileLayer {
         craters.set([ph, 0, 0, 0], 16 + 4 * nc++);
       }
     }
+    // The biome jitter's noise lattice on the tile (`uCell`, candidate palettes): origin mod 256,
+    // lattice cells per tile.
+    const cpt = (ts / this.geom.t0_cell_ft) * JIT_FREQ;
+    const cell = new Float32Array([(((m.x * cpt) % 256) + 256) % 256, (((m.y * cpt) % 256) + 256) % 256, cpt, 0]);
     const uniforms = new UniformGroup({
       uBase: { value: m.base, type: 'f32' },
       uAlpha: { value: 0, type: 'f32' },
@@ -573,6 +582,7 @@ export class TileLayer {
       uPat0: { value: pat0, type: 'vec4<f32>' },
       uPat1: { value: pat1, type: 'vec4<f32>' },
       uCraters: { value: craters, type: 'vec4<f32>', size: 8 },
+      uCell: { value: cell, type: 'vec4<f32>' },
     });
     const shader = new Shader({
       glProgram: this.program,

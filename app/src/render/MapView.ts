@@ -32,6 +32,7 @@ import type { Sketcher } from '../editor/sketcher';
 import { lookOf, shore } from '../editor/water';
 import { editDirty, isMade, siteReach } from './editDirty';
 import { RIVER_Q, TileLayer, warmLeanTerrain, type LayerStats } from './TileLayer';
+import { FOREST_TINT, JIT, JIT_FREQ, PAL } from './palette';
 
 /** What shows behind the map: the page's blue-grey, darker in the dark look. */
 const pageColour = () => (document.documentElement.dataset.theme === 'dark' ? '#2f3a3c' : '#8aa0a8');
@@ -2054,6 +2055,15 @@ export class MapView {
     // so the fade band past 0.574 draws the tile programs without them.
     const near = Math.min(1, Math.max(0, (ftPerPx - 0.574) / 0.326));
     u.uForestAlpha = near * near * (3 - 2 * near);
+    // Candidate palettes B and C (`?pal=`, temporary): the woods' area tint, from region zoom out
+    // (4 to 24 ft/px), where the tufts' fine hatch averages away.
+    const wide = Math.min(1, Math.max(0, (ftPerPx - 4) / 20));
+    u.uForestTint = PAL >= 2 ? FOREST_TINT * wide * wide * (3 - 2 * wide) : 0;
+    // ...and the biome read's jitter (`JIT`: up to 0.9 T0 cell, in noise cells), while a cell is
+    // 30 px or less on screen (gone by 60: a tile holds 4 cells or more wherever it is on).
+    const cellPx = (this.geom?.t0_cell_ft ?? 0) / ftPerPx;
+    const jit = Math.min(1, Math.max(0, (60 - cellPx) / 30));
+    u.uBioJit = JIT && cellPx > 0 ? 0.9 * JIT_FREQ * jit * jit * (3 - 2 * jit) : 0;
     if (ftPerPx > 300) [u.uContour, u.uIndexEvery] = [1000, 5];
     else if (ftPerPx > 30) [u.uContour, u.uIndexEvery] = [200, 5];
     else if (ftPerPx > 3) [u.uContour, u.uIndexEvery] = [50, 5];
