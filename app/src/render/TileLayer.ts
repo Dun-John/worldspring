@@ -314,8 +314,9 @@ export class TileLayer {
     this.lastL = L;
     this.lastTarget = target;
 
-    // Draw set: every target tile if present (fading or not), plus its nearest ready
-    // ancestor wherever the target tile is missing or still fading in.
+    // Draw set: every target tile if present (fading or not), plus, wherever it is missing or
+    // still fading in, its present ancestors up to the first fully faded one, so some opaque
+    // tile is always under the fading ones (coarser levels draw first: `levels` order).
     const visible = new Set<GpuTile>();
     let inView = 0;
     let received = 0;
@@ -339,10 +340,9 @@ export class TileLayer {
       if (faded) continue;
       for (let l = L - 1, ax = x >> 1, ay = y >> 1; l >= 0; l--, ax >>= 1, ay >>= 1) {
         const a = this.tiles.get(tileId(l, ax, ay));
-        if (a) {
-          visible.add(a);
-          break;
-        }
+        if (!a) continue;
+        visible.add(a);
+        if (now - a.arrived >= FADE_MS) break;
       }
     }
 
