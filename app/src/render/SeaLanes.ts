@@ -1,6 +1,6 @@
 // Sea lanes between ports (the overlay's `sea_lanes`): a thin hand-inked dashed route over the
 // sea, in the map's sepia road ink with a hairline pale halo, one mesh built once per world. Shown
-// at every overland zoom (hidden only inside battlemaps and interiors); bolder and longer-dashed
+// at every overland zoom (gone as the battlemap fades in, and inside interiors); bolder and longer-dashed
 // at the whole map so the routes read from afar, busier lanes a little bolder (by trade, `f`).
 import { Container, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
 import type { SeaLane } from '../gen/protocol';

@@ -1919,11 +1919,13 @@ export class MapView {
         this.gen.want(want);
       }
       const t1 = performance.now();
-      // Sea lanes at every overland zoom (not inside a battlemap or interior); the ferries' legs
-      // hand over to the tiles' ferry line at `FERRY_HAND_OVER`.
+      // Sea lanes at every overland zoom, gone as the battlemap comes in over it (like the water
+      // layer: not cut off chunk by chunk under it) and inside an interior; the ferries' legs hand
+      // over to the tiles' ferry line at `FERRY_HAND_OVER`.
       const level = Math.log2((this.geom!.domain_ft * this.cam.ppf * this.app.renderer.resolution) / TILE_N);
-      this.lanes?.update(this.cam, this.interior ? 0 : 1, level);
-      this.ferryLanes?.update(this.cam, this.interior ? 0 : ferryFade(level), level);
+      const overland = this.interior ? 0 : 1 - Math.min(1, Math.max(0, this.battle?.stats.alpha ?? 0));
+      this.lanes?.update(this.cam, overland, level);
+      this.ferryLanes?.update(this.cam, overland * ferryFade(level), level);
       // The hex grid over the surface (not inside a building or site, nor in the sewers).
       // (A players' crawl washes with the whole-map tile's land and water, made once it is here.)
       if (this.hexLayer && this.hexCrawl === 1 && !this.hexLayer.washed) {
