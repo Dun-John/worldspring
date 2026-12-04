@@ -21,7 +21,7 @@ How to get around a world, change it, play on it and keep it. In the app, `?` li
 - Click a place to see what it is. Double-click (or double-tap) a building, a ruin or a cave mouth to go inside,
   and pick the floor or level at the side. `Esc` steps back out.
 - Search (top left, or `/`) finds towns, buildings, people and your notes by name.
-- ☰ (top left) opens the menu; its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes and the overland hex grid (`Shift+H`); outside Play it also holds the hex grid's settings (size, tops, line, colour, numbers, offset).
+- ☰ (top left) opens the menu; its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes (`Shift+L`: the dashed shipping routes between ports, shown at every overland zoom, busier routes a little bolder) and the overland hex grid (`Shift+H`); outside Play it also holds the hex grid's settings (size, tops, line, colour, numbers, offset).
 - `Ctrl+Z` undoes your last change and `Ctrl+Shift+Z` redoes it.
 
 The app has four sections, top right, or keys `1` to `4`:

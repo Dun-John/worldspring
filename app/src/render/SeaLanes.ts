@@ -1,27 +1,39 @@
-// Sea lanes between ports (the overlay's `sea_lanes`): a dotted line of pale round dots over the sea,
-// one mesh built once per world. Shown from the continent to region zoom, faded out before the towns'
-// plans appear (`fadeLevels`).
+// Sea lanes between ports (the overlay's `sea_lanes`): a thin hand-inked dashed route over the
+// sea, in the map's sepia road ink with a hairline pale halo, one mesh built once per world. Shown
+// at every overland zoom (hidden only inside battlemaps and interiors); bolder and longer-dashed
+// at the whole map so the routes read from afar, busier lanes a little bolder (by trade, `f`).
 import { Container, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
 import type { SeaLane } from '../gen/protocol';
 import type { Camera } from './camera';
 import fragment from './shaders/sealane.frag?raw';
 import vertex from './shaders/sealane.vert?raw';
 
-/** Dot fill: cream-white with a hint of sea blue, so it reads on deep water and pale shallows. */
-const INK = [0.95, 0.96, 0.93];
-/** The dots' thin soft rim: a dark sea blue. */
-const RIM = [0.18, 0.3, 0.38];
-/** The ink's strength at full show. */
-const STRENGTH = 0.9;
-/** The ink's strength at the whole map (eased in with the widening, so it reads less like a border). */
-const STRENGTH_FAR = 0.8;
-/** Widths (and the dot spacing) grow as the view zooms out: x1 from tile level `WIDEN_FROM` (region
- * zoom) in, `WIDEN_MAX` at `WIDEN_TO` (the whole map). */
-const WIDEN_FROM = 7.7;
-const WIDEN_TO = 4.5;
-const WIDEN_MAX = 1.25;
-/** Dot spacing on screen (px), about 3x the dot diameter. */
-const PERIOD_PX = 10;
+/** Dash ink: the roads' dark sepia (`BridgeMarks`' INK, 0x5c3824), a shade darker for the sea. */
+const INK = [0.3, 0.19, 0.12];
+/** The hairline halo round the dashes: pale parchment, so they hold on dark deep water. */
+const HALO = [0.93, 0.89, 0.78];
+/** The ink's strength. */
+const STRENGTH = 0.88;
+/** Line width and dash period (px on screen) follow the zoom: `NEAR` from tile level `FAR_NEAR`
+ * (region zoom) in, `FAR` at `FAR_FROM` (the whole map) and out, eased between; screen-bounded. */
+const FAR_FROM = 4.5;
+const FAR_NEAR = 8;
+const WIDTH_FAR = 2.25;
+const WIDTH_NEAR = 1.35;
+const PERIOD_FAR = 13;
+const PERIOD_NEAR = 8;
+/** The dash's share of the period. */
+const DUTY = 0.55;
+/** Style trials (`?lanestyle=duty,near,far`: dash share, periods px near and far), for picking a look. */
+const STYLE = ((): [number, number, number] => {
+  const v = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('lanestyle');
+  const n = (v ?? '').split(',').map(Number);
+  const ok = n.length === 3 && n[0] > 0.1 && n[0] < 0.95 && n[1] >= 3 && n[1] <= 40 && n[2] >= 3 && n[2] <= 60;
+  return ok ? [n[0], n[1], n[2]] : [DUTY, PERIOD_NEAR, PERIOD_FAR];
+})();
+/** Width by trade: x`FLOW_MIN` for the quietest lane to x`FLOW_MAX` for the world's busiest (by sqrt). */
+const FLOW_MIN = 0.85;
+const FLOW_MAX = 1.25;
 /** Mitres are cut at this factor (a sharp turn's outer corner). */
 const MITRE_MAX = 2.5;
 
@@ -36,10 +48,11 @@ export class SeaLanes {
   private readonly uniforms = new UniformGroup({
     uPpf: { value: 1, type: 'f32' },
     uAlpha: { value: 0, type: 'f32' },
-    uPeriodPx: { value: PERIOD_PX, type: 'f32' },
+    uPeriodPx: { value: STYLE[1], type: 'f32' },
+    uDuty: { value: STYLE[0], type: 'f32' },
     uWidth: { value: 1, type: 'f32' },
     uInk: { value: new Float32Array(INK), type: 'vec3<f32>' },
-    uRim: { value: new Float32Array(RIM), type: 'vec3<f32>' },
+    uHalo: { value: new Float32Array(HALO), type: 'vec3<f32>' },
   });
   private mesh: Mesh<Geometry, Shader> | null = null;
   /** Where the vertices are measured from (ft): f32 keeps its precision near it. */
@@ -65,6 +78,8 @@ export class SeaLanes {
     const nrm: number[] = [];
     const info: number[] = [];
     const index: number[] = [];
+    let maxFlow = 0;
+    for (const lane of lanes) if ((lane.c === 3) === this.ferries) maxFlow = Math.max(maxFlow, lane.f || 0);
     for (const lane of lanes) {
       if ((lane.c === 3) !== this.ferries) continue;
       // Points, repeats dropped (a zero-length step has no direction).
@@ -77,6 +92,7 @@ export class SeaLanes {
       }
       if (pts.length < 2) continue;
       this.segments++;
+      const w = this.ferries || !(maxFlow > 0) ? 1 : FLOW_MIN + (FLOW_MAX - FLOW_MIN) * Math.sqrt(Math.max(0, lane.f || 0) / maxFlow);
       let s = 0;
       const base = pos.length / 2;
       for (let i = 0; i < pts.length; i++) {
@@ -94,7 +110,7 @@ export class SeaLanes {
         for (const side of [-1, 1]) {
           pos.push(x, y);
           nrm.push(nx * k * side, ny * k * side);
-          info.push(side, s, lane.c);
+          info.push(side, s, w);
         }
         if (i > 0) {
           const a = base + (i - 1) * 2;
@@ -116,22 +132,21 @@ export class SeaLanes {
     this.container.addChild(this.mesh);
   }
 
-  /** Placed for the camera, at `fade` (1 shown, 0 faded out by zoom), the view at tile `level`. */
+  /** Placed for the camera, at `fade` (1 shown, 0 hidden), the view at tile `level`. */
   update(cam: Camera, fade: number, level: number) {
-    const t = Math.min(1, Math.max(0, (WIDEN_FROM - level) / (WIDEN_FROM - WIDEN_TO)));
-    const ease = t * t * (3 - 2 * t);
-    this.alpha = this.on && this.mesh ? fade * (STRENGTH + (STRENGTH_FAR - STRENGTH) * ease) : 0;
+    this.alpha = this.on && this.mesh ? fade * STRENGTH : 0;
     this.container.visible = this.alpha > 0.002;
     if (!this.container.visible) return;
+    const t = Math.min(1, Math.max(0, (FAR_NEAR - level) / (FAR_NEAR - FAR_FROM)));
+    const ease = t * t * (3 - 2 * t);
     const [sx, sy] = cam.worldToScreen(this.ox, this.oy);
     this.container.position.set(sx, sy);
     this.container.scale.set(cam.ppf);
     const u = this.uniforms.uniforms;
     u.uPpf = cam.ppf;
     u.uAlpha = this.alpha;
-    const widen = 1 + (WIDEN_MAX - 1) * ease;
-    u.uWidth = widen;
-    u.uPeriodPx = PERIOD_PX * widen;
+    u.uWidth = WIDTH_NEAR + (WIDTH_FAR - WIDTH_NEAR) * ease;
+    u.uPeriodPx = STYLE[1] + (STYLE[2] - STYLE[1]) * ease;
   }
 
   destroy() {
@@ -148,13 +163,6 @@ function normal(a: [number, number], b: [number, number]): [number, number] {
   const dy = b[1] - a[1];
   const l = Math.hypot(dx, dy);
   return [-dy / l, dx / l];
-}
-
-/** Lanes shown from the continent to region zoom: full up to `from`, gone by `to`, in tile
- * levels as the tile layer picks them (site plans from `SITE_MIN_LEVEL`). */
-export function laneFade(level: number, from: number, to: number): number {
-  const t = Math.min(1, Math.max(0, (level - from) / (to - from)));
-  return 1 - t * t * (3 - 2 * t);
 }
 
 /** The ferries' water legs: full up to tile level `FERRY_HAND_OVER` (L10, where the tile layer

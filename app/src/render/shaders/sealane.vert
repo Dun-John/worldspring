@@ -1,10 +1,11 @@
 #version 300 es
 // Sea lane: a ribbon along the lane's line, its corners mitred on the CPU (world-space unit
-// normals scaled by the mitre), widened here to a screen-pixel size by class (dots are drawn in the fragment shader).
+// normals scaled by the mitre), widened here to a screen-pixel size (the dashes are drawn in the
+// fragment shader).
 
 in vec2 aP;    // point (ft from the layer's origin)
 in vec2 aN;    // mitred normal (ft-free: unit length times the mitre factor, side included)
-in vec3 aInfo; // (side -1/+1, distance along the line ft, class)
+in vec3 aInfo; // (side -1/+1, distance along the line ft, width factor by trade)
 
 out float vLat;
 out float vS;
@@ -13,7 +14,7 @@ flat out float vHalf;
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
-uniform float uWidth; // widening when zoomed out
+uniform float uWidth; // line width (px) for the zoom
 
 void main() {
     mat3 m = uWorldTransformMatrix * uTransformMatrix;
@@ -23,10 +24,9 @@ void main() {
     float nl = length(nt);
     float k = length(aN);
     vec2 n = nl > 1e-12 ? nt / nl * k : vec2(0.0);
-    float cls = aInfo.z;
-    // Dot radii (px): busy 1.9, normal 1.5, quiet 1.25, ferry (3) 1.5; the pad holds the disc and its rim.
-    float hw = (cls < 0.5 ? 1.9 : (cls < 1.5 ? 1.5 : (cls < 2.5 ? 1.25 : 1.5))) * uWidth;
-    float pad = hw + 1.5;
+    float hw = 0.5 * uWidth * aInfo.z;
+    // The pad holds the line, its halo and the anti-aliasing.
+    float pad = hw + 2.0;
     vLat = aInfo.x * pad;
     vS = aInfo.y;
     vHalf = hw;
