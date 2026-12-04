@@ -6,30 +6,13 @@ import type { Sketcher } from '../editor/sketcher';
 import type { Camera } from './camera';
 import { underlay } from '../editor/trace/underlay.svelte';
 import { TraceSprite } from './TraceSprite';
-import { BIOME_NAMES, BIOME_RGB, PAL } from './palette';
+import { BIOME_NAMES, BIOME_RGB } from './palette';
 import { tracer } from '../editor/trace/tracer.svelte';
 
-const BIOME_COLORS: Record<string, number> = {
-  ice: 0xf2f2ed,
-  tundra: 0xccc9b3,
-  alpine: 0xbdb5a3,
-  taiga: 0xa3b091,
-  temperate_forest: 0xadbd8a,
-  temperate_rainforest: 0x94ad85,
-  grassland: 0xd1d1a1,
-  steppe: 0xd9cfa3,
-  cold_desert: 0xd6c9a8,
-  hot_desert: 0xe8d4a1,
-  savanna: 0xdbcf96,
-  jungle: 0x85a673,
-  swamp: 0xa8b599,
-  volcanic: 0x877a73,
-  salt_flat: 0xede8db,
-  blighted_woods: 0x8c8390,
-  ashlands: 0x998f82,
-};
-// The candidate palettes (`?pal=`): the preview from the terrain's own colours.
-if (PAL) BIOME_NAMES.forEach((n, i) => (BIOME_COLORS[n] = BIOME_RGB[i].reduce((a, c) => (a << 8) | Math.round(c * 255), 0)));
+// The biome preview in the terrain's own colours (`palette.ts`).
+const BIOME_COLORS: Record<string, number> = Object.fromEntries(
+  BIOME_NAMES.map((n, i) => [n, BIOME_RGB[i].reduce((a, c) => (a << 8) | Math.round(c * 255), 0)]),
+);
 
 const COLORS: Record<string, number> = { land: 0x4f7a37, sea: 0x2f6390, range: 0x6b4423, massif: 0x6b4423, river: 0x2a6db5, lake: 0x2a6db5, pin: 0x8a2a1a, volcano: 0x8a3a1a, region: 0x6a4a8a, site: 0x3a322a };
 /** Elevation strokes: raised, lowered. */
