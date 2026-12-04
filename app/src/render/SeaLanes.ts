@@ -24,9 +24,12 @@ const PERIOD_FAR = 13;
 const PERIOD_NEAR = 8;
 /** The dash's share of the period. */
 const DUTY = 0.55;
-/** Style trials (`?lanestyle=duty,near,far`: dash share, periods px near and far), for picking a look. */
+/** Port ends fade out over this many feet (the lane ends at the waterline, where the harbour's quays
+ * and the town plan start; invisible from afar). Ferries' legs keep their ends (they hand over at L10). */
+const END_FADE_FT = 900;
+/** Dev (`?lanestyle=duty,near,far`: dash share, periods px near and far), for trying looks. */
 const STYLE = ((): [number, number, number] => {
-  const v = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('lanestyle');
+  const v = !import.meta.env.DEV || typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('lanestyle');
   const n = (v ?? '').split(',').map(Number);
   const ok = n.length === 3 && n[0] > 0.1 && n[0] < 0.95 && n[1] >= 3 && n[1] <= 40 && n[2] >= 3 && n[2] <= 60;
   return ok ? [n[0], n[1], n[2]] : [DUTY, PERIOD_NEAR, PERIOD_FAR];
@@ -50,6 +53,7 @@ export class SeaLanes {
     uAlpha: { value: 0, type: 'f32' },
     uPeriodPx: { value: STYLE[1], type: 'f32' },
     uDuty: { value: STYLE[0], type: 'f32' },
+    uEndFt: { value: 0, type: 'f32' },
     uWidth: { value: 1, type: 'f32' },
     uInk: { value: new Float32Array(INK), type: 'vec3<f32>' },
     uHalo: { value: new Float32Array(HALO), type: 'vec3<f32>' },
@@ -71,12 +75,14 @@ export class SeaLanes {
     this.ferries = ferries;
     [this.ox, this.oy] = origin;
     this.build(lanes);
+    this.uniforms.uniforms.uEndFt = ferries ? 0 : END_FADE_FT;
   }
 
   private build(lanes: SeaLane[]) {
     const pos: number[] = [];
     const nrm: number[] = [];
     const info: number[] = [];
+    const ends: number[] = [];
     const index: number[] = [];
     let maxFlow = 0;
     for (const lane of lanes) if ((lane.c === 3) === this.ferries) maxFlow = Math.max(maxFlow, lane.f || 0);
@@ -92,6 +98,8 @@ export class SeaLanes {
       }
       if (pts.length < 2) continue;
       this.segments++;
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
       const w = this.ferries || !(maxFlow > 0) ? 1 : FLOW_MIN + (FLOW_MAX - FLOW_MIN) * Math.sqrt(Math.max(0, lane.f || 0) / maxFlow);
       let s = 0;
       const base = pos.length / 2;
@@ -111,6 +119,8 @@ export class SeaLanes {
           pos.push(x, y);
           nrm.push(nx * k * side, ny * k * side);
           info.push(side, s, w);
+          // Distances (ft) to the port ends (far off where the end is a junction).
+          ends.push(lane.e[0] >= 0 ? s : 1e9, lane.e[1] >= 0 ? len - s : 1e9);
         }
         if (i > 0) {
           const a = base + (i - 1) * 2;
@@ -124,6 +134,7 @@ export class SeaLanes {
         aP: { buffer: new Float32Array(pos), format: 'float32x2' },
         aN: { buffer: new Float32Array(nrm), format: 'float32x2' },
         aInfo: { buffer: new Float32Array(info), format: 'float32x3' },
+        aEnd: { buffer: new Float32Array(ends), format: 'float32x2' },
       },
       indexBuffer: pos.length / 2 > 65535 ? new Uint32Array(index) : new Uint16Array(index),
     });

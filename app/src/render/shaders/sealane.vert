@@ -6,10 +6,12 @@
 in vec2 aP;    // point (ft from the layer's origin)
 in vec2 aN;    // mitred normal (ft-free: unit length times the mitre factor, side included)
 in vec3 aInfo; // (side -1/+1, distance along the line ft, width factor by trade)
+in vec2 aEnd;  // distances along the line to the port ends (ft; far off at a junction)
 
 out float vLat;
 out float vS;
 flat out float vHalf;
+out vec2 vEnd;
 
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
@@ -29,6 +31,7 @@ void main() {
     float pad = hw + 2.0;
     vLat = aInfo.x * pad;
     vS = aInfo.y;
+    vEnd = aEnd;
     vHalf = hw;
     gl_Position = vec4((uProjectionMatrix * vec3(p + n * pad, 1.0)).xy, 0.0, 1.0);
 }
