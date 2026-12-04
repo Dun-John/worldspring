@@ -2045,6 +2045,10 @@ export class MapView {
     // an even wallpaper of dots, so they fade out and are skipped; the forests keep their area tint.
     const far = Math.min(1, Math.max(0, (ftPerPx - 6) / 6));
     u.uSymAlpha = u.uPatAlpha * (1 - far * far * (3 - 2 * far));
+    // The paper grain is tied to screen pixels, so zoomed out it is the only detail on wide seas and
+    // plains and reads as a speckle over the screen: full up to 12 ft/px, gone by 50.
+    const grain = Math.min(1, Math.max(0, (ftPerPx - 12) / 38));
+    u.uGrainAlpha = 1 - grain * grain * (3 - 2 * grain);
     // Forest tufts: out to the whole continent, gone (0.9 to 0.574 ft/px) as the battlemap's trees come in,
     // so the fade band past 0.574 draws the tile programs without them.
     const near = Math.min(1, Math.max(0, (ftPerPx - 0.574) / 0.326));

@@ -60,6 +60,8 @@ uniform float uFtPerPx;
 uniform float uPatMix;
 uniform float uPatAlpha;
 uniform float uSymAlpha;
+// Paper grain's strength by zoom (gone at region and continent zoom).
+uniform float uGrainAlpha;
 // Forest tufts' strength by zoom (gone as the battlemap's trees come in).
 uniform float uForestAlpha;
 
@@ -527,9 +529,11 @@ void main() {
     }
 #endif
 
-    // Paper grain (periodic over 512 px).
-    vec2 gp = uGrainOrigin + vLocal * uTilePx;
-    col *= 0.96 + 0.06 * pnoise(gp * 0.25, 128.0);
+    // Paper grain (periodic over 512 px), faded out by zoom (uniform branch).
+    if (uGrainAlpha > 0.0) {
+        vec2 gp = uGrainOrigin + vLocal * uTilePx;
+        col *= mix(1.0, 0.96 + 0.06 * pnoise(gp * 0.25, 128.0), uGrainAlpha);
+    }
 
     finalColor = vec4(col * uAlpha, uAlpha);
 }
