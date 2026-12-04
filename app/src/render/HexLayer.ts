@@ -10,6 +10,7 @@
 // one RGBA8 texel per hex (the map's hexes, at most `MASK_MAX`² round the view), written only
 // when they change. Two draw calls at most, the same at any zoom.
 import { BufferImageSource, CanvasSource, Container, Geometry, GlProgram, Mesh, Rectangle, RenderTexture, Shader, Sprite, Texture, UniformGroup, type Renderer } from 'pixi.js';
+import { BIOME_RGB } from './palette';
 import type { Camera } from './camera';
 import { hexAt, hexAxial, hexCentre, hexDigits, hexFrame, hexGrid, hexKey, hexLabel, hexRange, hexSpan, NO_HEXES, parseHexKey, type Hex, type HexFrame, type HexSeen } from './hex';
 import crawlFragment from './shaders/crawl.frag?raw';
@@ -440,11 +441,7 @@ export class HexLayer {
 // The wash's colours: the terrain shader's biome palette (`terrain.frag` PALETTE), water, paper.
 const WATER: [number, number, number] = [0.62, 0.73, 0.77];
 const PAPER: [number, number, number] = [0.93, 0.9, 0.82];
-const PALETTE: [number, number, number][] = [
-  [0.54, 0.63, 0.66], [0.62, 0.72, 0.74], [0.95, 0.95, 0.93], [0.8, 0.79, 0.7], [0.74, 0.71, 0.64], [0.64, 0.69, 0.57], [0.68, 0.74, 0.54],
-  [0.58, 0.68, 0.52], [0.82, 0.82, 0.63], [0.85, 0.81, 0.64], [0.84, 0.79, 0.66], [0.91, 0.83, 0.63], [0.86, 0.81, 0.59], [0.52, 0.65, 0.45],
-  [0.66, 0.71, 0.6], [0.53, 0.48, 0.45], [0.93, 0.91, 0.86], [0.6, 0.57, 0.58], [0.6, 0.56, 0.51],
-];
+const PALETTE = BIOME_RGB;
 
 /** A box blur of radius `r` across and then down an `n` × `n` RGB field, in place. */
 function blur(a: Float32Array, n: number, r: number) {

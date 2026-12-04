@@ -6,7 +6,8 @@ import type { GenClient } from '../gen/client';
 import { SITE_MIN_LEVEL, TILE_N, TILE_SAMPLES, halfToFloat, tileId, type Geom, type Rect, type TileMsg, type WantTile } from '../gen/protocol';
 import { buildRiverGeometry, buildSiteGeometry, type RiverGeometry } from '../gen/tileGeometry';
 import type { Camera } from './camera';
-import fragment from './shaders/terrain.frag?raw';
+import rawFragment from './shaders/terrain.frag?raw';
+import { withPal } from './palette';
 import vertex from './shaders/terrain.vert?raw';
 import riverFragment from './shaders/tileriver.frag?raw';
 import riverVertex from './shaders/tileriver.vert?raw';
@@ -18,6 +19,8 @@ import inkFragment from './shaders/tileink.frag?raw';
 import inkVertex from './shaders/tileink.vert?raw';
 import { precompile } from './precompile';
 import { tundraSource } from './tundraTexture';
+/** The terrain shader, in the palette `?pal=` picks (temporary: `palette.ts`). */
+const fragment = withPal(rawFragment);
 
 /** Discharge (mm·cells) of the smallest mapped river; matches worldgen RIVER_Q. */
 export const RIVER_Q = 90_000;
@@ -183,6 +186,7 @@ export class TileLayer {
     uPatAlpha: { value: 1, type: 'f32' },
     uSymAlpha: { value: 1, type: 'f32' },
     uForestAlpha: { value: 1, type: 'f32' },
+    uForestTint: { value: 0, type: 'f32' },
   });
   readonly riverFrame = new UniformGroup({
     uPpf: { value: 1, type: 'f32' },

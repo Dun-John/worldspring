@@ -32,6 +32,7 @@ import type { Sketcher } from '../editor/sketcher';
 import { lookOf, shore } from '../editor/water';
 import { editDirty, isMade, siteReach } from './editDirty';
 import { RIVER_Q, TileLayer, warmLeanTerrain, type LayerStats } from './TileLayer';
+import { FOREST_TINT, PAL } from './palette';
 
 /** What shows behind the map: the page's blue-grey, darker in the dark look. */
 const pageColour = () => (document.documentElement.dataset.theme === 'dark' ? '#2f3a3c' : '#8aa0a8');
@@ -2049,6 +2050,10 @@ export class MapView {
     // so the fade band past 0.574 draws the tile programs without them.
     const near = Math.min(1, Math.max(0, (ftPerPx - 0.574) / 0.326));
     u.uForestAlpha = near * near * (3 - 2 * near);
+    // Candidate palettes B and C (`?pal=`, temporary): the woods' area tint, from region zoom out
+    // (4 to 24 ft/px), where the tufts' fine hatch averages away.
+    const wide = Math.min(1, Math.max(0, (ftPerPx - 4) / 20));
+    u.uForestTint = PAL >= 2 ? FOREST_TINT * wide * wide * (3 - 2 * wide) : 0;
     if (ftPerPx > 300) [u.uContour, u.uIndexEvery] = [1000, 5];
     else if (ftPerPx > 30) [u.uContour, u.uIndexEvery] = [200, 5];
     else if (ftPerPx > 3) [u.uContour, u.uIndexEvery] = [50, 5];

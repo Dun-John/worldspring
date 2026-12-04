@@ -47,6 +47,9 @@ uniform vec4 uCraters[8];
 #ifndef SYMBOLS
 #define SYMBOLS 1
 #endif
+#ifndef PAL
+#define PAL 0
+#endif
 #ifndef CLIFFS
 #define CLIFFS 1
 #endif
@@ -62,6 +65,8 @@ uniform float uPatAlpha;
 uniform float uSymAlpha;
 // Forest tufts' strength by zoom (gone as the battlemap's trees come in).
 uniform float uForestAlpha;
+// Candidate palettes B and C (`render/palette.ts`): the woods' area tint by zoom (0 close in).
+uniform float uForestTint;
 
 const vec3 INK = vec3(0.20, 0.18, 0.16);
 const vec3 CONTOUR_INK = vec3(0.42, 0.33, 0.24);
@@ -75,6 +80,29 @@ const vec3 ROCK_MID = vec3(0.45, 0.41, 0.36);
 const vec3 ROCK_SHADE = vec3(0.33, 0.30, 0.27);
 const float COAST_ENCODE_FT = 250000.0;
 
+#if PAL
+const vec3 PALETTE[19] = vec3[19](
+    vec3(0.54, 0.63, 0.66), // ocean
+    vec3(0.62, 0.72, 0.74), // lake
+    vec3(0.95, 0.95, 0.93), // ice
+    vec3(0.78, 0.80, 0.68), // tundra (painted grass with heather: see `tundraTone`)
+    vec3(0.74, 0.71, 0.64), // alpine
+    vec3(0.44, 0.55, 0.42), // taiga
+    vec3(0.50, 0.62, 0.40), // temperate forest
+    vec3(0.40, 0.57, 0.41), // temperate rainforest
+    vec3(0.74, 0.80, 0.58), // grassland
+    vec3(0.80, 0.80, 0.62), // steppe
+    vec3(0.84, 0.79, 0.66), // cold desert
+    vec3(0.91, 0.83, 0.63), // hot desert
+    vec3(0.82, 0.80, 0.55), // savanna
+    vec3(0.34, 0.54, 0.32), // jungle
+    vec3(0.60, 0.68, 0.57), // swamp
+    vec3(0.53, 0.48, 0.45), // volcanic
+    vec3(0.93, 0.91, 0.86), // salt flat
+    vec3(0.60, 0.57, 0.58), // blighted woods
+    vec3(0.60, 0.56, 0.51)  // ashlands
+);
+#else
 const vec3 PALETTE[19] = vec3[19](
     vec3(0.54, 0.63, 0.66), // ocean
     vec3(0.62, 0.72, 0.74), // lake
@@ -96,6 +124,7 @@ const vec3 PALETTE[19] = vec3[19](
     vec3(0.60, 0.57, 0.58), // blighted woods
     vec3(0.60, 0.56, 0.51)  // ashlands
 );
+#endif
 
 // Symbol per biome: 0 none, 4 marsh, 5 sand, 7 tufts, 8 scree. No tree symbols: trees are the
 // battlemap's (its sprites); on the map the woods are their area tint alone.
@@ -328,6 +357,17 @@ void main() {
             // Each octave's marks where its own are (darker of the two wins).
             float t = abs(tex0 - 1.0) > abs(tex1 - 1.0) ? tex0 : tex1;
             col *= mix(1.0, t, fa * smoothstep(0.3, 0.7, wood));
+#if PAL >= 2
+            // B: the woods' area tint, which the tufts' fine hatch averages away when zoomed out.
+            col *= 1.0 - uForestTint * smoothstep(0.3, 0.7, wood);
+#endif
+#if PAL >= 3
+            // C: a blue-green cast on the woods and a darker band at their edge (the biome blend's
+            // feather: `wood` is 0.5 on the boundary).
+            float tk = uForestTint * 6.6667; // 0..1 (1 / FOREST_TINT in palette.ts)
+            col *= mix(vec3(1.0), vec3(0.95, 1.0, 1.01), tk * smoothstep(0.3, 0.7, wood));
+            col *= 1.0 - 0.12 * tk * smoothstep(0.15, 0.4, wood) * (1.0 - smoothstep(0.45, 0.7, wood));
+#endif
         }
 #endif
         float above = h - water;
