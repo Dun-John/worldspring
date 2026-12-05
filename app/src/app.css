@@ -725,3 +725,28 @@ label.ws-opt {
 .map.ws-noreach canvas {
   cursor: not-allowed !important;
 }
+
+/* A table extension's overlay (play/ext/ExtPane.svelte): a transparent frame over the map, under the
+   HUD, that clicks go through; faded in while its panel asks. Its page leaves color-scheme normal, as
+   here, or the browser paints the frame opaque. */
+.ws-ext-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color-scheme: normal;
+  pointer-events: none;
+  z-index: calc(var(--z-hud) - 1);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.4s ease,
+    visibility 0s linear 0.4s;
+}
+.ws-ext-overlay.on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.12s ease;
+}

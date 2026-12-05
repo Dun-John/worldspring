@@ -31,6 +31,11 @@ An extension is described by a JSON file:
 - `icon`: a small picture (SVG or PNG), relative to the manifest.
 - `panel`: the page shown in the pane. `url` is relative to the manifest; `height` in pixels (default
   360, at most 800). An extension without a panel can be enabled but shows nothing.
+- `overlay` (optional, with a panel): `{ "url": "overlay.html" }`, a second page laid over the whole
+  map, under the app's own controls, for as long as the panel is open. It is transparent (leave its
+  `color-scheme` unset, or the browser paints it opaque) and never takes a click: the map works through
+  it. It stays hidden until the panel calls `overlay(true)`, and fades out on `overlay(false)`. The
+  overlay talks only to its panel (`peer`); the panel does everything else.
 
 Addresses must be `https://` (or `http://localhost` / `http://127.0.0.1` while developing one), or on
 the manifest's own site.
@@ -71,6 +76,8 @@ refuses it or does not answer within 10 seconds.
 | `scene()` | `{ loc, name }`: the location this window shows. |
 | `broadcast(data)` | A message to every other window at the table. |
 | `notify(text)` | A short notice in this window. |
+| `peer(data)` | A message to the extension's other page in this window: from the panel to its overlay, or back (at most 16 KB). The only call an overlay may make. |
+| `overlay(on)` | Show (true) or hide (false) the overlay over the map. |
 | `on(event, cb)`, `off(event, cb)` | Events, below. |
 
 A token is `{ id, loc, x, y, name, kind, role, size, color, hidden?, owner?, vision?, sight?, light?, image?,
@@ -86,6 +93,7 @@ Events:
   room's).
 - `message`: `{ data, from: { role: 'dm' | 'player', player?, name? } }`, another window's broadcast.
 - `scene`: `{ loc, name }`, this window moved to another location.
+- `peer`: data from the extension's other page in this window (`peer` above).
 
 A short example, a counter the GM keeps and everyone sees:
 
@@ -106,8 +114,12 @@ A short example, a counter the GM keeps and everyone sees:
 ```
 
 The sample in `app/public/extensions/initiative/` is a fuller one. `app/public/extensions/dice/` is a
-bigger one: a 3D dice tray (three.js and cannon-es loaded as classic scripts from its own folder, since a
-built-in page has no origin of its own and module scripts would need CORS). The roller's window sends
+bigger one: 3D dice thrown over the map (three.js and cannon-es loaded as classic scripts from its own
+folder, since a built-in page has no origin of its own and module scripts would need CORS). Its panel holds
+the controls, the physics and the sound; its overlay (`overlay.html`) only draws, from what the panel sends
+it by `peer`: `{ t: 'tray' }`, `{ t: 'dice' }` and each frame `{ t: 'pose' }`; it answers `{ t: 'hello', w,
+h }` with its size when it loads or resizes. Opened alone, or with no overlay answering, the panel draws
+the tray itself. The roller's window sends
 `{ t: 'roll', id, who, spec, seed, throw }` as it throws (`throw`: the tray and each die's start: position,
 turn, velocity, spin) and `{ t: 'result', id, faces, total }` once the dice lie flat. The other windows play
 the same throw and turn any die that landed otherwise onto the roller's face, so all show the same total.

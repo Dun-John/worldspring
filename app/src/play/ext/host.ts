@@ -14,6 +14,8 @@ export interface Manifest {
   description?: string;
   icon?: string;
   panel?: { url: string; height: number };
+  /** A page drawn over the map (transparent, never clicked), shown while the panel asks. */
+  overlay?: { url: string };
   /** Where it was read from. */
   url: string;
 }
@@ -87,6 +89,12 @@ async function readManifest(url: string): Promise<Manifest> {
     if (!pu) throw new Error('The panel’s address must be https:// (or on the manifest’s site).');
     const h = Number(panel.height);
     m.panel = { url: pu, height: Number.isFinite(h) && h >= 80 ? Math.min(800, h) : 360 };
+    const overlay = raw.overlay as { url?: unknown } | undefined;
+    if (overlay && typeof overlay === 'object') {
+      const ou = rel(overlay.url);
+      if (!ou) throw new Error('The overlay’s address must be https:// (or on the manifest’s site).');
+      m.overlay = { url: ou };
+    }
   }
   return m;
 }
@@ -152,15 +160,20 @@ export class ExtHost {
   private readonly onPlay = (e: ExtEvent) => this.played(e);
   /** Where answers go: the panel's origin, or anywhere for a frame without one of its own. */
   private readonly target: string;
+  private readonly overlayTarget: string;
 
   constructor(
     private readonly play: PlayController,
     readonly ref: ExtRef,
     private readonly frame: HTMLIFrameElement,
     panelUrl: string,
+    /** The overlay's frame (over the map), if the manifest has one: it may only talk to the panel. */
+    private readonly overlay: HTMLIFrameElement | null = null,
+    overlayUrl = '',
   ) {
-    const origin = new URL(panelUrl).origin;
-    this.target = origin === location.origin ? '*' : origin;
+    const targetOf = (u: string) => (new URL(u).origin === location.origin ? '*' : new URL(u).origin);
+    this.target = targetOf(panelUrl);
+    this.overlayTarget = overlay ? targetOf(overlayUrl) : '';
     window.addEventListener('message', this.onWindow);
     play.extListeners.add(this.onPlay);
     this.sceneTimer = setInterval(() => this.watchScene(), 500);
@@ -177,9 +190,10 @@ export class ExtHost {
     return this.play.role === 'dm';
   }
 
-  private post(m: Record<string, unknown>) {
+  private post(m: Record<string, unknown>, toOverlay = false) {
+    const [f, target] = toOverlay ? [this.overlay, this.overlayTarget] : [this.frame, this.target];
     try {
-      this.frame.contentWindow?.postMessage({ ws: 'worldspring', ...m }, this.target);
+      f?.contentWindow?.postMessage({ ws: 'worldspring', ...m }, target);
     } catch {
       /* the frame went away */
     }
@@ -274,10 +288,20 @@ export class ExtHost {
   // Calls from the frame.
 
   private heard(e: MessageEvent) {
-    // (Only this frame's window; anything else on the page is not for this host.)
-    if (!this.frame.contentWindow || e.source !== this.frame.contentWindow) return;
+    // (Only this extension's frames; anything else on the page is not for this host.)
+    const fromOverlay = !!this.overlay?.contentWindow && e.source === this.overlay.contentWindow;
+    if (!fromOverlay && (!this.frame.contentWindow || e.source !== this.frame.contentWindow)) return;
     const c = e.data as Call;
     if (!c || typeof c !== 'object' || c.ws !== 'worldspring' || typeof c.id !== 'number' || typeof c.call !== 'string') return;
+    if (fromOverlay) {
+      // The overlay reaches the table only through its panel.
+      if (c.call !== 'peer') return this.post({ re: c.id, ok: false, error: 'An overlay may only call peer' }, true);
+      const a = Array.isArray(c.args) ? c.args : [];
+      const n = jsonSize(a[0]);
+      if (n < 0 || n > EXT_MAX) return this.post({ re: c.id, ok: false, error: 'Too big' }, true);
+      this.post({ ev: 'peer', data: a[0] ?? null });
+      return this.post({ re: c.id, ok: true, value: null }, true);
+    }
     let value: unknown;
     try {
       value = this.answer(c.call, Array.isArray(c.args) ? c.args : []);
@@ -364,6 +388,17 @@ export class ExtHost {
         this.checkSize(a[0]);
         if (!this.allow('msgs', MSGS_PER_SEC)) throw new Error('Too many messages (10 a second)');
         this.play.extSend(ext, a[0] ?? null);
+        return null;
+      }
+      case 'peer': {
+        if (!this.overlay) throw new Error('This extension has no overlay');
+        this.checkSize(a[0]);
+        this.post({ ev: 'peer', data: a[0] ?? null }, true);
+        return null;
+      }
+      case 'overlay': {
+        if (!this.overlay) throw new Error('This extension has no overlay');
+        this.overlay.classList.toggle('on', !!a[0]);
         return null;
       }
       case 'notify': {

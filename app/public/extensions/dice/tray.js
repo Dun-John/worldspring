@@ -1,5 +1,7 @@
 // The tray drawn with three.js: felt, wooden walls, and the dice, their numbers painted on a canvas per
 // shape (one cell a face; 6 and 9 underlined). Seen from above, a little tilted; it fills the pane.
+// With { overlay: true } (over the map): no felt, walls or backdrop, only the dice and their shadows,
+// seen nearly straight down, the tray's edges at the frame's.
 (function (root) {
   'use strict';
   var T = root.THREE;
@@ -7,6 +9,7 @@
   var V = S.vec;
   var CELL = 128;
   var TILT = (22 * Math.PI) / 180;
+  var TILT_OVER = (10 * Math.PI) / 180;
   var FOV = 34;
 
   /** Where each face's text points (its "up" on the face). */
@@ -164,26 +167,29 @@
     return tex;
   }
 
-  function Tray(box) {
+  function Tray(box, opts) {
     this.box = box;
+    this.over = !!(opts && opts.overlay);
     this.ok = false;
     this.meshes = [];
     this.kinds = {};
     try {
-      this.renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
+      this.renderer = new T.WebGLRenderer({ antialias: true, alpha: this.over, powerPreference: 'low-power' });
     } catch (e) {
       return;
     }
     this.ok = true;
     var r = this.renderer;
-    r.setPixelRatio(Math.min(root.devicePixelRatio || 1, 1.75));
+    // (Over the whole map, fewer pixels: the dice are larger there.)
+    r.setPixelRatio(Math.min(root.devicePixelRatio || 1, this.over ? 1.5 : 1.75));
     r.shadowMap.enabled = true;
     r.shadowMap.type = T.PCFSoftShadowMap;
     r.toneMapping = T.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.05;
     box.appendChild(r.domElement);
     this.scene = new T.Scene();
-    this.scene.background = new T.Color('#4a3524');
+    if (this.over) r.setClearColor(0x000000, 0);
+    else this.scene.background = new T.Color('#4a3524');
     this.camera = new T.PerspectiveCamera(FOV, 1, 0.5, 200);
     this.scene.add(new T.HemisphereLight('#fff6e4', '#3a2a1c', 1.1));
     var sun = new T.DirectionalLight('#fff3dc', 2.0);
@@ -195,8 +201,9 @@
     this.sun = sun;
     this.scene.add(sun);
     this.scene.add(sun.target);
-    this.feltTex = felt();
-    this.floor = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshStandardMaterial({ map: this.feltTex, roughness: 0.95 }));
+    this.feltTex = this.over ? null : felt();
+    var floorMat = this.over ? new T.ShadowMaterial({ opacity: 0.3 }) : new T.MeshStandardMaterial({ map: this.feltTex, roughness: 0.95 });
+    this.floor = new T.Mesh(new T.PlaneGeometry(1, 1), floorMat);
     this.floor.rotation.x = -Math.PI / 2;
     this.floor.receiveShadow = true;
     this.scene.add(this.floor);
@@ -221,7 +228,7 @@
     var hz = tray[1];
     var self = this;
     this.floor.scale.set(hx * 2 + 2, hz * 2 + 2, 1);
-    this.feltTex.repeat.set((hx * 2 + 2) / 3, (hz * 2 + 2) / 3);
+    if (this.feltTex) this.feltTex.repeat.set((hx * 2 + 2) / 3, (hz * 2 + 2) / 3);
     this.walls.forEach(function (m) {
       self.scene.remove(m);
       m.geometry.dispose();
@@ -235,6 +242,7 @@
       [0, hz + t / 2, hx * 2, t],
       [0, -hz - t / 2, hx * 2, t],
     ].forEach(function (w) {
+      if (self.over) return;
       var m = new T.Mesh(new T.BoxGeometry(w[2], h, w[3]), self.wood);
       m.position.set(w[0], h / 2, w[1]);
       m.castShadow = true;
@@ -258,13 +266,15 @@
   Tray.prototype.fit = function () {
     if (!this.tray) return;
     var a = this.aspect();
-    var hx = this.tray[0] + 0.6;
-    var hz = this.tray[1] + 0.6;
+    var edge = this.over ? 0 : 0.6;
+    var tilt = this.over ? TILT_OVER : TILT;
+    var hx = this.tray[0] + edge;
+    var hz = this.tray[1] + edge;
     var tv = Math.tan(((FOV / 2) * Math.PI) / 180);
     // Seen tilted, the tray's depth looks shorter by cos(tilt).
-    var dist = Math.max((hz * Math.cos(TILT)) / tv, hx / (tv * a)) * 1.04 + 1;
+    var dist = Math.max((hz * Math.cos(tilt)) / tv, hx / (tv * a)) * (this.over ? 1 : 1.04) + 1;
     this.camera.aspect = a;
-    this.camera.position.set(0, dist * Math.cos(TILT), dist * Math.sin(TILT));
+    this.camera.position.set(0, dist * Math.cos(tilt), dist * Math.sin(tilt));
     this.camera.lookAt(0, 0, 0);
     this.camera.updateProjectionMatrix();
   };

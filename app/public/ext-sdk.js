@@ -7,7 +7,7 @@
   var TIMEOUT = 10000;
   var next = 1;
   var waiting = {};
-  var handlers = { tokens: [], shapes: [], meta: [], message: [], scene: [] };
+  var handlers = { tokens: [], shapes: [], meta: [], message: [], scene: [], peer: [] };
 
   window.addEventListener('message', function (e) {
     if (e.source !== window.parent) return;
@@ -91,8 +91,17 @@
     notify: function (text) {
       return call('notify', [String(text)]);
     },
+    /** To the extension's other page in this window (the panel's overlay, or the overlay's panel);
+     * it hears a 'peer' event. The only call an overlay may make. */
+    peer: function (data) {
+      return call('peer', [data === undefined ? null : data]);
+    },
+    /** Show or hide the overlay over the map (from the panel). */
+    overlay: function (on) {
+      return call('overlay', [!!on]);
+    },
     /** Events: 'tokens' (the list), 'shapes' (the list), 'meta' ({ token?, shape?, value }),
-     * 'message' ({ data, from: { role, player?, name? } }), 'scene' ({ loc, name }). */
+     * 'message' ({ data, from: { role, player?, name? } }), 'scene' ({ loc, name }), 'peer' (data). */
     on: function (event, cb) {
       if (!handlers[event]) throw new Error('Unknown event: ' + event);
       handlers[event].push(cb);

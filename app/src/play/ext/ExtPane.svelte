@@ -4,6 +4,8 @@
   // In Play's Extensions menu (no onClose) it has no header: its row's button in the list above opens
   // and closes it, and the frame is the manifest's height up to 16rem, so the menu needs no scrollbar.
   // In the players' window it has a header with its own close button.
+  // A manifest's overlay is a second frame over the map (the page's body, under the HUD), clicks going
+  // through it, faded in while the panel asks (`overlay` call); it lives as long as the panel.
   import { onDestroy } from 'svelte';
   import Icon from '../../ui/Icon.svelte';
   import type { PlayController } from '../controller';
@@ -42,12 +44,26 @@
   /** The frame's host, made once the frame is in the page (before its page loads). */
   function frame(el: HTMLIFrameElement, m: Manifest) {
     host?.dispose();
-    host = new ExtHost(play, ext, el, m.panel!.url);
+    let over: HTMLIFrameElement | null = null;
+    if (m.overlay) {
+      over = document.createElement('iframe');
+      over.className = 'ws-ext-overlay';
+      over.title = `${m.name} (over the map)`;
+      over.tabIndex = -1;
+      over.setAttribute('aria-hidden', 'true');
+      over.setAttribute('sandbox', sandboxFor(m.overlay.url));
+      over.setAttribute('referrerpolicy', 'no-referrer');
+      over.setAttribute('allow', '');
+      document.body.appendChild(over);
+    }
+    host = new ExtHost(play, ext, el, m.panel!.url, over, m.overlay?.url);
+    if (over) over.src = m.overlay!.url;
     el.src = m.panel!.url;
     return {
       destroy() {
         host?.dispose();
         host = null;
+        over?.remove();
       },
     };
   }
