@@ -183,7 +183,7 @@
     // (Over the whole map, fewer pixels: the dice are larger there.)
     r.setPixelRatio(Math.min(root.devicePixelRatio || 1, this.over ? 1.5 : 1.75));
     r.shadowMap.enabled = true;
-    r.shadowMap.type = T.PCFSoftShadowMap;
+    r.shadowMap.type = T.PCFShadowMap;
     r.toneMapping = T.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.05;
     box.appendChild(r.domElement);
