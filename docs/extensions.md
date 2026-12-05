@@ -64,7 +64,7 @@ refuses it or does not answer within 10 seconds.
 
 | Call | Gives |
 | --- | --- |
-| `ready()` | `{ ext, role: 'gm' \| 'player', player: { id, name } \| null, online }`. Call it first: events start after it. `player` is the seat over a room (null for the GM or at a local table). |
+| `ready()` | `{ ext, role: 'gm' \| 'player', player: { id, name } \| null, online, theme: 'light' \| 'dark' }`. Call it first: events start after it. `player` is the seat over a room (null for the GM or at a local table); `theme` is the app's look in this window. |
 | `tokens.list()` | The tokens this window has. |
 | `tokens.get(id)` | One of them, or null. |
 | `tokens.update(id, patch)` | The GM: any of `name`, `loc`, `x`, `y`, `size`, `color`, `kind`, `role`, `image`, `hidden`, `owner`, `vision`, `sight` (ft, 0 to 300), `light` (null clears an optional one). A player: `x` and `y` of its own token only. |
@@ -94,6 +94,8 @@ Events:
 - `message`: `{ data, from: { role: 'dm' | 'player', player?, name? } }`, another window's broadcast.
 - `scene`: `{ loc, name }`, this window moved to another location.
 - `peer`: data from the extension's other page in this window (`peer` above).
+- `theme`: `'light'` or `'dark'`, the app's look in this window changed (match it to blend in; `ready()`
+  gives it first).
 
 A short example, a counter the GM keeps and everyone sees:
 
@@ -123,6 +125,10 @@ the tray itself. The roller's window sends
 `{ t: 'roll', id, who, spec, seed, throw }` as it throws (`throw`: the tray and each die's start: position,
 turn, velocity, spin) and `{ t: 'result', id, faces, total }` once the dice lie flat. The other windows play
 the same throw and turn any die that landed otherwise onto the roller's face, so all show the same total.
+An extension with an overlay runs in every window from the start, its panel kept unseen until opened, so
+the others' throws show over the map even where no one opened Dice. The overlay looks straight down
+without perspective, lit from the NW so the dice's shadows fall SE like the map's.
+`DiceSound.spectrum(kind)` renders one hit (`'table'`, `'die'` or `'wall'`) offline and measures it.
 Its page opened alone with `?autotest` throws 50 handfuls of 32 mixed dice without drawing, in turn into a pane's
 tray and over-the-map trays for a phone, a laptop, a desktop and a 4K screen, and reports any die not lying
 flat or outside the tray (`window.diceTest(rolls, dice)` does the same); `window.diceAudio` counts the sounds played. `?roll=4d6kh3+2` rolls a formula on load (`window.diceRoll` too),
