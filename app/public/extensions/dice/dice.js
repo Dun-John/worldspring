@@ -240,13 +240,20 @@
   }
 
   function throwDice(r, th) {
-    // Someone else's throw still playing here: its result goes in the list when it comes.
-    if (cur && !cur.mine && cur !== r) pending[cur.id] = cur;
+    // Someone else's throw still playing here: its result goes in the list now if it came, or
+    // when it comes.
+    if (cur && !cur.mine && cur !== r) {
+      if (cur.faces) {
+        cur.score = score(cur.spec, cur.faces);
+        remember(cur);
+      } else pending[cur.id] = cur;
+    }
     cur = r;
     sim.start(th);
     tray.setTray(th.tray);
     tray.setDice(sim.dice);
     acc = 0;
+    redraw();
     showResult(null);
     changed();
   }
@@ -365,19 +372,38 @@
     changed();
   }
 
-  function frame(now) {
+  // The tray is drawn only while dice move or ease, and once after a change (redraw): an idle
+  // pane costs nothing beside the map.
+  var looping = false;
+  var dirty = true;
+  function moving() {
+    return !paused && (sim.state === 'rolling' || sim.state === 'snapping');
+  }
+  function redraw() {
+    dirty = true;
+    if (looping) return;
+    looping = true;
+    last = 0;
     requestAnimationFrame(frame);
+  }
+  function frame(now) {
     var dt = last ? Math.max(0, (now - last) / 1000) : 0;
     last = now;
-    if (!paused && (sim.state === 'rolling' || sim.state === 'snapping')) {
+    if (moving()) {
       acc = sim.advance(dt, acc);
       sound.hits(sim.events);
       sim.events = [];
       if (sim.state === 'done' && cur && (cur.mine || cur.waitDone)) settled();
       else if (sim.state === 'done' && cur && !cur.mine) showResult(null);
+      dirty = true;
     }
-    tray.sync(sim.dice);
-    tray.render();
+    if (dirty) {
+      dirty = false;
+      tray.sync(sim.dice);
+      tray.render();
+    }
+    if (moving()) requestAnimationFrame(frame);
+    else looping = false;
   }
 
   // Others' rolls.
@@ -436,7 +462,9 @@
       if (r === cur) {
         // Turn any die that landed otherwise onto the roller's face, as the dice settle.
         cur.waitDone = true;
+        cur.faces = d.faces;
         sim.expect(d.faces);
+        redraw();
         if (sim.state === 'done') settled();
       } else {
         delete pending[d.id];
@@ -507,7 +535,7 @@
   window.diceRoll = diceRoll;
   window.dicePause = function (p) {
     paused = !!p;
-    last = 0;
+    redraw();
   };
   var qRoll = /[?&]roll=([^&]+)/.exec(location.search);
   if (qRoll) {
@@ -543,10 +571,12 @@
       // An idle tray takes the pane's new shape; a rolling one keeps its walls and is framed again.
       if (sim.state === 'idle') tray.setTray(P.traySize(tray.aspect(), 1));
       tray.resize();
+      redraw();
     }).observe($('tray'));
   }
+  if (tray.ok) tray.renderer.domElement.addEventListener('webglcontextrestored', redraw);
   tray.setTray(P.traySize(tray.aspect(), 1));
-  requestAnimationFrame(frame);
+  redraw();
 
   W.on('message', heard);
   W.ready()
