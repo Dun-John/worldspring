@@ -120,8 +120,9 @@ bigger one: 3D dice thrown over the map (three.js and cannon-es loaded as classi
 folder, since a built-in page has no origin of its own and module scripts would need CORS). Its panel holds
 the controls, the physics and the sound; its overlay (`overlay.html`) only draws, from what the panel sends
 it by `peer`: `{ t: 'tray' }`, `{ t: 'dice' }` and each frame `{ t: 'pose' }`; it answers `{ t: 'hello', w,
-h }` with its size when it loads or resizes. Opened alone, or with no overlay answering, the panel draws
-the tray itself. The roller's window sends
+h }` with its size when it loads or resizes. Opened alone, or with no overlay answering within 8 seconds, the panel
+draws the tray itself, and goes back over the map when the overlay's hello comes late (it asks again
+every 2 seconds). The roller's window sends
 `{ t: 'roll', id, who, spec, seed, throw }` as it throws (`throw`: the tray and each die's start: position,
 turn, velocity, spin) and `{ t: 'result', id, faces, total }` once the dice lie flat. The other windows play
 the same throw and turn any die that landed otherwise onto the roller's face, so all show the same total.

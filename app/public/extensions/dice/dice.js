@@ -142,8 +142,30 @@
     return P.screenTray(remote.size[0], remote.size[1], n, PX);
   }
 
+  /** Drawing here only because the overlay was slow to answer (not because it can't draw): its
+   * hello, when it comes, puts the dice back over the map. */
+  var waitingHello = false;
+  function useRemote() {
+    waitingHello = false;
+    tray = remote;
+    remote.size = null;
+    $('tray').hidden = true;
+    $('trayMsg').hidden = true;
+    // (A throw in the air goes on over the map: its tray and dice sent with the hello's answer.)
+    if (sim.state !== 'idle' && sim.tray) remote.tray = sim.tray.slice();
+    remote.kinds = sim.dice.map(function (d) {
+      return d.kind;
+    });
+    remote.sync(sim.dice);
+  }
+
   W.on('peer', function (m) {
-    if (!m || m.t !== 'hello' || tray !== remote) return;
+    if (!m || m.t !== 'hello') return;
+    if (tray === local && waitingHello) {
+      if (!m.ok) waitingHello = false;
+      else useRemote();
+    }
+    if (tray !== remote) return;
     if (!m.ok) return useLocal();
     var first = !remote.size;
     remote.size = [Math.max(1, Number(m.w) || 1), Math.max(1, Number(m.h) || 1)];
@@ -745,7 +767,14 @@
       if (/no overlay|Not inside/.test(e.message)) useLocal();
     });
     setTimeout(function () {
-      if (tray === remote && !remote.size) useLocal();
+      if (tray !== remote || remote.size) return;
+      // (Play opening draws the map for a while, so the overlay may answer late: asked again until it does.)
+      useLocal();
+      waitingHello = true;
+      var ask = setInterval(function () {
+        if (!waitingHello) return clearInterval(ask);
+        W.peer({ t: 'hi' }).catch(noop);
+      }, 2000);
     }, HELLO_WAIT);
   }
 
