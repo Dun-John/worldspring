@@ -40,6 +40,17 @@
     return [r3(a * hz), r3(hz)];
   }
 
+  /** Half sizes for `n` dice thrown over a screen of w x h pixels: its shape, at most about `px`
+   * pixels a unit (a bigger screen gets a bigger tray, not bigger dice). */
+  function screenTray(w, h, n, px) {
+    h = Math.max(1, h);
+    px = px || 80;
+    var a = Math.max(0.45, Math.min(3, w / h));
+    var half = Math.min(400, Math.max(22, 1.7 * (n || 1), (w * h) / 4 / (px * px)));
+    var hz = Math.sqrt(half / a);
+    return [r3(a * hz), r3(hz)];
+  }
+
   /** Starting conditions for `kinds` (shape names) in a tray of half sizes `tray`, from `seed`. */
   function makeThrow(kinds, tray, seed) {
     var rand = rng(seed);
@@ -496,7 +507,48 @@
     return bad;
   };
 
-  var api = { Sim: Sim, makeThrow: makeThrow, traySize: traySize, rng: rng, MAX_DICE: MAX_DICE, STEP: STEP };
+  /** The trays the autotest throws into, in turn: a pane's (wide), then over the map on a phone, a
+   * laptop, a desktop and a 4K screen. */
+  var TEST_TRAYS = [
+    function (n) {
+      return traySize(1.6, n);
+    },
+    function (n) {
+      return screenTray(375, 667, n);
+    },
+    function (n) {
+      return screenTray(1600, 1000, n);
+    },
+    function (n) {
+      return screenTray(1920, 1080, n);
+    },
+    function (n) {
+      return screenTray(3840, 2160, n);
+    },
+  ];
+  var TEST_KINDS = ['d4', 'd6', 'd8', 'd10', 'd00', 'd12', 'd20'];
+
+  /** The autotest's roll `k` of `n` mixed dice in `sim`: thrown, run out, and every die checked flat on
+   * the felt and inside the tray. Returns the dice that are not. */
+  function testRoll(sim, k, n) {
+    var ks = [];
+    for (var i = 0; i < Math.min(n, MAX_DICE + 10); i++) ks.push(TEST_KINDS[(i * 5 + k) % TEST_KINDS.length]);
+    var tray = TEST_TRAYS[k % TEST_TRAYS.length](ks.length);
+    sim.start(makeThrow(ks, tray, 1000 + k));
+    sim.runOut(6000);
+    var bad = sim.state === 'done' ? sim.check() : [{ state: sim.state }];
+    sim.dice.forEach(function (d) {
+      var p = d.body.position;
+      if (Math.abs(p.x) > tray[0] || Math.abs(p.z) > tray[1]) bad.push({ i: d.i, kind: d.kind, out: [p.x, p.z], tray: tray });
+    });
+    bad.forEach(function (b) {
+      b.roll = k;
+      b.tray = tray;
+    });
+    return bad;
+  }
+
+  var api = { Sim: Sim, makeThrow: makeThrow, traySize: traySize, screenTray: screenTray, testRoll: testRoll, rng: rng, MAX_DICE: MAX_DICE, STEP: STEP };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DicePhysics = api;
 })(this);

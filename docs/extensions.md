@@ -123,8 +123,9 @@ the tray itself. The roller's window sends
 `{ t: 'roll', id, who, spec, seed, throw }` as it throws (`throw`: the tray and each die's start: position,
 turn, velocity, spin) and `{ t: 'result', id, faces, total }` once the dice lie flat. The other windows play
 the same throw and turn any die that landed otherwise onto the roller's face, so all show the same total.
-Its page opened alone with `?autotest` throws 50 handfuls of 32 mixed dice without drawing and reports any die
-not lying flat (`window.diceTest(rolls, dice)` does the same); `window.diceAudio` counts the sounds played. `?roll=4d6kh3+2` rolls a formula on load (`window.diceRoll` too),
+Its page opened alone with `?autotest` throws 50 handfuls of 32 mixed dice without drawing, in turn into a pane's
+tray and over-the-map trays for a phone, a laptop, a desktop and a 4K screen, and reports any die not lying
+flat or outside the tray (`window.diceTest(rolls, dice)` does the same); `window.diceAudio` counts the sounds played. `?roll=4d6kh3+2` rolls a formula on load (`window.diceRoll` too),
 and `&pause=0.4` freezes the throw that many seconds in, for a picture of the dice in the air.
 
 ## Data rules

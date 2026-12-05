@@ -52,12 +52,11 @@
   var PX = 80;
   /** How long the dice stay over the map after they settle (ms). */
   var LINGER = 3500;
+  /** How long to wait for the overlay's hello before drawing in the panel instead (ms). */
+  var HELLO_WAIT = 8000;
 
   // Where the dice are drawn: the overlay over the map (its stand-in, fed by `peer`), or a tray here.
 
-  function r3(x) {
-    return Math.round(x * 1000) / 1000;
-  }
   function r4(x) {
     return Math.round(x * 10000) / 10000;
   }
@@ -140,12 +139,7 @@
   /** The tray's half sizes for `n` dice: over the map, the screen's shape at about PX pixels a unit. */
   function traySize(n) {
     if (tray !== remote || !remote.size) return P.traySize(tray.aspect(), n);
-    var w = remote.size[0];
-    var h = Math.max(1, remote.size[1]);
-    var a = Math.max(0.45, Math.min(3, w / h));
-    var half = Math.min(400, Math.max(22, 1.7 * n, (w * h) / 4 / (PX * PX)));
-    var hz = Math.sqrt(half / a);
-    return [r3(a * hz), r3(hz)];
+    return P.screenTray(remote.size[0], remote.size[1], n, PX);
   }
 
   W.on('peer', function (m) {
@@ -655,11 +649,11 @@
   }
   var pending = {};
 
-  // The autotest: many big mixed rolls run headless; every die must end flat on the felt.
+  // The autotest: many big mixed rolls run headless (physics.js testRoll); every die must end flat on the
+  // felt and inside the tray, in a pane's tray and over the map on four screen shapes.
   function diceTest(rolls, n) {
     rolls = rolls || 50;
     n = n || 32;
-    var kinds = ['d4', 'd6', 'd8', 'd10', 'd00', 'd12', 'd20'];
     var t = new P.Sim();
     var out = { rolls: 0, dice: 0, bad: [], nudged: 0, forced: 0, maxSeconds: 0, ms: 0 };
     var t0 = performance.now();
@@ -670,18 +664,14 @@
           out.ok = out.bad.length === 0;
           return resolve(out);
         }
-        var ks = [];
-        for (var i = 0; i < Math.min(n, 40); i++) ks.push(kinds[(i * 5 + out.rolls) % kinds.length]);
-        t.start(P.makeThrow(ks, P.traySize(tray.aspect(), ks.length), 1000 + out.rolls));
-        t.runOut(6000);
-        var bad = t.state === 'done' ? t.check() : [{ state: t.state }];
+        // (Each roll in the next of the test's trays: a pane's, and over the map on four screens.)
+        var bad = P.testRoll(t, out.rolls, n);
         bad.forEach(function (b) {
-          b.roll = out.rolls;
           out.bad.push(b);
         });
         out.nudged += t.stats.nudged;
         out.forced += t.stats.forced;
-        out.dice += ks.length;
+        out.dice += t.dice.length;
         out.maxSeconds = Math.max(out.maxSeconds, Math.round(t.t * 10) / 10);
         out.rolls++;
         $('autotest').textContent = 'Autotest: ' + out.rolls + ' / ' + rolls + ' rolls…';
@@ -749,10 +739,15 @@
   if (tray === local) local.setTray(traySize(1));
   redraw();
   // The overlay says hello when it loads; ask too, in case it loaded first. No overlay: draw here.
-  if (inFrame)
+  // (An overlay that loads but never answers, its scripts blocked or failing: draw here too.)
+  if (inFrame) {
     W.peer({ t: 'hi' }).catch(function (e) {
       if (/no overlay|Not inside/.test(e.message)) useLocal();
     });
+    setTimeout(function () {
+      if (tray === remote && !remote.size) useLocal();
+    }, HELLO_WAIT);
+  }
 
   W.on('message', heard);
   W.ready()
