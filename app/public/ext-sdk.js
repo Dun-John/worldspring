@@ -7,7 +7,7 @@
   var TIMEOUT = 10000;
   var next = 1;
   var waiting = {};
-  var handlers = { tokens: [], shapes: [], meta: [], message: [], scene: [], peer: [] };
+  var handlers = { tokens: [], shapes: [], meta: [], message: [], scene: [], peer: [], theme: [] };
 
   window.addEventListener('message', function (e) {
     if (e.source !== window.parent) return;
@@ -48,7 +48,8 @@
   }
 
   window.Worldspring = {
-    /** Resolves to { ext, role: 'gm' | 'player', player: { id, name } | null, online }. Events start after it. */
+    /** Resolves to { ext, role: 'gm' | 'player', player: { id, name } | null, online, theme: 'light' | 'dark' }.
+     * Events start after it. */
     ready: function () {
       return call('ready');
     },
@@ -101,7 +102,8 @@
       return call('overlay', [!!on]);
     },
     /** Events: 'tokens' (the list), 'shapes' (the list), 'meta' ({ token?, shape?, value }),
-     * 'message' ({ data, from: { role, player?, name? } }), 'scene' ({ loc, name }), 'peer' (data). */
+     * 'message' ({ data, from: { role, player?, name? } }), 'scene' ({ loc, name }), 'peer' (data),
+     * 'theme' ('light' | 'dark'). */
     on: function (event, cb) {
       if (!handlers[event]) throw new Error('Unknown event: ' + event);
       handlers[event].push(cb);

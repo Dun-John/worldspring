@@ -27,8 +27,27 @@
         --accent-hover: #4a3826;
         --accent-ink: #f5ecd6;
         --gold: #b45309;
+        --danger: #8b2e2e;
         --num: 'ws-digits', Georgia, 'Times New Roman', serif;
         --ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      }
+      /* The app's dark look (the candle-lit tome), set from the host's theme (dice.js). */
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --bg: #2a2219;
+        --card: #1c1611;
+        --ink: #eadfc4;
+        --ink-2: #cdbd9a;
+        --muted: #a8977a;
+        --line: rgba(234, 223, 196, 0.14);
+        --btn: #3a2f23;
+        --btn-hover: #46392a;
+        --on: #5a4730;
+        --accent: #d0a85c;
+        --accent-hover: #ddb872;
+        --accent-ink: #1e1710;
+        --gold: #e0a64a;
+        --danger: #e8826f;
       }
       * {
         box-sizing: border-box;
@@ -249,7 +268,7 @@
         accent-color: var(--accent);
       }
       #note {
-        color: #8b2e2e;
+        color: var(--danger);
         font-size: 12px;
       }
       /* History. */

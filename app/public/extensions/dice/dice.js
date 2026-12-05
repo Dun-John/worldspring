@@ -1,8 +1,8 @@
 // Dice: the page. Picks the dice, throws them in the tray, reads the total, and shares the throw with
 // the table: the roller's window sends { t: 'roll' } with the starting conditions as it throws, and
-// { t: 'result' } with each die's face once they settle. Every other window open on Dice throws the same
-// way and, as its dice settle, turns any die that landed differently onto the roller's face, so all
-// agree. Messages are not kept: a window opened later sees only later rolls.
+// { t: 'result' } with each die's face once they settle. Every other window (this page runs in each,
+// its panel open or not, since it has an overlay) throws the same way and, as its dice settle, turns
+// any die that landed differently onto the roller's face, so all agree. Messages are not kept: a window opened later sees only later rolls.
 // The dice are drawn over the map by the overlay (overlay.js), which this page feeds each frame by
 // `peer` and shows while they move (`overlay`). Opened alone, or with no overlay, the tray is drawn here.
 // ?autotest runs the settle check headless (and window.diceTest(rolls, dice)).
@@ -749,11 +749,23 @@
     }, HELLO_WAIT);
   }
 
+  // The look: the app's (light or dark) inside Worldspring, else the device's.
+  function setTheme(t) {
+    document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+  }
+  try {
+    setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  } catch (e) {
+    /* no media queries */
+  }
+
   W.on('message', heard);
+  W.on('theme', setTheme);
   W.ready()
     .then(function (r) {
       me = r;
       connected = true;
+      if (r && r.theme) setTheme(r.theme);
       changed();
     })
     .catch(function () {

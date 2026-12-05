@@ -154,6 +154,9 @@ const TOKEN_FIELDS: Record<string, (v: unknown) => boolean> = {
   sight: (v) => v === undefined || v === null || (typeof v === 'number' && v >= 0 && v <= MAX_SIGHT_FT),
 };
 
+/** The app's look in this window. */
+const themeNow = (): 'light' | 'dark' => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+
 /** Ops and messages an extension may send a second (the room allows a player 30 moves and 10 messages). */
 const OPS_PER_SEC = 20;
 const MSGS_PER_SEC = 10;
@@ -164,6 +167,8 @@ export class ExtHost {
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private sceneTimer: ReturnType<typeof setInterval>;
   private sceneLoc = '';
+  private readonly themeWatch: MutationObserver;
+  private themeSent: 'light' | 'dark' = themeNow();
   private readonly counts = { ops: [0, 0], msgs: [0, 0], notes: [0, 0] } as Record<'ops' | 'msgs' | 'notes', [number, number]>;
   private readonly onWindow = (e: MessageEvent) => this.heard(e);
   private readonly onPlay = (e: ExtEvent) => this.played(e);
@@ -186,12 +191,16 @@ export class ExtHost {
     window.addEventListener('message', this.onWindow);
     play.extListeners.add(this.onPlay);
     this.sceneTimer = setInterval(() => this.watchScene(), 500);
+    // (The app's look, light or dark: \`theme.svelte.ts\` keeps it on the root element in either window.)
+    this.themeWatch = new MutationObserver(() => this.watchTheme());
+    this.themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   }
 
   dispose() {
     window.removeEventListener('message', this.onWindow);
     this.play.extListeners.delete(this.onPlay);
     clearInterval(this.sceneTimer);
+    this.themeWatch.disconnect();
     if (this.flushTimer) clearTimeout(this.flushTimer);
   }
 
@@ -250,6 +259,13 @@ export class ExtHost {
     if (s.loc === this.sceneLoc) return;
     this.sceneLoc = s.loc;
     this.emit('scene', s);
+  }
+
+  private watchTheme() {
+    const t = themeNow();
+    if (t === this.themeSent) return;
+    this.themeSent = t;
+    this.emit('theme', t);
   }
 
   private later(kind: 'tokens' | 'shapes') {
@@ -343,7 +359,8 @@ export class ExtHost {
       case 'ready': {
         this.ready = true;
         this.sceneLoc = this.play.sceneHere.loc;
-        return { ext, role: this.gm ? 'gm' : 'player', player: this.gm ? null : this.play.seatOf, online: this.play.online };
+        this.themeSent = themeNow();
+        return { ext, role: this.gm ? 'gm' : 'player', player: this.gm ? null : this.play.seatOf, online: this.play.online, theme: this.themeSent };
       }
       case 'tokens.list':
         return this.tokens();
