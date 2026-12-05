@@ -61,7 +61,7 @@ async function readManifest(url: string): Promise<Manifest> {
     if (!r.ok) throw new Error(`The manifest could not be read (${r.status}).`);
     raw = await r.json();
   } catch (e) {
-    throw new Error(e instanceof SyntaxError ? 'The manifest is not JSON.' : e instanceof TypeError ? 'The manifest could not be fetched (offline, or its host does not allow it).' : (e as Error).message);
+    throw new Error(e instanceof SyntaxError ? 'The manifest is not JSON.' : e instanceof TypeError ? `The manifest could not be fetched from ${at} (offline, or its host does not allow it).` : (e as Error).message);
   }
   if (!raw || typeof raw !== 'object') throw new Error('The manifest is not an object.');
   const id = raw.id;
