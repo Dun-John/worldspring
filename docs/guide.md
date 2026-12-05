@@ -84,7 +84,9 @@ change its Sight in its menu, up to 60 squares. The place card is folded in Play
 To play with people on their own screens, open the world at [play.worldspr.ing](https://play.worldspr.ing/), sign
 in with Discord or Google, and host a game from Play › Online. Players join by link and type a name. Table
 extensions, such as an initiative tracker or a dice tray, sit beside the map: see
-[extensions.md](extensions.md).
+[extensions.md](extensions.md). The built-in **Dice** (Play › Extensions) throws any handful of d4 to d20 and
+d100 in a 3D tray, with a modifier, advantage, disadvantage or keep highest/lowest; everyone at the table with
+it open sees the throw and the same total, and the GM can roll in secret.
 
 ## Your worlds
 

@@ -1,0 +1,8 @@
+{
+  "id": "dice",
+  "name": "Dice",
+  "version": "1.0.0",
+  "description": "A 3D dice tray: roll any handful of d4 to d20 and d100 with a modifier, advantage or keep-highest; everyone at the table sees the throw and the total.",
+  "icon": "icon.svg",
+  "panel": { "url": "index.html", "height": 480 }
+}

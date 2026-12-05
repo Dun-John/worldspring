@@ -34,7 +34,10 @@ function urlOk(u: string, manifest: string): boolean {
 }
 
 /** The built-in extensions, offered in the panel. */
-export const BUILTINS: { url: string; name: string }[] = [{ url: 'builtin:initiative', name: 'Initiative tracker' }];
+export const BUILTINS: { url: string; name: string }[] = [
+  { url: 'builtin:initiative', name: 'Initiative tracker' },
+  { url: 'builtin:dice', name: 'Dice' },
+];
 
 const manifests = new Map<string, Promise<Manifest>>();
 

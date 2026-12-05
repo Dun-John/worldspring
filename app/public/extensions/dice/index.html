@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dice</title>
+    <style>
+      /* The app's look: parchment, Georgia, bordered buttons (its digits lining, as in its menus). */
+      @font-face {
+        font-family: 'ws-digits';
+        src: local('Times New Roman'), local('TimesNewRomanPSMT'), local('Liberation Serif'), local('Tinos');
+        unicode-range: U+0030-0039;
+      }
+      :root {
+        color-scheme: light;
+        --bg: #f3ecd8;
+        --ink: #2b241d;
+        --muted: #7a6a55;
+        --line: rgba(58, 50, 42, 0.2);
+        --edge: #3a322a;
+        --on: #e2d5b0;
+        --btn: #e6dcc2;
+        --btn-hover: #e2d5b0;
+        --field: #fbf7ec;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        padding: 8px;
+        background: var(--bg);
+        color: var(--ink);
+        font: 13px/1.4 'ws-digits', Georgia, 'Times New Roman', serif;
+        font-variant-numeric: lining-nums tabular-nums;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      button,
+      select,
+      input[type='number'] {
+        font: inherit;
+        color: inherit;
+        background: var(--btn);
+        border: 1px solid var(--edge);
+        border-radius: 4px;
+        min-height: 22px;
+        padding: 0 9px;
+        cursor: pointer;
+      }
+      input[type='number'] {
+        background: var(--field);
+        width: 44px;
+        padding: 0 4px;
+        cursor: text;
+      }
+      button:hover:not(:disabled),
+      select:hover {
+        background: var(--btn-hover);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button.on {
+        background: var(--on);
+        font-weight: bold;
+      }
+      #tray {
+        position: relative;
+        flex: 1 1 200px;
+        min-height: 170px;
+        border: 1px solid var(--edge);
+        border-radius: 4px;
+        overflow: hidden;
+        background: #4a3524;
+      }
+      #tray canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #tray .msg {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #f3ecd8;
+        text-align: center;
+        padding: 12px;
+        pointer-events: none;
+      }
+      #result {
+        min-height: 20px;
+      }
+      #result b {
+        font-size: 16px;
+      }
+      #result s,
+      #history s {
+        color: var(--muted);
+      }
+      .dice {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+        gap: 4px 8px;
+      }
+      .step {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+      }
+      .step .name {
+        width: 34px;
+      }
+      .step button {
+        padding: 0;
+        width: 22px;
+      }
+      .step .n {
+        min-width: 22px;
+        text-align: center;
+      }
+      .step .n.some {
+        font-weight: bold;
+      }
+      .spacer {
+        flex: 1;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      #note {
+        color: #8a2f2b;
+      }
+      #history {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 12px;
+        border-top: 1px solid var(--line);
+      }
+      #history li {
+        padding: 2px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      input[type='range'] {
+        width: 70px;
+        accent-color: var(--edge);
+      }
+      #autotest {
+        white-space: pre-wrap;
+        font: 11px/1.3 monospace;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="tray"><div class="msg" id="trayMsg" hidden></div></div>
+    <div id="result" aria-live="polite"><span class="muted">Pick some dice and roll (Space rolls too).</span></div>
+    <div class="dice" id="dice"></div>
+    <div class="row">
+      <div class="step">
+        <span class="name">Mod</span>
+        <button id="modDown" aria-label="Modifier down">−</button>
+        <span class="n" id="mod">+0</span>
+        <button id="modUp" aria-label="Modifier up">+</button>
+      </div>
+      <select id="mode" aria-label="Mode">
+        <option value="normal">Normal</option>
+        <option value="adv">Advantage</option>
+        <option value="dis">Disadvantage</option>
+        <option value="kh">Keep highest</option>
+        <option value="kl">Keep lowest</option>
+      </select>
+      <input id="keep" type="number" min="1" max="29" value="3" aria-label="How many to keep" title="How many to keep" hidden />
+    </div>
+    <div class="row">
+      <button id="roll"><b>Roll</b></button>
+      <button id="clear" title="Set every die to none">Clear</button>
+      <button id="secret" title="Roll for your eyes only: nothing is sent to the table" hidden>Secret roll</button>
+      <span class="spacer"></span>
+      <button id="mute" title="Sound on or off">Sound on</button>
+      <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume" />
+    </div>
+    <div id="note" hidden></div>
+    <ul id="history"></ul>
+    <pre id="autotest" hidden></pre>
+    <script src="../../ext-sdk.js"></script>
+    <script src="vendor/three.min.js"></script>
+    <script src="vendor/cannon.min.js"></script>
+    <script src="shapes.js"></script>
+    <script src="physics.js"></script>
+    <script src="sound.js"></script>
+    <script src="tray.js"></script>
+    <script src="dice.js"></script>
+  </body>
+</html>

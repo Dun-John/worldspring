@@ -39,7 +39,7 @@ the manifest's own site.
 
 In Play, the panel's **Extensions** section lists those enabled for the table, each with Open and
 Remove. Paste a manifest's address and press Add: the manifest is read and checked first, and an error
-says what is wrong with it. The built-in sample (Initiative tracker) is offered with one click.
+says what is wrong with it. The two built-in ones, the Initiative tracker and Dice, are offered with one click.
 
 Opening an extension shows its pane under the play tools (in the sheet on a phone). The players'
 window shows a button for each enabled extension with a panel, which opens the same pane there.
@@ -105,7 +105,15 @@ A short example, a counter the GM keeps and everyone sees:
 </script>
 ```
 
-The sample in `app/public/extensions/initiative/` is a fuller one.
+The sample in `app/public/extensions/initiative/` is a fuller one. `app/public/extensions/dice/` is a
+bigger one: a 3D dice tray (three.js and cannon-es loaded as classic scripts from its own folder, since a
+built-in page has no origin of its own and module scripts would need CORS). The roller's window sends
+`{ t: 'roll', id, who, spec, seed, throw }` as it throws (`throw`: the tray and each die's start: position,
+turn, velocity, spin) and `{ t: 'result', id, faces, total }` once the dice lie flat. The other windows play
+the same throw and turn any die that landed otherwise onto the roller's face, so all show the same total.
+Its page opened alone with `?autotest` throws 50 handfuls of 32 mixed dice without drawing and reports any die
+not lying flat (`window.diceTest(rolls, dice)` does the same); `window.diceAudio` counts the sounds played. `?roll=4d6kh3+2` rolls a formula on load (`window.diceRoll` too),
+and `&pause=0.4` freezes the throw that many seconds in, for a picture of the dice in the air.
 
 ## Data rules
 
