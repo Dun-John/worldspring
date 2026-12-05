@@ -106,6 +106,15 @@ export const hasPanel = (e: ExtRef): Promise<boolean | null> =>
     () => null,
   );
 
+/** Whether an enabled extension draws over the map (it has an overlay; null when its manifest can't be
+ * read). Such a one runs in every window whether its pane is open or not, so what others do with it
+ * (a GM's throw of the dice) shows on every screen. */
+export const hasOverlay = (e: ExtRef): Promise<boolean | null> =>
+  loadManifest(e.url).then(
+    (m) => !!m.panel && !!m.overlay && m.id === e.id,
+    () => null,
+  );
+
 /** The entry the room keeps for an extension read from `url`. */
 export function refOf(url: string, m: Manifest): ExtRef {
   const r: ExtRef = { id: m.id, url, name: m.name };

@@ -86,8 +86,9 @@ in with Discord or Google, and host a game from Play › Online. Players join by
 extensions, such as an initiative tracker or a dice tray, sit beside the map: see
 [extensions.md](extensions.md). The built-in **Dice** (Play › Extensions) throws any handful of d4 to d20 and
 d100 across the map in 3D, with a modifier, advantage, disadvantage or keep highest/lowest (tap a die to add
-one, the bar under it or a right-click to take one away). Everyone at the table with it open sees the throw over
-their own map and the same total, and the GM can roll in secret.
+one, the bar under it or a right-click to take one away). Everyone at the table sees the throw over their own
+map and the same total, whether their Dice panel is open or not, and the GM can roll in secret. The panel follows
+the app's light or dark look.
 
 ## Your worlds
 

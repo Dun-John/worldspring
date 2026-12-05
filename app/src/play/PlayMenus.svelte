@@ -3,13 +3,14 @@
   // place's fog and dark, line of sight, hidden items), Grid (scale, diagonals, hexes and their settings), Extensions
   // (the table's extensions, the open one's pane under them) and Online (account, hosting, seats).
   // The extension's pane stays mounted, unseen, while another menu is open or the slot is shut, so
-  // its page isn't loaded again.
+  // its page isn't loaded again. One that draws over the map runs unseen even when not opened, so
+  // the players' throws show here.
   import type { PlayController } from './controller';
   import type { Hex } from '../render/hex';
   import type { PlayMenu } from '../ui/shell/PlayBar.svelte';
   import ExtList from './ext/ExtList.svelte';
   import ExtPane from './ext/ExtPane.svelte';
-  import { hasPanel } from './ext/host';
+  import { hasOverlay, hasPanel } from './ext/host';
   import PlayersMenu from './menus/PlayersMenu.svelte';
   import VisionMenu from './menus/VisionMenu.svelte';
   import GridMenu from './menus/GridMenu.svelte';
@@ -33,6 +34,8 @@
   const exts = $derived((void version, play.state.exts ?? []));
   /** By manifest address: whether the extension has a panel (missing: not read yet). */
   let panels = $state<Record<string, boolean>>({});
+  /** By manifest address: whether it draws over the map. */
+  let overlays = $state<Record<string, boolean>>({});
   $effect(() => {
     // (A manifest that could not be read is asked for again when the menu changes.)
     void menu;
@@ -41,11 +44,16 @@
       void hasPanel(e).then((has) => {
         if (has !== null) panels = { ...panels, [e.url]: has };
       });
+      void hasOverlay(e).then((has) => {
+        if (has !== null) overlays = { ...overlays, [e.url]: has };
+      });
     }
   });
   /** The table extension open (its pane, kept unseen behind the other menus). */
   let openExt = $state<string | null>(null);
   const extOpen = $derived(exts.find((e) => e.id === openExt && panels[e.url]) ?? null);
+  /** The panes kept: the open one and every one drawing over the map. */
+  const live = $derived(exts.filter((e) => panels[e.url] && (e.id === openExt || overlays[e.url])));
   $effect(() => {
     // (Removed from the table: adding it again doesn't open it by itself.)
     if (openExt && !exts.some((e) => e.id === openExt)) openExt = null;
@@ -54,7 +62,7 @@
 
 <div class="menus">
   {#if menu === 'ext'}<ExtList {play} {exts} {panels} open={extOpen?.id ?? null} onOpen={(id) => (openExt = id)} />{/if}
-  {#if extOpen}<ExtPane {play} ext={extOpen} hidden={menu !== 'ext'} />{/if}
+  {#each live as e (e.id)}<ExtPane {play} ext={e} hidden={menu !== 'ext' || e.id !== extOpen?.id} />{/each}
   {#if menu === 'players'}
     <PlayersMenu {play} {version} />
   {:else if menu === 'vision'}

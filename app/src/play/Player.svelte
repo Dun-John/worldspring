@@ -14,7 +14,7 @@
   import type { ExtRef } from './state';
   import Icon from '../ui/Icon.svelte';
   import ExtPane from './ext/ExtPane.svelte';
-  import { hasPanel } from './ext/host';
+  import { hasOverlay, hasPanel } from './ext/host';
 
   /** The dialog asking for a name (first time in a room), and what the room said if it refused. */
   let nameAsk = $state<{ value: string; resolve: (n: string | null) => void } | null>(null);
@@ -63,12 +63,17 @@
   let openExt = $state<string | null>(null);
   const extOpen = $derived(exts.find((e) => e.id === openExt && panels[e.url]) ?? null);
   const withPanel = $derived(exts.filter((e) => panels[e.url]));
+  /** By manifest address: whether it draws over the map (then it runs, its pane folded, even when not
+   * open, so the GM's throws show on this screen). */
+  let overlays = $state<Record<string, boolean>>({});
+  const live = $derived(withPanel.filter((e) => e.id === openExt || overlays[e.url]));
   function syncExts() {
     exts = play.state.exts ?? [];
     // (A manifest that could not be read is asked again on the next change.)
     for (const e of exts) {
       if (e.url in panels) continue;
       void hasPanel(e).then((has) => has !== null && (panels = { ...panels, [e.url]: has }));
+      void hasOverlay(e).then((has) => has !== null && (overlays = { ...overlays, [e.url]: has }));
     }
   }
   play.extListeners.add((e) => {
@@ -223,9 +228,9 @@
       <button aria-pressed={isFull} onclick={fullscreen} aria-label="Full screen" title={isFull ? 'Leave full screen (F)' : 'Full screen (F)'}><Icon name="expand" size={22} /></button>
     {/if}
   </div>
-  {#if extOpen}
-    <div class="extpane"><ExtPane {play} ext={extOpen} onClose={() => (openExt = null)} /></div>
-  {/if}
+  {#each live as e (e.id)}
+    <div class="extpane" hidden={e.id !== extOpen?.id}><ExtPane {play} ext={e} onClose={() => (openExt = null)} /></div>
+  {/each}
 </div>
 {#if notice}<div class="notice" role="status">{notice}</div>{/if}
 
