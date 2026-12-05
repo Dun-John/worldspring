@@ -191,7 +191,7 @@ export class ExtHost {
     window.addEventListener('message', this.onWindow);
     play.extListeners.add(this.onPlay);
     this.sceneTimer = setInterval(() => this.watchScene(), 500);
-    // (The app's look, light or dark: \`theme.svelte.ts\` keeps it on the root element in either window.)
+    // (The app's look, light or dark: `theme.svelte.ts` keeps it on the root element in either window.)
     this.themeWatch = new MutationObserver(() => this.watchTheme());
     this.themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   }

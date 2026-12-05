@@ -151,18 +151,18 @@
     remote.size = null;
     $('tray').hidden = true;
     $('trayMsg').hidden = true;
-    // (A throw in the air goes on over the map: its tray and dice sent with the hello's answer.)
-    if (sim.state !== 'idle' && sim.tray) remote.tray = sim.tray.slice();
-    remote.kinds = sim.dice.map(function (d) {
-      return d.kind;
-    });
-    remote.sync(sim.dice);
+    // (Nothing of the pane's tray goes over the map: its throws are sized to the pane.)
+    remote.tray = null;
+    remote.kinds = [];
+    remote.pose = [];
   }
 
   W.on('peer', function (m) {
     if (!m || m.t !== 'hello') return;
     if (tray === local && waitingHello) {
       if (!m.ok) waitingHello = false;
+      // (Not while a throw sized to the pane is in the air: the next ask, once it lies, switches.)
+      else if (moving()) return;
       else useRemote();
     }
     if (tray !== remote) return;
