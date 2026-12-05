@@ -1,7 +1,9 @@
 // The tray drawn with three.js: felt, wooden walls, and the dice, their numbers painted on a canvas per
 // shape (one cell a face; 6 and 9 underlined). Seen from above, a little tilted; it fills the pane.
 // With { overlay: true } (over the map): no felt, walls or backdrop, only the dice and their shadows,
-// seen straight down without perspective like the map, the tray's edges at the frame's.
+// seen straight down like the map (from far off through a narrow lens, so nearly without perspective:
+// a d6 shows only its top), the tray's edges at the frame's. (The vendored three.js is trimmed to what is
+// used here: check that a new name is exported by vendor/three.min.js before using it.)
 // The light comes from the NW (x left, z up the screen), so shadows fall SE as the map's props' do.
 (function (root) {
   'use strict';
@@ -11,6 +13,8 @@
   var CELL = 128;
   var TILT = (22 * Math.PI) / 180;
   var FOV = 34;
+  /** Over the map: a lens this narrow puts the sides of dice at the screen's edge under 2°. */
+  var FOV_OVER = 2;
 
   /** Where each face's text points (its "up" on the face). */
   function faceUp(shape, f) {
@@ -183,7 +187,8 @@
     // (Over the whole map, fewer pixels: the dice are larger there.)
     r.setPixelRatio(Math.min(root.devicePixelRatio || 1, this.over ? 1.5 : 1.75));
     r.shadowMap.enabled = true;
-    r.shadowMap.type = T.PCFShadowMap;
+    // (THREE.PCFShadowMap, which the trimmed build doesn't export; this three.js has no other soft kind.)
+    r.shadowMap.type = 1;
     r.toneMapping = T.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.05;
     box.appendChild(r.domElement);
@@ -191,7 +196,7 @@
     if (this.over) r.setClearColor(0x000000, 0);
     else this.scene.background = new T.Color('#4a3524');
     // (Over the map: straight down, its screen-up the tray's -z, as the pane's tilted view has it.)
-    this.camera = this.over ? new T.OrthographicCamera(-1, 1, 1, -1, 0.5, 200) : new T.PerspectiveCamera(FOV, 1, 0.5, 200);
+    this.camera = new T.PerspectiveCamera(this.over ? FOV_OVER : FOV, 1, 0.5, 200);
     if (this.over) this.camera.up.set(0, 0, -1);
     this.scene.add(new T.HemisphereLight('#fff6e4', '#3a2a1c', 1.1));
     var sun = new T.DirectionalLight('#fff3dc', 2.0);
@@ -271,13 +276,13 @@
     var a = this.aspect();
     var cam = this.camera;
     if (this.over) {
-      // The whole tray in the frame, at its edges when their shapes agree.
-      var half = Math.max(this.tray[1], this.tray[0] / a);
-      cam.left = -half * a;
-      cam.right = half * a;
-      cam.top = half;
-      cam.bottom = -half;
-      cam.position.set(0, 60, 0);
+      // The whole tray in the frame (the floor's), at its edges when their shapes agree.
+      var to = Math.tan(((FOV_OVER / 2) * Math.PI) / 180);
+      var d = Math.max(this.tray[1], this.tray[0] / a) / to;
+      cam.aspect = a;
+      cam.near = Math.max(1, d - 60);
+      cam.far = d + 5;
+      cam.position.set(0, d, 0);
       cam.lookAt(0, 0, 0);
       cam.updateProjectionMatrix();
       return;
