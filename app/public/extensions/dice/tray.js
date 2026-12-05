@@ -1,7 +1,8 @@
 // The tray drawn with three.js: felt, wooden walls, and the dice, their numbers painted on a canvas per
 // shape (one cell a face; 6 and 9 underlined). Seen from above, a little tilted; it fills the pane.
 // With { overlay: true } (over the map): no felt, walls or backdrop, only the dice and their shadows,
-// seen nearly straight down, the tray's edges at the frame's.
+// seen straight down without perspective like the map, the tray's edges at the frame's.
+// The light comes from the NW (x left, z up the screen), so shadows fall SE as the map's props' do.
 (function (root) {
   'use strict';
   var T = root.THREE;
@@ -9,7 +10,6 @@
   var V = S.vec;
   var CELL = 128;
   var TILT = (22 * Math.PI) / 180;
-  var TILT_OVER = (10 * Math.PI) / 180;
   var FOV = 34;
 
   /** Where each face's text points (its "up" on the face). */
@@ -190,10 +190,13 @@
     this.scene = new T.Scene();
     if (this.over) r.setClearColor(0x000000, 0);
     else this.scene.background = new T.Color('#4a3524');
-    this.camera = new T.PerspectiveCamera(FOV, 1, 0.5, 200);
+    // (Over the map: straight down, its screen-up the tray's -z, as the pane's tilted view has it.)
+    this.camera = this.over ? new T.OrthographicCamera(-1, 1, 1, -1, 0.5, 200) : new T.PerspectiveCamera(FOV, 1, 0.5, 200);
+    if (this.over) this.camera.up.set(0, 0, -1);
     this.scene.add(new T.HemisphereLight('#fff6e4', '#3a2a1c', 1.1));
     var sun = new T.DirectionalLight('#fff3dc', 2.0);
-    sun.position.set(-6, 16, 8);
+    // (From the NW, as the map's light: dx = dz, so shadows fall at 45° to the lower right.)
+    sun.position.set(-7, 16, -7);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.bias = -0.0008;
@@ -266,17 +269,28 @@
   Tray.prototype.fit = function () {
     if (!this.tray) return;
     var a = this.aspect();
-    var edge = this.over ? 0 : 0.6;
-    var tilt = this.over ? TILT_OVER : TILT;
-    var hx = this.tray[0] + edge;
-    var hz = this.tray[1] + edge;
+    var cam = this.camera;
+    if (this.over) {
+      // The whole tray in the frame, at its edges when their shapes agree.
+      var half = Math.max(this.tray[1], this.tray[0] / a);
+      cam.left = -half * a;
+      cam.right = half * a;
+      cam.top = half;
+      cam.bottom = -half;
+      cam.position.set(0, 60, 0);
+      cam.lookAt(0, 0, 0);
+      cam.updateProjectionMatrix();
+      return;
+    }
+    var hx = this.tray[0] + 0.6;
+    var hz = this.tray[1] + 0.6;
     var tv = Math.tan(((FOV / 2) * Math.PI) / 180);
     // Seen tilted, the tray's depth looks shorter by cos(tilt).
-    var dist = Math.max((hz * Math.cos(tilt)) / tv, hx / (tv * a)) * (this.over ? 1 : 1.04) + 1;
-    this.camera.aspect = a;
-    this.camera.position.set(0, dist * Math.cos(tilt), dist * Math.sin(tilt));
-    this.camera.lookAt(0, 0, 0);
-    this.camera.updateProjectionMatrix();
+    var dist = Math.max((hz * Math.cos(TILT)) / tv, hx / (tv * a)) * 1.04 + 1;
+    cam.aspect = a;
+    cam.position.set(0, dist * Math.cos(TILT), dist * Math.sin(TILT));
+    cam.lookAt(0, 0, 0);
+    cam.updateProjectionMatrix();
   };
 
   Tray.prototype.resize = function () {
