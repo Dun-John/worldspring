@@ -566,7 +566,10 @@ export class Labels {
         if (show) {
           boxes.add(box);
           text.position.set(sx + ox + (style.prio >= 100 ? (it.ox ?? 0) : 0), sy + (style.prio >= 100 ? (it.oy ?? 0) : 0));
-          text.rotation = angle - (cam.turn ?? 0);
+          // Level, or along its feature as the view is turned, read the right way up (else a half turn more).
+          const turn = cam.turn ?? 0;
+          const flip = Math.cos(angle + turn) < -1e-6 || (Math.abs(Math.cos(angle + turn)) <= 1e-6 && Math.sin(angle + turn) < 0);
+          text.rotation = style.rotate ? (flip ? angle + Math.PI : angle) : -turn;
         }
       }
       if (it.text && it.text.visible !== show) it.text.visible = show;
@@ -638,9 +641,10 @@ export class Labels {
           let [p, s] = [path, s0];
           if (it.road) {
             const cum = (it.cum ??= cumulative(path));
-            const [ax] = alongCum(path, cum, s / cam.ppf);
-            const [bx] = alongCum(path, cum, (s + total) / cam.ppf);
-            if (bx < ax) [p, s] = [(it.rpath ??= [...path].reverse()), lenPx - total - s0];
+            // (Left to right as it shows on the screen, the view turned or not.)
+            const [ax, ay] = alongCum(path, cum, s / cam.ppf);
+            const [bx, by] = alongCum(path, cum, (s + total) / cam.ppf);
+            if (cam.worldToPage(bx, by)[0] < cam.worldToPage(ax, ay)[0]) [p, s] = [(it.rpath ??= [...path].reverse()), lenPx - total - s0];
           }
           const pos = it.road ? (d: number) => alongCum(p, p === path ? it.cum! : (it.rcum ??= cumulative(p)), d) : (d: number) => along(p, d);
           const at: [number, number, number][] = [];

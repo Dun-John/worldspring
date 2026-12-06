@@ -244,6 +244,13 @@ export class MapView {
   private sewerMinZoom: number | null = null;
   /** Inside a building or site: the view turned so that its plan stands north up (`turnView`). */
   northUp = false;
+  /** Inside a building or site: quarter turns (0..3, clockwise) on top of north up or of the map
+   * as it lies (`turnView`). Both are put back on leaving it or opening another (`onTurn`). */
+  quarter = 0;
+  /** Called when the turn is put back by itself (out of the building or site, or into another). */
+  onTurn: () => void = () => {};
+  /** The building or site the turn is for. */
+  private turnFor: string | null = null;
   /** Roof fade: the ground floor of the hovered building at close battlemap zoom. */
   private catalog: KindInfo[] | null = null;
   private restoredAt = -Infinity;
@@ -1089,12 +1096,22 @@ export class MapView {
     this.onInterior(null);
   }
 
-  /** North up (`northUp`): the whole stage turned about the middle of the screen so the open
-   * building or site's plan stands square to it, the map round it turned alike (sewers already
-   * stand north up). The camera turns the pointer back (`Camera.turn`). */
+  /** North up (`northUp`) and quarter turns (`quarter`): the whole stage turned about the middle
+   * of the screen so the open building or site's plan stands square to it, then by 90° steps
+   * clockwise, the map round it turned alike (sewers already stand north up and don't turn).
+   * The camera turns the pointer back (`Camera.turn`). */
   private turnView() {
-    const it = this.northUp && this.interior && !this.sewers ? this.interior.interior : null;
-    const turn = it ? -Math.atan2(it.axis[1], it.axis[0]) : 0;
+    const it = this.interior && !this.sewers ? this.interior.interior : null;
+    if ((it?.id ?? null) !== this.turnFor) {
+      this.turnFor = it?.id ?? null;
+      if (this.northUp || this.quarter) {
+        this.northUp = false;
+        this.quarter = 0;
+        this.onTurn();
+      }
+    }
+    const q = (((this.quarter % 4) + 4) % 4) * (Math.PI / 2);
+    const turn = it ? (this.northUp ? -Math.atan2(it.axis[1], it.axis[0]) : 0) + q : 0;
     const st = this.app.stage;
     if (turn === this.cam.turn && (!turn || (st.pivot.x === this.cam.width / 2 && st.pivot.y === this.cam.height / 2))) return;
     this.cam.turn = turn;
