@@ -382,7 +382,7 @@ export class PlayLayer {
       v.pin.visible = v.pinned && !v.fold;
       v.spot.visible = v.fold;
       v.door.visible = v.inside;
-      v.reach.visible = !v.pinned;
+      v.reach.visible = !v.pinned && settings.dark;
       if (v.pinned) {
         v.c.position.set(sx, v.fold ? sy : sy - PIN_TIP * pinPx);
         v.c.scale.set(pinPx / (side * TPX));
