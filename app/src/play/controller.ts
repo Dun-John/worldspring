@@ -10,7 +10,7 @@ import { hexAt, hexFrame, hexKey, hexRing, parseHexKey, type HexFrame, type HexS
 import { drawnDoorsOf } from '../render/roomShapes';
 import { SECTION_N, type Sewers } from '../render/Sewers';
 import { lavaShorePoints } from '../render/underField';
-import { makeDmLink, makeLink, SocketLink, type LinkSet, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type StoredMsg, type Vision } from './channel';
+import { makeDmLink, makeLink, PlayChannel, SocketLink, type LinkSet, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type StoredMsg, type Vision } from './channel';
 import { PIN, PlayLayer } from './PlayLayer';
 import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
@@ -1785,12 +1785,20 @@ export class PlayController implements PointerTool {
     this.openTokenMenu({ id: h.id, x: h.x, y: h.y });
   }
 
-  /** Players' window: a press on a token the DM gave this seat picks it up (it moves as the DM's do). */
-  private pressOwn(x: number, y: number, gx: number, gy: number, e: PointerEvent): boolean {
+  /** Players' window: whether it can move a token: over a room, one the DM gave its seat; in this
+   * browser (the local window, no seat), any PC. Never a hidden one. */
+  private canMove(t: Token): boolean {
+    if (this.role !== 'player' || t.hidden) return false;
     const seat = this.channel.seat;
+    if (seat) return t.owner === seat;
+    return this.channel instanceof PlayChannel && t.kind === 'character' && roleOf(t) === 'pc';
+  }
+
+  /** Players' window: a press on a token it may move picks it up (it moves as the DM's do). */
+  private pressOwn(x: number, y: number, gx: number, gy: number, e: PointerEvent): boolean {
     // (No grab without a live link: a kicked seat's window has none.)
-    const hit = seat && this.channel.open ? this.tokenAt(x, y) : null;
-    if (!hit || hit.where !== 'here' || hit.t.owner !== seat || hit.t.hidden) return false;
+    const hit = this.channel.open ? this.tokenAt(x, y) : null;
+    if (!hit || hit.where !== 'here' || !this.canMove(hit.t)) return false;
     const [wx, wy] = hit.place.toWorld(hit.t.x, hit.t.y);
     this.selection.clear();
     this.selection.add(hit.t.id);
@@ -1805,6 +1813,9 @@ export class PlayController implements PointerTool {
   }
   /** Players' window: the token being moved as it stood (a refused move puts it back). */
   private owned: Token | null = null;
+  /** Local players' window: the token it dropped last, and when (the DM's echoes of the drag's
+   * earlier moves, still on their way, don't pull it back). */
+  private droppedAt: { id: string; at: number } | null = null;
 
   /** Players' window: a grab in progress ends and the token goes back (the link is gone: the seat was kicked or the server is away). */
   private cancelOwn(): boolean {
@@ -2036,6 +2047,7 @@ export class PlayController implements PointerTool {
       this.visionDirty = true;
       this.channel.send({ t: 'op', op: { t: 'token', token: { ...t } } });
       this.owned = null;
+      this.droppedAt = { id: t.id, at: performance.now() };
       return;
     }
     const tp = this.placeOf(t.loc) ?? here;
@@ -2794,13 +2806,34 @@ export class PlayController implements PointerTool {
     this.inbox = this.inbox.then(() => this.receive(m, from)).catch((e) => console.error('play message', m.t, e));
   }
 
+  /** DM: a local players' window's move of a token, as an op on the DM's copy, or null when it
+   * isn't allowed (not a visible PC, or anything but x/y changed). */
+  private localMove(was: Token, t: Token): Op | null {
+    if (!t || typeof t !== 'object' || was.hidden || was.kind !== 'character' || roleOf(was) !== 'pc') return null;
+    if (typeof t.x !== 'number' || typeof t.y !== 'number' || !Number.isFinite(t.x) || !Number.isFinite(t.y)) return null;
+    const a = was as unknown as Record<string, unknown>;
+    const b = t as unknown as Record<string, unknown>;
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (k !== 'x' && k !== 'y' && JSON.stringify(a[k]) !== JSON.stringify(b[k])) return null;
+    }
+    return { t: 'token', token: { ...was, x: t.x, y: t.y } };
+  }
+
+  /** Local players' window: a token it is moving, or dropped a moment ago (the DM's echoes wait). */
+  private localHeld(id: string): boolean {
+    if (!(this.channel instanceof PlayChannel)) return false;
+    if (this.owned?.id === id) return true;
+    const d = this.droppedAt;
+    return !!d && d.id === id && performance.now() - d.at < 400;
+  }
+
   /** Players' window over a room: the last op in the snapshot it applied last. */
   private snapSeq = -1;
 
   private async receive(m: Msg, from: From) {
     if (m.t === 'ack') {
-      // (The room refused this end's move of a token: it holds this one.)
-      if (m.token) {
+      // (The room, or for a local window the DM, refused this end's move of a token: it holds this one.)
+      if (m.token && (this.role === 'dm' ? from.peer !== 'local' : from.role === 'dm')) {
         this.applyOp({ t: 'token', token: m.token });
         if (this.role === 'dm') {
           this.state.changed = Date.now();
@@ -2831,6 +2864,14 @@ export class PlayController implements PointerTool {
         this.partyExplores([m.op.token]);
         this.scheduleSave();
         this.onChange();
+        return;
+      }
+      if (m.t === 'op' && m.op.t === 'token' && from.role === 'player' && from.peer === 'local' && !from.player) {
+        // (The local players' window moved a PC: only its x/y are taken, onto the DM's own copy.)
+        const was = this.state.tokens[m.op.token?.id];
+        const op = was && this.localMove(was, m.op.token);
+        if (op) this.dispatch(op);
+        else if (was) this.channel.send({ t: 'ack', id: was.id, token: { ...was } });
         return;
       }
       if (m.t === 'hello' && from.peer === 'roomd') {
@@ -2891,6 +2932,7 @@ export class PlayController implements PointerTool {
         break;
       case 'op': {
         if (from.seq !== undefined && from.seq <= this.snapSeq) break;
+        if (this.role === 'player' && m.op.t === 'token' && this.localHeld(m.op.token.id)) break;
         const touches = this.touchesFollow(m.op);
         const bar = this.role === 'player' && this.touchesBar(m.op);
         this.applyOp(m.op);
