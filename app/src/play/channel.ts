@@ -525,6 +525,10 @@ export class LinkSet implements PlayLink {
   send(m: Msg, remoteOnly?: boolean) {
     for (const l of this.links) l.send(m, remoteOnly);
   }
+  /** To this browser's windows only (never a room's socket). */
+  sendLocal(m: Msg) {
+    for (const l of this.links) if (l instanceof PlayChannel) l.send(m);
+  }
   close() {
     for (const l of this.links) l.close();
   }

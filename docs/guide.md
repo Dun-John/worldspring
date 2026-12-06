@@ -63,7 +63,7 @@ cities, planned sites and roads, and name regions. You can also keep only the ro
 ## Playing
 
 Play runs a session on the map: tokens, fog of war, line of sight, lights, doors and secret doors. A second
-players' window, for a TV or another screen, shows only what the players have seen. Each world's session is kept
+players' window, for a TV or another screen, shows only what the players have seen; players can drag the PCs' tokens there (a hidden PC, an NPC or a move into a building stays yours). Each world's session is kept
 in the browser (and in your account, for a world kept there), and it carries over when the world is remade (a settlement added or taken back, or the sketch
 redrawn).
 
