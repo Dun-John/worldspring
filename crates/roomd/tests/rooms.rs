@@ -427,6 +427,99 @@ async fn a_player_moves_only_the_token_the_gm_gave_them() {
     stop(srv).await;
 }
 
+/// What the room answered a `claim` or `release` (refused: its reason).
+fn answer(got: &[Value], t: &str) -> Result<(), String> {
+    let e = got.iter().find(|e| e["from"] == "server" && e["m"]["t"] == t).unwrap_or_else(|| panic!("no {t}: {got:?}"));
+    if e["m"]["ok"] == true { Ok(()) } else { Err(e["m"]["reason"].as_str().unwrap_or("").to_string()) }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn players_claim_only_free_pcs_and_release_their_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(dir.path()).await;
+    let r = roomd::create_room(srv.server.db(), None, "").unwrap();
+    let (room, key, invite) = (r.id, r.key, r.invite);
+    let mut gm = Client::connect(srv.addr, &room, "gm").await;
+    gm.send_as("dm", json!({ "t": "auth", "key": key })).await;
+    gm.send_as("dm", snapshot()).await;
+    let mut a = Client::connect(srv.addr, &room, "pa").await;
+    a.send_as("player", json!({ "t": "join", "invite": invite, "name": "Ann" })).await;
+    let a_id = a.next().await["m"]["player"].as_str().unwrap().to_string();
+    let mut b = Client::connect(srv.addr, &room, "pb").await;
+    b.send_as("player", json!({ "t": "join", "invite": invite, "name": "Bob" })).await;
+    let b_id = b.next().await["m"]["player"].as_str().unwrap().to_string();
+    // p1, p2: PCs; n1: not one; h1: a hidden PC.
+    let mut p1 = token("p1", "Hero", false, 1);
+    p1["pc"] = json!(true);
+    let mut p2 = token("p2", "Sage", false, 2);
+    p2["pc"] = json!(true);
+    let mut h1 = token("h1", "SECRET-pc", true, 3);
+    h1["pc"] = json!(true);
+    for t in [p1, p2, token("n1", "Goblin", false, 4), h1] {
+        gm.send_as("dm", json!({ "t": "op", "op": { "t": "token", "token": t } })).await;
+    }
+    a.send_as("player", json!({ "t": "hello" })).await;
+    b.send_as("player", json!({ "t": "hello" })).await;
+    gm.drain().await;
+    a.drain().await;
+    b.drain().await;
+
+    // Ann claims p1: everyone hears the owner change (numbered), she can move it, and claiming it again is fine.
+    a.send_as("player", json!({ "t": "claim", "token": "p1" })).await;
+    let (to_gm, to_a, to_b) = (gm.drain().await, a.drain().await, b.drain().await);
+    assert_eq!(answer(&to_a, "claimed"), Ok(()));
+    for got in [&to_gm, &to_a, &to_b] {
+        let op = got.iter().find(|e| e["m"]["op"]["t"] == "token").unwrap_or_else(|| panic!("{got:?}"));
+        assert!(op["seq"].is_u64());
+        assert_eq!((op["m"]["op"]["token"]["id"].as_str(), op["m"]["op"]["token"]["owner"].as_str()), (Some("p1"), Some(a_id.as_str())));
+    }
+    assert_eq!(to_gm[0]["player"], a_id.as_str());
+    a.send_as("player", json!({ "t": "claim", "token": "p1" })).await;
+    assert_eq!(answer(&a.drain().await, "claimed"), Ok(()));
+    a.send_as("player", mv("p1", 2.0, 2.0)).await;
+    assert!(a.drain().await.iter().any(|e| e["m"]["t"] == "ack" && e["m"]["token"].is_null()));
+
+    // Bob: refused for Ann's, a non-PC, a hidden one, an unknown one; releasing Ann's too. Nothing changes.
+    gm.drain().await;
+    b.drain().await;
+    for (t, id, why) in [("claim", "p1", "taken"), ("claim", "n1", "notpc"), ("claim", "h1", "hidden"), ("claim", "nope", "unknown"), ("release", "p1", "notyours")] {
+        b.send_as("player", json!({ "t": t, "token": id })).await;
+        let got = b.drain().await;
+        assert_eq!(answer(&got, if t == "claim" { "claimed" } else { "released" }), Err(why.to_string()), "{t} {id}");
+        assert!(!got.iter().any(|e| e.get("seq").is_some()), "{got:?}");
+    }
+    assert!(gm.drain().await.is_empty());
+    b.send_as("player", mv("p1", 3.0, 3.0)).await;
+    assert!(b.drain().await.iter().any(|e| e["m"]["t"] == "ack" && e["m"]["token"]["id"] == "p1"), "Bob's move refused");
+
+    // The GM gives p1 to Bob: Ann's move is refused now.
+    let mut given = token("p1", "Hero", false, 2);
+    given["pc"] = json!(true);
+    given["owner"] = json!(b_id);
+    gm.send_as("dm", json!({ "t": "op", "op": { "t": "token", "token": given } })).await;
+    a.drain().await;
+    a.send_as("player", mv("p1", 4.0, 4.0)).await;
+    assert!(a.drain().await.iter().any(|e| e["m"]["t"] == "ack" && e["m"]["token"]["owner"] == b_id.as_str()));
+
+    // Bob releases it, and Ann claims it back.
+    b.send_as("player", json!({ "t": "release", "token": "p1" })).await;
+    let got = b.drain().await;
+    assert_eq!(answer(&got, "released"), Ok(()));
+    assert!(got.iter().any(|e| e["m"]["op"]["token"]["id"] == "p1" && e["m"]["op"]["token"].get("owner").is_none()));
+    a.drain().await;
+    a.send_as("player", json!({ "t": "claim", "token": "p1" })).await;
+    assert_eq!(answer(&a.drain().await, "claimed"), Ok(()));
+
+    // A late player (or one after a restart) sees the claim.
+    let mut c = Client::player(srv.addr, &room, "pc", &invite).await;
+    c.send_as("player", json!({ "t": "hello" })).await;
+    let late = c.drain().await;
+    let last = late.iter().rev().find(|e| e["m"]["op"]["token"]["id"] == "p1").expect("p1 op");
+    assert_eq!(last["m"]["op"]["token"]["owner"].as_str(), Some(a_id.as_str()));
+    assert!(!late.iter().any(|e| e.to_string().contains("SECRET-pc")));
+    stop(srv).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn token_ops_of_the_gm_and_a_player_end_on_the_servers_last() {
     let dir = tempfile::tempdir().unwrap();

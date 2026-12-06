@@ -3,7 +3,7 @@
   // a token already selected, a right press on a token, a long press (touch or pen), or the "⋯"
   // button beside the selection. Role and colour on top, then a list of rows (name, size, light
   // radius, hidden, whether the players see through its eyes, the players' view following it,
-  // floor, step across, its player), then icon buttons: picture, duplicate, remove. Several
+  // floor, step across, claimable by players, its player), then icon buttons: picture, duplicate, remove. Several
   // tokens: their role, hide or show, duplicate and remove. Kept inside the window (scrolling on
   // a short screen); Escape, a press elsewhere or the map moving closes it.
   import { DEFAULT_SIGHT_FT, MAX_SIGHT_FT, roleOf, SIZES, type Token, type TokenRole } from './state';
@@ -233,6 +233,12 @@
           <span class="ws-opt-text"><span>Step across</span><span class="ws-opt-sub">{a.label}</span></span>
           <button class="ws-btn" role="menuitem" onclick={() => (void play.stepAcross(t.id), onClose())}><Icon name={WAY_ICONS[a.way] ?? 'link'} size={16} /> Go</button>
         </div>
+      {/if}
+      {#if t.kind === 'character' && play.inRoom && !t.hidden}
+        <label class="ws-opt" title="A player may take it from their window, if no one has it">
+          <span class="ws-opt-text">Player character (claimable)</span>
+          <input type="checkbox" class="ws-switch" checked={!!t.pc} onchange={(e) => play.updateToken(t.id, { pc: checked(e) || undefined })} />
+        </label>
       {/if}
       {#if t.kind === 'character' && play.inRoom}
         <div class="ws-opt" title="The player who can move this token">

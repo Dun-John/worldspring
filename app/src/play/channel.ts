@@ -67,7 +67,12 @@ export type Msg =
   /** A picture by id, as a data URL (null: the DM has none by that id). */
   | { t: 'picture'; id: string; data: string | null; /** Over a room: the player (its peer) who asked. */ to?: string }
   /** A table extension's message in passing (not kept): to every other window at the table. */
-  | { t: 'ext'; ext: string; data: unknown };
+  | { t: 'ext'; ext: string; data: unknown }
+  /** Over a room, a player: take a PC the GM flagged (`Token.pc`) that nobody has, or give one of its own back. */
+  | { t: 'claim'; token: string }
+  | { t: 'release'; token: string }
+  /** Over a room, from the server: its answer to this end's `claim` or `release` (refused: why). */
+  | { t: 'claimed' | 'released'; ok: boolean; token: string; reason?: string };
 
 export type Role = 'dm' | 'player';
 
@@ -382,6 +387,10 @@ export class SocketLink implements PlayLink {
         this.pending.delete(id);
         // (The last one acked: what the server holds goes on screen when it refused the move.)
         if (env.m.token) this.onMessage({ t: 'ack', id, token: env.m.token }, { role: 'dm', peer: env.peer });
+        return;
+      }
+      if (env.from === 'server' && (env.m.t === 'claimed' || env.m.t === 'released')) {
+        this.onMessage(env.m as Msg, { role: 'dm', peer: env.peer });
         return;
       }
       if (env.from === 'server') {

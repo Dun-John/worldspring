@@ -82,7 +82,11 @@ the Fog look, a colour or a blur of the map. A character sees 30 ft (6 squares, 
 change its Sight in its menu, up to 60 squares. The place card is folded in Play; Details opens it.
 
 To play with people on their own screens, open the world at [play.worldspr.ing](https://play.worldspr.ing/), sign
-in with Discord or Google, and host a game from Play › Online. Players join by link and type a name. Table
+in with Discord or Google, and host a game from Play › Online. Players join by link and type a name. To let them pick their own
+characters, tick **Player character (claimable)** in a PC token's menu: a new player then chooses one that
+nobody has, or **Just watch**, and can take, switch or give back a PC later with My character in their window's
+corner. You can still give any token to a player, or take it back, with Player in its menu. Play › Players lists
+each player with their tokens, or as watching. Table
 extensions, such as an initiative tracker or a dice tray, sit beside the map: see
 [extensions.md](extensions.md). The built-in **Dice** (Play › Extensions) throws any handful of d4 to d20 and
 d100 across the map in 3D, with a modifier, advantage, disadvantage or keep highest/lowest (tap a die to add

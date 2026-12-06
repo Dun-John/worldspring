@@ -290,8 +290,8 @@ they are told nothing.
 
 ### From a player
 
-From a joined connection only `hello`, `alive`, `bye`, `ping`, `ruler`, `picture?`, `ext` and a token move or
-token `meta` (below) are accepted, each rebuilt from the fields its kind has (`ping`: `loc`, `x`, `y`; `ruler`: `ruler`; `picture?`: `id`).
+From a joined connection only `hello`, `alive`, `bye`, `ping`, `ruler`, `picture?`, `ext`, `claim`, `release` and a
+token move or token `meta` (below) are accepted, each rebuilt from the fields its kind has (`ping`: `loc`, `x`, `y`; `ruler`: `ruler`; `picture?`: `id`).
 Anything else (other `op`s, `snapshot`, `edits`, a wrong key…) is dropped and counted.
 
 - `op` `{ "t": "token", "token": { "id", "x", "y" } }`: a move of a token the GM gave that player (`owner` on the
@@ -311,6 +311,19 @@ Anything else (other `op`s, `snapshot`, `edits`, a wrong key…) is dropped and 
   the same 30 a second), and only these four fields are kept. Numbered, logged, sent and acked exactly like a
   move; a refusal is dropped and counted, its `ack` carrying the stored token. A `meta` without `token` (the
   room's or a shape's) and `exts` are refused.
+- `claim` `{ "t": "claim", "token" }`: the seat takes a player character. Taken only when the token exists, is not
+  hidden, has `pc` set (the GM marks claimable PCs) and has no `owner` or already this seat's. The room's token
+  with `owner` set to the seat goes on as a `token` op: numbered, logged, sent to the GM (from `player`, with
+  `player` and `name`, as a move) and to every player connection, the claimer's too (as an op from `dm`). The
+  claimer is then answered `{ "t": "claimed", "ok": true, "token" }` (from `server`), or, refused (dropped and
+  counted, nothing logged), `{ "t": "claimed", "ok": false, "token", "reason" }` with the reason `unknown`,
+  `hidden`, `notpc`, `taken` (another seat has it; two claims at once: the first wins) or `busy` (claims and
+  releases count against the 30 moves a second). A seat may hold several tokens. The GM gives and takes tokens
+  as before (a `token` op with another `owner`, or none); a kicked seat's tokens keep their `owner` until the GM
+  changes it.
+- `release` `{ "t": "release", "token" }`: the seat gives back a token it owns (any, not only a PC): the token
+  without `owner` goes on as for `claim`, answered with `{ "t": "released", "ok", "token", "reason"? }` (reasons
+  as above, and `notyours`).
 - `ext` `{ "t": "ext", "ext", "data" }`: ephemeral, never stored; `ext` a string, `data` at most 16384 chars of
   JSON, at most 10 a second per connection (extra dropped and counted). Sent to everyone else in the room
   (GMs and players) in the player's envelope, as a ping. See [extensions.md](extensions.md).

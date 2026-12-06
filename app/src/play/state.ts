@@ -39,6 +39,8 @@ export interface Token {
   hidden?: boolean;
   /** Over a room: the seat (a player's id) that may move it. */
   owner?: string;
+  /** Over a room: a player character a player may claim (`owner`) from the players' window. */
+  pc?: boolean;
   /** The players see what it sees (line of sight). */
   vision?: boolean;
   /** How far it sees (ft; missing: `DEFAULT_SIGHT_FT`): the reach of line of sight and of radius vision. */
@@ -467,6 +469,7 @@ export function normalize(raw: unknown): PlayState {
     if (t.image) token.image = String(t.image);
     if (t.hidden) token.hidden = true;
     if (typeof t.owner === 'string' && t.owner) token.owner = t.owner;
+    if (t.pc === true) token.pc = true;
     if (t.vision || t.kind === 'pc') token.vision = true;
     if (typeof t.sight === 'number' && t.sight >= 0 && Number.isFinite(t.sight)) token.sight = Math.min(MAX_SIGHT_FT, t.sight);
     if (kind === 'character') token.role = ROLES.includes(t.role as TokenRole) ? (t.role as TokenRole) : token.vision ? 'pc' : 'npc';

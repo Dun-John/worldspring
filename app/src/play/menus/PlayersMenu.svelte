@@ -28,6 +28,11 @@
       here: play.place?.loc ?? null,
       /** What the players' view does now (Free when nothing else is on). */
       mode: (play.lock ? 'lock' : play.followTarget === 'party' ? 'party' : play.follow ? 'me' : 'free') as 'free' | 'me' | 'party' | 'lock',
+      /** The names of each seat's tokens (a seat with none is watching). */
+      owned: Object.values(play.state.tokens).reduce((m, t) => {
+        if (t.owner) m.set(t.owner, [...(m.get(t.owner) ?? []), t.name || 'a token']);
+        return m;
+      }, new Map<string, string[]>()),
       pcs: Object.values(play.state.tokens).filter((t) => t.kind === 'character' && roleOf(t) === 'pc'),
     };
   });
@@ -63,7 +68,7 @@
     {#each v.seats as s (s.id)}
       <div class="ws-opt">
         <i class="pc" class:on={s.online} title={s.online ? 'Connected' : 'Not connected'}></i>
-        <span class="ws-opt-text" title={s.name}>{s.name}</span>
+        <span class="ws-opt-text" title={s.name}><span>{s.name}</span><span class="ws-opt-sub">{v.owned.get(s.id)?.join(', ') ?? 'watching'}</span></span>
       </div>
     {:else}
       <div class="ws-hint">No one has joined yet.</div>
