@@ -146,6 +146,8 @@
   let northUp = $state(false);
   /** Quarter turns of the plan, clockwise (`MapView.quarter`). */
   let quarter = $state(0);
+  /** The view's turn (`Camera.turn`), for the compass's needle. */
+  let turnAngle = $state(0);
   function setNorthUp(on: boolean) {
     northUp = view.northUp = on;
   }
@@ -158,6 +160,7 @@
   view.onTurn = () => {
     northUp = view.northUp;
     quarter = view.quarter;
+    turnAngle = view.cam.turn;
   };
   let places = $state(stored('map.places') !== '0');
   let seaLanes = $state(stored('map.seaLanes') !== '0');
@@ -3686,7 +3689,7 @@
     onWhole={wholeMap}
     onUndo={undoAny}
     floors={inside ? floorPicker : undefined}
-    north={inside && !inside.id.startsWith('w:') ? { on: northUp, set: setNorthUp, quarter, turn: turnQuarter } : undefined}
+    north={inside && !inside.id.startsWith('w:') ? { on: northUp, set: setNorthUp, quarter, angle: turnAngle, turn: turnQuarter } : undefined}
     roomNotes={inside ? { on: roomNotesOn, set: setRoomNotes } : undefined}
   />
   {#if P.placeArmed}

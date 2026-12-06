@@ -247,7 +247,8 @@ export class MapView {
   /** Inside a building or site: quarter turns (0..3, clockwise) on top of north up or of the map
    * as it lies (`turnView`). Both are put back on leaving it or opening another (`onTurn`). */
   quarter = 0;
-  /** Called when the turn is put back by itself (out of the building or site, or into another). */
+  /** Called when the view's turn changes (`cam.turn`), and when north up and the quarters are put
+   * back by themselves (out of the building or site, or into another). */
   onTurn: () => void = () => {};
   /** The building or site the turn is for. */
   private turnFor: string | null = null;
@@ -1118,6 +1119,7 @@ export class MapView {
     st.pivot.set(this.cam.width / 2, this.cam.height / 2);
     st.position.set(this.cam.width / 2, this.cam.height / 2);
     st.rotation = turn;
+    this.onTurn();
   }
 
   private emitInterior() {

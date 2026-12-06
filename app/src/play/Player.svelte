@@ -15,6 +15,7 @@
   import type { ExtRef, Token } from './state';
   import { getImage } from './session';
   import Icon from '../ui/Icon.svelte';
+  import TurnControl from '../ui/shell/TurnControl.svelte';
   import ExtPane from './ext/ExtPane.svelte';
   import { hasOverlay, hasPanel } from './ext/host';
 
@@ -45,6 +46,7 @@
   view.onInterior = (s) => (inside = !!s && !s.id.startsWith('w:'));
   let northUp = $state(false);
   let quarter = $state(0);
+  let turnAngle = $state(0);
   function setNorthUp(on: boolean) {
     northUp = view.northUp = on;
   }
@@ -57,6 +59,7 @@
   view.onTurn = () => {
     northUp = view.northUp;
     quarter = view.quarter;
+    turnAngle = view.cam.turn;
   };
 
   /** Bumped whenever the controller says something changed (the bar reads it again). */
@@ -320,12 +323,7 @@
       <button aria-pressed={!!pick} onclick={() => (pick ? closePick() : ((pickMsg = ''), (pick = { first: false })))} aria-label="My character" title="My character: play a PC the GM offers, or give yours back"><Icon name="user" size={22} /></button>
     {/if}
     {#if inside}
-      {#if northUp || quarter}
-        <button onclick={() => turnQuarter(0)} aria-label="Back to the map as it lies" title="Back to the map as it lies"><Icon name="reset" size={22} /></button>
-      {/if}
-      <button onclick={() => turnQuarter(-1)} aria-label="Turn anticlockwise" title="Turn a quarter anticlockwise (Shift+←)"><Icon name="rotate-ccw" size={22} /></button>
-      <button aria-pressed={northUp} onclick={() => setNorthUp(!northUp)} aria-label="North up" title={northUp ? 'Plan north up off (Shift+N)' : 'Turn the plan north up (Shift+N)'}><Icon name="north" size={22} /></button>
-      <button onclick={() => turnQuarter(1)} aria-label="Turn clockwise" title="Turn a quarter clockwise (Shift+→)"><Icon name="rotate-cw" size={22} /></button>
+      <TurnControl {northUp} {quarter} angle={turnAngle} {setNorthUp} turn={turnQuarter} variant="bar" />
     {/if}
     {#if tools.find !== 'none'}
       <button aria-disabled={tools.find !== 'ok'} onclick={() => play.findOwn()} aria-label="Find my token" title={findTip}><Icon name="target" size={22} /></button>
