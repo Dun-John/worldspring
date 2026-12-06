@@ -140,6 +140,8 @@ export interface NpcMarker {
 export interface InteriorStyle {
   player: boolean;
   doors: ((loc: string, index: number) => DoorState) | null;
+  /** Whether the players' view shows the rooms' names (unset: it does). */
+  roomNames?: () => boolean;
 }
 
 let undergroundGrid = true;
@@ -1247,9 +1249,11 @@ export class InteriorLayer {
         padlock(g, (d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2, lockColor(d.lock), !!st?.unlocked);
       });
     }
-    // Room labels in screen space.
+    // Room labels in screen space (in the players' view, only if the GM shows them).
+    const names = !this.style.player || !this.style.roomNames || this.style.roomNames();
     const style = new TextStyle({ fontFamily: ['Palatino Linotype', 'Georgia', 'serif'], fontSize: 12, fontStyle: 'italic', fill: '#f5ecd6', stroke: { color: '#2a1f14', width: 3, join: 'round' } });
     lv.rooms.forEach((r, ri) => {
+      if (!names) return;
       // Ring-shaped rooms (arena stands) have their centre in another room: no label.
       const ci = Math.floor(r.center[0]);
       const cj = Math.floor(r.center[1]);

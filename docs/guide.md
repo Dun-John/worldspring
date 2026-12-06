@@ -69,7 +69,7 @@ redrawn).
 
 The tools are along the bottom and the selected tool's options sit just above them: modes on the left, actions on
 the right. The menus are top right: Players (what the players see, Follow me, the party and who is connected, with
-Find), Vision (this place: Fog of war, what Players see by, Darkness, Fog look; Hidden items: hidden tokens, secret doors and caves in view, folded, each with Show), Grid (the battlemap grid's scale and diagonals; the hexes: Hexes on my map, what Players see (None, Every hex or Explored), and the hex grid's settings), Extensions and Online.
+Find), Vision (this place: Fog of war, what Players see by, Darkness, Fog look; every place: Room names; Hidden items: hidden tokens, secret doors and caves in view, folded, each with Show), Grid (the battlemap grid's scale and diagonals; the hexes: Hexes on my map, what Players see (None, Every hex or Explored), and the hex grid's settings), Extensions and Online.
 Click a token that is selected, or its ⋯ button, to open its menu.
 
 Fog is on by itself inside buildings and underground, blurred, and the players see by line of sight: walls block it,
@@ -78,7 +78,8 @@ there the players see by radius, a circle round each character that reveals ever
 the dark. What they have seen stays revealed. Vision sets each place's fog, what Players see by (Line of sight,
 Radius, or Manual: only what you reveal with the Fog brush; the line under them says what each does), Darkness
 (shown with Line of sight, or with the fog off, where it has the characters see by line of sight in the dark) and
-the Fog look, a colour or a blur of the map. A character sees 30 ft (6 squares, in the grid's unit) unless you
+the Fog look, a colour or a blur of the map. Its Room names switch (under Every place) shows the rooms' names to the players,
+in every building and site; it is off until you turn it on, and your own view always has them. A character sees 30 ft (6 squares, in the grid's unit) unless you
 change its Sight in its menu, up to 60 squares. The place card is folded in Play; Details opens it.
 
 To play with people on their own screens, open the world at [play.worldspr.ing](https://play.worldspr.ing/), sign

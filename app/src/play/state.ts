@@ -234,6 +234,8 @@ export interface PlayState {
   /** The hexes the players have explored (`hexKey`: "col,row", global to the grid); with
    * `hexAll`, those hidden again. Kept in step with `hexIndex` by `apply`. */
   hexSeen: string[];
+  /** The players see the names of rooms in buildings and underground sites (missing: no). */
+  roomNames?: boolean;
   /** Table extensions' data for the room, by extension id (every player sees it). */
   meta?: Record<string, unknown>;
   /** The table extensions the GM enabled. */
@@ -259,7 +261,7 @@ export function emptyState(): PlayState {
 export function hasSession(s: PlayState): boolean {
   const g = s.grid;
   const grid = g.scale !== DEFAULT_GRID.scale || g.unit !== DEFAULT_GRID.unit || g.measure !== DEFAULT_GRID.measure;
-  return grid || s.los || !!s.exts?.length || !!s.meta || s.hexMode !== 'off' || s.hexRing || s.hexAll || s.hexSeen.length > 0 || [s.tokens, s.shapes, s.fog, s.doors, s.locs].some((r) => Object.keys(r).length > 0);
+  return grid || s.los || !!s.exts?.length || !!s.meta || s.hexMode !== 'off' || s.hexRing || s.hexAll || s.hexSeen.length > 0 || !!s.roomNames || [s.tokens, s.shapes, s.fog, s.doors, s.locs].some((r) => Object.keys(r).length > 0);
 }
 
 /** A location's key: the surface, or a level of a building or site. */
@@ -338,6 +340,8 @@ export type Op =
   | { t: 'hexes'; reveal: string[]; hide: string[] }
   /** `all`: every hex explored (true) or none (false). */
   | { t: 'hexset'; mode?: HexMode; ring?: boolean; all?: boolean }
+  /** Whether the players see the names of rooms (the whole session). */
+  | { t: 'roomnames'; on: boolean }
   /** The table extensions enabled (the whole list; the GM's). */
   | { t: 'exts'; exts: ExtRef[] }
   /** One extension's data on a token, a shape, or (neither) the room; null takes it out. */
@@ -416,6 +420,10 @@ export function apply(s: PlayState, op: Op): string[] {
         s.hexSeen = [];
       }
       return [];
+    case 'roomnames':
+      if (op.on) s.roomNames = true;
+      else delete s.roomNames;
+      return [];
     case 'exts':
       s.exts = cleanExts(op.exts);
       if (!s.exts.length) delete s.exts;
@@ -445,6 +453,7 @@ export function apply(s: PlayState, op: Op): string[] {
       const exts = s.exts;
       Object.assign(s, emptyState());
       delete s.meta;
+      delete s.roomNames;
       if (exts) s.exts = exts;
       return keys;
     }
@@ -497,6 +506,7 @@ export function normalize(raw: unknown): PlayState {
   if (HEX_MODES.includes(r.hexMode as HexMode)) s.hexMode = r.hexMode as HexMode;
   s.hexRing = !!r.hexRing;
   s.hexAll = !!r.hexAll;
+  if (r.roomNames === true) s.roomNames = true;
   if (Array.isArray(r.hexSeen)) s.hexSeen = [...new Set(r.hexSeen.filter((k): k is string => typeof k === 'string'))];
   const meta = cleanMeta(r.meta);
   if (meta) s.meta = meta;
