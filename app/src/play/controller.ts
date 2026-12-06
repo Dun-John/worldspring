@@ -1849,14 +1849,15 @@ export class PlayController implements PointerTool {
   /** Players' window: the snapshots applied so far (the tokens are known once there is one). */
   snapshots = 0;
 
-  /** Players' window over a room: the PCs the GM flagged (`pc`) that it can see, with who has each
-   * (`mine`: this seat's; `free`: nobody's), sorted by name. */
+  /** Players' window over a room: the PCs the GM flagged (`pc`) that it can see, and the seat's own
+   * tokens (so it can always give one back), with who has each (`mine`: this seat's; `free`: a PC
+   * nobody has), sorted by name. */
   pcChoices(): { t: Token; mine: boolean; free: boolean }[] {
     const seat = this.channel.seat;
     if (!seat) return [];
     return Object.values(this.state.tokens)
-      .filter((t) => t.pc && !t.hidden)
-      .map((t) => ({ t, mine: t.owner === seat, free: !t.owner }))
+      .filter((t) => (t.pc || t.owner === seat) && !t.hidden)
+      .map((t) => ({ t, mine: t.owner === seat, free: !!t.pc && !t.owner }))
       .sort((a, b) => a.t.name.localeCompare(b.t.name) || (a.t.id < b.t.id ? -1 : 1));
   }
 
