@@ -34,8 +34,9 @@
     onWhole: () => void;
     onUndo: () => void;
     floors?: Snippet;
-    /** Inside a building or site: the view turned so its plan stands north up. */
-    north?: { on: boolean; set: (on: boolean) => void };
+    /** Inside a building or site: the view turned so its plan stands north up, and by quarters
+     * (`turn(0)`: back to the map as it lies). */
+    north?: { on: boolean; set: (on: boolean) => void; quarter: number; turn: (d: number) => void };
     /** Inside: the markers of notes put down at points (the DM's). */
     roomNotes?: { on: boolean; set: (on: boolean) => void };
   }
@@ -54,7 +55,16 @@
 <div class="controls" class:phone={shell.phone} data-map-controls bind:clientHeight={height}>
   {#if floors}{@render floors()}{/if}
   {#if north}
-    <button class="ctl" class:on={north.on} onclick={() => north.set(!north.on)} aria-label="North up" aria-pressed={north.on} title={north.on ? 'Back to the map as it lies (Shift+N)' : 'Turn the plan north up (Shift+N)'}><Icon name="north" /></button>
+    <div class="turn" role="group" aria-label="Turn the plan">
+      {#if north.on || north.quarter}
+        <button class="ctl" onclick={() => north.turn(0)} aria-label="Back to the map as it lies" title="Back to the map as it lies"><Icon name="reset" /></button>
+      {/if}
+      <div class="row3">
+        <button class="ctl" onclick={() => north.turn(-1)} aria-label="Turn anticlockwise" title="Turn a quarter anticlockwise (Shift+←)"><Icon name="rotate-ccw" /></button>
+        <button class="ctl" class:on={north.on} onclick={() => north.set(!north.on)} aria-label="North up" aria-pressed={north.on} title={north.on ? 'Plan north up off (Shift+N)' : 'Turn the plan north up (Shift+N)'}><Icon name="north" /></button>
+        <button class="ctl" onclick={() => north.turn(1)} aria-label="Turn clockwise" title="Turn a quarter clockwise (Shift+→)"><Icon name="rotate-cw" /></button>
+      </div>
+    </div>
   {/if}
   {#if shell.section === 'play'}
     <!-- (Play has no undo of its own: the world's undo would only confuse a session.) -->
@@ -177,6 +187,29 @@
   .stack .ctl:last-child {
     border-radius: 0 0 var(--radius) var(--radius);
     border-top: none;
+  }
+  /* The turn: anticlockwise, north up, clockwise side by side, the way back beside them while turned. */
+  .turn {
+    display: flex;
+    gap: 8px;
+  }
+  .row3 {
+    display: flex;
+    box-shadow: var(--shadow);
+    border-radius: var(--radius);
+  }
+  .row3 .ctl {
+    box-shadow: none;
+    border-radius: 0;
+  }
+  .row3 .ctl + .ctl {
+    border-left: none;
+  }
+  .row3 .ctl:first-child {
+    border-radius: var(--radius) 0 0 var(--radius);
+  }
+  .row3 .ctl:last-child {
+    border-radius: 0 var(--radius) var(--radius) 0;
   }
   .layers-wrap {
     position: relative;

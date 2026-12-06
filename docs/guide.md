@@ -20,6 +20,10 @@ How to get around a world, change it, play on it and keep it. In the app, `?` li
 - Drag to pan. Zoom with the scroll wheel, a pinch or the + and − buttons. Home shows the whole map.
 - Click a place to see what it is. Double-click (or double-tap) a building, a ruin or a cave mouth to go inside,
   and pick the floor or level at the side. `Esc` steps back out.
+- Inside a building or site, the compass (bottom right, `Shift+N`) turns the plan north up, and the arrows
+  beside it turn the view a quarter at a time (`Shift+←`, `Shift+→`), say for a table seated on another side;
+  the way back shows while it's turned. The players' window has the same buttons in its corner, turning that
+  window only.
 - Search (top left, or `/`) finds towns, buildings, people and your notes by name.
 - ☰ (top left) opens the menu; its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes (`Shift+L`: the dashed shipping routes between ports, shown at every overland zoom, busier routes a little bolder) and the overland hex grid (`Shift+H`); outside Play it also holds the hex grid's settings (size, tops, line, colour, numbers, offset).
 - `Ctrl+Z` undoes your last change and `Ctrl+Shift+Z` redoes it.

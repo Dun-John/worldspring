@@ -3,7 +3,8 @@
   // tokens, fog, rulers and pings of play mode. Drag and zoom freely unless the DM holds the
   // view. One bar in the top-right corner, shown while the pointer moves: My character (an online
   // seat: claim a PC the GM flagged, or give one back), Find my token (an online seat with a token), Ping (the next tap or click; right-click or Alt-click ping too),
-  // the GM's extensions with a panel, and full screen (F).
+  // the GM's extensions with a panel, and full screen (F). Inside a building or site, the turn
+  // of this window's view only (Shift+N north up, Shift+←/→ a quarter; nothing is sent).
   import { flushSync, onMount } from 'svelte';
   import type { WorldFile } from '../gen/protocol';
   import { MapView } from '../render/MapView';
@@ -38,6 +39,25 @@
   const view = new MapView('player');
   const play = new PlayController(view, 'player');
   if (import.meta.env.DEV) Object.assign(window, { __map: view, __play: play });
+
+  /** Inside a building or site (not the sewers): the turn is offered, this window's own. */
+  let inside = $state(false);
+  view.onInterior = (s) => (inside = !!s && !s.id.startsWith('w:'));
+  let northUp = $state(false);
+  let quarter = $state(0);
+  function setNorthUp(on: boolean) {
+    northUp = view.northUp = on;
+  }
+  /** Turn by `d` quarters (0: back to the map as it lies). */
+  function turnQuarter(d: number) {
+    if (!d) setNorthUp(false);
+    quarter = view.quarter = d ? (quarter + d + 4) % 4 : 0;
+  }
+  // (Out of the building or site, or into another, the view puts its turn back by itself.)
+  view.onTurn = () => {
+    northUp = view.northUp;
+    quarter = view.quarter;
+  };
 
   /** Bumped whenever the controller says something changed (the bar reads it again). */
   let version = $state(0);
@@ -204,6 +224,13 @@
       if (e.key === 'Tab') {
         wake();
         flushSync();
+      } else if (inside && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'N' || e.key === 'n' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        if (e.key === 'ArrowLeft') turnQuarter(-1);
+        else if (e.key === 'ArrowRight') turnQuarter(1);
+        else setNorthUp(!northUp);
+        // (Not a pan as well.)
+        e.preventDefault();
+        e.stopImmediatePropagation();
       } else if (e.key === 'f' || e.key === 'F') fullscreen();
       else if (e.key === 'Escape' && play.pingArmed) {
         play.armPing(false);
@@ -291,6 +318,14 @@
   >
     {#if choices.seated}
       <button aria-pressed={!!pick} onclick={() => (pick ? closePick() : ((pickMsg = ''), (pick = { first: false })))} aria-label="My character" title="My character: play a PC the GM offers, or give yours back"><Icon name="user" size={22} /></button>
+    {/if}
+    {#if inside}
+      {#if northUp || quarter}
+        <button onclick={() => turnQuarter(0)} aria-label="Back to the map as it lies" title="Back to the map as it lies"><Icon name="reset" size={22} /></button>
+      {/if}
+      <button onclick={() => turnQuarter(-1)} aria-label="Turn anticlockwise" title="Turn a quarter anticlockwise (Shift+←)"><Icon name="rotate-ccw" size={22} /></button>
+      <button aria-pressed={northUp} onclick={() => setNorthUp(!northUp)} aria-label="North up" title={northUp ? 'Plan north up off (Shift+N)' : 'Turn the plan north up (Shift+N)'}><Icon name="north" size={22} /></button>
+      <button onclick={() => turnQuarter(1)} aria-label="Turn clockwise" title="Turn a quarter clockwise (Shift+→)"><Icon name="rotate-cw" size={22} /></button>
     {/if}
     {#if tools.find !== 'none'}
       <button aria-disabled={tools.find !== 'ok'} onclick={() => play.findOwn()} aria-label="Find my token" title={findTip}><Icon name="target" size={22} /></button>

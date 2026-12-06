@@ -144,9 +144,21 @@
     store('ui.roomNotes', on ? '1' : '0');
   }
   let northUp = $state(false);
+  /** Quarter turns of the plan, clockwise (`MapView.quarter`). */
+  let quarter = $state(0);
   function setNorthUp(on: boolean) {
     northUp = view.northUp = on;
   }
+  /** Turn by `d` quarters (0: back to the map as it lies). */
+  function turnQuarter(d: number) {
+    if (!d) setNorthUp(false);
+    quarter = view.quarter = d ? (quarter + d + 4) % 4 : 0;
+  }
+  // (Out of the building or site, or into another, the view puts its turn back by itself.)
+  view.onTurn = () => {
+    northUp = view.northUp;
+    quarter = view.quarter;
+  };
   let places = $state(stored('map.places') !== '0');
   let seaLanes = $state(stored('map.seaLanes') !== '0');
   let hexesOn = $state(stored('map.hexes') === '1');
@@ -2881,6 +2893,7 @@
     pan: (dx, dy) => view.panBy(dx, dy),
     level: (d) => view.levelBy(d),
     northUp: () => setNorthUp(!northUp),
+    turn: (d) => turnQuarter(d),
     undo: undoAny,
     redo: redoAny,
     generate: () => (sketchOn ? exitSketch(true) : void generate(draftWorld(), { keepSketch: true })),
@@ -3673,7 +3686,7 @@
     onWhole={wholeMap}
     onUndo={undoAny}
     floors={inside ? floorPicker : undefined}
-    north={inside && !inside.id.startsWith('w:') ? { on: northUp, set: setNorthUp } : undefined}
+    north={inside && !inside.id.startsWith('w:') ? { on: northUp, set: setNorthUp, quarter, turn: turnQuarter } : undefined}
     roomNotes={inside ? { on: roomNotesOn, set: setRoomNotes } : undefined}
   />
   {#if P.placeArmed}
