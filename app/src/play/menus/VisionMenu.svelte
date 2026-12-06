@@ -1,6 +1,7 @@
 <script lang="ts">
   // Play's Vision menu: this place's fog, what the players see by under it (line of sight, a radius
   // round each character, or only what is revealed), darkness and the fog's look (all kept per place),
+  // whether the players see rooms' names (inside; the whole session),
   // and the hidden items here (tokens, secret doors, caves in view), to show to the players or hide again.
   import type { HiddenItem, PlayController } from '../controller';
   import { FOG_COLORS, type Sight } from '../state';
@@ -37,7 +38,8 @@
 
   const v = $derived.by(() => {
     void version;
-    return { settings: play.settingsHere(), place: play.placeName === 'The surface' ? 'Outdoors' : play.placeName };
+    const loc = play.place?.loc ?? 'surface';
+    return { settings: play.settingsHere(), place: play.placeName === 'The surface' ? 'Outdoors' : play.placeName, inside: loc !== 'surface', roomNames: play.roomNames };
   });
   const hidden = $derived.by(() => {
     void version;
@@ -104,6 +106,12 @@
         <button aria-pressed={v.settings.look === 'blur'} title="The map blurred: its rough layout shows, no detail" onclick={() => play.setSettingsHere({ look: 'blur' })}>Blur</button>
       </div>
     </div>
+  {/if}
+  {#if v.inside}
+    <label class="ws-opt" title="Players see the names of rooms, in every building and site (the whole session)">
+      <span class="ws-opt-text"><span>Room names</span><span class="ws-opt-sub">Players see the names of rooms</span></span>
+      <input type="checkbox" class="ws-switch" checked={v.roomNames} onchange={(e) => play.setRoomNames(checked(e))} />
+    </label>
   {/if}
 
   <details class="ws-group" bind:open>

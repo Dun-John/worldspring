@@ -432,6 +432,7 @@ export class PlayController implements PointerTool {
     this.channel = role === 'dm' ? (this.links = makeDmLink()) : makeLink(role);
     this.channel.onMessage = (m, from) => this.arrived(m, from);
     view.onFrame = (now) => this.frame(now);
+    view.interiorStyle.roomNames = () => !!this.state.roomNames;
     if (role === 'dm') {
       // (A players' window left open while this one reloaded makes itself known.)
       this.channel.send({ t: 'dm' });
@@ -1034,10 +1035,11 @@ export class PlayController implements PointerTool {
       else this.view.redrawInterior();
     }
     if (op.t === 'reset') this.bridgesChanged();
+    if ((op.t === 'roomnames' || op.t === 'reset') && this.view.interiorStyle.player) this.view.redrawInterior();
     if (op.t === 'reset') this.selection.clear();
     if (op.t === 'hexes' || op.t === 'hexset' || op.t === 'reset') this.hexesChanged();
     if (op.t === 'untoken') this.selection.delete(op.id);
-    if (op.t !== 'fog' && op.t !== 'fogbits' && op.t !== 'fogreset' && op.t !== 'shape' && op.t !== 'unshape' && op.t !== 'grid' && op.t !== 'hexes' && op.t !== 'hexset') this.visionDirty = this.followDirty = true;
+    if (op.t !== 'fog' && op.t !== 'fogbits' && op.t !== 'fogreset' && op.t !== 'shape' && op.t !== 'unshape' && op.t !== 'grid' && op.t !== 'hexes' && op.t !== 'hexset' && op.t !== 'roomnames') this.visionDirty = this.followDirty = true;
   }
 
   setTool(t: Tool) {
@@ -1065,6 +1067,15 @@ export class PlayController implements PointerTool {
   setHexRing(ring: boolean) {
     this.dispatch({ t: 'hexset', ring });
     if (ring) this.partyExplores(Object.values(this.state.tokens));
+  }
+
+  /** Whether the players see the names of rooms (the whole session; off unless set). */
+  get roomNames(): boolean {
+    return !!this.state.roomNames;
+  }
+
+  setRoomNames(on: boolean) {
+    this.dispatch({ t: 'roomnames', on });
   }
 
   /** Every hex on the map explored, or none. */
