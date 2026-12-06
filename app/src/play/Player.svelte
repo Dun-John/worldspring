@@ -1,8 +1,8 @@
 <script lang="ts">
   // The players' window: the map as the DM shares it (no DM-only things, no notes), with the
   // tokens, fog, rulers and pings of play mode. Drag and zoom freely unless the DM holds the
-  // view. One bar in the top-right corner, shown while the pointer moves: Find my token (an
-  // online seat with a token), Ping (the next tap or click; right-click or Alt-click ping too),
+  // view. One bar in the top-right corner, shown while the pointer moves: My character (an online
+  // seat: claim a PC the GM flagged, or give one back), Find my token (an online seat with a token), Ping (the next tap or click; right-click or Alt-click ping too),
   // the GM's extensions with a panel, and full screen (F).
   import { flushSync, onMount } from 'svelte';
   import type { WorldFile } from '../gen/protocol';
@@ -10,8 +10,9 @@
   import { linked } from '../world/library';
   import { GEN_VERSION, readLink, sameWorld } from '../world/world';
   import { PlayController } from './controller';
-  import { joinUi, refusalText } from './joinroom';
-  import type { ExtRef } from './state';
+  import { joinUi, pickDone, pickPending, refusalText } from './joinroom';
+  import type { ExtRef, Token } from './state';
+  import { getImage } from './session';
   import Icon from '../ui/Icon.svelte';
   import ExtPane from './ext/ExtPane.svelte';
   import { hasOverlay, hasPanel } from './ext/host';
@@ -40,7 +41,63 @@
 
   /** Bumped whenever the controller says something changed (the bar reads it again). */
   let version = $state(0);
-  play.onChange = () => version++;
+  play.onChange = () => {
+    version++;
+    // (A new seat, once the tokens are in: asked for a PC, unless the GM has given it one already.)
+    if (!pickAsked && play.snapshots > 0 && play.seat && pickPending()) {
+      pickAsked = true;
+      if (play.ownTokens().length) pickDone();
+      else pick = { first: true };
+    }
+  };
+
+  /** The PC picker: on joining (`first`), or from the bar's My character. */
+  let pick = $state<{ first: boolean } | null>(null);
+  let pickAsked = false;
+  /** The picker's last word from the server (a refusal), and the token asked for meanwhile. */
+  let pickMsg = $state('');
+  let asking = $state<string | null>(null);
+  const REASONS: Record<string, string> = {
+    taken: 'Another player took that one.',
+    notpc: 'The GM no longer offers that one.',
+    hidden: 'The GM no longer offers that one.',
+    unknown: 'That character is gone.',
+    notyours: 'That one isn’t yours.',
+    busy: 'Too fast: try again.',
+  };
+  /** The PCs offered: the free ones and this seat's own (another's are not listed). */
+  const choices = $derived.by(() => {
+    void version;
+    return { list: play.pcChoices().filter((c) => c.free || c.mine), any: play.pcChoices().length > 0, seated: !!play.seat };
+  });
+  play.onClaimed = (m) => {
+    if (asking === m.token) asking = null;
+    if (!m.ok) pickMsg = REASONS[m.reason ?? ''] ?? 'The server refused it.';
+    else if (m.t === 'claimed' && pick?.first) closePick();
+  };
+  function choose(id: string, take: boolean) {
+    pickMsg = '';
+    asking = id;
+    play.claimToken(id, take);
+  }
+  function closePick() {
+    pickDone();
+    pick = null;
+    pickMsg = '';
+    asking = null;
+  }
+  /** Token pictures for the picker, by picture id (missing: none, or not yet). */
+  let pics = $state<Record<string, string>>({});
+  const picAsked = new Set<string>();
+  $effect(() => {
+    for (const { t } of choices.list) {
+      const id = t.image;
+      if (!id || picAsked.has(id)) continue;
+      picAsked.add(id);
+      void getImage(id).then((b) => b && (pics = { ...pics, [id]: URL.createObjectURL(b) }));
+    }
+  });
+  const hex = (t: Token) => `#${(t.color & 0xffffff).toString(16).padStart(6, '0')}`;
   /** What the bar shows: Find's state (hidden at 'none'), whether a ping is armed, whether the DM locked the view (no pings then). */
   const tools = $derived.by(() => {
     void version;
@@ -196,6 +253,25 @@
   </form>
 {:else if refusal}
   <div class="status refusal" role="alert">{refusal}</div>
+{:else if pick}
+  <div class="ask pick" role="dialog" aria-label={pick.first ? 'Choose your character' : 'My character'}>
+    <div class="pick-head">{pick.first ? 'Choose your character' : 'My character'}</div>
+    {#each choices.list as c (c.t.id)}
+      <div class="pick-row">
+        {#if c.t.image && pics[c.t.image]}<img class="pick-pic" src={pics[c.t.image]} alt="" />{:else}<i class="pick-pic" style:background={hex(c.t)}>{(c.t.name || '?').slice(0, 1)}</i>{/if}
+        <span class="pick-name">{c.t.name || 'Player character'}</span>
+        {#if c.mine}
+          <button class="ws-btn" disabled={asking === c.t.id} onclick={() => choose(c.t.id, false)} title="Give it back: another player may take it">Release</button>
+        {:else}
+          <button class="ws-btn primary" disabled={asking === c.t.id} onclick={() => choose(c.t.id, true)}>Play</button>
+        {/if}
+      </div>
+    {:else}
+      <p class="pick-note">{choices.any ? 'Every player character is taken.' : 'The GM hasn’t marked any player characters yet.'} You can watch, and pick one later with My character in the corner.</p>
+    {/each}
+    {#if pickMsg}<p class="pick-note" role="alert">{pickMsg}</p>{/if}
+    <button class="ws-btn" class:primary={!choices.list.length} onclick={closePick}>{pick.first ? 'Just watch' : 'Done'}</button>
+  </div>
 {:else if status}
   <div class="status">{status}</div>
 {/if}
@@ -213,6 +289,9 @@
     onfocusin={(e) => (focusIn = (e.target as Element).matches(':focus-visible'))}
     onfocusout={(e) => !barEl.contains(e.relatedTarget as Node | null) && (focusIn = false)}
   >
+    {#if choices.seated}
+      <button aria-pressed={!!pick} onclick={() => (pick ? closePick() : ((pickMsg = ''), (pick = { first: false })))} aria-label="My character" title="My character: play a PC the GM offers, or give yours back"><Icon name="user" size={22} /></button>
+    {/if}
     {#if tools.find !== 'none'}
       <button aria-disabled={tools.find !== 'ok'} onclick={() => play.findOwn()} aria-label="Find my token" title={findTip}><Icon name="target" size={22} /></button>
     {/if}
@@ -275,6 +354,42 @@
     color: var(--ink);
     font: 15px/1.4 var(--font);
     box-shadow: var(--panel-edge), var(--shadow-lg);
+  }
+  .pick {
+    max-height: 60dvh;
+    overflow: auto;
+  }
+  .pick-head {
+    font-weight: 600;
+  }
+  .pick-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .pick-pic {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    color: #fff;
+    font-style: normal;
+    font-weight: 600;
+  }
+  .pick-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pick-note {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-2);
   }
   /* The bar and, under it, the open extension's pane (the corner itself lets the map have the pointer). */
   .corner {

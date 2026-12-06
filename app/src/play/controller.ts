@@ -1842,14 +1842,40 @@ export class PlayController implements PointerTool {
     return seat ? Object.values(this.state.tokens).filter((t) => t.owner === seat && !t.hidden) : [];
   }
 
+  /** Players' window over a room: its seat's id (null: local, or not seated yet). */
+  get seat(): string | null {
+    return this.channel.seat ?? null;
+  }
+  /** Players' window: the snapshots applied so far (the tokens are known once there is one). */
+  snapshots = 0;
+
+  /** Players' window over a room: the PCs the GM flagged (`pc`) that it can see, with who has each
+   * (`mine`: this seat's; `free`: nobody's), sorted by name. */
+  pcChoices(): { t: Token; mine: boolean; free: boolean }[] {
+    const seat = this.channel.seat;
+    if (!seat) return [];
+    return Object.values(this.state.tokens)
+      .filter((t) => t.pc && !t.hidden)
+      .map((t) => ({ t, mine: t.owner === seat, free: !t.owner }))
+      .sort((a, b) => a.t.name.localeCompare(b.t.name) || (a.t.id < b.t.id ? -1 : 1));
+  }
+
+  /** Players' window over a room: ask the server for a PC (`claim`) or give one back (`release`);
+   * the owner change comes back as the room's op, the answer through `onClaimed`. */
+  claimToken(id: string, take: boolean) {
+    this.channel.send(take ? { t: 'claim', token: id } : { t: 'release', token: id });
+  }
+  /** Players' window: the server's answer to a `claim` or `release` of this end's. */
+  onClaimed: (m: Extract<Msg, { t: 'claimed' | 'released' }>) => void = () => {};
+
   /** Players' window: whether an op (before it is applied) can change what the bar shows: a token
-   * added, taken out, given, hidden or shown, or moved to another place (not a move within one). */
+   * added, taken out, given, flagged a PC, renamed, hidden or shown, or moved to another place (not a move within one). */
   private touchesBar(op: Op): boolean {
     if (op.t === 'untoken' || op.t === 'reset') return true;
     if (op.t !== 'token') return false;
     const was = this.state.tokens[op.token.id];
     const t = op.token;
-    return !was || was.owner !== t.owner || !!was.hidden !== !!t.hidden || was.loc !== t.loc;
+    return !was || was.owner !== t.owner || !!was.pc !== !!t.pc || !!was.hidden !== !!t.hidden || was.loc !== t.loc || was.name !== t.name;
   }
 
   /** Players' window: whether Find can go to a token of the seat's: 'none' (it has none), 'held'
@@ -2868,6 +2894,7 @@ export class PlayController implements PointerTool {
         this.setOn(m.on);
         this.setDmPlaces(m.places);
         this.dmScene = m.scene;
+        this.snapshots++;
         // (The tokens are all new: the window's bar is drawn again.)
         this.onChange();
         if (m.camera?.target) {
@@ -2947,6 +2974,11 @@ export class PlayController implements PointerTool {
         break;
       case 'ext':
         this.extHeard(m, from);
+        break;
+      case 'claimed':
+      case 'released':
+        this.onClaimed(m);
+        this.onChange();
         break;
       case 'bye':
         break;

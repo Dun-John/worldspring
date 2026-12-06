@@ -73,15 +73,35 @@ function clearInvite() {
   });
 }
 
-function seatOf(room: string): { player: string; token: string } | null {
+function seatOf(room: string): { player: string; token: string; pick?: true } | null {
   const t = store(() => localStorage.getItem(seatKey(room)));
   if (!t) return null;
   try {
-    const s = JSON.parse(t) as { player?: unknown; token?: unknown };
-    return typeof s.player === 'string' && typeof s.token === 'string' ? { player: s.player, token: s.token } : null;
+    const s = JSON.parse(t) as { player?: unknown; token?: unknown; pick?: unknown };
+    return typeof s.player === 'string' && typeof s.token === 'string' ? { player: s.player, token: s.token, ...(s.pick === true ? { pick: true } : {}) } : null;
   } catch {
     return null;
   }
+}
+
+/** The room of this page's seat, if it has one. */
+function seatRoom(): string | null {
+  const ref = roomRef();
+  return ref ? (ref.id ?? ref.url) : null;
+}
+
+/** Whether this seat is new and has not yet picked a PC or chosen to watch (kept with the seat, so a
+ * reload before choosing asks again, and a return to a seat never does). */
+export function pickPending(): boolean {
+  const room = seatRoom();
+  return !!room && !!seatOf(room)?.pick;
+}
+
+/** The seat's player picked a PC or chose to watch: not asked again. */
+export function pickDone() {
+  const room = seatRoom();
+  const seat = room ? seatOf(room) : null;
+  if (room && seat?.pick) store(() => localStorage.setItem(seatKey(room), JSON.stringify({ player: seat.player, token: seat.token })));
 }
 
 /** What a players' window sends to fetch pictures from the server: `<room>.<seat>.<token>` (null: not seated). */
@@ -98,7 +118,7 @@ export function joinSpec(ref: RoomRef): JoinSpec | null {
   return {
     async credentials(): Promise<JoinCred | null> {
       const seat = seatOf(key);
-      if (seat) return seat;
+      if (seat) return { player: seat.player, token: seat.token };
       const inv = readInvite();
       if (!inv) return null;
       const prefill = store(() => localStorage.getItem(NAME_KEY)) ?? '';
@@ -106,7 +126,8 @@ export function joinSpec(ref: RoomRef): JoinSpec | null {
       return name ? { invite: inv, name } : null;
     },
     joined(j) {
-      if (j.token) store(() => localStorage.setItem(seatKey(key), JSON.stringify({ player: j.player, token: j.token })));
+      // (A new seat: its player is asked for a PC once the map is in, `pickPending`.)
+      if (j.token) store(() => localStorage.setItem(seatKey(key), JSON.stringify({ player: j.player, token: j.token, pick: true })));
       store(() => localStorage.setItem(NAME_KEY, j.name));
       clearInvite();
     },
