@@ -20,7 +20,7 @@
   let { northUp, quarter, angle, setNorthUp, turn, variant = 'map', big = false }: Props = $props();
 
   const turned = $derived(northUp || !!quarter);
-  const tip = $derived(turned ? 'Back to the map as it lies' : 'Turn the plan north up (Shift+N)');
+  const tip = $derived(turned ? 'Back to the map as it lies (Shift+N)' : 'Turn the plan north up (Shift+N)');
   // (Unwound, so a step from 270° to 0° turns a quarter rather than back round.)
   let unwound = 0;
   const shown = $derived.by(() => {

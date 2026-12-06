@@ -144,7 +144,7 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
     { keys: ['Shift+H'], label: 'Hex grid', group: 'Map', run: () => k.hexes() },
     { keys: [']', 'PageUp'], label: 'Floor up', group: 'Map', when: k.inside, run: () => k.level(1) },
     { keys: ['[', 'PageDown'], label: 'Floor down', group: 'Map', when: k.inside, run: () => k.level(-1) },
-    { keys: ['Shift+N'], label: 'Turn the plan north up (again: back)', group: 'Map', when: k.inside, run: () => k.northUp() },
+    { keys: ['Shift+N'], label: 'Turn the plan north up (once turned: back to the map as it lies)', group: 'Map', when: k.inside, run: () => k.northUp() },
     { keys: ['Shift+ArrowRight'], label: 'Turn the plan a quarter clockwise', group: 'Map', when: k.inside, run: () => k.turn(1) },
     { keys: ['Shift+ArrowLeft'], label: 'Turn the plan a quarter anticlockwise', group: 'Map', when: k.inside, run: () => k.turn(-1) },
     { keys: ['Ctrl+Enter'], label: 'Generate', group: 'World', inInputs: true, when: () => k.section() === 'world', run: () => k.generate() },

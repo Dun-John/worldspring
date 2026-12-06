@@ -22,7 +22,7 @@ How to get around a world, change it, play on it and keep it. In the app, `?` li
   and pick the floor or level at the side. `Esc` steps back out.
 - Inside a building or site, the compass (bottom right, `Shift+N`) turns the plan north up, and the arrows
   either side of it turn the view a quarter at a time (`Shift+←`, `Shift+→`), say for a table seated on another
-  side. Its needle points north; once turned, the compass puts the map back as it lies. The players' window has
+  side. Its needle points north; once turned, the compass (or `Shift+N`) puts the map back as it lies. The players' window has
   the same control in its corner, turning that window only.
 - Search (top left, or `/`) finds towns, buildings, people and your notes by name.
 - ☰ (top left) opens the menu; its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes (`Shift+L`: the dashed shipping routes between ports, shown at every overland zoom, busier routes a little bolder) and the overland hex grid (`Shift+H`); outside Play it also holds the hex grid's settings (size, tops, line, colour, numbers, offset).

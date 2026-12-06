@@ -230,7 +230,8 @@
       } else if (inside && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'N' || e.key === 'n' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         if (e.key === 'ArrowLeft') turnQuarter(-1);
         else if (e.key === 'ArrowRight') turnQuarter(1);
-        else setNorthUp(!northUp);
+        else if (northUp || quarter) turnQuarter(0);
+        else setNorthUp(true);
         // (Not a pan as well.)
         e.preventDefault();
         e.stopImmediatePropagation();

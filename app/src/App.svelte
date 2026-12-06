@@ -2895,7 +2895,8 @@
     zoom: (dz) => view.zoomBy(dz),
     pan: (dx, dy) => view.panBy(dx, dy),
     level: (d) => view.levelBy(d),
-    northUp: () => setNorthUp(!northUp),
+    // (As the compass: back to the map as it lies once turned any way, else north up.)
+    northUp: () => (northUp || quarter ? turnQuarter(0) : setNorthUp(true)),
     turn: (d) => turnQuarter(d),
     undo: undoAny,
     redo: redoAny,
