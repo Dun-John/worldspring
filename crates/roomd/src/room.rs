@@ -475,6 +475,11 @@ impl Room {
     }
 
     fn on_player(&mut self, conn: u64, peer: &str, m: &Value) {
+        match m.get("t").and_then(Value::as_str) {
+            Some("claim") => return self.player_claim(conn, peer, m, true),
+            Some("release") => return self.player_claim(conn, peer, m, false),
+            _ => {}
+        }
         if m.get("t").and_then(Value::as_str) == Some("op") {
             return match m.get("op").and_then(|o| o.get("t")).and_then(Value::as_str) {
                 Some("meta") => self.player_meta(conn, peer, m),
@@ -546,6 +551,69 @@ impl Room {
             return self.drop_one();
         };
         self.publish_player_op(conn, peer, who.as_ref(), op, &id);
+    }
+
+    /// A player claims a PC (`claim`: the token is shown, flagged `pc` by the GM, and has no owner or this
+    /// seat already) or gives one of its own back (`release`). The owner change goes on as a `token` op:
+    /// numbered, logged, sent to the GM (from the player) and to every player window (the claimer's too:
+    /// it has nothing of it yet), then the claimer hears `claimed`. Counted against the moves a second.
+    fn player_claim(&mut self, conn: u64, peer: &str, m: &Value, claim: bool) {
+        let who = self.conns[&conn].player.clone();
+        let id = m.get("token").and_then(Value::as_str).unwrap_or("").to_string();
+        let reason = match (who.as_ref(), self.tokens.get(&id)) {
+            (None, _) => Some("seat"),
+            (_, None) => Some("unknown"),
+            (_, Some(t)) if filter::token_hidden(t) => Some("hidden"),
+            (Some(w), Some(t)) => {
+                let owner = t.get("owner").and_then(Value::as_str).filter(|o| !o.is_empty());
+                if claim && !t.get("pc").is_some_and(filter::truthy) {
+                    Some("notpc")
+                } else if claim && owner.is_some_and(|o| o != w.id) {
+                    Some("taken")
+                } else if !claim && owner != Some(w.id.as_str()) {
+                    Some("notyours")
+                } else {
+                    None
+                }
+            }
+        };
+        let reason = reason.or_else(|| (!self.move_allowed(conn)).then_some("busy"));
+        let t = if claim { "claimed" } else { "released" };
+        if let Some(r) = reason {
+            self.send(conn, envelope("server", SERVER_PEER, json!({ "t": t, "ok": false, "token": id, "reason": r }), None));
+            return self.drop_one();
+        }
+        let w = who.unwrap();
+        let mut token = self.tokens[&id].clone();
+        let changed = match (claim, token.as_object_mut()) {
+            (true, Some(o)) if o.get("owner").and_then(Value::as_str) != Some(w.id.as_str()) => {
+                o.insert("owner".into(), Value::String(w.id.clone()));
+                true
+            }
+            (false, Some(o)) => o.remove("owner").is_some(),
+            _ => false,
+        };
+        if changed {
+            let op = json!({ "t": "token", "token": token });
+            let seq = self.next_seq;
+            self.next_seq += 1;
+            let text = op.to_string();
+            self.op_bytes += text.len();
+            self.batch.ops.push((seq, text));
+            if self.batch.ops.len() >= FLUSH_OPS {
+                self.flush_now = true;
+            }
+            filter::track_tokens(&op, &mut self.tokens);
+            let mm = json!({ "t": "op", "op": op });
+            let mut gm = envelope_map("player", peer, mm.clone(), Some(seq));
+            gm.insert("player".into(), Value::String(w.id.clone()));
+            gm.insert("name".into(), Value::String(w.name.clone()));
+            self.send_gms(Utf8Bytes::from(Value::Object(gm).to_string()));
+            self.send_players(envelope("dm", SERVER_PEER, mm, Some(seq)));
+            self.ops.push((seq, op));
+        }
+        self.send(conn, envelope("server", SERVER_PEER, json!({ "t": t, "ok": true, "token": id }), None));
+        self.maybe_compact();
     }
 
     /// Counts a token op against the connection's moves a second.
