@@ -2811,20 +2811,32 @@ export class PlayController implements PointerTool {
   private localMove(was: Token, t: Token): Op | null {
     if (!t || typeof t !== 'object' || was.hidden || was.kind !== 'character' || roleOf(was) !== 'pc') return null;
     if (typeof t.x !== 'number' || typeof t.y !== 'number' || !Number.isFinite(t.x) || !Number.isFinite(t.y)) return null;
-    const a = was as unknown as Record<string, unknown>;
-    const b = t as unknown as Record<string, unknown>;
-    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (k !== 'x' && k !== 'y' && JSON.stringify(a[k]) !== JSON.stringify(b[k])) return null;
-    }
-    return { t: 'token', token: { ...was, x: t.x, y: t.y } };
+    if (!sameButXY(was, t)) return null;
+    const [x, y] = snap(t.x, t.y, was.size);
+    return { t: 'token', token: { ...was, x, y } };
   }
 
-  /** Local players' window: a token it is moving, or dropped a moment ago (the DM's echoes wait). */
-  private localHeld(id: string): boolean {
+  /** Local players' window: whether a DM's op only echoes a move of a token it is moving, or
+   * dropped a moment ago (nothing but x/y differs): it waits, so the token doesn't jump back. */
+  private localEcho(t: Token): boolean {
     if (!(this.channel instanceof PlayChannel)) return false;
-    if (this.owned?.id === id) return true;
     const d = this.droppedAt;
-    return !!d && d.id === id && performance.now() - d.at < 400;
+    const held = this.owned?.id === t.id || (!!d && d.id === t.id && performance.now() - d.at < 400);
+    const mine = this.state.tokens[t.id];
+    return held && !!mine && sameButXY(mine, t);
+  }
+
+  /** Local players' window: the DM changed the token being dragged (hidden, edited, moved
+   * elsewhere): the drag keeps its x/y, or ends when the token left the place or was hidden. */
+  private keepDrag(before: Token | undefined) {
+    const t = this.owned && this.state.tokens[this.owned.id];
+    if (!t || !before || before.id !== t.id) return;
+    if (t.hidden || t.loc !== before.loc) {
+      this.owned = null;
+      this.press = null;
+      this.dragging.clear();
+      this.onChange();
+    } else [t.x, t.y] = [before.x, before.y];
   }
 
   /** Players' window over a room: the last op in the snapshot it applied last. */
@@ -2932,10 +2944,12 @@ export class PlayController implements PointerTool {
         break;
       case 'op': {
         if (from.seq !== undefined && from.seq <= this.snapSeq) break;
-        if (this.role === 'player' && m.op.t === 'token' && this.localHeld(m.op.token.id)) break;
+        if (this.role === 'player' && m.op.t === 'token' && this.localEcho(m.op.token)) break;
         const touches = this.touchesFollow(m.op);
         const bar = this.role === 'player' && this.touchesBar(m.op);
+        const dragged = this.role === 'player' && m.op.t === 'token' && this.owned?.id === m.op.token.id ? { ...this.state.tokens[m.op.token.id] } : undefined;
         this.applyOp(m.op);
+        if (dragged) this.keepDrag(dragged);
         if (touches) this.refollow();
         if (bar) this.onChange();
         break;
@@ -3486,4 +3500,14 @@ function forPlayers(w: WorldFile): WorldFile {
 function fileTitle(file: string): string {
   const s = file.replace(/\.[^.]*$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
   return s ? s[0].toUpperCase() + s.slice(1) : 'Token';
+}
+
+/** Whether two copies of a token differ in nothing but x/y. */
+function sameButXY(a: Token, b: Token): boolean {
+  const ra = a as unknown as Record<string, unknown>;
+  const rb = b as unknown as Record<string, unknown>;
+  for (const k of new Set([...Object.keys(ra), ...Object.keys(rb)])) {
+    if (k !== 'x' && k !== 'y' && JSON.stringify(ra[k]) !== JSON.stringify(rb[k])) return false;
+  }
+  return true;
 }
