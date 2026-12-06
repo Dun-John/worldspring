@@ -2153,6 +2153,17 @@ export class PlayController implements PointerTool {
 
   cancel() {
     this.endHold();
+    // (Players' window: a drag cut short puts the token back where it stood, there and for the DM.)
+    const o = this.role === 'player' ? this.owned : null;
+    const back = o && this.state.tokens[o.id];
+    if (o && back) {
+      [back.x, back.y] = [o.x, o.y];
+      this.dragging.delete(o.id);
+      this.visionDirty = true;
+      this.channel.send({ t: 'op', op: { t: 'token', token: { ...back } } });
+      this.droppedAt = { id: o.id, at: performance.now() };
+    }
+    this.owned = null;
     for (const id of this.dragging) {
       const t = this.state.tokens[id];
       if (t) [t.x, t.y] = snap(t.x, t.y, t.size);
@@ -2883,7 +2894,7 @@ export class PlayController implements PointerTool {
         const was = this.state.tokens[m.op.token?.id];
         const op = was && this.localMove(was, m.op.token);
         if (op) this.dispatch(op);
-        else if (was) this.channel.send({ t: 'ack', id: was.id, token: { ...was } });
+        else if (was) this.links?.sendLocal({ t: 'ack', id: was.id, token: { ...was } });
         return;
       }
       if (m.t === 'hello' && from.peer === 'roomd') {
