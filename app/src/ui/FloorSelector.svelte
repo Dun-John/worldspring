@@ -19,7 +19,7 @@
   const order = $derived(state.levels.map((l, i) => ({ ...l, i })).reverse());
   // Underground sites (`u:` ids) number their levels by depth.
   const under = $derived(/^[uwk]:/.test(state.id));
-  const label = (z: number) => (under ? (z === 0 ? '0' : `${z}`) : z < 0 ? `B${-z > 1 ? -z : ''}` : z === 0 ? 'G' : `${z}`);
+  const label = (l: InteriorState['levels'][number]) => (under ? `${l.z}` : l.terrace ? 'R' : l.z < 0 ? `B${-l.z > 1 ? -l.z : ''}` : l.z === 0 ? 'G' : `${l.z}`);
   const current = $derived(state.levels[state.level]);
 </script>
 
@@ -31,7 +31,7 @@
   </div>
   <div class="levels" role="radiogroup">
     {#each order as l (l.i)}
-      <button role="radio" aria-checked={l.i === state.level} class:on={l.i === state.level} onclick={() => onLevel(l.i)} title="{l.name} ({l.i > state.level ? ']' : '['})">{label(l.z)}</button>
+      <button role="radio" aria-checked={l.i === state.level} class:on={l.i === state.level} onclick={() => onLevel(l.i)} title="{l.name} ({l.i > state.level ? ']' : '['})">{label(l)}</button>
     {/each}
   </div>
   <div class="actions">

@@ -2349,8 +2349,8 @@ export class InteriorLayer {
     }
   }
 
-  levelInfo(): { name: string; z: number; way?: string }[] {
-    return this.interior.levels.map((l: InteriorLevel, li) => ({ name: this.levelName(li), z: l.z, ...this.levelWay(l) }));
+  levelInfo(): { name: string; z: number; terrace: boolean; way?: string }[] {
+    return this.interior.levels.map((l: InteriorLevel, li) => ({ name: this.levelName(li), z: l.z, terrace: l.rooms.some((r) => r.kind === TERRACE), ...this.levelWay(l) }));
   }
 
   /** A site's name for the ways to it: as renamed, else as `ways` has it. */

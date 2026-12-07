@@ -39,7 +39,7 @@ const pageColour = () => (document.documentElement.dataset.theme === 'dark' ? '#
 export interface InteriorState {
   id: string;
   name: string;
-  levels: { name: string; z: number; way?: string }[];
+  levels: { name: string; z: number; terrace: boolean; way?: string }[];
   level: number;
 }
 
