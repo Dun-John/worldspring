@@ -103,7 +103,7 @@ export function groundTools(host: GroundHost) {
     get groundArmed() { return groundArmed; },
     set groundArmed(v) { groundArmed = v; },
     get groundNear() { return groundNear; },
-    groundChosen,
+    get groundChosen() { return groundChosen; },
     armGround,
     disarmGround,
   };

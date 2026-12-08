@@ -177,7 +177,7 @@ export function objectTools(host: ObjectsHost) {
     chipAt,
     get scatterArmed() { return scatterArmed; },
     set scatterArmed(v) { scatterArmed = v; },
-    placedSprites,
+    get placedSprites() { return placedSprites; },
     armScatter,
     disarmScatter,
     uploadSprite,
