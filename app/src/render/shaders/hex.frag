@@ -12,7 +12,7 @@ uniform float uS;     // ft across the flats
 uniform float uFpp;   // ft per px
 uniform float uAa;    // a device pixel (px)
 uniform float uWidth; // line width (px)
-uniform vec3 uColor;
+uniform vec3 uLineColor;
 uniform float uAlpha;
 uniform vec4 uMap;    // the map (ft from the reference hex centre): x0, y0, x1, y1
 
@@ -38,5 +38,5 @@ void main() {
     float px = (uS * 0.5 - e) / uFpp;
     float a = (1.0 - smoothstep(uWidth * 0.5 - uAa * 0.5, uWidth * 0.5 + uAa * 0.5, px)) * uAlpha;
     if (a <= 0.002) discard;
-    finalColor = vec4(uColor * a, a);
+    finalColor = vec4(uLineColor * a, a);
 }

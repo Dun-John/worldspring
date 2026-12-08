@@ -73,7 +73,7 @@ export class HexLayer {
     uS: { value: 1, type: 'f32' },
     uAa: { value: 1, type: 'f32' },
     uWidth: { value: 1.5, type: 'f32' },
-    uColor: { value: new Float32Array(3), type: 'vec3<f32>' },
+    uLineColor: { value: new Float32Array(3), type: 'vec3<f32>' },
     uAlpha: { value: 0, type: 'f32' },
     uMap: { value: new Float32Array(4), type: 'vec4<f32>' },
   });
@@ -165,7 +165,7 @@ export class HexLayer {
     const u = this.uniforms.uniforms;
     if (grid && this.frame) {
       const c = parseInt(grid.color.slice(1), 16);
-      (u.uColor as Float32Array).set([((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255]);
+      (u.uLineColor as Float32Array).set([((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255]);
       u.uFlat = grid.flat ? 1 : 0;
       u.uS = this.frame.s;
       u.uWidth = grid.width;
