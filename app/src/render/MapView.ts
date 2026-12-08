@@ -1907,8 +1907,10 @@ export class MapView {
       // Under a fully built battlemap the tile layer is invisible, and in the sewers (solid rock
       // round the tunnels) the whole street map: skip drawing them. (The town's battlemaps under
       // every sewer frame cost ~5-8 ms of GPU a frame on the reference laptop.)
-      this.tiles.container.visible = !this.battle?.covering && !this.sewers;
-      if (this.battle) this.battle.container.visible &&= !this.sewers;
+      // Inside an underground site likewise (`InteriorLayer.hidesSurface`: flat ground under its rock).
+      const below = this.sewers || !!this.interior?.hidesSurface;
+      this.tiles.container.visible = !this.battle?.covering && !below;
+      if (this.battle) this.battle.container.visible &&= !below;
       // Down in the sewers the town's roofs stay out of sight (the streets and ground show, dimmed).
       this.battle?.setRoofs(!this.sewers);
       // Safety net: a screenful needs a few hundred tiles at most; never flood the generator.

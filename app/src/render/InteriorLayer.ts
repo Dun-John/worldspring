@@ -144,6 +144,9 @@ export interface InteriorStyle {
   roomNames?: () => boolean;
 }
 
+/** The ground under an entered underground site's fading rock (`hidesSurface`). */
+const UNDER_GROUND = 0x4a4637;
+
 let undergroundGrid = true;
 /** The battlemap grid toggle, for underground floors too. */
 export function setUndergroundGrid(on: boolean) {
@@ -321,10 +324,11 @@ export class InteriorLayer {
     start?: number,
   ) {
     for (const [l, f] of fields ?? []) this.fields.set(l, f);
-    this.dim.tint = 0x14100c;
-    // Underground the surface is a ghost, showing round the site where its rock fades out.
-    this.dim.alpha = this.underground ? UNDER_DIM : 0.55;
     this.dimmed = this.dim.visible = !peek && !ghost && !tile;
+    // Underground (entered) the map above isn't drawn (`hidesSurface`): where the rock fades out
+    // the ground shows as one flat tone, about the surface's dimmed land. Else the map dimmed.
+    this.dim.tint = this.hidesSurface ? UNDER_GROUND : 0x14100c;
+    this.dim.alpha = this.hidesSurface ? 1 : this.underground ? UNDER_DIM : 0.55;
     this.labels.visible = !peek && !ghost;
     this.marks.visible = !peek && !ghost && !style.player;
     this.container.addChild(this.dim, this.yardDim, this.plan, this.pickedRoom, this.ghostLayer, this.labels, this.pickedName, this.marks);
@@ -383,6 +387,13 @@ export class InteriorLayer {
   get underground(): boolean {
     // (`u:` sites behind entrances, `w:` sewer sections, `k:` keeps' deep dungeons.)
     return /^[uwk]:/.test(this.interior.id);
+  }
+
+  /** Entered underground (not a peek or ghost): rock all round, the map above not drawn at all
+   * (`MapView` hides the tiles and the battlemap under it, as in the sewers: they cost several ms
+   * of GPU a frame on the reference laptop under a full screen of rock). */
+  get hidesSurface(): boolean {
+    return this.underground && this.dimmed;
   }
 
   /** The site a world point's square leads to (a trapdoor, stairs, ladder or tunnel to
