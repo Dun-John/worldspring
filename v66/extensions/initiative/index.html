@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Initiative</title>
+    <style>
+      /* The app's look: parchment, Georgia, bordered buttons (its digits lining, as in its menus). */
+      @font-face {
+        font-family: 'ws-digits';
+        src: local('Times New Roman'), local('TimesNewRomanPSMT'), local('Liberation Serif'), local('Tinos');
+        unicode-range: U+0030-0039;
+      }
+      :root {
+        color-scheme: light;
+        --bg: #f3ecd8;
+        --ink: #2b241d;
+        --muted: #7a6a55;
+        --line: rgba(58, 50, 42, 0.2);
+        --edge: #3a322a;
+        --on: #e2d5b0;
+        --btn: #e6dcc2;
+        --btn-hover: #e2d5b0;
+        --field: #fbf7ec;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        padding: 8px;
+        background: var(--bg);
+        color: var(--ink);
+        font: 13px/1.4 'ws-digits', Georgia, 'Times New Roman', serif;
+        font-variant-numeric: lining-nums tabular-nums;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        margin: 0 0 6px;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: var(--btn);
+        border: 1px solid var(--edge);
+        border-radius: 4px;
+        min-height: 22px;
+        padding: 0 9px;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        background: var(--btn-hover);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      ol {
+        list-style: none;
+        margin: 0 0 8px;
+        padding: 0;
+        border-top: 1px solid var(--line);
+      }
+      li {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        padding: 3px 4px;
+        border-bottom: 1px solid var(--line);
+      }
+      li.on {
+        background: var(--on);
+        font-weight: bold;
+      }
+      li .name {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      li input {
+        width: 48px;
+        font: inherit;
+        color: inherit;
+        background: var(--field);
+        border: 1px solid var(--edge);
+        border-radius: 4px;
+        padding: 1px 4px;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      #rolls {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="row">
+      <b id="round">Round 1</b>
+      <span class="muted" id="who"></span>
+    </div>
+    <div class="row gm" hidden>
+      <button id="add" title="Add the character tokens in your view, hidden ones too (players never see those)">Add tokens here</button>
+      <button id="next">Next turn</button>
+      <button id="clear">Clear</button>
+    </div>
+    <ol id="order"></ol>
+    <p class="muted" id="empty">No one in the order yet.</p>
+    <div class="row">
+      <button id="roll">Roll d20</button>
+    </div>
+    <ul id="rolls"></ul>
+    <script src="../../ext-sdk.js"></script>
+    <script src="initiative.js"></script>
+  </body>
+</html>

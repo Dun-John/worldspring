@@ -1,0 +1,8 @@
+{
+  "id": "initiative",
+  "name": "Initiative",
+  "version": "1.0.0",
+  "description": "Turn order for the table: the GM adds tokens, sets their numbers and moves the turn on; everyone sees whose turn it is and can roll a d20.",
+  "icon": "icon.svg",
+  "panel": { "url": "index.html", "height": 380 }
+}

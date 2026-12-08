@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dice</title>
+    <style>
+      /* The app's parchment family, made lighter: its colours, a plain UI font, serif digits for the
+         numbers, fewer lines and rounder controls. */
+      @font-face {
+        font-family: 'ws-digits';
+        src: local('Times New Roman'), local('TimesNewRomanPSMT'), local('Liberation Serif'), local('Tinos');
+        unicode-range: U+0030-0039;
+      }
+      :root {
+        color-scheme: light;
+        --bg: #f3ecd8;
+        --card: #fbf7ec;
+        --ink: #2b241d;
+        --ink-2: #5a4a36;
+        --muted: #8a7a62;
+        --line: rgba(58, 50, 42, 0.14);
+        --btn: #e9e0c9;
+        --btn-hover: #e2d5b0;
+        --on: #cdbb8c;
+        --accent: #5a4632;
+        --accent-hover: #4a3826;
+        --accent-ink: #f5ecd6;
+        --gold: #b45309;
+        --danger: #8b2e2e;
+        --num: 'ws-digits', Georgia, 'Times New Roman', serif;
+        --ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      }
+      /* The app's dark look (the candle-lit tome), set from the host's theme (dice.js). */
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --bg: #2a2219;
+        --card: #1c1611;
+        --ink: #eadfc4;
+        --ink-2: #cdbd9a;
+        --muted: #a8977a;
+        --line: rgba(234, 223, 196, 0.14);
+        --btn: #3a2f23;
+        --btn-hover: #46392a;
+        --on: #5a4730;
+        --accent: #d0a85c;
+        --accent-hover: #ddb872;
+        --accent-ink: #1e1710;
+        --gold: #e0a64a;
+        --danger: #e8826f;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        padding: 10px;
+        background: var(--bg);
+        color: var(--ink);
+        font: 13px/1.35 var(--ui);
+        font-variant-numeric: lining-nums tabular-nums;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      button,
+      select,
+      input[type='number'] {
+        font: inherit;
+        color: inherit;
+        background: var(--btn);
+        border: 0;
+        border-radius: 8px;
+        min-height: 30px;
+        padding: 0 10px;
+        cursor: pointer;
+        transition:
+          background 0.12s,
+          transform 0.06s;
+      }
+      button:hover:not(:disabled),
+      select:hover {
+        background: var(--btn-hover);
+      }
+      button:active:not(:disabled) {
+        transform: scale(0.96);
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--gold);
+        outline-offset: 1px;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .spacer {
+        flex: 1;
+      }
+      /* The result. */
+      #result {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 58px;
+        padding: 8px 12px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      #total {
+        font: 600 30px/1 var(--num);
+        min-width: 1.6em;
+        text-align: center;
+        color: var(--accent);
+      }
+      #total.idle {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      #detail {
+        flex: 1;
+        min-width: 0;
+        color: var(--ink-2);
+      }
+      #detail .who {
+        display: block;
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      #detail .vals,
+      #history .vals {
+        font-family: var(--num);
+      }
+      #result s,
+      #history s {
+        color: var(--muted);
+      }
+      /* The dice: tap a chip for one more, the bar under it for one less. */
+      .chips {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 5px;
+      }
+      .chip {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .chip .add {
+        position: relative;
+        min-height: 38px;
+        padding: 0;
+        font: 15px/1 var(--num);
+        border-radius: 10px;
+      }
+      .chip.some .add {
+        background: var(--on);
+      }
+      .chip .badge {
+        position: absolute;
+        top: -5px;
+        right: -4px;
+        min-width: 17px;
+        height: 17px;
+        padding: 0 4px;
+        border-radius: 9px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        font: 600 11px/17px var(--ui);
+      }
+      .chip .less {
+        min-height: 18px;
+        padding: 0;
+        font-size: 12px;
+        line-height: 1;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--ink-2);
+      }
+      .chip:not(.some) .less {
+        visibility: hidden;
+      }
+      /* Modifier, mode, keep. */
+      .seg {
+        display: flex;
+        align-items: center;
+        background: var(--btn);
+        border-radius: 8px;
+      }
+      .seg button {
+        background: transparent;
+        width: 28px;
+        padding: 0;
+      }
+      .seg .n {
+        min-width: 30px;
+        text-align: center;
+        font-family: var(--num);
+        font-size: 14px;
+      }
+      select {
+        padding: 0 6px;
+      }
+      input[type='number'] {
+        background: var(--card);
+        border: 1px solid var(--line);
+        width: 46px;
+        padding: 0 4px;
+        cursor: text;
+      }
+      button.ghost {
+        background: transparent;
+        color: var(--ink-2);
+      }
+      button.ghost:hover:not(:disabled) {
+        background: var(--btn);
+      }
+      button.ghost.on {
+        background: var(--on);
+        color: var(--ink);
+      }
+      #roll {
+        flex: 1;
+        min-height: 36px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        border-radius: 10px;
+      }
+      #roll:hover:not(:disabled) {
+        background: var(--accent-hover);
+      }
+      #formula {
+        font: 400 13px var(--num);
+        opacity: 0.8;
+        margin-left: 4px;
+      }
+      #mute {
+        width: 32px;
+        padding: 0;
+        display: grid;
+        place-items: center;
+      }
+      #mute svg {
+        width: 17px;
+        height: 17px;
+      }
+      input[type='range'] {
+        width: 64px;
+        accent-color: var(--accent);
+      }
+      #note {
+        color: var(--danger);
+        font-size: 12px;
+      }
+      /* History. */
+      details {
+        color: var(--ink-2);
+        font-size: 12px;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--muted);
+        padding: 2px 0;
+        list-style-position: inside;
+      }
+      #history {
+        margin: 4px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      #history li {
+        padding: 4px 0;
+        border-top: 1px solid var(--line);
+      }
+      /* The tray in the pane: only when nothing is drawn over the map (opened alone). */
+      #tray {
+        position: relative;
+        flex: 1 1 200px;
+        min-height: 170px;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #4a3524;
+      }
+      #tray canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #tray .msg {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #f3ecd8;
+        text-align: center;
+        padding: 12px;
+        pointer-events: none;
+      }
+      #autotest {
+        white-space: pre-wrap;
+        font: 11px/1.3 monospace;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="tray" hidden><div class="msg" id="trayMsg" hidden></div></div>
+    <div id="result" aria-live="polite">
+      <div id="total" class="idle">–</div>
+      <div id="detail">Pick some dice and roll (Space rolls too).</div>
+    </div>
+    <div class="chips" id="dice"></div>
+    <div class="row">
+      <div class="seg">
+        <button id="modDown" aria-label="Modifier down">−</button>
+        <span class="n" id="mod" title="Modifier">+0</span>
+        <button id="modUp" aria-label="Modifier up">+</button>
+      </div>
+      <select id="mode" aria-label="Mode">
+        <option value="normal">Normal</option>
+        <option value="adv">Advantage</option>
+        <option value="dis">Disadvantage</option>
+        <option value="kh">Keep highest</option>
+        <option value="kl">Keep lowest</option>
+      </select>
+      <input id="keep" type="number" min="1" max="29" value="3" aria-label="How many to keep" title="How many to keep" hidden />
+      <span class="spacer"></span>
+      <button id="clear" class="ghost" title="Set every die to none">Clear</button>
+    </div>
+    <div class="row">
+      <button id="roll">Roll<span id="formula"></span></button>
+      <button id="secret" class="ghost" title="Roll for your eyes only: nothing is sent to the table" hidden>Secret</button>
+      <button id="mute" class="ghost" title="Sound on or off"></button>
+      <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume" />
+    </div>
+    <div id="note" hidden></div>
+    <details id="past" hidden>
+      <summary>History</summary>
+      <ul id="history"></ul>
+    </details>
+    <pre id="autotest" hidden></pre>
+    <script src="../../ext-sdk.js"></script>
+    <script src="vendor/three.min.js"></script>
+    <script src="vendor/cannon.min.js"></script>
+    <script src="shapes.js"></script>
+    <script src="physics.js"></script>
+    <script src="sound.js"></script>
+    <script src="tray.js"></script>
+    <script src="dice.js"></script>
+  </body>
+</html>
