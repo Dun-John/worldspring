@@ -315,9 +315,11 @@ export class TileLayer {
     this.lastTarget = target;
 
     // Draw set: every target tile if present (fading or not), plus, wherever it is missing or
-    // still fading in, its present ancestors up to the first fully faded one, so some opaque
-    // tile is always under the fading ones (coarser levels draw first: `levels` order).
+    // still fading in, its nearest present ancestor drawn opaque even if it is still fading in
+    // itself (`backing`), so some opaque tile is always under the fading ones with one layer
+    // beneath them, not a stack of them (each a full terrain-shader pass; coarser levels draw first).
     const visible = new Set<GpuTile>();
+    const backing = new Set<GpuTile>();
     let inView = 0;
     let received = 0;
     let uploaded = 0;
@@ -342,7 +344,8 @@ export class TileLayer {
         const a = this.tiles.get(tileId(l, ax, ay));
         if (!a) continue;
         visible.add(a);
-        if (now - a.arrived >= FADE_MS) break;
+        backing.add(a);
+        break;
       }
     }
 
@@ -382,7 +385,7 @@ export class TileLayer {
         line.scale.set(px, px);
       }
       const u = t.uniforms.uniforms;
-      u.uAlpha = Math.min(1, (now - t.arrived) / FADE_MS);
+      u.uAlpha = backing.has(t) ? 1 : Math.min(1, (now - t.arrived) / FADE_MS);
       u.uTilePx = px;
       t.grain[0] = mod(sx, 512);
       t.grain[1] = mod(sy, 512);
