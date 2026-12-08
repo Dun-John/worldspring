@@ -154,6 +154,8 @@ export function itemVariant(x: number, y: number, n = 4): number {
 }
 /** Banners, whose look is a house: one per building unless set. */
 export const BANNERS = new Set(['wall_banner', 'standing_banner']);
+/** Shared slate for roof faces, roof-slope cells, and their clipped edge fragments. */
+export const ROOF_SLATE = 0x56606b;
 /** Floor colour by room kind. */
 export function floorColor(kind: string, z: number, natural = false, raise = 0): number {
   if (natural) {
@@ -171,8 +173,9 @@ export function floorColor(kind: string, z: number, natural = false, raise = 0):
   // (A village inn's yard and its arch: packed earth, as the street it opens on.)
   if (kind === 'dirt yard') return 0x9a8667;
   if (kind === 'ballroom') return 0xbb8d5c;
-  // (A roof's squares: the walk's stone, under the roof drawn over them, `drawRoofs`.)
-  if (kind === 'battlements' || kind === 'wall walk' || kind === ROOF_SLOPE) return 0xa8a296;
+  // (Roof-slope cells are slate; walkable battlements and wall walks remain stone.)
+  if (kind === ROOF_SLOPE) return ROOF_SLATE;
+  if (kind === 'battlements' || kind === 'wall walk') return 0xa8a296;
   if (kind === OPEN_BELOW) return -1;
   // (A flat roof's mud plaster, smooth.)
   if (kind === TERRACE) return PLASTER;
@@ -190,9 +193,9 @@ const LAWN = 0x7f9a56;
 const PLASTER = 0xc4ad88;
 /** A yurt's floor of undyed felt (`floorColor`): no joints. */
 const FELT_FLOOR = 0xb39d78;
-/** A floor square's pattern in its colour: planks along x on wood, flagstone joints on stone, none on a lawn. */
+/** A floor square's pattern: planks on wood, joints on stone, none on lawns, plaster, felt or slate roofs. */
 export function floorPattern(i: number, j: number, c: number): [Pt, Pt][] {
-  if (c === LAWN || c === PLASTER || c === FELT_FLOOR) return [];
+  if (c === LAWN || c === PLASTER || c === FELT_FLOOR || c === ROOF_SLATE) return [];
   if (!STONE(c)) return [1, 2, 3].map((k): [Pt, Pt] => [[i, j + k / 4], [i + 1, j + k / 4]]);
   const odd = ((j % 2) + 2) % 2;
   return [
@@ -201,8 +204,8 @@ export function floorPattern(i: number, j: number, c: number): [Pt, Pt][] {
     [[i + (1 - odd) * 0.5 + 0.25, j + 0.5], [i + (1 - odd) * 0.5 + 0.25, j + 1]],
   ];
 }
-/** Rooms open to the sky: their outer wall a parapet, with merlons. */
-export const OPEN_TOP = new Set(['battlements', 'wall walk', 'tower top', ROOF_SLOPE]);
+/** Rooms whose outer wall can carry a parapet and merlons. A roof slope is roof surface, not a parapet walk. */
+export const PARAPET_ROOMS = new Set(['battlements', 'wall walk', 'tower top']);
 /** Rooms that are ways about a floor (`interior::is_circulation`): a railing along a hall's open
  * height where it meets one. */
 export const CIRCULATION = new Set(['hall', 'corridor', 'landing', 'screens passage', 'mural passage', 'entrance hall', 'cloister walk', 'keep yard', 'nave', "minstrels' gallery", 'gate passage', 'courtyard', 'long gallery', 'stair hall']);

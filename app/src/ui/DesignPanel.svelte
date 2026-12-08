@@ -260,7 +260,7 @@
     {/if}
     {#if settings.mode === 'door'}
       <div class="ws-field">
-        Lock
+        <span class="lock-label">Lock</span>
         <div class="ws-seg locks">
           <button class:on={settings.lock === 0} title="Plain and secret doors" onclick={() => (settings.lock = 0)}>None</button>
           {#each LOCKS as c (c)}
@@ -415,10 +415,17 @@
     overflow: visible;
     background: transparent;
   }
+  .lock-label {
+    color: var(--ink);
+  }
+  :global(:root[data-theme='dark']) .lock-label {
+    color: #fff;
+  }
   .locks > button {
     border: 1px solid var(--line-soft);
     border-radius: var(--radius-sm);
     background: var(--btn);
+    color: var(--ink);
     min-width: var(--tap);
   }
   .locks > button:first-child {

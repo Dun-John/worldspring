@@ -27,7 +27,7 @@ import { nearestWall, wallDistance, type WallDistance } from './wallField';
 import { drawMass, drawnDoorsOf, drawnWindows, drawOpening, drawShapedFloors, shapedWalls, massOf, WALL_OUT, fromSquares, insetParts, shapedPlanOf, shapeIndex, undergroundWalls, yurtRing, YURT_ROOMS, WALL_HALF, wallTangent, within, type Pt, type ShapedPlan } from './roomShapes';
 import { drawWinders, winderLinks } from './interior/winder';
 import { LAMP_ROOM, drawLampFloor, drawLampGlass, isLampTop } from './interior/lamp';
-import { ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCATTERED, INK, lockColor, TERRAIN_KINDS, SPAN_KINDS, hash2, IRON, padlock, keyGlyph, blob, COVER, underProgram, yardProgram, UNDER_DIM, itemAt, itemVariant, BANNERS, floorColor, floorPattern, OPEN_TOP, itemColor, wallTone, GLASS } from './interior/look';
+import { ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCATTERED, INK, lockColor, TERRAIN_KINDS, SPAN_KINDS, hash2, IRON, padlock, keyGlyph, blob, COVER, underProgram, yardProgram, UNDER_DIM, itemAt, itemVariant, BANNERS, floorColor, floorPattern, PARAPET_ROOMS, itemColor, wallTone, GLASS, ROOF_SLATE } from './interior/look';
 import { SQUARE_FT } from './scale';
 import { RAIL_SQUARES, drawRails, drawArcade, drawGatePassage } from './interior/rails';
 import { roundVoids, drawRoofs } from './interior/roofs';
@@ -919,6 +919,12 @@ export class InteriorLayer {
       }
     }
     const parts = sp?.real ? sp.parts : null;
+    const hasRoofSlope = lv.rooms.some((r) => r.kind === ROOF_SLOPE);
+    // (The sloped roof band covers clipped corner slivers too; its cells are on a 5-ft grid,
+    // while the outer wall can cut across them at any angle.)
+    if (hasRoofSlope && parts) {
+      for (const part of parts) g.poly(part.flatMap((p) => p)).fill(ROOF_SLATE);
+    }
     // A yurt: its rugs on the felt under the grid, its lattice wall, its door.
     const ring = this.underground ? null : yurtRing(it, this.level);
     if (sp) {
@@ -1111,7 +1117,8 @@ export class InteriorLayer {
       const [wi, we] = [lv.roof ? 0.45 : 0.28, ring ? 0 : 0.45];
       drawMass(g, mass, 'ink', INK);
       walls.paint(g, wi, we, INK);
-      drawMass(g, mass, 'tone', tone);
+      // Unassigned outline fragments beside roof-slope rooms are roof surface, not exposed wall mass.
+      drawMass(g, mass, 'tone', hasRoofSlope ? ROOF_SLATE : tone);
       walls.paint(g, wi - WALL_OUT * 2, we - WALL_OUT * 2, tone, WALL_OUT);
       const kept = walls.kept;
       if (ring) khana(g, ring, gapped.filter((d) => d.out && d.outer));
@@ -1121,7 +1128,7 @@ export class InteriorLayer {
         const [x, y] = [(p.a[0] + p.b[0]) / 2 - p.out[0] * (WALL_HALF + 0.4), (p.a[1] + p.b[1]) / 2 - p.out[1] * (WALL_HALF + 0.4)];
         const [i, j] = [Math.floor(x), Math.floor(y)];
         const r = i >= 0 && j >= 0 && i < nx && j < ny ? lv.cells[j * nx + i] : -1;
-        return r >= 0 && OPEN_TOP.has(lv.rooms[r].kind);
+        return r >= 0 && PARAPET_ROOMS.has(lv.rooms[r].kind);
       };
       parapet = sp.real ? kept.filter(open) : null;
       if (!sp.real) inkedWalls(g, lv.walls.filter((w) => w.exterior), () => 0.45, tone);
@@ -1156,7 +1163,7 @@ export class InteriorLayer {
         run -= len;
       }
       g.fill(MERLON).stroke({ width: 0.025, color: INK, join: 'miter' });
-    } else if (lv.roof && !lv.rooms.some((r) => r.kind === TERRACE) && !isLampTop(lv)) {
+    } else if (lv.roof && lv.rooms.some((r) => PARAPET_ROOMS.has(r.kind)) && !lv.rooms.some((r) => r.kind === TERRACE) && !isLampTop(lv)) {
       for (const w of lv.walls) {
         if (!w.exterior) continue;
         const len = Math.abs(w.b[0] - w.a[0]) + Math.abs(w.b[1] - w.a[1]);
@@ -2349,8 +2356,8 @@ export class InteriorLayer {
     }
   }
 
-  levelInfo(): { name: string; z: number; terrace: boolean; way?: string }[] {
-    return this.interior.levels.map((l: InteriorLevel, li) => ({ name: this.levelName(li), z: l.z, terrace: l.rooms.some((r) => r.kind === TERRACE), ...this.levelWay(l) }));
+  levelInfo(): { name: string; z: number; terrace: boolean; attic: boolean; way?: string }[] {
+    return this.interior.levels.map((l: InteriorLevel, li) => ({ name: this.levelName(li), z: l.z, terrace: l.rooms.some((r) => r.kind === TERRACE), attic: l.name === 'Attic', ...this.levelWay(l) }));
   }
 
   /** A site's name for the ways to it: as renamed, else as `ways` has it. */

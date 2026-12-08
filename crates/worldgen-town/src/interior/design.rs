@@ -678,7 +678,7 @@ pub fn refit(world: &World, t0: &T0, id: &str, d: &SiteDesign, floors: Option<u8
     }
     let fp = fingerprint(&sh, b);
     let generated = from_interior(&super::build(world, t0, &l, li, b), fp.clone());
-    if d.fingerprint == fp && roof_levels(d) == roof_levels(&generated) {
+    if d.fingerprint == fp && roof_levels(d) == roof_levels(&generated) && attic_level(d) == attic_level(&generated) {
         return Ok(Some(d.clone()));
     }
     Ok(Some(fit_to_generated(d, &generated, fp, b.floors)))
@@ -688,7 +688,7 @@ pub fn refit(world: &World, t0: &T0, id: &str, d: &SiteDesign, floors: Option<u8
 /// enclosed floors in place, while the walkable roof follows the current building.
 fn fit_roof(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building, d: &SiteDesign) -> SiteDesign {
     let generated = from_interior(&super::build(world, t0, l, settlement, b), d.fingerprint.clone());
-    if roof_levels(d) == roof_levels(&generated) {
+    if roof_levels(d) == roof_levels(&generated) && attic_level(d) == attic_level(&generated) {
         d.clone()
     } else {
         fit_to_generated(d, &generated, d.fingerprint.clone(), b.floors)
@@ -697,6 +697,10 @@ fn fit_roof(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Bui
 
 fn roof_levels(d: &SiteDesign) -> Vec<i8> {
     d.levels.iter().filter(|lv| lv.roof).map(|lv| lv.z).collect()
+}
+
+fn attic_level(d: &SiteDesign) -> Option<i8> {
+    d.levels.iter().find(|lv| lv.name == "Attic").map(|lv| lv.z)
 }
 
 fn fit_to_generated(d: &SiteDesign, generated: &SiteDesign, fp: String, storeys: u8) -> SiteDesign {
