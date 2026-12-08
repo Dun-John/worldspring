@@ -3067,6 +3067,11 @@
         benchRunning = true;
         bench = await benchMod!.runPlayBench(view, play);
         benchRunning = false;
+      } else if (params.get('bench') === 'play-inside') {
+        go('play');
+        benchRunning = true;
+        bench = await benchMod!.runPlayInsideBench(view, play);
+        benchRunning = false;
       } else if (params.get('bench') === 'sewer') {
         benchRunning = true;
         bench = await benchMod!.runSewerBench(view);

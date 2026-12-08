@@ -340,12 +340,9 @@ export async function runSewerBench(view: MapView): Promise<BenchResult> {
 /** The ruin whose dungeon `?bench=dungeon` runs in, by its feature id (seed 1). */
 const DUNGEON_RUIN = 'ruin:5c6fd5b5';
 
-/**
- * A big built site underground (a ruin's dungeon, crypt or catacombs: square corners, walls
- * measured from the squares in the shader): panning its deepest level, zooming out to the whole
- * level and in again, changing level every few seconds. Run with ?bench=dungeon.
- */
-export async function runDungeonBench(view: MapView): Promise<BenchResult> {
+/** Opens `?bench=dungeon`'s site (`DUNGEON_RUIN`, else the biggest ruin's dungeon) and returns
+ * its interior id. */
+async function enterBenchDungeon(view: MapView): Promise<string> {
   await waitReady(view, 4000);
   const features = view.overlay!.features;
   const towns = features.filter((f) => ['metropolis', 'city', 'town', 'village'].includes(f.kind)).length;
@@ -367,6 +364,16 @@ export async function runDungeonBench(view: MapView): Promise<BenchResult> {
     if (it && ['dungeon', 'crypt', 'catacombs'].includes(it.function) && (!best || it.nx * it.ny * it.levels.length > best.squares)) best = { id, squares: it.nx * it.ny * it.levels.length };
   }
   if (!best || !(await view.enterBuilding(best.id))) throw new Error('no dungeon found');
+  return best.id;
+}
+
+/**
+ * A big built site underground (a ruin's dungeon, crypt or catacombs: square corners, walls
+ * measured from the squares in the shader): panning its deepest level, zooming out to the whole
+ * level and in again, changing level every few seconds. Run with ?bench=dungeon.
+ */
+export async function runDungeonBench(view: MapView): Promise<BenchResult> {
+  const id = await enterBenchDungeon(view);
   const layer = view.interior!;
   const it = layer.interior;
   view.setInteriorLevel(0);
@@ -381,7 +388,7 @@ export async function runDungeonBench(view: MapView): Promise<BenchResult> {
     last = now;
     view.setInteriorLevel((layer.currentLevel + 1) % it.levels.length);
   };
-  console.log('[bench] dungeon', best.id, it.function, it.theme ?? '', `${it.nx}x${it.ny}`, `${it.levels.length} levels`);
+  console.log('[bench] dungeon', id, it.function, it.theme ?? '', `${it.nx}x${it.ny}`, `${it.levels.length} levels`);
   return runBench(view, {
     tick,
     segs: [
@@ -392,6 +399,101 @@ export async function runDungeonBench(view: MapView): Promise<BenchResult> {
       { to: { cx: a[0], cy: a[1], zoom: z + 1.2 }, ms: 4000 },
       { to: { cx: c[0], cy: c[1], zoom: z }, ms: 4000 },
       { hold: 1000 },
+    ],
+  });
+}
+
+/**
+ * Play inside: `?bench=dungeon`'s site, its first level, with the settings every place inside now
+ * starts with (fog drawn as the map blurred, line of sight, dark underground): 16 tokens (4 that
+ * see for the players, 60 ft each; 2 lights), one of the 4 walking through the rooms (sight is
+ * worked out again at each step) while panning across the level, zooming out to all of it and in.
+ * Run with ?bench=play-inside.
+ */
+export async function runPlayInsideBench(view: MapView, play: PlayController): Promise<BenchResult> {
+  const id = await enterBenchDungeon(view);
+  const layer = view.interior!;
+  const it = layer.interior;
+  view.setInteriorLevel(0);
+  const cells = it.levels[0].cells;
+  const floor = (i: number, j: number) => i >= 0 && j >= 0 && i < it.nx && j < it.ny && cells[j * it.nx + i] >= 0;
+  /** The floor square nearest a grid point. */
+  const nearest = (gx: number, gy: number): [number, number] => {
+    let best: [number, number] = [0, 0];
+    let bestD = Infinity;
+    for (let k = 0; k < cells.length; k++) {
+      if (cells[k] < 0) continue;
+      const [i, j] = [k % it.nx, Math.floor(k / it.nx)];
+      const d = (i + 0.5 - gx) ** 2 + (j + 0.5 - gy) ** 2;
+      if (d < bestD) [best, bestD] = [[i, j], d];
+    }
+    return best;
+  };
+  const at = (i: number, j: number) => layer.toWorld(i, j);
+  const [c, a, b] = [at(it.nx / 2, it.ny / 2), at(it.nx * 0.2, it.ny * 0.25), at(it.nx * 0.8, it.ny * 0.75)];
+  const z = 1.6;
+  view.cam.set({ cx: a[0], cy: a[1], zoom: z });
+  await new Promise((r) => setTimeout(r, 2000));
+  // Set, not left to the defaults, so the run stays the same if they change.
+  play.setSettingsHere({ fog: true, dark: true, look: 'blur', sight: 'los' });
+  const loc = play.place!.loc;
+  // The party near one corner of the level, the rest spread over it.
+  const start = nearest(it.nx * 0.2, it.ny * 0.25);
+  const pcs: string[] = [];
+  for (let k = 0; k < 16; k++) {
+    const tokenId = newId();
+    const light = k >= 4 && k < 6;
+    if (k < 4) pcs.push(tokenId);
+    const [i, j] = k < 6 ? nearest(start[0] + 0.5 + (k % 3), start[1] + 0.5 + Math.floor(k / 3)) : nearest(it.nx * (0.15 + 0.7 * (((k - 6) * 0.37) % 1)), it.ny * (0.15 + 0.7 * (((k - 6) * 0.61) % 1)));
+    play.dispatch({
+      t: 'token',
+      token: { id: tokenId, loc, x: i + 0.5, y: j + 0.5, name: `Token ${k + 1}`, kind: light ? 'light' : 'character', size: 1, color: 0x8b2e2e + k * 0x040404, vision: k < 4, sight: k < 4 ? 60 : undefined, light: light ? 4 : undefined },
+    });
+  }
+  // The walker's way: the floor squares from the party to the farthest one it can reach (by
+  // squares, walls between them aside), there and back.
+  const prev = new Int32Array(cells.length).fill(-1);
+  const s0 = start[1] * it.nx + start[0];
+  prev[s0] = s0;
+  const queue = [s0];
+  for (let q = 0; q < queue.length; q++) {
+    const k = queue[q];
+    const [i, j] = [k % it.nx, Math.floor(k / it.nx)];
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = (j + dj) * it.nx + i + di;
+      if (floor(i + di, j + dj) && prev[n] < 0) {
+        prev[n] = k;
+        queue.push(n);
+      }
+    }
+  }
+  const way: number[] = [];
+  for (let k = queue[queue.length - 1]; k !== s0; k = prev[k]) way.push(k);
+  way.push(s0);
+  way.reverse();
+  let lastStep = 0;
+  let step = 0;
+  const tick = (now: number) => {
+    if (now - lastStep < 400 || way.length < 2) return;
+    lastStep = now;
+    const t = play.state.tokens[pcs[0]];
+    if (!t) return;
+    step++;
+    const n = way.length - 1;
+    const k = way[step % (2 * n) <= n ? step % (2 * n) : 2 * n - (step % (2 * n))];
+    play.updateToken(t.id, { x: (k % it.nx) + 0.5, y: Math.floor(k / it.nx) + 0.5 });
+  };
+  console.log('[bench] play-inside', id, it.function, `${it.nx}x${it.ny}`, `walk ${way.length} squares`);
+  return runBench(view, {
+    tick,
+    segs: [
+      { hold: 1500 },
+      { to: { cx: b[0], cy: b[1], zoom: z }, ms: 6000 },
+      { to: { cx: c[0], cy: c[1], zoom: z - 1.6 }, ms: 3000 },
+      { hold: 1500 },
+      { to: { cx: a[0], cy: a[1], zoom: z + 1.2 }, ms: 4000 },
+      { to: { cx: c[0], cy: c[1], zoom: z }, ms: 4000 },
+      { hold: 1500 },
     ],
   });
 }
