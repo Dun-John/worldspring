@@ -76,18 +76,24 @@ async fn invites_admit_players_rotation_keeps_seats_and_kicked_seats_stay_out() 
     let mut bad = Client::connect(srv.addr, &room, None, None).await;
     assert_eq!(bad.join(json!({ "t": "join", "player": pa, "token": "wrong" })).await["reason"], "seat");
 
-    // Kicked: its sockets close, the GM hears it go, and its token no longer works.
+    // Kicked: its sockets close, the GM hears it go, its PC is given back, and its token no longer works.
+    gm.send("gm", json!({ "t": "snapshot", "world": {}, "state": { "tokens": { "pc": { "id": "pc", "x": 0, "y": 0, "pc": true, "owner": pa } } } })).await;
     let r = srv.api(reqwest::Method::POST, &format!("/api/rooms/{room}/kick"), &admin, Some(json!({ "player": pa }))).await;
     assert_eq!(r.status(), 204);
-    assert!(a.next().await.is_none());
-    assert!(a2.next().await.is_none());
-    let mut byes = 0;
+    while a.next().await.is_some() {}
+    while a2.next().await.is_some() {}
+    let (mut byes, mut freed) = (0, 0);
     while let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(400), gm.next()).await {
         if e["m"]["t"] == "bye" && e["player"] == pa {
             byes += 1;
         }
+        let t = &e["m"]["op"]["token"];
+        if e["m"]["t"] == "op" && e["player"] == pa && t["id"] == "pc" && t.get("owner").is_none() {
+            freed += 1;
+        }
     }
     assert!(byes >= 1);
+    assert_eq!(freed, 1);
     let mut again = Client::connect(srv.addr, &room, None, None).await;
     assert_eq!(again.join(json!({ "t": "join", "player": pa, "token": token })).await["reason"], "kicked");
     let list: Value = srv.api(reqwest::Method::GET, &format!("/api/rooms/{room}/players"), &admin, None).await.json().await.unwrap();

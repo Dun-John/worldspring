@@ -235,6 +235,18 @@ impl Room {
             Cmd::Leave { conn } => self.leave(conn),
             Cmd::Kick { player } => {
                 let ids: Vec<u64> = self.conns.iter().filter(|(_, c)| c.player.as_ref().is_some_and(|w| w.id == player)).map(|(id, _)| *id).collect();
+                // (The seat's tokens are given back, as its `release` would: another seat may claim them.)
+                let who = ids.iter().find_map(|id| self.conns[id].player.clone()).unwrap_or(Who { id: player.clone(), name: String::new() });
+                let peer = ids.iter().find_map(|id| self.conns[id].peer.clone()).unwrap_or_else(|| SERVER_PEER.to_string());
+                let mut owned: Vec<&String> = self.tokens.iter().filter(|(_, t)| t.get("owner").and_then(Value::as_str) == Some(player.as_str())).map(|(id, _)| id).collect();
+                owned.sort();
+                let owned: Vec<Value> = owned.into_iter().map(|id| self.tokens[id].clone()).collect();
+                for mut token in owned {
+                    if let Some(o) = token.as_object_mut() {
+                        o.remove("owner");
+                    }
+                    self.publish_owner_op(&peer, &who, token);
+                }
                 for id in ids {
                     let c = self.conns.get_mut(&id).unwrap();
                     let _ = c.tx.try_send(Out::Close);
@@ -594,26 +606,32 @@ impl Room {
             _ => false,
         };
         if changed {
-            let op = json!({ "t": "token", "token": token });
-            let seq = self.next_seq;
-            self.next_seq += 1;
-            let text = op.to_string();
-            self.op_bytes += text.len();
-            self.batch.ops.push((seq, text));
-            if self.batch.ops.len() >= FLUSH_OPS {
-                self.flush_now = true;
-            }
-            filter::track_tokens(&op, &mut self.tokens);
-            let mm = json!({ "t": "op", "op": op });
-            let mut gm = envelope_map("player", peer, mm.clone(), Some(seq));
-            gm.insert("player".into(), Value::String(w.id.clone()));
-            gm.insert("name".into(), Value::String(w.name.clone()));
-            self.send_gms(Utf8Bytes::from(Value::Object(gm).to_string()));
-            self.send_players(envelope("dm", SERVER_PEER, mm, Some(seq)));
-            self.ops.push((seq, op));
+            self.publish_owner_op(peer, &w, token);
         }
         self.send(conn, envelope("server", SERVER_PEER, json!({ "t": t, "ok": true, "token": id }), None));
         self.maybe_compact();
+    }
+
+    /// A token with its new `owner` (a claim, a release, a kick) as a `token` op: numbered, logged, sent
+    /// to the GM (from the seat) and to every player window.
+    fn publish_owner_op(&mut self, peer: &str, w: &Who, token: Value) {
+        let op = json!({ "t": "token", "token": token });
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        let text = op.to_string();
+        self.op_bytes += text.len();
+        self.batch.ops.push((seq, text));
+        if self.batch.ops.len() >= FLUSH_OPS {
+            self.flush_now = true;
+        }
+        filter::track_tokens(&op, &mut self.tokens);
+        let mm = json!({ "t": "op", "op": op });
+        let mut gm = envelope_map("player", peer, mm.clone(), Some(seq));
+        gm.insert("player".into(), Value::String(w.id.clone()));
+        gm.insert("name".into(), Value::String(w.name.clone()));
+        self.send_gms(Utf8Bytes::from(Value::Object(gm).to_string()));
+        self.send_players(envelope("dm", SERVER_PEER, mm, Some(seq)));
+        self.ops.push((seq, op));
     }
 
     /// Counts a token op against the connection's moves a second.
