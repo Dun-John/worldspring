@@ -8,7 +8,7 @@ import type { InteriorLayer } from '../render/InteriorLayer';
 import type { MapView, PointerTool } from '../render/MapView';
 import { hexAt, hexFrame, hexKey, hexRing, parseHexKey, type HexFrame, type HexSeen } from '../render/hex';
 import { drawnDoorsOf } from '../render/roomShapes';
-import { SECTION_N, type Sewers } from '../render/Sewers';
+import { SECTION_N, Sewers } from '../render/Sewers';
 import { lavaShorePoints } from '../render/underField';
 import { makeDmLink, makeLink, PlayChannel, SocketLink, type LinkSet, type LinkStatus, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type StoredMsg, type Vision } from './channel';
 import { PIN, PlayLayer } from './PlayLayer';
@@ -16,8 +16,8 @@ import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
 import { getAsset, keepAsset, MAX_PICTURE_BYTES, serverPut, setHostedRoom, setPictureSource } from '../world/assets';
 import { getImage, hasImage, loadSession, localImage, putImage, saveSession } from './session';
-import { apply, FOG_N, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, sightOf, sightSquares, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type ExtRef, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
-import { BLOCKS, bitAt, computeVision, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
+import { apply, FOG_N, emptyState, fallCaveFound, fallCaveKey, hazardKey, hexSeenOf, isHazardKey, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, sightOf, sightSquares, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type ExtRef, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
+import { BLOCKS, bitAt, computeVision, dmOnlyHazard, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
 import { floorOf } from '../gen/floor';
 
 export type Tool = 'select' | 'token' | 'measure' | 'shape' | 'fog' | 'hex';
@@ -38,13 +38,15 @@ export interface Place {
 }
 
 /** A thing the players don't see (or saw only since the Vision menu opened), for its Hidden
- * items: a token (`id` its id), a secret door of this level (`id` its index) or a secret cave
- * (`id` its site). `found`: the players see it. */
+ * items: a token (`id` its id), a secret door of this level (`id` its index), a secret cave
+ * (`id` its site) or a hidden hazard (`id` its `hazardKey`, `at` its middle in squares). `found`:
+ * the players see it. */
 export interface HiddenItem {
-  kind: 'token' | 'cave' | 'door';
+  kind: 'token' | 'cave' | 'door' | 'hazard';
   id: string;
   name: string;
   found: boolean;
+  at?: [number, number];
 }
 
 /** The section of a building, site or the sewers under a square: its plan and level, where
@@ -617,11 +619,17 @@ export class PlayController implements PointerTool {
     return this.state.doors[`${loc}#${index}`] ?? {};
   }
 
+  /** Whether the players know of the hidden hazard `id` of `loc` (`hazardKey`). */
+  hazardFound(loc: string, id: number | string): boolean {
+    return !!this.state.doors[hazardKey(loc, id)]?.found;
+  }
+
   /** The surface's drawbridges drawn and their squares' flags as the door states have them (after
    * the states change wholesale), and the surface's vision made again. */
   private bridgesChanged() {
     this.doorChanges.set('surface', (this.doorChanges.get('surface') ?? 0) + 1);
     this.view.battle?.refreshBridges();
+    this.view.battle?.refreshHazards();
   }
 
   /**
@@ -649,7 +657,7 @@ export class PlayController implements PointerTool {
     if (!place) return null;
     if (place.sewers) return this.sewerGrid(place.sewers);
     if (!place.it) return this.view.battle?.grid() ?? null;
-    return interiorGrid(place.it, place.level, (k) => !this.door(place.loc, k).open);
+    return interiorGrid(place.it, place.level, (k) => !this.door(place.loc, k).open, (n) => this.hazardFound(place.loc, n));
   }
 
   /**
@@ -721,7 +729,7 @@ export class PlayController implements PointerTool {
     const doors = this.doorChanges.get(loc) ?? 0;
     const have = this.sewerGrids.get(it.id);
     if (have && have.it === it && have.doors === doors) return have.grid;
-    const grid = interiorGrid(it, it.entry_level, (k) => !this.door(loc, k).open);
+    const grid = interiorGrid(it, it.entry_level, (k) => !this.door(loc, k).open, (n) => this.hazardFound(loc, n));
     this.sewerGrids.set(it.id, { it, grid, doors });
     if (this.sewerGrids.size > 128) this.sewerGrids.delete(this.sewerGrids.keys().next().value!);
     return grid;
@@ -1120,6 +1128,8 @@ export class PlayController implements PointerTool {
     this.on = on;
     this.view.tool = on || this.role === 'player' ? this : null;
     this.view.interiorStyle.doors = on ? (loc, k) => this.door(loc, k) : null;
+    this.view.interiorStyle.hazards = on ? (loc, n) => this.hazardFound(loc, n) : null;
+    this.view.hazardFound = on ? (key) => !!this.state.doors[key]?.found : null;
     this.view.redrawInterior();
     // (A castle's drawbridge: lowered unless shut, the reverse of a door; all lowered with play off.)
     this.view.bridgeRaised = on ? (key) => this.state.doors[key]?.open === false : null;
@@ -1158,8 +1168,9 @@ export class PlayController implements PointerTool {
     if (op.t === 'door') {
       const loc = op.key.slice(0, op.key.lastIndexOf('#'));
       this.doorChanges.set(loc, (this.doorChanges.get(loc) ?? 0) + 1);
-      if (loc === 'surface') this.view.battle?.refreshBridges();
-      else this.view.redrawInterior();
+      if (loc !== 'surface') this.view.redrawInterior();
+      else if (isHazardKey(op.key)) this.view.battle?.refreshHazards();
+      else this.view.battle?.refreshBridges();
     }
     if (op.t === 'reset') this.bridgesChanged();
     if ((op.t === 'roomnames' || op.t === 'reset') && this.view.interiorStyle.player) this.view.redrawInterior();
@@ -2616,7 +2627,7 @@ export class PlayController implements PointerTool {
     this.brush = { x: gx, y: gy, r: this.fogRadius, reveal: this.fogReveal };
   }
 
-  /** Right button: a token's menu, a secret door found (or not), a shape taken away. */
+  /** Right button: a token's menu, a secret door or hidden hazard found (or not), a shape taken away. */
   private rightClick(place: Place, gx: number, gy: number, wx: number, wy: number, e: PointerEvent): boolean {
     // (A party's pin, or several tokens' pin inside a building: the menu is for those tokens.)
     const pin = this.layer.pinAt(wx, wy);
@@ -2657,6 +2668,12 @@ export class PlayController implements PointerTool {
     if (door && dd?.kind === 'secret') {
       const st = this.door(door.sec.doorLoc, door.k);
       this.dispatch({ t: 'door', key: `${door.sec.doorLoc}#${door.k}`, state: { ...st, found: !st.found, open: st.found ? false : st.open } });
+      return true;
+    }
+    // On a hidden hazard (a trap, a sinkhole): the players see it (or not again).
+    const hazard = this.hazardAt(place, gx, gy, wx, wy);
+    if (hazard) {
+      this.revealHazard(hazard, !this.state.doors[hazard]?.found);
       return true;
     }
     const shape = Object.values(this.state.shapes)
@@ -3700,8 +3717,49 @@ export class PlayController implements PointerTool {
       items.push({ kind: 'door', id: String(k), name, found: !!this.door(place.loc, k).found });
     });
     const cavesFar = !it && !place.sewers && 1 / this.view.cam.ppf > 150;
+    for (const h of this.hazardsInView(place, n, !cavesFar)) items.push({ kind: 'hazard', id: h.key, name: h.name, found: !!this.state.doors[h.key]?.found, at: [h.x, h.y] });
     if (!cavesFar) for (const c of this.secretSitesInView(n)) items.push({ kind: 'cave', id: c.site, name: c.name, found: c.found });
     return { items, cavesFar };
+  }
+
+  /** DM: the hidden hazards (`dmOnlyHazard`) of this place in view (`surface`: none on the
+   * surface), at most `n`. */
+  private hazardsInView(place: Place, n: number, surface: boolean): { key: string; name: string; x: number; y: number }[] {
+    const [x0, y0, x1, y1] = this.view.cam.viewRect();
+    if (!place.it && !place.sewers) return surface ? (this.view.battle?.hiddenHazards(x0, y0, x1, y1, n) ?? []) : [];
+    const out: { key: string; name: string; x: number; y: number }[] = [];
+    const secs: Section[] = [];
+    if (place.sewers) {
+      // (The sewers: the loaded sections in view, while few are.)
+      const [[sx0, sy0], [sx1, sy1]] = [Sewers.sectionOf(x0, y0), Sewers.sectionOf(x1, y1)];
+      if ((sx1 - sx0 + 1) * (sy1 - sy0 + 1) <= 16) {
+        for (let sy = sy0; sy <= sy1; sy++) {
+          for (let sx = sx0; sx <= sx1; sx++) {
+            const it = place.sewers.interiorAt(sx, sy);
+            if (it) secs.push({ it, level: it.entry_level, ox: Math.round(it.origin[0] / 5), oy: Math.round(it.origin[1] / 5), doorLoc: locKey(it.id, it.entry_level) });
+          }
+        }
+      }
+    } else if (place.it) secs.push({ it: place.it, level: place.level, ox: 0, oy: 0, doorLoc: place.loc });
+    for (const sec of secs) {
+      sec.it.levels[sec.level]?.furniture.forEach((f, k) => {
+        if (out.length >= n || !dmOnlyHazard(f.hazard)) return;
+        const [x, y] = [sec.ox + f.x + f.w / 2, sec.oy + f.y + f.h / 2];
+        const [wx, wy] = place.toWorld(x, y);
+        if (wx < x0 || wx > x1 || wy < y0 || wy > y1) return;
+        out.push({ key: hazardKey(sec.doorLoc, k), name: f.name || f.kind, x, y });
+      });
+    }
+    return out;
+  }
+
+  /** DM: the hidden hazard under a point of `place` (grid squares; `wx`, `wy` world feet), if any. */
+  private hazardAt(place: Place, gx: number, gy: number, wx: number, wy: number): string | null {
+    if (!place.it && !place.sewers) return this.view.battle?.hiddenHazards(wx - 10, wy - 10, wx + 10, wy + 10, 1, [wx, wy])[0]?.key ?? null;
+    const sec = this.sectionAt(place, gx, gy);
+    const [x, y] = sec ? [gx - sec.ox, gy - sec.oy] : [0, 0];
+    const k = sec?.it.levels[sec.level]?.furniture.findIndex((f) => dmOnlyHazard(f.hazard) && x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h) ?? -1;
+    return sec && k >= 0 ? hazardKey(sec.doorLoc, k) : null;
   }
 
   /** DM: fly the map to a hidden item of `hiddenInView` and mark it with a ping on this window
@@ -3716,6 +3774,8 @@ export class PlayController implements PointerTool {
     } else if (h.kind === 'door') {
       const d = place.it?.levels[place.level]?.doors[Number(h.id)];
       if (d) at = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
+    } else if (h.kind === 'hazard') {
+      at = h.at ?? null;
     } else {
       const f = this.secretSites().find((f) => f.site === h.id);
       if (f) at = place.toGrid(f.x, f.y);
@@ -3737,6 +3797,13 @@ export class PlayController implements PointerTool {
     if (this.role !== 'dm' || !place?.it) return;
     const st = this.door(place.loc, k);
     this.dispatch({ t: 'door', key: `${place.loc}#${k}`, state: { ...st, found, open: found ? st.open : false } });
+    this.onChange();
+  }
+
+  /** DM: show the hidden hazard `key` (`hazardKey`) to the players, or hide it again. */
+  revealHazard(key: string, found: boolean) {
+    if (this.role !== 'dm') return;
+    this.dispatch({ t: 'door', key, state: found ? { found } : {} });
     this.onChange();
   }
 

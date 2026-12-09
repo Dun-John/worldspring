@@ -199,6 +199,8 @@ export class MapView {
   battle: BattlemapLayer | null = null;
   /** Play's drawbridges raised, by door key (`BattlemapLayer.raisedOf`); null: all lowered. */
   bridgeRaised: ((key: string) => boolean) | null = null;
+  /** Play's hidden hazards the players have found, by door key (`BattlemapLayer.foundOf`). */
+  hazardFound: ((key: string) => boolean) | null = null;
   labels: Labels | null = null;
   /** What hides labels in this window (the players': play mode's), handed to each `Labels` as it
    * is made, so none draws before it has it. */
@@ -622,6 +624,7 @@ export class MapView {
     this.battle.setGrid(this.gridOn);
     this.battle.craters = this.tiles?.craters ?? [];
     this.battle.raisedOf = (key) => !!this.bridgeRaised?.(key);
+    this.battle.foundOf = (key) => !!this.hazardFound?.(key);
     this.battle.sprites = this.edits.sprites ?? {};
     if (this.secretCaves !== null) this.battle.showSecretCaves = this.secretCaves;
     this.battle.secretCaveShown = this.caveShown;

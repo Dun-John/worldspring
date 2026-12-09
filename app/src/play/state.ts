@@ -164,6 +164,12 @@ export const fallCaveKey = (site: string) => `${site}#fall`;
 /** Whether the players know of the secret site `site` (`Feature.site`). */
 export const fallCaveFound = (s: PlayState, site: string) => !!s.doors[fallCaveKey(site)]?.found;
 
+/** A hidden hazard (a trap, a sinkhole) the players know about: kept with the doors, as
+ * `<loc>#h<id>` → { found }; `id` is its index in the level's furniture inside, its square
+ * (`<i>:<j>`, world squares) on the surface. */
+export const hazardKey = (loc: string, id: number | string) => `${loc}#h${id}`;
+export const isHazardKey = (key: string) => key.charAt(key.lastIndexOf('#') + 1) === 'h';
+
 export interface LocSettings {
   /** Fog of war: players see only what has been revealed. */
   fog: boolean;

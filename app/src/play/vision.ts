@@ -34,7 +34,8 @@ export interface TacticalGrid {
   noWalls?: boolean;
 }
 
-/** Hidden hazards (traps, sinkholes: their rules say "hidden") are for the DM's eyes only. */
+/** Hidden hazards (traps, sinkholes: their rules say "hidden") are for the DM's eyes only, until
+ * the DM shows one (`hazardKey`). */
 export const dmOnlyHazard = (rules: string | null | undefined) => !!rules && rules.startsWith('hidden');
 
 /** Underground terrain that blocks movement (deep water, chasms) and what one walks on over it. */
@@ -45,7 +46,7 @@ const SPANS = new Set(['rope_bridge', 'stone_bridge', 'stepping_stone']);
  * A level of a building or site: rooms, walls, and doors that are shut (`closed`, by index
  * into the level's doors; secret doors are shut until opened; a shut portcullis stops a step, not the eye).
  */
-export function interiorGrid(it: Interior, li: number, closed: (door: number) => boolean): TacticalGrid {
+export function interiorGrid(it: Interior, li: number, closed: (door: number) => boolean, found?: (item: number) => boolean): TacticalGrid {
   const lv = it.levels[li];
   const { nx, ny } = it;
   const flags = new Uint8Array(nx * ny);
@@ -59,16 +60,17 @@ export function interiorGrid(it: Interior, li: number, closed: (door: number) =>
   // (Deep water and chasms block movement, not sight, unless a rope bridge or stepping stones lie over
   // them: `kit::blocked_squares`. Spans never clear anything else.)
   const gap = new Uint8Array(nx * ny);
-  for (const f of lv.furniture) {
+  lv.furniture.forEach((f, n) => {
     const terrain = f.blocks_move && GAPS.has(f.kind);
     let v = 0;
     if (f.blocks_move && !terrain) v |= BLOCKS;
     if (terrain) for (let j = f.y; j < f.y + f.h && j < ny; j++) for (let i = f.x; i < f.x + f.w && i < nx; i++) gap[j * nx + i] = 1;
     if (f.blocks_move && f.height_ft >= 6) v |= OPAQUE;
-    // (A hidden trap is no difficult terrain, whatever its height: the ruler counts these in both windows.)
-    if (!f.blocks_move && !(f.hazard && dmOnlyHazard(f.hazard)) && (f.height_ft >= 1 || f.hazard)) v |= DIFFICULT;
+    // (A hidden trap is no difficult terrain, whatever its height, until the players have found it
+    // (`found`): the ruler counts these in both windows.)
+    if (!f.blocks_move && !(f.hazard && dmOnlyHazard(f.hazard) && !found?.(n)) && (f.height_ft >= 1 || f.hazard)) v |= DIFFICULT;
     for (let j = f.y; j < f.y + f.h && j < ny; j++) for (let i = f.x; i < f.x + f.w && i < nx; i++) flags[j * nx + i] |= v;
-  }
+  });
   for (const f of lv.furniture) if (SPANS.has(f.kind)) for (let j = f.y; j < f.y + f.h && j < ny; j++) for (let i = f.x; i < f.x + f.w && i < nx; i++) gap[j * nx + i] = 0;
   for (let k = 0; k < gap.length; k++) if (gap[k]) flags[k] |= BLOCKS;
   // Raised floors (`gen/floor.ts`): ramps and the tops of steps are difficult; sight follows the heights (a ledge

@@ -377,7 +377,8 @@ Not hidden from a player who reads the socket or runs the generator:
 - **Vision**: the bitmap players get is computed by the GM's window without hidden tokens' light and sight
   (so is what it reveals in the fog). The GM's own view still counts them.
 - **`camera.target`** can name a hidden token's id (not its place: players don't hold it).
-- **Shapes and doors** have no hidden state: every shape and door state is sent.
+- **Shapes and doors** have no hidden state: every shape and door state is sent (the doors' also
+  hold which secret sites and hidden hazards the players were shown: `#fall`, `#h<id>` keys).
 - **Pictures**: the GM's window answers `picture?` only for ids of tokens not hidden and ids that appear in the
   players' world file, as the server serves its stored pictures (Pictures above). A picture is shown to a
   player as long as the room refers to it: a token's picture is no secret once the token is shown.

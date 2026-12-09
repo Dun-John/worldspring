@@ -21,6 +21,7 @@ import { builtinKind, FIELD, fromHalf, HS, kindRules, LS, prepareChunk, SPRITE_K
 import type { KindInfo } from '../gen/client';
 import type { Geom, Placed, Rect, SpriteMeta, WantTile } from '../gen/protocol';
 import { dmOnlyHazard, UNKNOWN, type TacticalGrid } from '../play/vision';
+import { hazardKey } from '../play/state';
 import { Edited } from './TileLayer';
 import { DRAWN_R, looks, PX, UPRIGHT_FOOT, type Atlas } from './atlas';
 import { sprites } from './spriteCode';
@@ -90,6 +91,10 @@ interface ChunkView {
   /** The waterfalls drawn on it (`fallChunks`: ids, sorted, comma-joined), and the hidden caves
    * behind them. */
   falls: string;
+  /** The players' window: the hidden hazards on it (`hazardKey`s) and those of them drawn, found
+   * (comma-joined), so a change to the found ones builds it again (`refreshHazards`). */
+  hazards: string[] | null;
+  hazardsShown: string;
   /** One Graphics per cave, its `label` the cave's site (shown per `caveShown`): its mouth under
    * the sheet; `cavesThrough` the same over it (its dim shape seen through the water). */
   caves: Container | null;
@@ -774,6 +779,43 @@ export class BattlemapLayer {
     return null;
   }
 
+  /** Play's hidden hazards the players have found, by door key (`hazardKey`; the players' window). */
+  foundOf: ((key: string) => boolean) | null = null;
+
+  /** The players' window: chunks whose hidden hazards found changed are built again. */
+  refreshHazards() {
+    if (!this.player) return;
+    for (const c of this.chunks.values()) {
+      if (!c.hazards || !c.prepared || this.received.has(c.id)) continue;
+      if (c.hazards.filter((k) => this.foundOf?.(k)).join(',') !== c.hazardsShown) this.received.set(c.id, { x: c.x, y: c.y, chunk: c.prepared, epoch: c.epoch });
+    }
+  }
+
+  /** The DM's: the hidden hazards (`hazardKey`) in a rect of world feet, at most `n`, by their
+   * squares' middles in world squares; `at` (feet): only the one there, if any. */
+  hiddenHazards(x0: number, y0: number, x1: number, y1: number, n: number, at?: [number, number]): { key: string; name: string; x: number; y: number }[] {
+    const out: { key: string; name: string; x: number; y: number }[] = [];
+    const ts = this.geom.domain_ft / 2 ** this.geom.max_level;
+    let best = Infinity;
+    // (The chunks loaded: few, where a view wide enough to hold many more has none.)
+    for (const c of this.chunks.values()) {
+      if ((c.x + 1) * ts < x0 || c.x * ts > x1 || (c.y + 1) * ts < y0 || c.y * ts > y1) continue;
+      for (const o of c.objs) {
+        const inf = o.kind >= SPRITE_KIND ? null : builtinKind(this.catalog, o.kind);
+        if (!inf || !dmOnlyHazard(inf.hazard?.effect)) continue;
+        const [wx, wy] = [(c.x * SQ + o.x) * SQUARE_FT, (c.y * SQ + o.y) * SQUARE_FT];
+        if (wx < x0 || wy < y0 || wx > x1 || wy > y1) continue;
+        const [i, j] = [c.x * SQ + Math.floor(o.x), c.y * SQ + Math.floor(o.y)];
+        const h = { key: hazardKey('surface', `${i}:${j}`), name: inf.name, x: i + 0.5, y: j + 0.5 };
+        if (at) {
+          const d = Math.hypot(wx - at[0], wy - at[1]) / SQUARE_FT;
+          if (d <= Math.max(0.5, inf.radius * o.scale) && d < best) [best, out[0]] = [d, h];
+        } else if (out.length < n && !out.some((e) => e.key === h.key)) out.push(h);
+      }
+    }
+    return out;
+  }
+
   /**
    * Play's drawbridges as their door states have them (on a door change, and when chunks come and
    * go): a raised one's deck hidden and its stub shown, and its squares' play flags in every chunk
@@ -1034,6 +1076,8 @@ export class BattlemapLayer {
 
     // Objects (sorted in the worker): flat things and hazards, then shadows, then tall things.
     const objs: ChunkObject[] = [];
+    let hazards: string[] | null = null;
+    const shownHazards: string[] = [];
     // Uploaded sprites: a particle container each (low or tall), only where a chunk has them.
     const customs = new Map<string, ParticleContainer>();
     let waiting = false;
@@ -1068,7 +1112,12 @@ export class BattlemapLayer {
         continue;
       }
       const hazard = 'hazard' in inf ? inf.hazard : null;
-      if (this.player && dmOnlyHazard(hazard?.effect)) continue;
+      if (this.player && dmOnlyHazard(hazard?.effect)) {
+        const key = hazardKey('surface', `${cx * SQ + Math.floor(x)}:${cy * SQ + Math.floor(y)}`);
+        (hazards ??= []).push(key);
+        if (!this.foundOf?.(key)) continue;
+        shownHazards.push(key);
+      }
       const isTall = inf.height_ft >= 5;
       const rotation = custom ? o.rot : drawnRotation(inf as KindInfo, turned, o.rot);
       const standing = custom ? inf.height_ft > 0 : !hazard && isStanding(inf as KindInfo);
@@ -1376,6 +1425,8 @@ export class BattlemapLayer {
       atmoUniforms,
       atmosphere,
       falls: mine.map((f) => f.id).sort().join(','),
+      hazards,
+      hazardsShown: shownHazards.join(','),
       caves: caveG,
       cavesThrough: throughG,
       caveMarks: markG,

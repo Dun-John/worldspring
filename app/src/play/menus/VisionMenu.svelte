@@ -47,12 +47,13 @@
     return { ...h, count: h.items.filter((i) => !i.found).length };
   });
 
-  const KIND = { token: 'Token', door: 'Secret door', cave: 'Cave' } as const;
+  const KIND = { token: 'Token', door: 'Secret door', cave: 'Cave', hazard: 'Hidden hazard' } as const;
   function toggle(h: HiddenItem) {
     if (h.kind === 'token') {
       if (!kept.includes(h.id)) kept = [...kept, h.id];
       play.updateToken(h.id, { hidden: h.found });
     } else if (h.kind === 'door') play.revealDoor(Number(h.id), !h.found);
+    else if (h.kind === 'hazard') play.revealHazard(h.id, !h.found);
     else play.revealSecret(h.id, !h.found);
   }
 

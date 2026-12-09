@@ -140,6 +140,9 @@ export interface NpcMarker {
 export interface InteriorStyle {
   player: boolean;
   doors: ((loc: string, index: number) => DoorState) | null;
+  /** Whether the players have found the hidden hazard `index` of the level's furniture (play's
+   * `hazardFound`); unset: none. */
+  hazards?: ((loc: string, index: number) => boolean) | null;
   /** Whether the players' view shows the rooms' names (unset: it does). */
   roomNames?: () => boolean;
 }
@@ -352,7 +355,7 @@ export class InteriorLayer {
     for (const li of order) {
       while (this.underground && !this.fields.has(li)) yield false;
       for (const f of this.interior.levels[li].furniture) {
-        if (f.sprite || !this.drawnAsItem(f)) continue;
+        if (f.sprite || !this.drawnAsItem(f, li)) continue;
         const keep = this.level;
         this.level = li;
         try {
@@ -367,7 +370,7 @@ export class InteriorLayer {
 
   /** Whether a piece of furniture is drawn as an item (from the item atlas, or from its uploaded
    * picture: `f.sprite`), not as floor or not at all here. */
-  private drawnAsItem(f: InteriorItem): boolean {
+  private drawnAsItem(f: InteriorItem, li = this.level): boolean {
     // (Underground, the shader paints sewage and lava channels and mycelium carpets; water, chasms
     // and rubble lie on the floor, the bridges over them are vector.)
     if (this.underground && (f.kind === 'sewage' || f.kind === 'lava' || f.kind === 'mycelium')) return false;
@@ -380,7 +383,12 @@ export class InteriorLayer {
     if (this.style.player && f.kind === 'key') return false;
     // Marks where a tunnel leaves the section: the next section is drawn on from there.
     if (this.tile && f.kind === 'continues') return false;
-    return !(this.style.player && dmOnlyHazard(f.hazard));
+    return !(this.style.player && this.hiddenHazard(f, li));
+  }
+
+  /** Whether `f` of level `li` is a hidden hazard the players haven't found. */
+  private hiddenHazard(f: InteriorItem, li: number): boolean {
+    return dmOnlyHazard(f.hazard) && !this.style.hazards?.(locKey(this.interior.id, li), this.interior.levels[li].furniture.indexOf(f));
   }
 
   /** An underground site (rock all round, levels below the surface). */
@@ -1362,7 +1370,7 @@ export class InteriorLayer {
       for (const f of it.levels[li].furniture) {
         let over = false;
         for (let j = f.y; j < f.y + f.h && !over; j++) for (let i = f.x; i < f.x + f.w && !over; i++) over = i < nx && j < ny && from[j * nx + i] === li;
-        if (!over || (this.style.player && (dmOnlyHazard(f.hazard) || f.kind === 'key'))) continue;
+        if (!over || (this.style.player && (this.hiddenHazard(f, li) || f.kind === 'key'))) continue;
         if (!atlas || f.sprite) {
           this.drawItem(g, f);
           continue;
