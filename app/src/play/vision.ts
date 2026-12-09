@@ -65,8 +65,8 @@ export function interiorGrid(it: Interior, li: number, closed: (door: number) =>
     if (f.blocks_move && !terrain) v |= BLOCKS;
     if (terrain) for (let j = f.y; j < f.y + f.h && j < ny; j++) for (let i = f.x; i < f.x + f.w && i < nx; i++) gap[j * nx + i] = 1;
     if (f.blocks_move && f.height_ft >= 6) v |= OPAQUE;
-    // (A hidden trap is no difficult terrain: the ruler counts these in both windows.)
-    if (!f.blocks_move && (f.height_ft >= 1 || (f.hazard && !dmOnlyHazard(f.hazard)))) v |= DIFFICULT;
+    // (A hidden trap is no difficult terrain, whatever its height: the ruler counts these in both windows.)
+    if (!f.blocks_move && !(f.hazard && dmOnlyHazard(f.hazard)) && (f.height_ft >= 1 || f.hazard)) v |= DIFFICULT;
     for (let j = f.y; j < f.y + f.h && j < ny; j++) for (let i = f.x; i < f.x + f.w && i < nx; i++) flags[j * nx + i] |= v;
   }
   for (const f of lv.furniture) if (SPANS.has(f.kind)) for (let j = f.y; j < f.y + f.h && j < ny; j++) for (let i = f.x; i < f.x + f.w && i < nx; i++) gap[j * nx + i] = 0;
@@ -180,6 +180,8 @@ export interface Eye {
   /** Eye or flame height above the ground (ft). */
   above: number;
   range: number;
+  /** A token's size (squares a side): in the dark it still sees the squares it stands on. */
+  size?: number;
 }
 
 
@@ -355,6 +357,13 @@ export function computeVision(grid: TacticalGrid, eyes: Eye[], lights: Eye[], da
     seen.fill(0);
     cast(L, e, seen);
     for (let k = 0; k < w * h; k++) if (seen[k] && (!lit || lit[k])) bits[k] = 1;
+    // (In the dark, the squares it stands on all the same: a character is never lost under the fog.)
+    if (lit) {
+      const r = (e.size ?? 1) / 2;
+      const [i0, j0] = [Math.min(Math.floor(e.x), Math.floor(e.x - r + 1e-6)), Math.min(Math.floor(e.y), Math.floor(e.y - r + 1e-6))];
+      const [i1, j1] = [Math.max(i0 + 1, Math.ceil(e.x + r - 1e-6)), Math.max(j0 + 1, Math.ceil(e.y + r - 1e-6))];
+      for (let j = Math.max(j0, y0); j < Math.min(j1, y1); j++) for (let i = Math.max(i0, x0); i < Math.min(i1, x1); i++) bits[(j - y0) * w + (i - x0)] = 1;
+    }
   }
   return { x0, y0, w, h, bits };
 }

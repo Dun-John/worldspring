@@ -44,7 +44,7 @@ export type Msg =
   | { t: 'hello' }
   /** The DM's window (re)opened: a players' window open says hello again. */
   | { t: 'dm' }
-  | { t: 'snapshot'; world: WorldFile; state: PlayState; scene: Scene; camera: CameraMsg | null; vision: Vision | null; on: boolean; places: boolean; hash?: string }
+  | { t: 'snapshot'; world: WorldFile; state: PlayState; scene: Scene; camera: CameraMsg | null; vision: Vision | null; visions?: Record<string, Vision>; on: boolean; places: boolean; hash?: string }
   /** The world's edits changed (names, created sites). */
   | { t: 'edits'; world: WorldFile }
   | { t: 'op'; op: Op }
@@ -54,7 +54,7 @@ export type Msg =
   | { t: 'camera'; camera: CameraMsg }
   | { t: 'ping'; loc: string; x: number; y: number }
   | { t: 'ruler'; ruler: Ruler | null }
-  | { t: 'vision'; vision: Vision | null }
+  | { t: 'vision'; vision: Vision | null; loc?: string }
   /** Play mode on or off in the DM's window (off: the players see the bare map). */
   | { t: 'mode'; on: boolean }
   /** The DM shows business and place pins (the players see those in sight). */

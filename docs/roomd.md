@@ -283,7 +283,7 @@ they are told nothing.
 | `snapshot` | becomes the room's snapshot (the op log starts again; its world the bound world's); sent to players filtered, with `seq` |
 | `op` | numbered (`seq`), logged, sent to players filtered |
 | `edits` | replaces the snapshot's world (and the bound world's); sent to players filtered |
-| `scene`, `camera`, `vision` | stored in the snapshot's field of that name; forwarded |
+| `scene`, `camera`, `vision` | stored in the snapshot's field of that name; forwarded. A `vision` is also kept in the snapshot's `visions` object by its location (`vision.loc`; the last 24), so a late joiner gets each location's; `vision: null` with a `loc` drops that location's, without one all of them |
 | `mode`, `places` | their `on` stored as the snapshot's `on` / `places`; forwarded |
 | `ping`, `ruler`, `dm`, `bye` | forwarded to players |
 | `ext` | ephemeral extension message, to everyone else in the room (GMs and players); `data` at most 16384 chars of JSON, else dropped |

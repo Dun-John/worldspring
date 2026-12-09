@@ -95,7 +95,7 @@ struct Conn {
 }
 
 /// The GM's last snapshot: the world file, the play state, and the message's other fields
-/// (`t`, `scene`, `camera`, `vision`, `on`, `places`); `seq`: the last op before it.
+/// (`t`, `scene`, `camera`, `vision`, `visions`, `on`, `places`); `seq`: the last op before it.
 struct Snap {
     seq: u64,
     world: Value,
@@ -167,6 +167,34 @@ fn ack(id: &str, token: Option<Value>) -> Utf8Bytes {
 
 fn valid_peer(p: &str) -> bool {
     !p.is_empty() && p.len() <= 64 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+}
+
+/// The most locations whose vision the snapshot keeps.
+const VISIONS_MAX: usize = 24;
+
+/// A `vision` kept in the snapshot's `visions` by its location (`vision.loc`), so a late joiner gets
+/// every location's last; `null` with a `loc` drops that location's, without one all of them.
+fn keep_vision(extra: &mut Map<String, Value>, m: &Value) {
+    let vs = extra.entry("visions").or_insert_with(|| Value::Object(Map::new()));
+    if !vs.is_object() {
+        *vs = Value::Object(Map::new());
+    }
+    let vs = vs.as_object_mut().unwrap();
+    let v = m.get("vision").filter(|v| v.is_object());
+    let loc = v.unwrap_or(m).get("loc").and_then(Value::as_str);
+    match (v, loc) {
+        (Some(v), Some(l)) => {
+            vs.insert(l.into(), v.clone());
+            while vs.len() > VISIONS_MAX {
+                let Some(k) = vs.keys().find(|k| *k != l).cloned() else { break };
+                vs.remove(&k);
+            }
+        }
+        (None, Some(l)) => {
+            vs.remove(l);
+        }
+        _ => vs.clear(),
+    }
 }
 
 fn players_snapshot(s: &Snap) -> Value {
@@ -462,6 +490,9 @@ impl Room {
                     f => (f, f),
                 };
                 if let Some(s) = &mut self.snap {
+                    if t == "vision" {
+                        keep_vision(&mut s.extra, &m);
+                    }
                     s.extra.insert(field.into(), m.get(from).cloned().unwrap_or(Value::Null));
                     self.batch.extra = Some(Value::Object(s.extra.clone()).to_string());
                 }
