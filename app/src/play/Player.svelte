@@ -43,7 +43,13 @@
 
   /** Inside a building or site (not the sewers): the turn is offered, this window's own. */
   let inside = $state(false);
-  view.onInterior = (s) => (inside = !!s && !s.id.startsWith('w:'));
+  /** In any building, site or the sewers: Leave is offered (unless the GM holds the view). */
+  let inPlace = $state(false);
+  view.onInterior = (s) => {
+    inside = !!s && !s.id.startsWith('w:');
+    inPlace = !!s;
+    version++;
+  };
   let northUp = $state(false);
   let quarter = $state(0);
   let turnAngle = $state(0);
@@ -124,9 +130,9 @@
   /** What the bar shows: Find's state (hidden at 'none'), whether a ping is armed, whether the DM locked the view (no pings then). */
   const tools = $derived.by(() => {
     void version;
-    return { find: play.findState, armed: play.pingArmed && !view.locked, locked: view.locked };
+    return { find: play.findState, armed: play.pingArmed && !view.locked, locked: view.locked, held: play.held };
   });
-  const findTip = $derived(tools.find === 'held' ? 'The GM holds the view' : tools.find === 'elsewhere' ? "Your token isn't on the floor or place shown" : 'Find my token');
+  const findTip = $derived(tools.find === 'held' ? 'The GM holds the view' : tools.find === 'elsewhere' ? 'Find my token (it is on another floor or place: go there)' : 'Find my token');
   const pingTip = $derived(tools.locked ? 'The GM holds the view' : tools.armed ? 'Tap the map to ping (Esc cancels)' : 'Ping (then tap the map)');
   /** Full screen is offered only where the browser has it. */
   const canFull = typeof document !== 'undefined' && !!document.fullscreenEnabled;
@@ -326,8 +332,11 @@
     {#if inside}
       <TurnControl {northUp} {quarter} angle={turnAngle} {setNorthUp} turn={turnQuarter} variant="bar" />
     {/if}
+    {#if inPlace && !tools.held}
+      <button onclick={() => play.leavePlace()} aria-label="Leave" title="Leave: back out to the map (Esc)"><Icon name="leave" size={22} /></button>
+    {/if}
     {#if tools.find !== 'none'}
-      <button aria-disabled={tools.find !== 'ok'} onclick={() => play.findOwn()} aria-label="Find my token" title={findTip}><Icon name="target" size={22} /></button>
+      <button aria-disabled={tools.find === 'held'} onclick={() => void play.findOwn()} aria-label="Find my token" title={findTip}><Icon name="target" size={22} /></button>
     {/if}
     <button aria-pressed={tools.armed} aria-disabled={tools.locked} onclick={() => !tools.locked && play.armPing(!play.pingArmed)} aria-label="Ping" title={pingTip}>
       <Icon name="ping" size={22} />

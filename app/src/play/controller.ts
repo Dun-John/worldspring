@@ -1912,14 +1912,40 @@ export class PlayController implements PointerTool {
     return own.some((t) => t.loc === loc) ? 'ok' : 'elsewhere';
   }
 
+  /** Players' window: the DM holds the view (following, locked, or on a token). */
+  get held(): boolean {
+    return !!(this.camTarget || this.followTarget);
+  }
+
+  /** Players' window: out of the building, site or sewers open, back to the surface (not while held). */
+  leavePlace() {
+    if (this.held || !this.view.interior) return;
+    ++this.sceneSeq;
+    this.view.exitBuilding();
+  }
+
   /** Players' window: fly to the seat's next token on the place shown (the zoom kept, unless a
-   * square is under 8 px: then about 40 px a square). */
-  findOwn() {
-    const here = this.place;
-    if (!here || this.findState !== 'ok') return;
-    const own = this.ownTokens()
-      .filter((t) => t.loc === here.loc)
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+   * square is under 8 px: then about 40 px a square). With none there ('elsewhere': the player went
+   * into a building, or onto another floor, its token didn't), first go where the next one is. */
+  async findOwn() {
+    const state = this.findState;
+    if (state !== 'ok' && state !== 'elsewhere') return;
+    const byId = (a: Token, b: Token) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    let here = this.place;
+    if (!here) return;
+    if (state === 'elsewhere') {
+      const all = this.ownTokens().sort(byId);
+      const t = all[this.findNext++ % all.length];
+      const sc = await this.sceneOf(t.loc, t);
+      // (Held meanwhile, or the place couldn't be opened: the GM's view or the map as it is wins.)
+      if (!sc || this.camTarget || this.followTarget) return;
+      await this.applyScene(sc);
+      here = this.place;
+      if (!here || here.loc !== t.loc) return;
+    }
+    const loc = here.loc;
+    const own = this.ownTokens().filter((t) => t.loc === loc).sort(byId);
+    if (!own.length) return;
     const t = own[this.findNext++ % own.length];
     const [cx, cy] = here.toWorld(t.x, t.y);
     const cam = this.view.cam;
@@ -3407,11 +3433,11 @@ export class PlayController implements PointerTool {
     if (this.aim?.loc === loc && this.place?.loc === loc) this.aimAt();
   }
 
-  /** The scene that shows a location (the sewers: the section under the followed token). */
-  private async sceneOf(loc: string): Promise<Scene | null> {
+  /** The scene that shows a location (the sewers: the section under `near`, else the followed token). */
+  private async sceneOf(loc: string, near?: Token): Promise<Scene | null> {
     if (loc === 'surface') return { interior: null, level: 0 };
     if (loc.startsWith('w:') && !loc.includes('@')) {
-      const t = this.aim?.ids.map((id) => this.state.tokens[id]).find((t) => t?.loc === loc);
+      const t = near ?? this.aim?.ids.map((id) => this.state.tokens[id]).find((t) => t?.loc === loc);
       if (!t) return null;
       const id = `${loc}:${Math.floor(t.x / SECTION_N)}:${Math.floor(t.y / SECTION_N)}`;
       const it = await this.view.gen.interior(id);
