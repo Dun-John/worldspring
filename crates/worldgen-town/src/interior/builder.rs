@@ -3,12 +3,17 @@
 use super::*;
 
 pub(super) fn build(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building) -> Interior {
-    build_noting(world, t0, l, settlement, b, &mut Vec::new(), &mut Vec::new())
+    build_noting(world, t0, l, settlement, b, None, &mut Vec::new(), &mut Vec::new())
+}
+
+/// Build with an attic choice being previewed by a design refit.
+pub(super) fn build_with_attic(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building, attic: bool) -> Interior {
+    build_noting(world, t0, l, settlement, b, Some(attic), &mut Vec::new(), &mut Vec::new())
 }
 
 /// `build`, noting the floors a building laid out by zones fell back on the shared layout for
 /// (`hub_fallbacks`) and its halls furnished as wholes (`hall_plans`).
-pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building, fell: &mut Vec<i8>, plans: &mut Vec<HallPlan>) -> Interior {
+pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building, attic_override: Option<bool>, fell: &mut Vec<i8>, plans: &mut Vec<HallPlan>) -> Interior {
     let bi = b.id as usize;
     let mut rng = Pcg32::new(hash3(world.stream("interior"), town::rng_key(t0, settlement), bi as i64, 0x1a7), 71);
     let arch = arch_of(b);
@@ -141,9 +146,26 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
     }
     // (A town hall's belfry: its storeys above the hall's, `hub::Plan::belfry`.)
     let belfry = plan.as_ref().and_then(|p| p.belfry());
+    // (Any enclosed building under a hip or gable roof gets an attic by default; an edit may
+    // suppress it. Its 4-ft knee wall and 45-degree slopes are above it. Open battlements remain
+    // a walkable roof.)
+    let attic_turned_off = world.file.edits.buildings.get(&format!("b:{}:{}", l.index, bi)).is_some_and(|e| e.attic == Some(false))
+        || crate::sitelinks::created_of(world, t0, l.index as usize).is_some_and(|c| match c.kind.as_str() {
+            "building" => c.attic == Some(false),
+            "castle" => {
+                let key = if b.keep.is_some() { "keep".to_string() } else { bi.to_string() };
+                c.pieces.get(&key).is_some_and(|p| p.edit.attic == Some(false))
+            }
+            _ => false,
+        });
+    let pitched = matches!(town::roof::look(l, b).shape, town::roof::Shape::Hip | town::roof::Shape::Gable);
+    let attic = pitched && !open_roof && roof_terrace.is_none() && attic_override.unwrap_or(!attic_turned_off);
     if let Some(p) = plan.as_ref().filter(|p| p.pieces || belfry.is_some()) {
         zs = (-1..=p.reaches()).collect();
     } else if open_roof || roof_terrace.is_some() {
+        zs.push(ROOF);
+    }
+    if attic {
         zs.push(ROOF);
     }
     let towers: Option<Vec<Vec<usize>>> = (arch == Arch::Keep && !b.parts.is_empty()).then(|| sh.towers.iter().map(|t| t.0.clone()).collect());
@@ -272,7 +294,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         let pieces_top = plan.as_ref().is_some_and(|p| p.pieces && z == p.reaches() && p.kind != hub::Kind::ShellKeep);
         // (A hovel's program by its kind: it has no function's key.)
         let hovel = b.func.is_none() && town::catalog::RESIDENTIAL[b.residential as usize] == "hovel";
-        let prog = if z == ROOF && roof_terrace.is_some() {
+        let prog = if z == ROOF && attic {
+            LevelProgram { name: "Attic", rooms: vec![("storeroom", 1.0)], filler: Some("storeroom"), corridor: false, cells: false, by_size: false }
+        } else if z == ROOF && roof_terrace.is_some() {
             LevelProgram { name: "Roof terrace", rooms: vec![(TERRACE, 1.0)], filler: None, corridor: false, cells: false, by_size: false }
         } else {
             program(arch, if pieces_top { ROOF } else { z.min(ROOF) }, top, if yurt { Some(felt.map_or("yurt", felt::room)) } else if hovel { Some("hovel") } else { key })
@@ -308,6 +332,60 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                 (lamp_top(nx, ny, inside, lamp.as_ref().map_or(&[][..], |l| &l.2[..]), land, &mut rng), None)
             }
             (_, TOWER_TOP, None) => (tower_tops(&inside, nx, ny, t, towers.as_deref().unwrap_or_default(), stairs, &mut rng), None),
+            (_, ROOF, _) if attic => {
+                let mut usable = inside.to_vec();
+                // A sloping roof must cover the full outline, including the partial grid squares
+                // whose centres fall outside an oblique wall. Ordinary rooms still use the
+                // centre-based `inside` mask; these extra squares belong only to the roof band.
+                // Match the exact wall outline sent to the renderer (it can extend beyond the
+                // raw building polygon so whole grid squares meet the wall's inner face).
+                let footprint_outlines: Vec<Vec<P>> = sh.outlines().into_iter().map(|p| p.into_iter().map(|q| [q[0] as f64, q[1] as f64]).collect()).collect();
+                let footprint: Vec<bool> = (0..nx * ny)
+                    .map(|k| {
+                        if inside[k] { return true; }
+                        let (i, j) = (k % nx, k / nx);
+                        let corners = [[i as f64, j as f64], [i as f64 + 1.0, j as f64], [i as f64 + 1.0, j as f64 + 1.0], [i as f64, j as f64 + 1.0]];
+                        footprint_outlines.iter().any(|poly| {
+                            if poly.len() < 3 { return false; }
+                            if corners.iter().any(|&p| geom::contains(poly, p)) { return true; }
+                            if poly.iter().any(|p| p[0] >= i as f64 - 1e-8 && p[0] <= i as f64 + 1.0 + 1e-8 && p[1] >= j as f64 - 1e-8 && p[1] <= j as f64 + 1.0 + 1e-8) { return true; }
+                            (0..4).any(|edge| (0..poly.len()).any(|q| geom::segs_cross_sign(corners[edge], corners[(edge + 1) % 4], poly[q], poly[(q + 1) % poly.len()])))
+                        })
+                    })
+                    .collect();
+                for j in 0..ny {
+                    for i in 0..nx {
+                        let k = j * nx + i;
+                        let p = sh.world_at(i as f64 + 0.5, j as f64 + 0.5);
+                        // Inset from the actual outline, so oblique edges and clipped corner
+                        // squares get the same 4-ft knee-wall band as square edges.
+                        let near_outline = crate::town::geom::outline_dist(&b.poly, p) <= 4.0;
+                        let eave = near_outline || [(i.wrapping_sub(1), j), (i + 1, j), (i, j.wrapping_sub(1)), (i, j + 1)]
+                            .into_iter()
+                            .any(|(x, y)| x >= nx || y >= ny || !inside[y * nx + x]);
+                        if inside[k] && eave {
+                            if !(i >= stairs[0] && i < stairs[0] + stairs[2] && j >= stairs[1] && j < stairs[1] + stairs[3]) {
+                                usable[k] = false;
+                            }
+                        }
+                    }
+                }
+                let mut attic = layout_level(&usable, nx, ny, &prog, stairs, front, false, arch, rings.as_deref(), None, &ext_free, &mut rng);
+                let slope = attic.rooms.len() as i16;
+                attic.rooms.push(Room { kind: ROOF_SLOPE, squares: 0, raise_ft: 0.0, center: [0.0; 2], shape: 0 });
+                for k in 0..nx * ny {
+                    if footprint[k] && !usable[k] && attic.cells[k] < 0 { attic.cells[k] = slope; }
+                }
+                // A gable's end walls can have windows; the sloping sides cannot. A hip roof
+                // has no vertical gable ends, so its attic has no windows by default.
+                if town::roof::look(l, b).shape == town::roof::Shape::Gable {
+                    attic.windows.retain(|w| (w[0] - w[2]).abs() < 1e-4);
+                } else {
+                    attic.windows.clear();
+                }
+                attic.has_stairs = true;
+                (attic, None)
+            }
             _ => {
                 // (A monastery's crypt under its church only: `hub::Plan::crypt`.)
                 let crypt = if z < 0 { plan.as_ref().and_then(|p| p.crypt()) } else { None };
@@ -316,7 +394,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         };
         // The roof is one storey above the top floor, the tower tops one above that.
         let zf = match z {
-            ROOF => floors,
+            ROOF => plan.as_ref().map_or(floors, |p| floors.max(p.reaches() + 1)),
             TOWER_TOP => floors + 1,
             _ => z,
         };
@@ -340,7 +418,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             lvl.roof = true;
             lvl.windows.clear();
         }
-        if z == ROOF || z == TOWER_TOP {
+        if (z == ROOF && !attic) || z == TOWER_TOP {
             // Open to the sky: the outer wall is a parapet (no windows).
             lvl.roof = true;
             lvl.windows.clear();

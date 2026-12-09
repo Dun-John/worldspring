@@ -272,7 +272,7 @@ pub(crate) fn zone_hall_frame(world: &World, t0: &T0, l: &Layout, settlement: us
         return None;
     }
     let mut plans = Vec::new();
-    let it = build_noting(world, t0, l, settlement, b, &mut Vec::new(), &mut plans);
+    let it = build_noting(world, t0, l, settlement, b, None, &mut Vec::new(), &mut plans);
     let ours = |f: &hall::Frame| {
         let (i, j) = f.grid(f.len as isize / 2, f.wid as isize / 2);
         i >= 0 && j >= 0 && (i as usize) < nx && (j as usize) < ny && lvl.cells[j as usize * nx + i as usize] == room

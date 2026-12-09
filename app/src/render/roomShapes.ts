@@ -397,6 +397,9 @@ export function drawShapedFloors(g: Graphics, sp: ShapedPlan, lv: InteriorLevel,
     for (let i = 0; i < nx; i++) {
       const r = lv.cells[j * nx + i];
       if (r < 0 || color(r) < 0) continue;
+      // Roof-slope squares are a roof surface, not a tiled floor. Their clipped grid edges can
+      // peek through at an angled eave where the roof-face polygon does not cover the full cell.
+      if (lv.rooms[r].kind === ROOF_SLOPE) continue;
       const clip = polys[r]?.length ? [polys[r]!] : parts;
       const c = squareAt(i, j);
       for (let k = 0; k < 4; k++) grid.push({ seg: [c[k], c[(k + 1) % 4]], clip });

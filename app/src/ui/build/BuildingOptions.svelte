@@ -71,6 +71,10 @@
     {#each ROOF_SHAPES as r (r)}<button class="ws-chip" class:on={settings.rshape === r} role="radio" aria-checked={settings.rshape === r} onclick={() => (settings.rshape = r)}>{label(r)}</button>{/each}
   </div>
 </div>
+<label class="switch">
+  <span class="ws-grow">No attic<span class="ws-muted"> · pitched roofs have one by default</span></span>
+  <input type="checkbox" class="ws-switch" bind:checked={settings.noAttic} />
+</label>
 <div class="ws-field">
   Roof material
   <div class="tints" role="radiogroup" aria-label="Roof material">

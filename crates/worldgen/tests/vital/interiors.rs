@@ -248,6 +248,32 @@ fn designed_building(world: &World, t0: &worldgen::t0::T0, si: usize) {
         f.edits.buildings.insert(id.clone(), worldgen::agent::building_edit(&w2, t0, &id, &change).unwrap().expect("a change"));
         World::new(f).unwrap()
     };
+    // A saved layout from a flat-roofed building follows a change to a pitched roof: its
+    // terrace goes, while the hand-designed rooms and cellar remain.
+    let flat = edit(worldgen::agent::BuildingChange { roof: Some("hip".into()), shape: Some("flat".into()), ..Default::default() });
+    let flat_design = bd::design_of(&flat, t0, &id, false).unwrap().0;
+    assert!(flat_design.levels.iter().any(|lv| lv.name == "Roof terrace"), "{id}: no flat roof terrace to change");
+    let mut pitched_file = flat.file.clone();
+    pitched_file.edits.designs.insert(id.clone(), flat_design.clone());
+    pitched_file.edits.buildings.insert(
+        id.clone(),
+        worldgen::agent::building_edit(
+            &flat,
+            t0,
+            &id,
+            &worldgen::agent::BuildingChange { roof: Some("hip".into()), shape: Some("hip".into()), ..Default::default() },
+        )
+        .unwrap()
+        .expect("pitched roof change"),
+    );
+    let pitched = World::new(pitched_file).unwrap();
+    let fitted_roof = bd::design_of(&pitched, t0, &id, false).unwrap().0;
+    assert!(!fitted_roof.levels.iter().any(|lv| lv.roof), "{id}: old terrace remains in the design");
+    assert!(fitted_roof.levels.iter().find(|lv| lv.z == 0) == flat_design.levels.iter().find(|lv| lv.z == 0), "{id}: ground floor's design lost");
+    assert!(fitted_roof.levels.iter().filter(|lv| lv.z < 0).eq(flat_design.levels.iter().filter(|lv| lv.z < 0)), "{id}: cellar's design lost");
+    let pitched_inside = interior::generate_id(&pitched, t0, &id).unwrap();
+    assert!(!pitched_inside.levels.iter().any(|lv| lv.roof), "{id}: old terrace remains in the building");
+    assert!(pitched_inside.levels.iter().any(|lv| lv.rooms.iter().any(|r| r.kind == "study")), "{id}: designed room lost");
     let w3 = edit(worldgen::agent::BuildingChange { poly: Some(smaller), ..Default::default() });
     let it3 = interior::generate_id(&w3, t0, &id).unwrap();
     assert!(!it3.levels.iter().any(|lv| lv.doors.iter().any(|d| d.kind == "back")), "{id}: a design built on a footprint it wasn't made for");

@@ -1,7 +1,7 @@
 import { OPEN_BELOW, ROOF_SLOPE, type InteriorLevel } from '../../gen/protocol';
-import { roomBoxes, insetIn, WALL_HALF, type ShapedPlan, type Pt } from '../roomShapes';
+import { clipConvex, roomBoxes, insetIn, WALL_HALF, type ShapedPlan, type Pt } from '../roomShapes';
 import { Graphics } from 'pixi.js';
-import { INK } from './look';
+import { INK, ROOF_SLATE } from './look';
 
 /** A hall's (or a yard's) height left open drawn round (`shape` 1): its outline, cut to the walls. */
 export function roundVoids(lv: InteriorLevel, sp: ShapedPlan | null): Map<number, Pt[]> {
@@ -16,7 +16,6 @@ export function roundVoids(lv: InteriorLevel, sp: ShapedPlan | null): Map<number
  * longer side where its squares fill their box (its ridge and hips drawn); round a round yard left
  * open (a shell keep's lean-tos), a ring sloping down to it from the walk; else plain. */
 export function drawRoofs(g: Graphics, lv: InteriorLevel, nx: number, ny: number, sp: ShapedPlan | null) {
-  const SLATE = 0x56606b;
   const shade = (c: number, f: number) => {
     const ch = (s: number) => Math.max(0, Math.min(255, Math.round(((c >> s) & 255) * f)));
     return (ch(16) << 16) | (ch(8) << 8) | ch(0);
@@ -50,7 +49,7 @@ export function drawRoofs(g: Graphics, lv: InteriorLevel, nx: number, ny: number
           const [a0, a1] = [(k / seg) * 2 * Math.PI, ((k + 1) / seg) * 2 * Math.PI];
           // (Each piece faces in, down to the yard: lit from the top of the screen as the hipped
           // roofs are.)
-          g.poly([...at(r1, a0), ...at(r1, a1 + 0.002), ...at(r0, a1 + 0.002), ...at(r0, a0)]).fill(shade(SLATE, 0.975 + 0.175 * Math.sin((a0 + a1) / 2)));
+          g.poly([...at(r1, a0), ...at(r1, a1 + 0.002), ...at(r0, a1 + 0.002), ...at(r0, a0)]).fill(shade(ROOF_SLATE, 0.975 + 0.175 * Math.sin((a0 + a1) / 2)));
         }
         for (let r = r0 + 0.45; r < r1 - 0.1; r += 0.45) g.circle(cx, cy, r);
         g.stroke({ width: 0.03, color: 0x2f353b, alpha: 0.35 });
@@ -65,8 +64,21 @@ export function drawRoofs(g: Graphics, lv: InteriorLevel, nx: number, ny: number
       }
     }
     if (n !== (x1 - x0) * (y1 - y0)) {
-      for (let k = 0; k < nx * ny; k++) if (lv.cells[k] === ri) g.rect(k % nx, Math.floor(k / nx), 1, 1);
-      g.fill(SLATE);
+      for (let k = 0; k < nx * ny; k++) {
+        if (lv.cells[k] !== ri) continue;
+        const i = k % nx;
+        const j = Math.floor(k / nx);
+        const square: Pt[] = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
+        const parts = sp?.real ? sp.parts : null;
+        if (parts?.length) {
+          for (const part of parts) {
+            const clipped = clipConvex(square, part);
+            if (clipped.length) g.poly(clipped.flatMap((p) => p)).fill(ROOF_SLATE);
+          }
+        } else {
+          g.poly(square.flatMap((p) => p)).fill(ROOF_SLATE);
+        }
+      }
       return;
     }
     // Hipped: the ridge along the longer side, half the shorter side in from each end.
@@ -86,7 +98,7 @@ export function drawRoofs(g: Graphics, lv: InteriorLevel, nx: number, ny: number
           [[x0, y0, ...r0, x1, y0], 1.0],
           [[x0, y1, ...r1, x1, y1], 0.9],
         ];
-    for (const [pts, f] of faces) g.poly(pts).fill(shade(SLATE, f));
+    for (const [pts, f] of faces) g.poly(pts).fill(shade(ROOF_SLATE, f));
     // Courses parallel to the eaves, the hips and the ridge.
     for (let d = 0.45; d < h - 0.1; d += 0.45) g.rect(x0 + d, y0 + d, x1 - x0 - 2 * d, y1 - y0 - 2 * d);
     g.stroke({ width: 0.03, color: 0x2f353b, alpha: 0.35 });

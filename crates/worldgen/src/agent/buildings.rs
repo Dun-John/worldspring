@@ -187,6 +187,13 @@ pub fn building_edit(world: &World, t0: &T0, id: &str, change: &BuildingChange) 
         };
         e.structure = keep(&change.structure).filter(|s| s != generated);
     }
+    if let Some(attic) = change.attic.as_deref() {
+        e.attic = match attic.trim() {
+            "auto" => None,
+            "none" => Some(false),
+            _ => return Err("attic must be auto or none".into()),
+        };
+    }
     if let Some(f) = change.floors {
         e.floors = Some(f).filter(|&f| f != g.floors);
     }

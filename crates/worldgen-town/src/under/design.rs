@@ -850,9 +850,10 @@ pub fn design_json(world: &World, t0: &T0, id: &str, design: Option<&str>, actio
         };
         // (Fitted ahead of a change of storeys: checked as the building will be.)
         let mut floors = None;
+        let attic = action.get("attic").and_then(Value::as_bool);
         if building && (action["refit"].as_bool() == Some(true) || action["refit"].is_u64()) {
             floors = action["refit"].as_u64().map(|f| f.min(12) as u8);
-            d = crate::interior::design::refit(world, t0, id, &d, floors)?.ok_or_else(|| format!("{id}: its footprint changed: the design no longer fits"))?;
+            d = crate::interior::design::refit_with_attic(world, t0, id, &d, floors, attic)?.ok_or_else(|| format!("{id}: its footprint changed: the design no longer fits"))?;
         }
         if building && let Some(n) = action["cellars"].as_u64() {
             let most = crate::interior::design::MAX_CELLARS;

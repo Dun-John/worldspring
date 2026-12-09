@@ -135,6 +135,8 @@ export interface Created {
   tint?: Tint;
   /** Roof material and shape (`ROOF_MATERIALS`, `ROOF_SHAPES`); else the tint's / the roof's, else picked. */
   material?: RoofMaterial;
+  /** Explicitly skip its automatically generated attic; absent follows the roof shape. */
+  attic?: boolean;
   shape?: RoofShape;
   /** Roof colour variant 0-4 of the material (`ROOF_SHADES`; 2 the usual), else picked. */
   shade?: number;

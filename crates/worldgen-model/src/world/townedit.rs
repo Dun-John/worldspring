@@ -29,6 +29,9 @@ pub struct BuildingEdit {
     /// Roof colour variant 0-4 of its material (2 the usual), else picked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shade: Option<u8>,
+    /// A pitched-roof attic explicitly turned off (`None`: follow the roof shape).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attic: Option<bool>,
     /// `roofed` or `ruin`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<String>,
@@ -40,7 +43,7 @@ impl BuildingEdit {
 
     /// Whether it changes nothing (every option as generated).
     pub fn is_noop(&self) -> bool {
-        !self.removed && self.func.is_none() && self.floors.is_none() && self.poly.is_empty() && self.roof.is_none() && self.tint.is_none() && self.material.is_none() && self.shape.is_none() && self.shade.is_none() && self.structure.is_none()
+        !self.removed && self.func.is_none() && self.floors.is_none() && self.poly.is_empty() && self.roof.is_none() && self.tint.is_none() && self.material.is_none() && self.shape.is_none() && self.shade.is_none() && self.attic.is_none() && self.structure.is_none()
     }
 }
 

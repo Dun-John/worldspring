@@ -257,5 +257,6 @@ export interface BuildingEdit {
   material?: string;
   shape?: string;
   shade?: number;
+  attic?: boolean;
   structure?: string;
 }

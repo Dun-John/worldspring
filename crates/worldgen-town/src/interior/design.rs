@@ -539,7 +539,8 @@ pub fn designed(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town:
     if d.kind != BUILDING || d.fingerprint != fingerprint(&sh, b) || d.nx as usize != sh.nx || d.ny as usize != sh.ny {
         return None;
     }
-    let (it, want) = build(world, d, t0, l, settlement, b, &sh, &world.file.edits.sprites);
+    let fitted = fit_roof(world, t0, l, settlement, b, d);
+    let (it, want) = build(world, &fitted, t0, l, settlement, b, &sh, &world.file.edits.sprites);
     check(&it, &sh, &want).iter().all(|p| !p.blocking).then_some(it)
 }
 
@@ -576,7 +577,7 @@ pub fn design_of(world: &World, t0: &T0, id: &str, original: bool) -> Result<(Si
     let fp = fingerprint(&sh, b);
     let saved = world.file.edits.designs.get(id);
     match saved {
-        Some(d) if !original && d.fingerprint == fp => Ok((d.clone(), false)),
+        Some(d) if !original && d.fingerprint == fp => Ok((fit_roof(world, t0, &l, li, b, d), false)),
         _ => {
             let it = super::build(world, t0, &l, li, b);
             Ok((from_interior(&it, fp), saved.is_some() && !original))
@@ -665,6 +666,11 @@ pub fn furnish(d: &mut SiteDesign, world: &World, t0: &T0, id: &str, level: usiz
 /// changed: the floors it keeps as designed, new storeys (and an open roof's levels) as
 /// generated. None if its grid changed too.
 pub fn refit(world: &World, t0: &T0, id: &str, d: &SiteDesign, floors: Option<u8>) -> Result<Option<SiteDesign>, String> {
+    refit_with_attic(world, t0, id, d, floors, None)
+}
+
+/// Refit a designed building to its storeys and an optional attic choice.
+pub fn refit_with_attic(world: &World, t0: &T0, id: &str, d: &SiteDesign, floors: Option<u8>, attic: Option<bool>) -> Result<Option<SiteDesign>, String> {
     let (li, l, bi) = building_of(world, t0, id)?;
     let mut b = l.building(bi as usize).expect("checked").clone();
     if let Some(f) = floors {
@@ -676,11 +682,39 @@ pub fn refit(world: &World, t0: &T0, id: &str, d: &SiteDesign, floors: Option<u8
         return Ok(None);
     }
     let fp = fingerprint(&sh, b);
-    if d.fingerprint == fp {
+    let interior = attic.map_or_else(|| super::build(world, t0, &l, li, b), |on| super::build_with_attic(world, t0, &l, li, b, on));
+    let generated = from_interior(&interior, fp.clone());
+    if d.fingerprint == fp && roof_levels(d) == roof_levels(&generated) && attic_level(d) == attic_level(&generated) {
         return Ok(Some(d.clone()));
     }
-    let generated = from_interior(&super::build(world, t0, &l, li, b), fp.clone());
-    let floors = b.floors.max(1) as i8;
+    Ok(Some(fit_to_generated(d, &generated, fp, b.floors)))
+}
+
+/// A change from a flat roof to a pitched one (or back) leaves the hand-designed rooms on
+/// enclosed floors in place, while the walkable roof follows the current building.
+fn fit_roof(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building, d: &SiteDesign) -> SiteDesign {
+    let generated = from_interior(&super::build(world, t0, l, settlement, b), d.fingerprint.clone());
+    let mut fitted = if roof_levels(d) == roof_levels(&generated) && attic_level(d) == attic_level(&generated) {
+        d.clone()
+    } else {
+        fit_to_generated(d, &generated, d.fingerprint.clone(), b.floors)
+    };
+    // A saved design may predate cellar/stair normalization (or have been edited while the map
+    // view was stale). Reconcile the ground-floor stair run against the levels that remain.
+    settle_stairs(&mut fitted);
+    fitted
+}
+
+fn roof_levels(d: &SiteDesign) -> Vec<i8> {
+    d.levels.iter().filter(|lv| lv.roof).map(|lv| lv.z).collect()
+}
+
+fn attic_level(d: &SiteDesign) -> Option<i8> {
+    d.levels.iter().find(|lv| lv.name == "Attic").map(|lv| lv.z)
+}
+
+fn fit_to_generated(d: &SiteDesign, generated: &SiteDesign, fp: String, storeys: u8) -> SiteDesign {
+    let floors = storeys.max(1) as i8;
     let st = stairs_of(d);
     let mut out = d.clone();
     out.fingerprint = fp;
@@ -697,7 +731,7 @@ pub fn refit(world: &World, t0: &T0, id: &str, d: &SiteDesign, floors: Option<u8
         g
     }));
     settle_stairs(&mut out);
-    Ok(Some(out))
+    out
 }
 
 /// Item `f` stands on the stair block `st`.
@@ -823,7 +857,8 @@ pub fn set_aside(world: &World, t0: &T0) -> Vec<(String, String)> {
                 if d.fingerprint != fingerprint(&sh, b) {
                     Some("made for the building as it was: its footprint or storeys have changed since".into())
                 } else {
-                    let (it, want) = build(world, d, t0, &l, li, b, &sh, &world.file.edits.sprites);
+                    let fitted = fit_roof(world, t0, &l, li, b, d);
+                    let (it, want) = build(world, &fitted, t0, &l, li, b, &sh, &world.file.edits.sprites);
                     check(&it, &sh, &want).into_iter().find(|p| p.blocking).map(|p| format!("it breaks a rule now: {}", p.text))
                 }
             }
