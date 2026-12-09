@@ -149,10 +149,11 @@
   /** What the bar shows: Find's state (hidden at 'none'), whether a ping is armed, whether the DM locked the view (no pings then). */
   const tools = $derived.by(() => {
     void version;
-    return { find: play.findState, armed: play.pingArmed && !view.locked, locked: view.locked, held: play.held };
+    return { find: play.findState, armed: play.pingArmed && !view.locked, measuring: play.measureArmed && !view.locked, locked: view.locked, held: play.held };
   });
   const findTip = $derived(tools.find === 'held' ? 'The GM holds the view' : tools.find === 'elsewhere' ? 'Find my token (it is on another floor or place: go there)' : 'Find my token');
   const pingTip = $derived(tools.locked ? 'The GM holds the view' : tools.armed ? 'Tap the map to ping (Esc cancels)' : 'Ping (then tap the map)');
+  const rulerTip = $derived(tools.locked ? 'The GM holds the view' : tools.measuring ? 'Drag on the map to measure (Esc cancels)' : 'Measure (then drag on the map)');
   /** Full screen is offered only where the browser has it. */
   const canFull = typeof document !== 'undefined' && !!document.fullscreenEnabled;
   /** The window is in full screen. */
@@ -205,7 +206,7 @@
   }
   /** The bar also stays while the hint shows, a ping is armed, an extension's pane is open or the keyboard is in it. */
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-  const showBar = $derived(chrome || hint || (touch && inPlace) || tools.armed || !!extOpen || focusIn);
+  const showBar = $derived(chrome || hint || (touch && inPlace) || tools.armed || tools.measuring || !!extOpen || focusIn);
   /** The world shown (or being drawn). */
   let shown: WorldFile | null = null;
   let queue: Promise<void> = Promise.resolve();
@@ -261,9 +262,10 @@
         e.preventDefault();
         e.stopImmediatePropagation();
       } else if (e.key === 'f' || e.key === 'F') fullscreen();
-      else if (e.key === 'Escape' && play.pingArmed) {
+      else if (e.key === 'Escape' && (play.pingArmed || play.measureArmed)) {
         play.armPing(false);
-        // (Only the ping is cancelled: the map doesn't leave the building as well.)
+        play.armMeasure(false);
+        // (Only the ping or ruler is cancelled: the map doesn't leave the building as well.)
         e.preventDefault();
         e.stopImmediatePropagation();
       }
@@ -366,6 +368,9 @@
     {/if}
     <button aria-pressed={tools.armed} aria-disabled={tools.locked} onclick={() => !tools.locked && play.armPing(!play.pingArmed)} aria-label="Ping" title={pingTip}>
       <Icon name="ping" size={22} />
+    </button>
+    <button aria-pressed={tools.measuring} aria-disabled={tools.locked} onclick={() => !tools.locked && play.armMeasure(!play.measureArmed)} aria-label="Measure" title={rulerTip}>
+      <Icon name="ruler" size={22} />
     </button>
     {#each withPanel as e (e.id)}
       <button aria-pressed={openExt === e.id} onclick={() => (openExt = openExt === e.id ? null : e.id)} aria-label={e.name} title={e.name}>

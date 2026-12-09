@@ -4,7 +4,7 @@
   // button beside the selection. Role and colour on top, then a list of rows (name, size, light
   // radius, hidden, whether the players see through its eyes, the players' view following it,
   // floor, step across, claimable by players, its player), then icon buttons: picture, duplicate, remove. Several
-  // tokens: their role, hide or show, duplicate and remove. Kept inside the window (scrolling on
+  // tokens: their role, size, light, vision, hide or show, duplicate and remove. Kept inside the window (scrolling on
   // a short screen); Escape, a press elsewhere or the map moving closes it.
   import { DEFAULT_SIGHT_FT, MAX_SIGHT_FT, roleOf, SIZES, type Token, type TokenRole } from './state';
   import { TOKEN_COLORS, type PlayController } from './controller';
@@ -114,11 +114,23 @@
 
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   const value = (e: Event) => Number((e.target as HTMLInputElement).value) || 0;
-  /** The Light field as it is typed (a closed menu sends no `change`); a number half typed ("2.") waits. */
-  function setLight(t: Token, e: Event) {
-    if ((e.target as HTMLInputElement).validity.badInput) return;
-    play.updateToken(t.id, { light: value(e) / grid.scale || undefined });
+  /** The Light field once changed (not as typed: the shown value is rounded, and would snap under the caret). */
+  function setLight(ts: Token[], e: Event) {
+    const input = e.target as HTMLInputElement;
+    if (input.validity.badInput || input.value.trim() === '') return;
+    for (const t of ts) play.updateToken(t.id, { light: value(e) / grid.scale || undefined });
   }
+  const lightShown = (t: Token) => Math.round((t.light ?? 0) * grid.scale * 10) / 10;
+  /** Several tokens: what they share (null: they differ). */
+  const common = <T,>(ts: Token[], f: (t: Token) => T): T | null => (ts.length && ts.every((t) => f(t) === f(ts[0])) ? f(ts[0]) : null);
+  const chars = $derived(tokens.filter((t) => t.kind === 'character'));
+  const groupSize = $derived(common(chars, (t) => t.size));
+  const groupLight = $derived(common(tokens, lightShown));
+  const groupVision = $derived(common(chars, (t) => !!t.vision));
+  const indeterminate = (node: HTMLInputElement, on: boolean) => {
+    node.indeterminate = on;
+    return { update: (v: boolean) => (node.indeterminate = v) };
+  };
 
   /** A token's sight in the grid's unit (kept in ft, 5 to a square, as `sightSquares` reads it). */
   const sightShown = (t: Token) => Math.round((Math.min(MAX_SIGHT_FT, t.sight ?? DEFAULT_SIGHT_FT) / 5) * grid.scale * 10) / 10;
@@ -138,6 +150,13 @@
 
   function setRole(r: TokenRole | 'light') {
     for (const t of tokens) play.setTokenRole(t.id, r);
+  }
+  function groupSizeSet(e: Event) {
+    const size = Number((e.target as HTMLSelectElement).value) || 1;
+    for (const t of chars) play.updateToken(t.id, { size });
+  }
+  function setVisionAll(vision: boolean) {
+    for (const t of chars) play.updateToken(t.id, { vision });
   }
   function hideAll(hidden: boolean) {
     for (const t of tokens) play.updateToken(t.id, { hidden });
@@ -195,7 +214,7 @@
       {/if}
       <div class="ws-opt" title="How far its light reaches (lights the dark)">
         <span class="ws-opt-text">Light radius</span>
-        <input class="ws-input num" type="number" min="0" step={grid.scale} value={Math.round((t.light ?? 0) * grid.scale * 10) / 10} oninput={(e) => setLight(t, e)} aria-label="Light radius ({grid.unit})" />
+        <input class="ws-input num" type="number" min="0" step={grid.scale} value={lightShown(t)} onchange={(e) => setLight([t], e)} aria-label="Light radius ({grid.unit})" />
         <span class="unit">{grid.unit}</span>
       </div>
       <label class="ws-opt">
@@ -257,6 +276,26 @@
         <span class="ws-opt-text"><span>Hidden</span><span class="ws-opt-sub">Only you see them</span></span>
         <input type="checkbox" class="ws-switch" checked={!anyShown} onchange={(e) => hideAll(checked(e))} />
       </label>
+      {#if chars.length}
+        <div class="ws-opt">
+          <span class="ws-opt-text">Size</span>
+          <select class="ws-input" value={groupSize ?? ''} onchange={(e) => groupSizeSet(e)} aria-label="Size">
+            {#if groupSize === null}<option value="" disabled>Mixed</option>{/if}
+            {#each SIZES as n (n)}<option value={n}>{sizeLabel(n)}</option>{/each}
+          </select>
+        </div>
+      {/if}
+      <div class="ws-opt" title="How far their light reaches (lights the dark)">
+        <span class="ws-opt-text">Light radius</span>
+        <input class="ws-input num" type="number" min="0" step={grid.scale} value={groupLight ?? ''} placeholder={groupLight === null ? 'Mixed' : ''} onchange={(e) => setLight(tokens, e)} aria-label="Light radius ({grid.unit})" />
+        <span class="unit">{grid.unit}</span>
+      </div>
+      {#if chars.length}
+        <label class="ws-opt" title="What they can see, the players see (their sight lifts the fog)">
+          <span class="ws-opt-text">Players see through their eyes</span>
+          <input type="checkbox" class="ws-switch" checked={groupVision === true} use:indeterminate={groupVision === null} onchange={(e) => setVisionAll(checked(e))} />
+        </label>
+      {/if}
     </div>
     <div class="ws-hint">Drag one to move them all; they come along into buildings, up and down floors, and back out.</div>
   {/if}

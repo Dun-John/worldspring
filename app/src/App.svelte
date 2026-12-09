@@ -2974,6 +2974,7 @@
         return true;
       },
       () => (shell.section === 'play' && shell.playMenu ? ((shell.playMenu = null), true) : false),
+      () => (shell.section === 'play' ? play.escape() : false),
       () => !!S.placer()?.escape(),
       () => !!G.groundArmed?.escape(),
       () => (Sel.tool ? Sel.clear() : false),

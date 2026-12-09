@@ -13,7 +13,7 @@ import type { Tool as PlayTool } from '../../play/controller';
 import { PLAY_TOOLS } from '../../play/tools';
 import type { EditTab, Section } from './layout.svelte';
 import { TOOL, type ToolKey } from './editTools';
-import type { Shortcut } from './shortcuts';
+import { focusKind, type Shortcut } from './shortcuts';
 
 export interface KeyContext {
   section(): Section | null;
@@ -110,6 +110,8 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
   const edit = (tab?: EditTab) => () => k.section() === 'edit' && (!tab || k.editTab() === tab);
   const sketching = () => k.section() === 'world' && k.sketching();
   const playing = () => k.playOn() && (k.section() === 'play' || k.section() === null);
+  // (Play keys leave a focused switch or select alone: the token menu's own controls.)
+  const playKeys = () => playing() && focusKind(document.activeElement) !== 'control';
   const out: Shortcut[] = [
     { keys: ['1'], label: 'World', group: 'Panels', run: () => k.toggle('world') },
     { keys: ['2'], label: 'Edit', group: 'Panels', run: () => k.toggle('edit') },
@@ -263,12 +265,12 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
   for (const [key, m, label] of design) out.push({ keys: typeof key === 'string' ? [key] : key, label, group: 'Rooms', when: designing, run: () => k.designMode(m) });
   out.push({ keys: ['Delete', 'Backspace'], label: 'Take the stair or passage chosen away', group: 'Stairs & passages', when: () => edit('design')() && k.linking(), run: () => k.linkRemove() });
   out.push({ keys: ['Ctrl+S'], label: 'Save the design', group: 'Rooms', inInputs: true, when: designing, run: () => k.saveDesign() });
-  for (const t of PLAY_TOOLS) out.push({ keys: [t.kbd], label: t.label, group: 'Play', when: playing, run: () => k.playTool(t.key) });
-  out.push({ keys: ['Delete', 'Backspace'], label: 'Remove the selected tokens', group: 'Play', when: () => playing() && k.tokensSelected(), run: () => k.removeTokens() });
-  out.push({ keys: ['N'], label: 'New token at the pointer', group: 'Play', when: playing, run: () => k.newToken() });
-  out.push({ keys: ['Ctrl+D'], label: 'Duplicate the selected tokens', group: 'Play', when: () => playing() && k.tokensSelected(), run: () => k.duplicateTokens() });
-  out.push({ keys: ['Ctrl+C'], label: 'Copy the selected tokens', group: 'Play', when: () => playing() && k.tokensSelected(), run: () => k.copyTokens() });
-  out.push({ keys: ['Ctrl+V'], label: 'Paste tokens at the pointer', group: 'Play', when: playing, run: () => k.pasteTokens() });
+  for (const t of PLAY_TOOLS) out.push({ keys: [t.kbd], label: t.label, group: 'Play', when: playKeys, run: () => k.playTool(t.key) });
+  out.push({ keys: ['Delete', 'Backspace'], label: 'Remove the selected tokens', group: 'Play', when: () => playKeys() && k.tokensSelected(), run: () => k.removeTokens() });
+  out.push({ keys: ['N'], label: 'New token at the pointer', group: 'Play', when: playKeys, run: () => k.newToken() });
+  out.push({ keys: ['Ctrl+D'], label: 'Duplicate the selected tokens', group: 'Play', when: () => playKeys() && k.tokensSelected(), run: () => k.duplicateTokens() });
+  out.push({ keys: ['Ctrl+C'], label: 'Copy the selected tokens', group: 'Play', when: () => playKeys() && k.tokensSelected(), run: () => k.copyTokens() });
+  out.push({ keys: ['Ctrl+V'], label: 'Paste tokens at the pointer', group: 'Play', when: playKeys, run: () => k.pasteTokens() });
   // (The openers read the other bindings, not each other.)
   out.push(...openers(k, [...out], edit()));
   return out;

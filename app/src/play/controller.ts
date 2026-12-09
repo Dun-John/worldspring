@@ -154,6 +154,8 @@ export type ExtEvent =
   | { t: 'msg'; ext: string; data: unknown; from: { role: Role; player?: string; name?: string } };
 
 export class PlayController implements PointerTool {
+  /** A second finger turns a press into a pinch (the map cancels it). */
+  readonly pinchCancels = true;
   private _state: PlayState = emptyState();
   get state(): PlayState {
     return this._state;
@@ -223,6 +225,8 @@ export class PlayController implements PointerTool {
   readonly followedIds = new Set<string>();
   /** Players' window: the next tap or click on the map is a ping (the bar's Ping button; the map still pans and pinches meanwhile). */
   pingArmed = false;
+  /** Players' window: the next press on the map draws a ruler (kept until switched off). */
+  measureArmed = false;
   /** Players' window: which of the seat's tokens Find goes to next. */
   private findNext = 0;
   /** Players' window: what the bar depends on as it was last frame (place, seat, the DM's hold), to call `onChange` when it changes. */
@@ -412,7 +416,7 @@ export class PlayController implements PointerTool {
     /** (`bridge`: a castle's drawbridge on the surface, by its door key.) */
     door?: { k: number; loc: string; lock: number; secret: boolean; bridge?: string };
     /** Dragged tokens and their offsets from the pointer (world ft). */
-    group?: { id: string; dx: number; dy: number }[];
+    group?: { id: string; dx: number; dy: number; from?: [number, number] }[];
     /** World point pressed (a selection box's corner). */
     wx?: number;
     wy?: number;
@@ -1640,7 +1644,10 @@ export class PlayController implements PointerTool {
 
   clearShapes() {
     const loc = this.place?.loc;
-    if (loc) this.dispatch({ t: 'unshape', id: '*', loc });
+    if (!loc) return;
+    const gone = Object.values(this.state.shapes).filter((t) => t.loc === loc);
+    this.dispatch({ t: 'unshape', id: '*', loc });
+    if (gone.length) this.onUndoable('Shapes cleared', () => gone.forEach((shape) => this.dispatch({ t: 'shape', shape: { ...shape } })));
   }
 
   /** Wipe the table (tokens, fog, doors, hexes, shapes); Undo puts the whole state back as it was
@@ -1772,6 +1779,7 @@ export class PlayController implements PointerTool {
     }
     // (Ping armed: the press is the map's, so it can still pan or pinch; a tap pings, in `tap`. Before any grab of a token.)
     if (this.pingArmed) return false;
+    if (this.role === 'player' && this.measureArmed && e.button === 0) return this.startMeasure(place, gx, gy);
     if (this.role === 'player') return e.button === 0 && this.pressOwn(x, y, gx, gy, e);
     if (!this.on) return false;
     if (e.button === 2) return this.rightClick(place, gx, gy, x, y, e);
@@ -1808,7 +1816,7 @@ export class PlayController implements PointerTool {
             .filter((s) => this.selection.has(s.t.id) && s.where !== 'entrance')
             .map((s) => {
               const [wx, wy] = s.place.toWorld(s.t.x, s.t.y);
-              return { id: s.t.id, dx: wx - x, dy: wy - y };
+              return { id: s.t.id, dx: wx - x, dy: wy - y, from: [s.t.x, s.t.y] as [number, number] };
             });
           this.dragging.clear();
           for (const g of group) this.dragging.add(g.id);
@@ -1843,14 +1851,7 @@ export class PlayController implements PointerTool {
         this.press = { kind: 'place', x: gx, y: gy };
         return true;
       case 'measure': {
-        // Zoomed out (squares a few pixels wide or less), a straight line between points.
-        const free = 5 * this.view.cam.ppf < 4;
-        const sq: [number, number] = free ? [gx, gy] : [Math.floor(gx), Math.floor(gy)];
-        if (this.rulerTimer) clearTimeout(this.rulerTimer);
-        this.ruler = { loc: place.loc, a: sq, b: sq, free };
-        this.press = { kind: 'measure', x: gx, y: gy };
-        this.sendRuler(true);
-        return true;
+        return this.startMeasure(place, gx, gy);
       }
       case 'shape':
         this.draftShape = { id: newId(), loc: place.loc, kind: this.shapeKind, x: Math.round(gx), y: Math.round(gy), dx: 0, dy: 0, color: this.shapeColor };
@@ -1903,7 +1904,7 @@ export class PlayController implements PointerTool {
           .filter((s) => this.selection.has(s.t.id) && s.where !== 'entrance')
           .map((s) => {
             const [wx, wy] = s.place.toWorld(s.t.x, s.t.y);
-            return { id: s.t.id, dx: wx - x, dy: wy - y };
+            return { id: s.t.id, dx: wx - x, dy: wy - y, from: [s.t.x, s.t.y] as [number, number] };
           });
     this.dragging.clear();
     for (const g of group) this.dragging.add(g.id);
@@ -2038,10 +2039,30 @@ export class PlayController implements PointerTool {
     return true;
   }
 
+  private startMeasure(place: Place, gx: number, gy: number): boolean {
+    // Zoomed out (squares a few pixels wide or less), a straight line between points.
+    const free = 5 * this.view.cam.ppf < 4;
+    const sq: [number, number] = free ? [gx, gy] : [Math.floor(gx), Math.floor(gy)];
+    if (this.rulerTimer) clearTimeout(this.rulerTimer);
+    this.ruler = { loc: place.loc, a: sq, b: sq, free };
+    this.press = { kind: 'measure', x: gx, y: gy };
+    this.sendRuler(true);
+    return true;
+  }
+
+  /** Players' window: arm the ruler for the presses that follow (false: off). */
+  armMeasure(on: boolean) {
+    if (this.measureArmed === on) return;
+    this.measureArmed = on;
+    if (on) this.pingArmed = false;
+    this.onChange();
+  }
+
   /** Players' window: arm a ping for the next tap or click (false: disarm). */
   armPing(on: boolean) {
     if (this.pingArmed === on) return;
     this.pingArmed = on;
+    if (on) this.measureArmed = false;
     this.onChange();
   }
 
@@ -2419,6 +2440,36 @@ export class PlayController implements PointerTool {
     this.dispatch({ t: 'token', token: { ...now, loc: locKey(it.id, level), x, y } });
   }
 
+  /** Esc: undo the smallest thing in progress (a press, an armed ping or ruler, a half-made shape, the selection); false when none. */
+  escape(): boolean {
+    if (this.press) {
+      this.cancel();
+      this.onChange();
+      return true;
+    }
+    if (this.pingArmed || this.measureArmed) {
+      this.armPing(false);
+      this.armMeasure(false);
+      return true;
+    }
+    if (this.ruler || this.draftShape) {
+      if (this.rulerTimer) clearTimeout(this.rulerTimer);
+      if (this.ruler) {
+        this.ruler = null;
+        this.sendRuler(true);
+      }
+      this.draftShape = null;
+      this.onChange();
+      return true;
+    }
+    if (this.selection.size) {
+      this.selection.clear();
+      this.onChange();
+      return true;
+    }
+    return false;
+  }
+
   cancel() {
     this.endHold();
     // (Players' window: a drag cut short puts the token back where it stood, there and for the DM.)
@@ -2432,9 +2483,15 @@ export class PlayController implements PointerTool {
       this.droppedAt = { id: o.id, at: performance.now() };
     }
     this.owned = null;
-    for (const id of this.dragging) {
-      const t = this.state.tokens[id];
-      if (t) [t.x, t.y] = snap(t.x, t.y, t.size);
+    // (The DM's drag cut short: every token back where it was pressed, saved and sent.)
+    for (const g of this.press?.group ?? []) {
+      const t = this.state.tokens[g.id];
+      if (t && g.from && (t.x !== g.from[0] || t.y !== g.from[1])) this.dispatch({ t: 'token', token: { ...t, x: g.from[0], y: g.from[1] } });
+    }
+    if (this.press?.kind === 'measure') {
+      if (this.rulerTimer) clearTimeout(this.rulerTimer);
+      this.ruler = null;
+      this.sendRuler(true);
     }
     this.press = null;
     this.dragging.clear();
@@ -3229,7 +3286,7 @@ export class PlayController implements PointerTool {
         this.camTarget = m.camera && (m.camera.follow || m.camera.lock) ? m.camera : null;
         this.view.locked = !!this.camTarget?.lock;
         // (Locked: no ping stays armed for when it is let go.)
-        if (this.view.locked) this.armPing(false);
+        if (this.view.locked) (this.armPing(false), this.armMeasure(false));
         if (m.camera) this.jumpCamera(m.camera);
         await this.applyScene(m.scene);
         break;
