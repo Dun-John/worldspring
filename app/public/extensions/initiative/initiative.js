@@ -30,7 +30,9 @@
   var failed = null;
   var pump = null;
   function setMeta(t, v) {
-    queue.push({ t: t, v: v });
+    // (Set here at once, so the next click reads it; put back if the host refuses.)
+    queue.push({ t: t, v: v, was: t.meta });
+    t.meta = v;
     if (!pump) pump = setInterval(step, 70);
   }
   function step() {
@@ -48,7 +50,9 @@
         render();
       },
       function (e) {
+        q.t.meta = q.was;
         failed = e;
+        render();
       },
     );
   }

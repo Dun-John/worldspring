@@ -175,6 +175,8 @@ const VISIONS_MAX: usize = 24;
 /// A `vision` kept in the snapshot's `visions` by its location (`vision.loc`), so a late joiner gets
 /// every location's last; `null` with a `loc` drops that location's, without one all of them.
 fn keep_vision(extra: &mut Map<String, Value>, m: &Value) {
+    // (`visionsOrder`: the locations by how lately each was set, the oldest first, for the eviction.)
+    let mut order: Vec<Value> = extra.get("visionsOrder").and_then(Value::as_array).cloned().unwrap_or_default();
     let vs = extra.entry("visions").or_insert_with(|| Value::Object(Map::new()));
     if !vs.is_object() {
         *vs = Value::Object(Map::new());
@@ -185,16 +187,24 @@ fn keep_vision(extra: &mut Map<String, Value>, m: &Value) {
     match (v, loc) {
         (Some(v), Some(l)) => {
             vs.insert(l.into(), v.clone());
-            while vs.len() > VISIONS_MAX {
-                let Some(k) = vs.keys().find(|k| *k != l).cloned() else { break };
-                vs.remove(&k);
+            order.retain(|o| o.as_str() != Some(l));
+            order.push(l.into());
+            while vs.len() > VISIONS_MAX && !order.is_empty() {
+                if let Some(k) = order.remove(0).as_str() {
+                    vs.remove(k);
+                }
             }
         }
         (None, Some(l)) => {
             vs.remove(l);
+            order.retain(|o| o.as_str() != Some(l));
         }
-        _ => vs.clear(),
+        _ => {
+            vs.clear();
+            order.clear();
+        }
     }
+    extra.insert("visionsOrder".into(), Value::Array(order));
 }
 
 fn players_snapshot(s: &Snap) -> Value {

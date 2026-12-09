@@ -329,10 +329,13 @@
 
   /** A play session: tokens, fog and doors are live (here and in the players' window) whatever
    * panel is open, until Stop playing. */
+  let starting = false;
   async function startPlay(steal = false): Promise<void> {
-    if (playOn) return;
+    if (playOn || starting) return;
+    starting = true;
     // (One GM window per world: a second one would overwrite this one's saved session.)
-    if (!(await play.claimTable(steal))) {
+    const got = await play.claimTable(steal).finally(() => (starting = false));
+    if (!got) {
       if (shell.section === 'play') shell.section = null;
       toast('This table is open in another window.', undefined, { sticky: true, action: { label: 'Take over here', run: () => void startPlay(true) } });
       return;
@@ -2990,7 +2993,7 @@
         return true;
       },
       () => (shell.section === 'play' && shell.playMenu ? ((shell.playMenu = null), true) : false),
-      () => (shell.section === 'play' ? play.escape() : false),
+      () => (playOn ? play.escape() : false),
       () => !!S.placer()?.escape(),
       () => !!G.groundArmed?.escape(),
       () => (Sel.tool ? Sel.clear() : false),

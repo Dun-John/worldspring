@@ -120,6 +120,11 @@
     if (input.validity.badInput || input.value.trim() === '') return;
     for (const t of ts) play.updateToken(t.id, { light: value(e) / grid.scale || undefined });
   }
+  /** Close, first letting a field being edited commit (blur fires its change). */
+  function close() {
+    if (el?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    onClose();
+  }
   const lightShown = (t: Token) => Math.round((t.light ?? 0) * grid.scale * 10) / 10;
   /** Several tokens: what they share (null: they differ). */
   const common = <T,>(ts: Token[], f: (t: Token) => T): T | null => (ts.length && ts.every((t) => f(t) === f(ts[0])) ? f(ts[0]) : null);
@@ -163,20 +168,20 @@
   }
   function duplicate() {
     play.duplicateSelected();
-    onClose();
+    close();
   }
   function remove() {
     play.removeSelected();
-    onClose();
+    close();
   }
   function outside(e: PointerEvent) {
-    if (ready && el && !el.contains(e.target as Node)) onClose();
+    if (ready && el && !el.contains(e.target as Node)) close();
   }
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape' || e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();
-      onClose();
+      close();
     }
   }
 </script>
@@ -250,7 +255,7 @@
         {@const a = across}
         <div class="ws-opt" title="Move it to the other end, and your view with it">
           <span class="ws-opt-text"><span>Step across</span><span class="ws-opt-sub">{a.label}</span></span>
-          <button class="ws-btn" role="menuitem" onclick={() => (void play.stepAcross(t.id), onClose())}><Icon name={WAY_ICONS[a.way] ?? 'link'} size={16} /> Go</button>
+          <button class="ws-btn" role="menuitem" onclick={() => (void play.stepAcross(t.id), close())}><Icon name={WAY_ICONS[a.way] ?? 'link'} size={16} /> Go</button>
         </div>
       {/if}
       {#if t.kind === 'character' && play.inRoom && !t.hidden}

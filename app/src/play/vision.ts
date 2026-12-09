@@ -429,21 +429,23 @@ export function rulerTerrain(squares: [number, number][], grid: TacticalGrid, fl
 /** A ruler from square `a` to square `b`: the squares crossed and the distance (squares). */
 export function measure(a: [number, number], b: [number, number], g: GridSettings): { squares: [number, number][]; dist: number } {
   const [dx, dy] = [Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])];
-  // The squares along the line (Bresenham).
+  // The squares along the line (Bresenham), between whole squares (a free end can be fractional: the walk would never meet it).
   const squares: [number, number][] = [];
-  let [x, y] = a;
-  const [sx, sy] = [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])];
-  let err = dx - dy;
-  for (;;) {
+  let [x, y] = [Math.floor(a[0]), Math.floor(a[1])];
+  const [bx, by] = [Math.floor(b[0]), Math.floor(b[1])];
+  const [ix, iy] = [Math.abs(bx - x), Math.abs(by - y)];
+  const [sx, sy] = [Math.sign(bx - x), Math.sign(by - y)];
+  let err = ix - iy;
+  for (let n = ix + iy + 2; n > 0; n--) {
     squares.push([x, y]);
-    if (x === b[0] && y === b[1]) break;
+    if (x === bx && y === by) break;
     const e2 = 2 * err;
-    if (e2 > -dy) {
-      err -= dy;
+    if (e2 > -iy) {
+      err -= iy;
       x += sx;
     }
-    if (e2 < dx) {
-      err += dx;
+    if (e2 < ix) {
+      err += ix;
       y += sy;
     }
   }

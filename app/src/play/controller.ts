@@ -186,6 +186,8 @@ export class PlayController implements PointerTool {
   /** A selection box being dragged out (world ft: x0, y0, x1, y1). */
   box: [number, number, number, number] | null = null;
   ruler: Ruler | null = null;
+  /** The GM's ruler is a player's, received. */
+  private peerRuler = false;
   draftShape: Shape | null = null;
   pings: { loc: string; x: number; y: number; t: number; color: number }[] = [];
   /** The fog brush under the pointer. */
@@ -862,9 +864,10 @@ export class PlayController implements PointerTool {
       const locked = this.lockHash !== '';
       this.releaseTable();
       const before = this.fogKeys();
-      this.worldHash = hash;
-      mine = !locked || (await this.claimTable());
+      // (The hash and the state change together, after both awaits: a save in between keeps the old world's.)
+      mine = !locked || (await this.claimTable(false, hash));
       const stored = await loadSession(hash);
+      this.worldHash = hash;
       if (carried) ({ state: this.state, how } = settle(carried, stored, hash));
       else this.state = stored;
       const room = this.takeRoomState(hash);
@@ -1758,11 +1761,11 @@ export class PlayController implements PointerTool {
     this.onTable();
   }
 
-  private flushSave() {
-    if (!this.saveTimer) return;
+  private flushSave(): Promise<void> {
+    if (!this.saveTimer) return Promise.resolve();
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
-    void saveSession(this.worldHash, this.state).then((err) => {
+    return saveSession(this.worldHash, this.state).then((err) => {
       if (err && !this.saveWarned) {
         this.saveWarned = true;
         this.notify(`This session isn't being saved: ${err}`);
@@ -1776,12 +1779,14 @@ export class PlayController implements PointerTool {
   /** Another window took this table over (its lock stolen): play stops. */
   onTableLost: () => void = () => {};
   /** DM: take this world's table lock (one GM window per world; `steal`: from the window holding it). False if another has it. */
-  async claimTable(steal = false): Promise<boolean> {
+  async claimTable(steal = false, hash = this.worldHash): Promise<boolean> {
     const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-    if (this.role !== 'dm' || !this.worldHash || !locks) return true;
-    const hash = this.worldHash;
+    if (this.role !== 'dm' || !hash || !locks) return true;
     if (this.lockHash === hash) return true;
     this.releaseTable();
+    // (A stolen-from window says so on this channel once its save has landed.)
+    const bc = steal && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('worldspring-gm-saved:' + hash) : null;
+    const saved = bc ? new Promise<void>((r) => (bc.onmessage = () => r())) : null;
     const got = await new Promise<boolean>((res) => {
       let held = false;
       locks
@@ -1797,15 +1802,21 @@ export class PlayController implements PointerTool {
           if (!held || this.lockHash !== hash) return;
           this.lockHash = '';
           this.lockRelease = null;
-          this.flushSave();
+          void this.flushSave().then(() => {
+            if (typeof BroadcastChannel === 'undefined') return;
+            const out = new BroadcastChannel('worldspring-gm-saved:' + hash);
+            out.postMessage(1);
+            out.close();
+          });
           this.onTableLost();
         });
     });
     // (The window that had it saves as it stands down: the table is read after.)
     if (got && steal) {
-      await new Promise((r) => setTimeout(r, 400));
+      await Promise.race([saved, new Promise((r) => setTimeout(r, 1500))]);
       if (this.worldHash === hash) this.replaceTable(await loadSession(hash));
     }
+    bc?.close();
     return got;
   }
   /** DM: let the table lock go (play stopped, or another world). */
@@ -1985,13 +1996,12 @@ export class PlayController implements PointerTool {
    * camera too), the right-button action there. The press is spent if it did something. */
   private startCtxHold(place: Place, gx: number, gy: number, wx: number, wy: number, e: PointerEvent) {
     this.endHold();
-    const press = this.press;
     const cam = this.view.cam;
     const at = [cam.cx, cam.cy, cam.zoom];
     const stop = () => this.endHold();
     const timer = setTimeout(() => {
       this.endHold();
-      if (!this.on || this.press !== press || this.place !== place) return;
+      if (!this.on || !this.press || this.place !== place) return;
       if (Math.abs(cam.cx - at[0]) * cam.ppf > 1 || Math.abs(cam.cy - at[1]) * cam.ppf > 1 || Math.abs(cam.zoom - at[2]) > 0.0072) return;
       if (this.rightClick(place, gx, gy, wx, wy, e) && this.press) this.press = { kind: 'none', x: gx, y: gy };
     }, 500);
@@ -2098,6 +2108,7 @@ export class PlayController implements PointerTool {
     const free = 5 * this.view.cam.ppf < 4;
     const sq: [number, number] = free ? [gx, gy] : [Math.floor(gx), Math.floor(gy)];
     if (this.rulerTimer) clearTimeout(this.rulerTimer);
+    this.peerRuler = false;
     this.ruler = { loc: place.loc, a: sq, b: sq, free };
     this.press = { kind: 'measure', x: gx, y: gy };
     this.sendRuler(true);
@@ -2923,8 +2934,9 @@ export class PlayController implements PointerTool {
     if (!mode) {
       // (None here: the players drop this location's, and keep the others'.)
       if (this.vision) {
+        const old = this.vision.loc;
         this.vision = null;
-        this.channel.send({ t: 'vision', vision: null, loc: place.loc });
+        this.channel.send({ t: 'vision', vision: null, loc: old });
       }
       return;
     }
@@ -2976,13 +2988,18 @@ export class PlayController implements PointerTool {
     if (f) locs.add(f.loc);
     for (const t of Object.values(s.tokens)) if (t.kind === 'character' && t.vision && !t.hidden) locs.add(t.loc);
     locs.delete(place.loc);
-    for (const loc of this.otherVisions.keys()) if (!locs.has(loc)) this.otherVisions.delete(loc);
+    // (A location dropped: the players lose its sight too, unless it is the one `updateVision` covers.)
+    const drop = (loc: string) => {
+      this.otherVisions.delete(loc);
+      if (loc !== place.loc) this.channel.send({ t: 'vision', vision: null, loc });
+    };
+    for (const loc of [...this.otherVisions.keys()]) if (!locs.has(loc)) drop(loc);
     for (const loc of locs) {
       // (Sight off there: what was sent stays in their window, unused; sent again once it is back on.)
       const settings = settingsOf(s, loc);
       const mode = sightOf(settings);
       if (!mode || loc.startsWith('w:')) {
-        this.otherVisions.delete(loc);
+        if (this.otherVisions.has(loc)) drop(loc);
         continue;
       }
       const tp = this.placeOf(loc);
@@ -3307,6 +3324,16 @@ export class PlayController implements PointerTool {
         this.onChange();
       } else if (m.t === 'ping') {
         this.pings.push({ loc: m.loc, x: m.x, y: m.y, t: performance.now(), color: PING_PLAYER });
+      } else if (m.t === 'ruler') {
+        // (A player's ruler: shown here; a clear from the player takes down only that one.)
+        if (m.ruler) {
+          this.ruler = m.ruler;
+          this.peerRuler = true;
+        } else if (this.peerRuler) {
+          this.ruler = null;
+          this.peerRuler = false;
+        }
+        this.onChange();
       } else if (m.t === 'picture?' && typeof m.id === 'string') {
         if (from.peer === 'local' || this.mayShowPicture(m.id)) void this.sendPicture(m.id, from.peer === 'local' ? undefined : from.peer);
       }
