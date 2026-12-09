@@ -121,6 +121,9 @@ struct Room {
     tokens: Map<String, Value>,
     next_seq: u64,
     batch: Batch,
+    /// The snapshot's `extra` changed since the last save: written out at the next flush (not per
+    /// message: a GM's drag sends several visions a second).
+    extra_dirty: bool,
     flush_now: bool,
     asked: Option<Instant>,
     /// Connections whose queue overflowed: closed after the message at hand.
@@ -176,7 +179,10 @@ const VISIONS_MAX: usize = 24;
 /// every location's last; `null` with a `loc` drops that location's, without one all of them.
 fn keep_vision(extra: &mut Map<String, Value>, m: &Value) {
     // (`visionsOrder`: the locations by how lately each was set, the oldest first, for the eviction.)
-    let mut order: Vec<Value> = extra.get("visionsOrder").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut order = match extra.remove("visionsOrder") {
+        Some(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
     let vs = extra.entry("visions").or_insert_with(|| Value::Object(Map::new()));
     if !vs.is_object() {
         *vs = Value::Object(Map::new());
@@ -444,6 +450,7 @@ impl Room {
                 });
                 self.batch.world = None;
                 self.batch.extra = None;
+                self.extra_dirty = false;
                 self.batch.ops.clear();
                 self.batch.version = world.get("gen_version").and_then(Value::as_i64);
                 self.shown = filter::shown_tokens(&state);
@@ -504,7 +511,7 @@ impl Room {
                         keep_vision(&mut s.extra, &m);
                     }
                     s.extra.insert(field.into(), m.get(from).cloned().unwrap_or(Value::Null));
-                    self.batch.extra = Some(Value::Object(s.extra.clone()).to_string());
+                    self.extra_dirty = true;
                 }
                 self.send_players(envelope("dm", peer, m, None));
             }
@@ -798,6 +805,11 @@ impl Room {
 
     async fn flush(&mut self) {
         self.flush_now = false;
+        if std::mem::take(&mut self.extra_dirty)
+            && let Some(s) = &self.snap
+        {
+            self.batch.extra = serde_json::to_string(&s.extra).ok();
+        }
         if self.batch.is_empty() {
             return;
         }
@@ -913,6 +925,7 @@ pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<Atomi
         tokens,
         next_seq: loaded.next_seq,
         batch: Batch::default(),
+        extra_dirty: false,
         flush_now: false,
         asked: None,
         kick: Vec::new(),
