@@ -3014,7 +3014,7 @@ export class PlayController implements PointerTool {
     const dark = settings.dark && !radius;
     const pick = here.find((t) => this.selection.has(t.id) && t.vision) ?? here.find((t) => t.vision);
     const toks = here.filter(seesOrLights);
-    const chunkKey = place.sewers ? `s${place.sewers.loaded}` : place.it ? '0' : this.surfaceChunks(toks).join(':');
+    const chunkKey = place.sewers ? `s${place.sewers.loaded}.${this.geomId(place.sewers)}` : place.it ? `${this.geomId(place.it)}` : this.surfaceChunks(toks).join(':');
     const sig = this.sigOf(place.loc, mode, dark, chunkKey, toks, pick);
     // (Arrived where the other places' vision is current: that one, as it is.)
     const other = this.otherVisions.get(place.loc);
@@ -3049,6 +3049,16 @@ export class PlayController implements PointerTool {
 
   /** What a location's vision is worked out from: the same signature, the same vision. `toks`: its
    * `sightTokens`; `ref`: the eye kept to where they stand far apart (`computeVision`'s `near`). */
+  private readonly geomIds = new WeakMap<object, number>();
+  private geomSeq = 0;
+  /** A number for this interior or sewer object, new when the place is rebuilt (an edited site). */
+  private geomId(o: object | null | undefined): number {
+    if (!o) return 0;
+    let n = this.geomIds.get(o);
+    if (!n) this.geomIds.set(o, (n = ++this.geomSeq));
+    return n;
+  }
+
   private sigOf(loc: string, mode: string, dark: boolean, chunkKey: string, toks: Token[], ref: Token | undefined): string {
     const eyes = toks.map((t) => `${t.x},${t.y},${t.size},${t.vision ? 1 : 0},${t.sight ?? ''},${t.light ?? 0}`).join(';');
     return `${mode}|${dark}|${this.doorChanges.get(loc) ?? 0}|${chunkKey}|${ref ? `${ref.x},${ref.y}` : ''}|${eyes}`;
@@ -3124,7 +3134,7 @@ export class PlayController implements PointerTool {
       if (!tp) continue;
       const surface = loc === 'surface';
       const here = this.sightTokens(loc);
-      let chunkKey = '0';
+      let chunkKey = String(this.geomId(tp.sewers ?? tp.it));
       if (surface) {
         this.followSurface = true;
         const [n, newest] = this.surfaceChunks(here);
@@ -3803,7 +3813,7 @@ export class PlayController implements PointerTool {
   /** DM: show the hidden hazard `key` (`hazardKey`) to the players, or hide it again. */
   revealHazard(key: string, found: boolean) {
     if (this.role !== 'dm') return;
-    this.dispatch({ t: 'door', key, state: found ? { found } : {} });
+    this.dispatch({ t: 'door', key, state: found ? { found } : null });
     this.onChange();
   }
 
@@ -3811,7 +3821,8 @@ export class PlayController implements PointerTool {
   revealSecret(site: string, found: boolean) {
     if (this.role !== 'dm') return;
     const key = fallCaveKey(site);
-    this.dispatch({ t: 'door', key, state: { ...(this.state.doors[key] ?? {}), found } });
+    const st = this.state.doors[key] ?? {};
+    this.dispatch({ t: 'door', key, state: found || Object.keys(st).some((k) => k !== 'found') ? { ...st, found } : null });
     this.onChange();
   }
 

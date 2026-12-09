@@ -155,8 +155,9 @@ export class PlayLayer {
   /** Bumped whenever a fog chunk or what is seen changes. */
   private fogVersion = 0;
   private readonly images = new Map<string, Texture | null>();
-  /** Failed loads per picture id (the retry waits double each time, then stops until the picture changes). */
+  /** Failed loads per picture id (the retry waits double each time, then caps at two minutes, never giving up). */
   private readonly imageMisses = new Map<string, number>();
+  private sweeping = false;
   // Fog: darkness, revealed chunks and what is seen now erased from it, rendered into `fogRT`.
   private readonly fogScene = new Container();
   private readonly fogBg = new Sprite(Texture.WHITE);
@@ -227,11 +228,29 @@ export class PlayLayer {
 
   /** A token's picture is new or changed. */
   imageChanged(id: string) {
-    const old = this.images.get(id);
+    // (Content-addressed: a loaded id is the same bytes, so only a missing one is asked for again.)
+    if (this.images.get(id)) return;
     this.images.delete(id);
     this.imageMisses.delete(id);
-    // Sprites still showing it are redrawn within a frame or two; destroy it after.
-    if (old) setTimeout(() => old.destroy(true), 1000);
+  }
+
+  /** Destroys textures no sprite uses (after a grace for redraws); run when a token's picture changes or a view goes. */
+  private sweepImages() {
+    if (this.sweeping) return;
+    this.sweeping = true;
+    setTimeout(() => {
+      this.sweeping = false;
+      const used = new Set<string>();
+      for (const v of this.tokenViews.values()) if (v.tok?.image) used.add(v.tok.image);
+      const held = new Set<Texture>();
+      for (const v of this.tokenViews.values()) if (v.img) held.add(v.img);
+      for (const [id, t] of this.images) {
+        if (!t || used.has(id) || held.has(t)) continue;
+        this.images.delete(id);
+        this.imageMisses.delete(id);
+        t.destroy(true);
+      }
+    }, 1000);
   }
 
   destroy() {
@@ -364,6 +383,7 @@ export class PlayLayer {
       const img = this.image(t.image);
       const fol = player && ctl.followedIds.has(t.id);
       if (v.tok !== t || v.sel !== sel || v.img !== img || v.grid !== s.grid || v.fol !== fol) {
+        if (v.img !== img) this.sweepImages();
         [v.tok, v.sel, v.img, v.grid, v.fol] = [t, sel, img, s.grid, fol];
         v.nameHash = strHash(t.name);
         const key = tokenKey(t, sel, player, img, s.grid);
@@ -421,6 +441,7 @@ export class PlayLayer {
       v.label.destroy();
       v.plate.destroy();
       this.tokenViews.delete(id);
+      if (v.img) this.sweepImages();
     }
 
     // Pins that overlap on screen: one party pin at their middle (who is in it is worked out
@@ -609,10 +630,10 @@ export class PlayLayer {
     if (this.images.has(id)) return this.images.get(id) ?? null;
     this.images.set(id, null);
     const miss = () => {
-      // (Not there yet, or the ask failed or the file can't be decoded: asked again later, with backoff, three times.)
+      // (Not there yet, or the ask failed or the file can't be decoded: asked again later, with backoff, capped.)
       const n = (this.imageMisses.get(id) ?? 0) + 1;
       this.imageMisses.set(id, n);
-      if (n < 3) setTimeout(() => this.images.get(id) === null && this.images.delete(id), 15_000 * 2 ** (n - 1));
+      setTimeout(() => this.images.get(id) === null && this.images.delete(id), Math.min(120_000, 15_000 * 2 ** Math.min(n - 1, 3)));
     };
     void getImage(id).then(async (blob) => {
       if (!blob) return miss();
@@ -621,12 +642,12 @@ export class PlayLayer {
       const probe = await createImageBitmap(blob).catch(() => null);
       if (!probe) return miss();
       const k0 = Math.max(n / probe.width, n / probe.height);
-      const [w0, h0] = [probe.width, probe.height];
-      probe.close();
-      const bmp =
-        k0 < 1
-          ? await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(w0 * k0)), resizeHeight: Math.max(1, Math.round(h0 * k0)), resizeQuality: 'high' }).catch(() => null)
-          : await createImageBitmap(blob).catch(() => null);
+      let bmp: ImageBitmap | null = probe;
+      if (k0 < 1) {
+        const [w0, h0] = [probe.width, probe.height];
+        probe.close();
+        bmp = await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(w0 * k0)), resizeHeight: Math.max(1, Math.round(h0 * k0)), resizeQuality: 'high' }).catch(() => null);
+      }
       if (!bmp) return miss();
       if (this.images.get(id) !== null) return bmp.close();
       const cv = document.createElement('canvas');

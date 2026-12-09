@@ -94,6 +94,12 @@ pub fn state_for_players(state: &Value) -> Value {
     let mut s = state.clone();
     if let Some(tokens) = s.get_mut("tokens").and_then(Value::as_object_mut) {
         tokens.retain(|_, t| !token_hidden(t));
+        // (A token's `npc` names the GM's notebook entry.)
+        for t in tokens.values_mut() {
+            if let Some(o) = t.as_object_mut() {
+                o.remove("npc");
+            }
+        }
     }
     s
 }
@@ -135,7 +141,11 @@ pub fn op_for_players(op: &Value, shown: &mut HashSet<String>) -> Option<Value> 
                 shown.remove(id).then(|| json!({ "t": "untoken", "id": id }))
             } else {
                 shown.insert(id.to_string());
-                Some(op.clone())
+                let mut op = op.clone();
+                if let Some(o) = op.get_mut("token").and_then(Value::as_object_mut) {
+                    o.remove("npc");
+                }
+                Some(op)
             }
         }
         "untoken" => {

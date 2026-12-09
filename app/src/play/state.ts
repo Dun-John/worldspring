@@ -340,7 +340,7 @@ export type Op =
   | { t: 'fogbits'; loc: string; reveal: boolean; x0: number; y0: number; w: number; h: number; bits: Uint8Array }
   /** Forget everything known here. */
   | { t: 'fogreset'; loc: string }
-  | { t: 'door'; key: string; state: DoorState }
+  | { t: 'door'; key: string; state: DoorState | null }
   | { t: 'loc'; loc: string; settings: LocSettings }
   | { t: 'settings'; los: boolean }
   | { t: 'grid'; grid: GridSettings }
@@ -385,7 +385,9 @@ export function apply(s: PlayState, op: Op): string[] {
       return keys;
     }
     case 'door':
-      s.doors[op.key] = op.state;
+      // (null: the entry is dropped, as when a hazard is hidden again.)
+      if (op.state) s.doors[op.key] = op.state;
+      else delete s.doors[op.key];
       return [];
     case 'loc':
       // (An older client's settings have no `sight` or `look`: made current as `normalize` does.)
