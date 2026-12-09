@@ -185,7 +185,7 @@ async fn update_generated(app: &Shared, a: &Value, id: String) -> Result<Value, 
         Value::Null => None,
         v => Some(v.as_u64().filter(|f| *f <= 255).ok_or("floors: a whole number")? as u8),
     };
-    let change = agent::BuildingChange { func: opt("func"), floors, poly: footprint(a)?, roof: opt("roof"), tint: opt("tint"), material: opt("material"), shape: opt("shape"), shade: shade_arg(a)?, structure: opt("structure") };
+    let change = agent::BuildingChange { func: opt("func"), floors, poly: footprint(a)?, roof: opt("roof"), tint: opt("tint"), material: opt("material"), shape: opt("shape"), shade: shade_arg(a)?, structure: opt("structure"), attic: opt("attic") };
     let name = opt("name");
     // (R5 towns: a castle made by hand keeps its pieces' edits itself.)
     if let Some(v) = crate::edit::fortify::update_piece(app, &id, &change, name.as_deref(), a).await? {
@@ -206,9 +206,10 @@ async fn update_generated(app: &Shared, a: &Value, id: String) -> Result<Value, 
             if reshaped {
                 return Ok((edit, None, true));
             }
-            let Some(f) = change.floors else { return Ok((edit, None, false)) };
-            let fit = worldgen::interior::design::refit(&ex.world, &ex.t0, &id2, d, Some(f))?;
-            let ok = fit.as_ref().and_then(|d| worldgen::interior::design::problems_as(&ex.world, &ex.t0, &id2, d, Some(f)).ok()).is_some_and(|(_, p)| p.iter().all(|p| !p.blocking));
+            if change.floors.is_none() && change.attic.is_none() { return Ok((edit, None, false)); }
+            let attic = change.attic.as_deref().map(|a| a != "none");
+            let fit = worldgen::interior::design::refit_with_attic(&ex.world, &ex.t0, &id2, d, change.floors, attic)?;
+            let ok = fit.as_ref().and_then(|d| worldgen::interior::design::problems_as(&ex.world, &ex.t0, &id2, d, change.floors).ok()).is_some_and(|(_, p)| p.iter().all(|p| !p.blocking));
             Ok::<_, String>(if ok { (edit, fit, false) } else { (edit, None, true) })
         })
         .await?;
@@ -450,7 +451,7 @@ pub(crate) async fn build(app: &Shared, a: &Value, id: Option<String>) -> Result
     let creating = id.is_none();
     let out = if !creating && a["structure"].as_str() == Some("ruin") { crate::edit::site::entrances_standing_in(app, vec![c.id.clone()]).await } else { Vec::new() };
     let near_key = if creating && poly.is_none() && !a["near"].is_null() { near_key(app, a) } else { None };
-    let (was_floors, was_ruin) = (c.floors, c.structure.as_deref() == Some("ruin"));
+    let (was_floors, was_attic, was_ruin) = (c.floors, c.attic, c.structure.as_deref() == Some("ruin"));
     // `clear` (a new building only): the world's own buildings in the way are taken away with it.
     let clear = creating && a["clear"].as_bool().unwrap_or(false);
     let mut removed: Vec<agent::Removal> = Vec::new();
@@ -508,6 +509,13 @@ pub(crate) async fn build(app: &Shared, a: &Value, id: Option<String>) -> Result
     if let Some(s) = opt("structure") {
         c.structure = Some(s).filter(|s| s != "roofed");
     }
+    if let Some(a) = opt("attic") {
+        c.attic = match a.as_str() {
+            "auto" => None,
+            "none" => Some(false),
+            _ => return Err("attic must be auto or none".into()),
+        };
+    }
     match &a["floors"] {
         Value::Null => {}
         v => c.floors = Some(v.as_u64().filter(|f| *f <= 255).ok_or("floors: a whole number")? as u8),
@@ -530,9 +538,10 @@ pub(crate) async fn build(app: &Shared, a: &Value, id: Option<String>) -> Result
                 if reshaped {
                     return Ok((None, true));
                 }
-                let Some(f) = floors else { return Ok((None, false)) };
-                let fit = worldgen::interior::design::refit(&ex.world, &ex.t0, &bid, d, Some(f)).ok().flatten();
-                let ok = fit.as_ref().and_then(|d| worldgen::interior::design::problems_as(&ex.world, &ex.t0, &bid, d, Some(f)).ok()).is_some_and(|(_, p)| p.iter().all(|p| !p.blocking));
+                let attic = (c.attic != was_attic).then_some(c.attic != Some(false));
+                if floors.is_none() && attic.is_none() { return Ok((None, false)); }
+                let fit = worldgen::interior::design::refit_with_attic(&ex.world, &ex.t0, &bid, d, floors, attic).ok().flatten();
+                let ok = fit.as_ref().and_then(|d| worldgen::interior::design::problems_as(&ex.world, &ex.t0, &bid, d, floors).ok()).is_some_and(|(_, p)| p.iter().all(|p| !p.blocking));
                 Ok(if ok { (fit.map(|d| (bid, d)), false) } else { (None, true) })
             })
             .await?;

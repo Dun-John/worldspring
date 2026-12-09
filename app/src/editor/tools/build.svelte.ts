@@ -33,7 +33,7 @@ export interface BuildHost {
   go(to: import('../../ui/shell/layout.svelte').Section | null, tab?: string): void;
   drawnBuilding(id: string): Created | null;
   drawnBuildingId(cid: string): string;
-  fitDesign(bid: string, floors: number): Promise<{ designs: Edits['designs']; aside: string }>;
+  fitDesign(bid: string, floors: number, attic?: boolean): Promise<{ designs: Edits['designs']; aside: string }>;
 }
 
 export function buildTools(app: BuildHost) {
@@ -224,6 +224,7 @@ export function buildTools(app: BuildHost) {
       material: (e?.material ?? (e?.tint ? TINT_MATERIAL[e.tint as Tint] : '')) as BuildSettings['material'],
       rshape: (e?.shape ?? '') as BuildSettings['rshape'],
       shade: e?.shade ?? '',
+      noAttic: e?.attic === false,
       ruin: hit.ward !== 'underground' && (e?.structure === 'ruin' || hit.function.toLowerCase() === 'ruined building'),
       name: '',
     };
@@ -253,6 +254,7 @@ export function buildTools(app: BuildHost) {
       change.shade = build.shade === '' ? 'auto' : build.shade;
       if (app.edits.buildings?.[id]?.tint) change.tint = 'auto';
     }
+    if (build.noAttic !== g.was.noAttic) change.attic = build.noAttic ? 'none' : 'auto';
     if (build.ruin !== g.was.ruin) change.structure = build.ruin ? 'ruin' : 'roofed';
     if (poly) change.poly = poly;
     const name = build.name.trim();
@@ -275,7 +277,7 @@ export function buildTools(app: BuildHost) {
     let designs = app.edits.designs;
     let aside = '';
     if (designed && (poly || change.structure === 'ruin')) aside = 'Its inside, designed by hand, no longer fits: set aside';
-    else if (designed && change.floors !== undefined) ({ designs, aside } = await app.fitDesign(id, build.floors));
+    else if (designed && (change.floors !== undefined || change.attic !== undefined)) ({ designs, aside } = await app.fitDesign(id, build.floors, change.attic === undefined ? undefined : !build.noAttic));
     app.applyEdits({ ...app.edits, buildings: all, renames: renamesNext, designs, created }, { tool: 'update_building', id, name: name || g.name }, 'user');
     if (aside) app.toast(aside);
     genEditing = { name: name || g.name, was: { ...build, name: '' } };
@@ -375,13 +377,13 @@ export function buildTools(app: BuildHost) {
     if (genEditing) return void saveGenerated();
     const c = buildEditing ? app.drawnBuilding(buildEditing) : null;
     if (!c) return;
-    const { roof: _r, tint: _t, material: _m, shape: _h, shade: _d, structure: _s, ...rest } = c;
+    const { roof: _r, tint: _t, material: _m, shape: _h, shade: _d, attic: _a, structure: _s, ...rest } = c;
     const next: Created = { ...rest, ...buildOptions(build), name: build.name.trim() || c.name };
     const bid = app.drawnBuildingId(c.id);
     let designs = app.edits.designs;
     let aside = '';
     if (app.edits.designs?.[bid] && next.structure === 'ruin' && c.structure !== 'ruin') aside = 'Its inside, designed by hand, no longer fits: set aside';
-    else if ((next.floors ?? 1) !== (c.floors ?? 1)) ({ designs, aside } = await app.fitDesign(bid, next.floors ?? 1));
+    else if ((next.floors ?? 1) !== (c.floors ?? 1) || next.attic !== c.attic) ({ designs, aside } = await app.fitDesign(bid, next.floors ?? 1, next.attic === c.attic ? undefined : next.attic !== false));
     if (app.drawnBuilding(c.id) !== c) return;
     const created = (app.edits.created ?? []).map((x) => (x.id === c.id ? next : x));
     app.applyEdits({ ...app.edits, created, designs }, { tool: 'update_building', id: c.id, name: next.name }, 'user');

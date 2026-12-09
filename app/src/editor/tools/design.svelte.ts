@@ -98,10 +98,10 @@ export function designTools(host: DesignHost) {
 
   /** A building's inside designed by hand, fitted to `floors` storeys (`designs` with it), or why
    * it is set aside. */
-  async function fitDesign(bid: string, floors: number): Promise<{ designs: Edits['designs']; aside: string }> {
+  async function fitDesign(bid: string, floors: number, attic?: boolean): Promise<{ designs: Edits['designs']; aside: string }> {
     const designed = host.edits.designs?.[bid];
     if (!designed) return { designs: host.edits.designs, aside: '' };
-    const fit = await host.view.gen.design(bid, designed, { refit: floors });
+    const fit = await host.view.gen.design(bid, designed, { refit: floors, ...(attic === undefined ? {} : { attic }) });
     if (!('error' in fit) && !fit.problems.some((p) => p.blocking)) return { designs: { ...host.edits.designs, [bid]: fit.design }, aside: '' };
     return { designs: host.edits.designs, aside: 'Its inside, designed by hand, can’t follow the new storeys: set aside' };
   }

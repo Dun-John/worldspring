@@ -161,6 +161,9 @@ pub struct Created {
     /// shape (`town::roof::SHAPES`; else as `roof`, else picked).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<String>,
+    /// A pitched-roof attic explicitly turned off (`None`: follow the roof shape).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attic: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<String>,
     /// Roof colour variant 0-4 of its material (2 the usual), else picked.

@@ -41,7 +41,7 @@ pub fn hub_fallbacks(world: &World, t0: &T0, settlement: usize, building: usize)
     let l = town::layout(world, t0, settlement);
     let Some(b) = l.building(building).filter(|b| hub_kind(t0, &l, b).is_some()) else { return Vec::new() };
     let mut fell = Vec::new();
-    build_noting(world, t0, &l, settlement, b, &mut fell, &mut Vec::new());
+    build_noting(world, t0, &l, settlement, b, None, &mut fell, &mut Vec::new());
     fell
 }
 
@@ -375,7 +375,7 @@ pub fn hall_plans(world: &World, t0: &T0, settlement: usize, building: usize) ->
     let l = town::layout(world, t0, settlement);
     let Some(b) = l.building(building).filter(|b| b.structure == Structure::Roofed) else { return Vec::new() };
     let mut out = Vec::new();
-    build_noting(world, t0, &l, settlement, b, &mut Vec::new(), &mut out);
+    build_noting(world, t0, &l, settlement, b, None, &mut Vec::new(), &mut out);
     out
 }
 

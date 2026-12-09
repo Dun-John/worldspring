@@ -3,12 +3,17 @@
 use super::*;
 
 pub(super) fn build(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building) -> Interior {
-    build_noting(world, t0, l, settlement, b, &mut Vec::new(), &mut Vec::new())
+    build_noting(world, t0, l, settlement, b, None, &mut Vec::new(), &mut Vec::new())
+}
+
+/// Build with an attic choice being previewed by a design refit.
+pub(super) fn build_with_attic(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building, attic: bool) -> Interior {
+    build_noting(world, t0, l, settlement, b, Some(attic), &mut Vec::new(), &mut Vec::new())
 }
 
 /// `build`, noting the floors a building laid out by zones fell back on the shared layout for
 /// (`hub_fallbacks`) and its halls furnished as wholes (`hall_plans`).
-pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building, fell: &mut Vec<i8>, plans: &mut Vec<HallPlan>) -> Interior {
+pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building, attic_override: Option<bool>, fell: &mut Vec<i8>, plans: &mut Vec<HallPlan>) -> Interior {
     let bi = b.id as usize;
     let mut rng = Pcg32::new(hash3(world.stream("interior"), town::rng_key(t0, settlement), bi as i64, 0x1a7), 71);
     let arch = arch_of(b);
@@ -141,10 +146,20 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
     }
     // (A town hall's belfry: its storeys above the hall's, `hub::Plan::belfry`.)
     let belfry = plan.as_ref().and_then(|p| p.belfry());
-    // (Any enclosed building under a hip or gable roof gets an attic; its 4-ft knee wall and
-    // the 45-degree slopes above it. Open battlements remain a walkable roof.)
-    let attic = !open_roof && roof_terrace.is_none()
-        && matches!(town::roof::look(l, b).shape, town::roof::Shape::Hip | town::roof::Shape::Gable);
+    // (Any enclosed building under a hip or gable roof gets an attic by default; an edit may
+    // suppress it. Its 4-ft knee wall and 45-degree slopes are above it. Open battlements remain
+    // a walkable roof.)
+    let attic_turned_off = world.file.edits.buildings.get(&format!("b:{}:{}", l.index, bi)).is_some_and(|e| e.attic == Some(false))
+        || crate::sitelinks::created_of(world, t0, l.index as usize).is_some_and(|c| match c.kind.as_str() {
+            "building" => c.attic == Some(false),
+            "castle" => {
+                let key = if b.keep.is_some() { "keep".to_string() } else { bi.to_string() };
+                c.pieces.get(&key).is_some_and(|p| p.edit.attic == Some(false))
+            }
+            _ => false,
+        });
+    let pitched = matches!(town::roof::look(l, b).shape, town::roof::Shape::Hip | town::roof::Shape::Gable);
+    let attic = pitched && !open_roof && roof_terrace.is_none() && attic_override.unwrap_or(!attic_turned_off);
     if let Some(p) = plan.as_ref().filter(|p| p.pieces || belfry.is_some()) {
         zs = (-1..=p.reaches()).collect();
     } else if open_roof || roof_terrace.is_some() {

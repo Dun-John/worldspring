@@ -193,6 +193,13 @@ pub fn piece_edit(world: &World, p: &Piece, change: &BuildingChange, name: Optio
         }
         e.edit.shade = s;
     }
+    if let Some(attic) = change.attic.as_deref() {
+        e.edit.attic = match attic.trim() {
+            "auto" => None,
+            "none" => Some(false),
+            _ => return Err("attic must be auto or none".into()),
+        };
+    }
     let built = if p.ruin { "ruin" } else { "roofed" };
     if change.structure.is_some() {
         e.edit.structure = keep(&change.structure).filter(|s| s != built);
@@ -255,5 +262,7 @@ pub struct BuildingChange {
     pub shape: Option<String>,
     /// `Some(None)`: back to picked.
     pub shade: Option<Option<u8>>,
+    /// `auto` follows the roof shape; `none` suppresses an attic.
+    pub attic: Option<String>,
     pub structure: Option<String>,
 }

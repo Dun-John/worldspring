@@ -236,6 +236,7 @@ fn edits_fingerprint(world: &World, index: u32) -> Option<u64> {
             h.write(&v.to_le_bytes());
         }
         h.write(&[e.removed as u8, e.floors.map_or(0, |f| f.saturating_add(1)), e.shade.map_or(0, |s| s + 1), 0xfe]);
+        h.write(&[e.attic.map_or(0, |on| if on { 2 } else { 1 }), 0xfe]);
         for t in [&e.func, &e.roof, &e.tint, &e.material, &e.shape, &e.structure] {
             h.write(t.as_deref().unwrap_or("-").as_bytes());
             h.write(&[0xff]);
