@@ -368,6 +368,8 @@ export class MapView {
   /** Zoom only, no panning or going anywhere (the players' window while its view follows a
    * token or the party: it keeps them centred). Zooming keeps the middle of the view. */
   zoomOnly = false;
+  /** Players' window: false while the DM holds the view, so no floor change (keys, buttons). */
+  canChangeLevel: () => boolean = () => true;
   /** Play mode: tokens and templates (under the labels), fog, rulers and pings (over all). */
   readonly playUnder = new Container();
   readonly playOver = new Container();
@@ -493,7 +495,7 @@ export class MapView {
 
   /** Up (1) or down (-1) a floor inside a building or site. */
   levelBy(d: number) {
-    if (this.interior) this.setInteriorLevel(this.interior.currentLevel + d);
+    if (this.interior && this.canChangeLevel()) this.setInteriorLevel(this.interior.currentLevel + d);
   }
 
   get grid(): boolean {
@@ -2428,7 +2430,7 @@ export class MapView {
     // Stairs, ladders, the way out, trapdoors, tunnels: take the first way on from the square
     // (into another site, arriving at its way back here).
     const moves = this.interiorAt(x, y)?.movesAt(x, y) ?? [];
-    if (moves.length) {
+    if (moves.length && this.canChangeLevel()) {
       await this.move(moves[0]);
       return;
     }

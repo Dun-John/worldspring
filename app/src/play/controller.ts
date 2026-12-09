@@ -348,6 +348,9 @@ export class PlayController implements PointerTool {
    * press it belongs to, where it began in window coordinates, the camera then, and where the
    * dragged tokens stood). */
   private hold: { timer: ReturnType<typeof setTimeout>; press: object; id: string; x: number; y: number; cam: [number, number, number]; at: { id: string; x: number; y: number }[] } | null = null;
+  /** Touch or pen held still on a door, a secret site's mouth or a shape (select tool): what the right
+   * button does there (`rightClick`). Ends with `endHold`. */
+  private ctxHold: { timer: ReturnType<typeof setTimeout>; stop: () => void; x: number; y: number } | null = null;
   /** Player window: show this world (resolves once it is loaded). */
   onWorld: (w: WorldFile) => Promise<void> = async () => {};
   /** Player window: the world's edits changed. */
@@ -442,6 +445,7 @@ export class PlayController implements PointerTool {
     this.linkStatus = this.channel.status;
     this.channel.onStatus = (s, unacked) => this.linkChanged(s, unacked);
     view.onFrame = (now) => this.frame(now);
+    if (role === 'player') view.canChangeLevel = () => !this.held;
     view.interiorStyle.roomNames = () => !!this.state.roomNames;
     if (role === 'dm') {
       // (A players' window left open while this one reloaded makes itself known.)
@@ -934,8 +938,8 @@ export class PlayController implements PointerTool {
   /**
    * DM, reconnecting with play of its own: what players did in the room while the link was down (moves,
    * claims, releases, a kick's give-back) is taken onto this window's tokens before its snapshot replaces
-   * the room's. A token's place (`x`, `y`, same `loc`) or `owner` that the room changed since `base`
-   * is taken unless this window changed the same field meanwhile (the GM's wins); tokens deleted here or
+   * the room's. A token's place (`x`, `y` and `loc` together, a floor by stairs too) or `owner` that the
+   * room changed since `base` is taken unless this window changed the same thing meanwhile (the GM's wins); tokens deleted here or
    * made since stay as they are here. By value against `base`, not by `seq`: the GM never hears its own
    * ops' numbers.
    */
@@ -948,13 +952,13 @@ export class PlayController implements PointerTool {
       const b = base.get(r.id);
       if (!t || !b) continue;
       const next: Token = { ...t };
-      if ((r.x !== b.x || r.y !== b.y) && r.loc === b.loc && t.x === b.x && t.y === b.y && t.loc === b.loc) [next.x, next.y] = [r.x, r.y];
+      if ((r.x !== b.x || r.y !== b.y || r.loc !== b.loc) && t.x === b.x && t.y === b.y && t.loc === b.loc) [next.x, next.y, next.loc] = [r.x, r.y, r.loc];
       const ro = r.owner ?? '';
       if (ro !== b.owner && (t.owner ?? '') === b.owner) {
         if (ro) next.owner = ro;
         else delete next.owner;
       }
-      if (next.x === t.x && next.y === t.y && next.owner === t.owner) continue;
+      if (next.x === t.x && next.y === t.y && next.loc === t.loc && next.owner === t.owner) continue;
       this.applyOp({ t: 'token', token: next });
       moved.push(next);
     }
@@ -1794,6 +1798,7 @@ export class PlayController implements PointerTool {
           this.onChange();
           return true;
         }
+        if (e.pointerType !== 'mouse') this.startCtxHold(place, gx, gy, x, y, e);
         const door = this.doorAt(place, gx, gy);
         if (door) {
           const d = door.sec.it.levels[door.sec.level].doors[door.k];
@@ -1902,8 +1907,33 @@ export class PlayController implements PointerTool {
     this.hold = { timer: setTimeout(() => this.holdDone(), 500), press, id, x: e.clientX, y: e.clientY, cam: [cam.cx, cam.cy, cam.zoom], at };
   }
 
+  /** Touch or pen pressed on open ground, a door or a shape: after half a second held still (the
+   * camera too), the right-button action there. The press is spent if it did something. */
+  private startCtxHold(place: Place, gx: number, gy: number, wx: number, wy: number, e: PointerEvent) {
+    this.endHold();
+    const press = this.press;
+    const cam = this.view.cam;
+    const at = [cam.cx, cam.cy, cam.zoom];
+    const stop = () => this.endHold();
+    const timer = setTimeout(() => {
+      this.endHold();
+      if (!this.on || this.press !== press || this.place !== place) return;
+      if (Math.abs(cam.cx - at[0]) * cam.ppf > 1 || Math.abs(cam.cy - at[1]) * cam.ppf > 1 || Math.abs(cam.zoom - at[2]) > 0.0072) return;
+      if (this.rightClick(place, gx, gy, wx, wy, e) && this.press) this.press = { kind: 'none', x: gx, y: gy };
+    }, 500);
+    window.addEventListener('pointerup', stop, { once: true });
+    window.addEventListener('pointercancel', stop, { once: true });
+    this.ctxHold = { timer, stop, x: e.clientX, y: e.clientY };
+  }
+
   /** The hold is let go of (the press moved, ended or was cancelled). */
   private endHold() {
+    if (this.ctxHold) {
+      clearTimeout(this.ctxHold.timer);
+      window.removeEventListener('pointerup', this.ctxHold.stop);
+      window.removeEventListener('pointercancel', this.ctxHold.stop);
+      this.ctxHold = null;
+    }
     if (!this.hold) return;
     clearTimeout(this.hold.timer);
     this.hold = null;
@@ -2110,6 +2140,7 @@ export class PlayController implements PointerTool {
     const place = this.place;
     const p = this.press;
     if (this.hold && Math.hypot(e.clientX - this.hold.x, e.clientY - this.hold.y) > 8) this.endHold();
+    if (this.ctxHold && Math.hypot(e.clientX - this.ctxHold.x, e.clientY - this.ctxHold.y) > 8) this.endHold();
     if (p?.again && Math.hypot(e.clientX - p.again.cx, e.clientY - p.again.cy) > 6) p.again.moved = true;
     if (!place || !p) return;
     if (this.cancelOwn()) return;
