@@ -2365,7 +2365,8 @@ export class PlayController implements PointerTool {
         if (still) this.addToken(...place.toWorld(gx, gy));
         break;
       case 'measure':
-        // The ruler stays a moment, for the table to read.
+        // The ruler stays a moment, for the table to read (its last end sent, past the throttle).
+        if (this.ruler) this.sendRuler(true);
         if (this.rulerTimer) clearTimeout(this.rulerTimer);
         this.rulerTimer = setTimeout(() => {
           this.ruler = null;
