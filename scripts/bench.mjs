@@ -75,6 +75,7 @@ try {
   if (!result) throw new Error('benchmark did not finish in time');
   const r = JSON.parse(result);
   console.log(JSON.stringify(r, null, 2));
+  if (r.error) throw new Error(r.error);
   // The stress bench: the same steps on the world as generated and loaded with edits.
   if (r.pan) {
     if (r.error) throw new Error(r.error);

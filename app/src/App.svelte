@@ -3093,11 +3093,15 @@
       await generate(w, { from: w.edits ? 'link' : null });
       const benchMod = params.has('bench') && params.get('bench') !== 'heavy' ? await import('./dev/bench') : null;
       if (params.get('bench') === 'play') {
+        // (Awaited: play waits for the table's lock, and the bench fails without it.)
+        await startPlay();
         go('play');
         benchRunning = true;
         bench = await benchMod!.runPlayBench(view, play);
         benchRunning = false;
       } else if (params.get('bench') === 'play-inside') {
+        // (Awaited: play waits for the table's lock, and the bench fails without it.)
+        await startPlay();
         go('play');
         benchRunning = true;
         bench = await benchMod!.runPlayInsideBench(view, play);

@@ -246,7 +246,16 @@ export async function runBench(view: MapView, route?: { segs: Seg[]; tick?: (now
  * line of sight on, panning and zooming about the battlemap
  * while one of the 4 walks a loop (sight is worked out again at each step). Run with ?bench=play.
  */
+/** Play benches: play mode must be on (the table's lock held), or the run would measure nothing. */
+function mustPlay(play: PlayController) {
+  if (play.on) return;
+  const error = 'play mode did not start (is the table open in another window?)';
+  (window as unknown as { __benchResult: { error: string } }).__benchResult = { error };
+  throw new Error(error);
+}
+
 export async function runPlayBench(view: MapView, play: PlayController): Promise<BenchResult> {
+  mustPlay(play);
   await waitReady(view, 4000);
   const big = view.overlay?.features.find((f) => f.kind === 'metropolis') ?? view.overlay?.features.find((f) => f.kind === 'city');
   const [cx, cy] = big ? [big.x, big.y] : findFocus(view);
@@ -411,6 +420,7 @@ export async function runDungeonBench(view: MapView): Promise<BenchResult> {
  * Run with ?bench=play-inside.
  */
 export async function runPlayInsideBench(view: MapView, play: PlayController): Promise<BenchResult> {
+  mustPlay(play);
   const id = await enterBenchDungeon(view);
   const layer = view.interior!;
   const it = layer.interior;
