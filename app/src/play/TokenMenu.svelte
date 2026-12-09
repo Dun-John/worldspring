@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kbd } from '../ui/shell/layout.svelte';
   // A token's menu at the token, the one place a token is edited: the DM opens it with a click on
   // a token already selected, a right press on a token, a long press (touch or pen), or the "⋯"
   // button beside the selection. Role and colour on top, then a list of rows (name, size, light
@@ -311,7 +312,7 @@
       {#if t.image}<button class="ws-btn quiet" role="menuitem" onclick={() => void play.setTokenImage(t.id, null)}>No picture</button>{/if}
     {/if}
     <span class="ws-grow"></span>
-    <button class="ws-icon-btn" role="menuitem" title="Duplicate (Ctrl+D)" aria-label="Duplicate" onclick={duplicate}><Icon name="copy" size={18} /></button>
+    <button class="ws-icon-btn" role="menuitem" title={`Duplicate${kbd(' (Ctrl+D)')}`} aria-label="Duplicate" onclick={duplicate}><Icon name="copy" size={18} /></button>
     <button class="ws-icon-btn bad" role="menuitem" title={one ? 'Remove (Delete)' : `Remove ${tokens.length} tokens (Delete)`} aria-label={one ? 'Remove' : `Remove ${tokens.length} tokens`} onclick={remove}><Icon name="trash" size={18} /></button>
   </div>
 </div>

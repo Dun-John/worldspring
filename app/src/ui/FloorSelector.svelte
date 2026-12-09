@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kbd } from './shell/layout.svelte';
   // Inside a building (or underground): the floor picker, above the map controls. Levels top
   // first with short labels, the one in view named, and the way out. In a site underground a
   // small ✎ opens the designer.
@@ -36,7 +37,7 @@
   </div>
   <div class="actions">
     {#if onDesign}<button class="ws-icon-btn" onclick={onDesign} title={designed ? 'Change the design' : state.id.startsWith('b:') ? 'Design this building' : 'Design this site'} aria-label="Design this site"><Icon name="pencil" size={16} /></button>{/if}
-    <button class="ws-btn leave" onclick={onExit} title="{under ? 'Back to the surface' : 'Leave the building'} (Esc)"><Icon name="leave" size={16} /><span class="word">Leave</span></button>
+    <button class="ws-btn leave" onclick={onExit} title="{under ? 'Back to the surface' : 'Leave the building'}{kbd(' (Esc)')}"><Icon name="leave" size={16} /><span class="word">Leave</span></button>
   </div>
 </aside>
 

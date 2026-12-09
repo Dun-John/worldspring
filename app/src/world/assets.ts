@@ -38,7 +38,7 @@ export const TOKEN_PICTURE_SIDE = 512;
 /** A picture this small that is already WebP is kept as it is (bytes). */
 const KEEP_BYTES = 150 * 1024;
 
-async function looksLikeSvg(blob: Blob): Promise<boolean> {
+export async function looksLikeSvg(blob: Blob): Promise<boolean> {
   const head = (await blob.slice(0, 512).text()).trimStart();
   return head.startsWith('<svg') || head.startsWith('<?xml');
 }
@@ -123,7 +123,8 @@ let hostedRoom: string | null = null;
 export const setHostedRoom = (room: string | null) => void (hostedRoom = room);
 const SERVER_ID = /^[0-9a-f]{32}$/;
 const sent = new Set<string>();
-let toldOnce = false;
+/** Failure reasons already shown (each once, so a quota error isn't hidden behind an earlier size one). */
+const told = new Set<string>();
 function headers(): Record<string, string> {
   const seat = seatHeader();
   return seat ? { 'X-Seat': seat } : hostedRoom ? { 'X-Room': hostedRoom } : {};
@@ -137,8 +138,8 @@ export async function serverPut(id: string, blob: Blob): Promise<boolean> {
   // (Sent anyway, a body past the server's limit is cut off mid-upload: the browser sees only a network error.)
   const max = online.config?.max_picture;
   if (max && blob.size > max) {
-    if (!toldOnce) {
-      toldOnce = true;
+    if (!told.has('size')) {
+      told.add('size');
       online.notice = 'A picture is too big to keep in your account. Players will ask you for it instead.';
     }
     return false;
@@ -151,8 +152,8 @@ export async function serverPut(id: string, blob: Blob): Promise<boolean> {
     const e = (await r.json().catch(() => null)) as { error?: string } | null;
     // The server's body limit answers in plain text before its own size check runs.
     const why = e?.error ?? (r.status === 413 ? 'size' : undefined);
-    if (r.status === 415 || !toldOnce) {
-      toldOnce = true;
+    if (r.status === 415 || !told.has(why ?? '')) {
+      told.add(why ?? '');
       online.notice = why === 'quota' ? 'Your account’s space is full. Players will ask you for your pictures instead.' : why === 'full' ? 'The server is out of space for now. Players will ask you for your pictures instead.' : why === 'size' ? 'A picture is too big to keep in your account. Players will ask you for it instead.' : why === 'type' ? '' : 'A picture could not be kept in your account. Players will ask you for it instead.';
     }
   } catch {

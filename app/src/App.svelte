@@ -2757,8 +2757,11 @@
     if (!n) return;
     const at = npcInView(id);
     const picture = n.portrait ? ((await getAsset(n.portrait))?.blob ?? null) : null;
-    const t = await play.dropNpc(n.name, picture, ...(at ?? []));
-    toast(t ? `${n.name} is on the map` : 'There is nowhere to put a token here');
+    const r = await play.dropNpc(id, n.name, picture, ...(at ?? []));
+    if (!r) return void toast('There is nowhere to put a token here');
+    if (r.again) return void toast(r.here ? `${n.name} already has a token here` : `${n.name} already has a token, in another place`);
+    const t = r.t;
+    toast(`${n.name} is on the map${at ? '' : ', in the middle of the view,'} hidden from players`, undefined, { action: { label: 'Show to players', run: () => play.updateToken(t.id, { hidden: undefined }) } });
   }
 
   const clampZoom = (z: number) => Math.max(view.cam.minZoom, Math.min(view.cam.maxZoom, z));

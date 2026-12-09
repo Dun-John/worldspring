@@ -15,7 +15,7 @@ import { PIN, PlayLayer } from './PlayLayer';
 import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
 import { getAsset, keepAsset, MAX_PICTURE_BYTES, serverPut, setHostedRoom, setPictureSource } from '../world/assets';
-import { getImage, hasImage, loadSession, putImage, saveSession } from './session';
+import { getImage, hasImage, loadSession, localImage, putImage, saveSession } from './session';
 import { apply, FOG_N, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, sightOf, sightSquares, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type ExtRef, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
 import { BLOCKS, bitAt, computeVision, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
 import { floorOf } from '../gen/floor';
@@ -1325,7 +1325,7 @@ export class PlayController implements PointerTool {
   /** A new token at a world point (or the middle of the view), 1×1, named and coloured after
    * its role, and selected (its menu stays shut); `as`: a character with this name and picture
    * (an NPC from the notebook) rather than the token being drafted. */
-  addToken(wx?: number, wy?: number, as?: { name: string; image?: string; role?: TokenRole }): Token | null {
+  addToken(wx?: number, wy?: number, as?: { name: string; image?: string; role?: TokenRole; hidden?: boolean; npc?: string }): Token | null {
     const place = this.place;
     if (!place) return null;
     const [gx, gy] = place.toGrid(wx ?? this.view.cam.cx, wy ?? this.view.cam.cy);
@@ -1335,6 +1335,8 @@ export class PlayController implements PointerTool {
     // (A role's name is always numbered, "PC 1" on: a name given is bare until it repeats.)
     const t: Token = { id: newId(), loc: place.loc, x: 0, y: 0, name: this.numbered(name, [], !as?.name.trim()), kind: d.kind, size: 1, color: light ? LIGHT_COLOR : ROLE_COLORS[d.role] };
     if (as?.image) t.image = as.image;
+    if (as?.hidden) t.hidden = true;
+    if (as?.npc) t.npc = as.npc;
     if (d.kind === 'light') t.light = 4;
     else {
       t.role = d.role;
@@ -1449,13 +1451,26 @@ export class PlayController implements PointerTool {
     if (gone.length) this.onUndoable(gone.length === 1 ? 'Token removed' : `${gone.length} tokens removed`, () => gone.forEach((token) => this.dispatch({ t: 'token', token })));
   }
 
-  /** An NPC from the notebook as a token here (with their portrait); null when there is no
-   * place to put one. */
-  async dropNpc(name: string, portrait: Blob | null, wx?: number, wy?: number): Promise<Token | null> {
-    if (!this.place) return null;
-    const image = portrait ? await putImage(portrait) : undefined;
+  /** An NPC from the notebook (`npc`) as a token here, hidden from the players (with their
+   * portrait); null when there is no place to put one. `again`: they already had one, now
+   * selected (and shown, if it is here) instead of a second. */
+  async dropNpc(npc: string, name: string, portrait: Blob | null, wx?: number, wy?: number): Promise<{ t: Token; again: boolean; here: boolean } | null> {
+    const place = this.place;
+    if (!place) return null;
+    const had = Object.values(this.state.tokens).find((t) => t.npc === npc);
+    if (had) {
+      const here = had.loc === place.loc;
+      if (here) {
+        this.select(had.id);
+        const [cx, cy] = place.toWorld(had.x, had.y);
+        this.view.flyTo({ cx, cy, zoom: this.view.cam.zoom });
+      }
+      return { t: had, again: true, here };
+    }
+    const image = portrait ? await putImage(portrait).catch(() => undefined) : undefined;
     if (image) this.layer.imageChanged(image);
-    return this.addToken(wx, wy, { name, image });
+    const t = this.addToken(wx, wy, { name, image, hidden: true, npc });
+    return t && { t, again: false, here: true };
   }
 
   async setTokenImage(id: string, file: File | null) {
@@ -1499,7 +1514,11 @@ export class PlayController implements PointerTool {
 
   /** These tokens' picture: one stored in this session (by id), or none. */
   setTokensImage(ids: string[], image: string | null) {
-    if (image) this.layer.imageChanged(image);
+    if (image) {
+      this.layer.imageChanged(image);
+      // (Kept on the server too, if it was stored here before sign-in; `serverPut` sends each once.)
+      if (image.startsWith('img-a-')) void localImage(image).then((b) => b && serverPut(image.slice(6), b));
+    }
     for (const id of ids) this.updateToken(id, { image: image ?? undefined });
   }
 
@@ -1507,7 +1526,10 @@ export class PlayController implements PointerTool {
    * copied into the session's store once, as `img-a-<asset>`; null if it could not be. */
   async assetImage(asset: string, load: () => Promise<Blob | null>): Promise<string | null> {
     const id = `img-a-${asset}`;
-    if (await hasImage(id)) return id;
+    if (await hasImage(id)) {
+      void localImage(id).then((b) => b && serverPut(asset, b));
+      return id;
+    }
     try {
       const blob = await load();
       if (!blob) throw new Error('That picture is no longer in this world');

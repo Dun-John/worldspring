@@ -13,7 +13,7 @@
   import type { Snippet } from 'svelte';
   import Icon from '../Icon.svelte';
   import type { IconName } from '../icons';
-  import { shell } from './layout.svelte';
+  import { kbd, shell } from './layout.svelte';
 
   interface Props {
     menu: PlayMenu | null;
@@ -101,7 +101,7 @@
   <section class="slot ws-panel" class:shut={!open} aria-label={open?.label ?? 'Play menu'} bind:this={slot} bind:offsetHeight={slotH}>
     <header>
       {#if open}<Icon name={open.icon} size={16} /><b>{open.label}</b>{/if}
-      <button class="ws-icon-btn" onclick={() => onMenu(null)} aria-label="Close {open?.label ?? 'the menu'}" title="Close (Esc)"><Icon name="x" /></button>
+      <button class="ws-icon-btn" onclick={() => onMenu(null)} aria-label="Close {open?.label ?? 'the menu'}" title={`Close${kbd(' (Esc)')}`}><Icon name="x" /></button>
     </header>
     <div class="body">{@render children()}</div>
   </section>

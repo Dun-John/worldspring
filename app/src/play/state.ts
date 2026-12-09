@@ -37,6 +37,8 @@ export interface Token {
   image?: string;
   /** Only the DM sees it. */
   hidden?: boolean;
+  /** The notebook NPC it was dropped for (so dropping them again finds it). */
+  npc?: string;
   /** Over a room: the seat (a player's id) that may move it. */
   owner?: string;
   /** Over a room: a player character a player may claim (`owner`) from the players' window. */
@@ -477,6 +479,7 @@ export function normalize(raw: unknown): PlayState {
     const token: Token = { id: String(t.id), loc: String(t.loc), x: Number(t.x), y: Number(t.y), name: String(t.name ?? ''), kind, size, color: Number(t.color ?? 0x8b2e2e) };
     if (t.image) token.image = String(t.image);
     if (t.hidden) token.hidden = true;
+    if (typeof t.npc === 'string' && t.npc) token.npc = t.npc;
     if (typeof t.owner === 'string' && t.owner) token.owner = t.owner;
     if (t.pc === true) token.pc = true;
     if (t.vision || t.kind === 'pc') token.vision = true;

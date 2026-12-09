@@ -155,6 +155,8 @@ export class PlayLayer {
   /** Bumped whenever a fog chunk or what is seen changes. */
   private fogVersion = 0;
   private readonly images = new Map<string, Texture | null>();
+  /** Failed loads per picture id (the retry waits double each time, then stops until the picture changes). */
+  private readonly imageMisses = new Map<string, number>();
   // Fog: darkness, revealed chunks and what is seen now erased from it, rendered into `fogRT`.
   private readonly fogScene = new Container();
   private readonly fogBg = new Sprite(Texture.WHITE);
@@ -225,7 +227,11 @@ export class PlayLayer {
 
   /** A token's picture is new or changed. */
   imageChanged(id: string) {
+    const old = this.images.get(id);
     this.images.delete(id);
+    this.imageMisses.delete(id);
+    // Sprites still showing it are redrawn within a frame or two; destroy it after.
+    if (old) setTimeout(() => old.destroy(true), 1000);
   }
 
   destroy() {
@@ -236,6 +242,8 @@ export class PlayLayer {
     this.vision?.tex.destroy(true);
     this.fogRT?.destroy(true);
     this.fogScene.destroy({ children: true });
+    for (const t of this.images.values()) t?.destroy(true);
+    this.images.clear();
     if (this.blur) {
       this.blur.src.destroy(true);
       this.blur.rt.destroy(true);
@@ -600,14 +608,27 @@ export class PlayLayer {
     if (!id) return null;
     if (this.images.has(id)) return this.images.get(id) ?? null;
     this.images.set(id, null);
+    const miss = () => {
+      // (Not there yet, or the ask failed or the file can't be decoded: asked again later, with backoff, three times.)
+      const n = (this.imageMisses.get(id) ?? 0) + 1;
+      this.imageMisses.set(id, n);
+      if (n < 3) setTimeout(() => this.images.get(id) === null && this.images.delete(id), 15_000 * 2 ** (n - 1));
+    };
     void getImage(id).then(async (blob) => {
-      if (!blob) {
-        // (Not there yet, or the ask failed: asked again later.)
-        setTimeout(() => this.images.get(id) === null && this.images.delete(id), 15_000);
-        return;
-      }
-      const bmp = await createImageBitmap(blob);
+      if (!blob) return miss();
       const n = 128;
+      // Decoded at the texture's size (a big picture is never held whole).
+      const probe = await createImageBitmap(blob).catch(() => null);
+      if (!probe) return miss();
+      const k0 = Math.max(n / probe.width, n / probe.height);
+      const [w0, h0] = [probe.width, probe.height];
+      probe.close();
+      const bmp =
+        k0 < 1
+          ? await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(w0 * k0)), resizeHeight: Math.max(1, Math.round(h0 * k0)), resizeQuality: 'high' }).catch(() => null)
+          : await createImageBitmap(blob).catch(() => null);
+      if (!bmp) return miss();
+      if (this.images.get(id) !== null) return bmp.close();
       const cv = document.createElement('canvas');
       cv.width = cv.height = n;
       const cx = cv.getContext('2d')!;
