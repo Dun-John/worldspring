@@ -12,8 +12,10 @@
     play: PlayController;
     /** Bumped whenever the play state or the controller changes. */
     version: number;
+    /** Go to a token on another floor or place. */
+    onGo: (id: string) => void;
   }
-  let { play, version }: Props = $props();
+  let { play, version, onGo }: Props = $props();
 
   const v = $derived.by(() => {
     void version;
@@ -44,7 +46,8 @@
   function find(id: string) {
     const here = play.place;
     const t = play.state.tokens[id];
-    if (!here || !t || t.loc !== here.loc) return;
+    if (!t) return;
+    if (!here || t.loc !== here.loc) return onGo(id);
     const [cx, cy] = here.toWorld(t.x, t.y);
     const cam = play.view.cam;
     play.view.flyTo({ cx, cy, zoom: 5 * cam.ppf < 8 ? Math.log2(40 / 5) : cam.zoom });
@@ -53,12 +56,18 @@
 
 <div class="ws-opts">
   <div class="ws-opt-head">Party</div>
+  {#if v.pcs.length > 1}
+    <div class="ws-opt">
+      <span class="ws-opt-text"><span>Select the party here</span><span class="ws-opt-sub">Stairs carry the selection along</span></span>
+      <button class="ws-btn" onclick={() => play.selectParty()} title="Select every player character on this floor">Select</button>
+    </div>
+  {/if}
   {#each v.pcs as t (t.id)}
     {@const who = seatName(t.owner)}
     <div class="ws-opt">
       <i class="pc" style:background={hex(t.color)}></i>
       <span class="ws-opt-text"><span>{t.name || 'Player character'}</span>{#if who}<span class="ws-opt-sub">{who}</span>{/if}</span>
-      <button class="ws-btn" onclick={() => find(t.id)} disabled={t.loc !== v.here} title={t.loc === v.here ? 'Centre your view on this token' : 'This token is on another floor or place'}>Find</button>
+      <button class="ws-btn" onclick={() => find(t.id)} title={t.loc === v.here ? 'Centre your view on this token' : 'Go to this token, on another floor or place'}>{t.loc === v.here ? 'Find' : 'Go to'}</button>
     </div>
   {:else}
     <div class="ws-hint">No player characters yet. Place one with the Token tool (PC).</div>

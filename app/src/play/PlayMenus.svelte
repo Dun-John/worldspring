@@ -28,8 +28,10 @@
     hexes: { on: boolean; grid: Hex; set: boolean };
     onHexes: (on: boolean) => void;
     onHexGrid: (grid: Hex | null) => void;
+    /** Go to a token (its place and floor, the view on it). */
+    onGo: (id: string) => void;
   }
-  let { play, version, menu, grid, onGrid, hexes, onHexes, onHexGrid }: Props = $props();
+  let { play, version, menu, grid, onGrid, hexes, onHexes, onHexGrid, onGo }: Props = $props();
 
   const exts = $derived((void version, play.state.exts ?? []));
   /** By manifest address: whether the extension has a panel (missing: not read yet). */
@@ -64,7 +66,7 @@
   {#if menu === 'ext'}<ExtList {play} {exts} {panels} open={extOpen?.id ?? null} onOpen={(id) => (openExt = id)} />{/if}
   {#each live as e (e.id)}<ExtPane {play} ext={e} hidden={menu !== 'ext' || e.id !== extOpen?.id} />{/each}
   {#if menu === 'players'}
-    <PlayersMenu {play} {version} />
+    <PlayersMenu {play} {version} {onGo} />
   {:else if menu === 'vision'}
     <VisionMenu {play} {version} />
   {:else if menu === 'grid'}

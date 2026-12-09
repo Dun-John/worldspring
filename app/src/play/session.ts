@@ -43,11 +43,14 @@ export async function loadSession(world: string): Promise<PlayState> {
   }
 }
 
-export async function saveSession(world: string, state: PlayState): Promise<void> {
+/** Null when saved, else why not. */
+export async function saveSession(world: string, state: PlayState): Promise<string | null> {
   try {
     await run('sessions', 'readwrite', (st) => st.put(state, world));
+    return null;
   } catch (e) {
     console.warn('[play] session not saved', e);
+    return e instanceof Error ? e.message : String(e ?? 'storage unavailable');
   }
 }
 

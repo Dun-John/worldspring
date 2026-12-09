@@ -72,7 +72,7 @@
   import { lowMemory } from './ui/support';
   import { MapdSync, markSynced, syncedStamp, type Change } from './sync/mapd';
   import { carrySession, sessionLayouts, type Carried } from './play/carry';
-  import { PlayController, type Tool as PlayTool } from './play/controller';
+  import { PlayController, snap as snapToken, type Tool as PlayTool } from './play/controller';
   import TokenMenu from './play/TokenMenu.svelte';
   import PicturePicker, { type PictureItem } from './play/PicturePicker.svelte';
   import { describe, tidy, type Step } from './sync/history';
@@ -220,6 +220,10 @@
   play.onError = (t) => toast(t);
   play.onNotify = (t) => toast(t);
   play.onFogOn = (undo) => toast('Fog of war is on here now', undo);
+  play.onUndoable = (t, undo) => toast(t, undo);
+  // (A save waiting its turn goes out when the page is hidden or closed.)
+  addEventListener('pagehide', () => play.flushNow());
+  addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && play.flushNow());
   /** The token menu (a right press on a token) and the picture picker, while open. */
   let tokenMenu = $state<{ ids: string[]; x: number; y: number; box: [number, number, number, number] } | null>(null);
   let picker = $state<{ ids: string[]; items: PictureItem[]; current: string | null } | null>(null);
@@ -2471,6 +2475,7 @@
     } else if (sewer) {
       const [sx, sy] = [Math.floor((t.x * 5) / 480), Math.floor((t.y * 5) / 480)];
       if (await view.enterBuilding(`w:${sewer[1]}:${sx}:${sy}`)) at = [t.x * 5, t.y * 5];
+      else toast("Couldn't open the sewers there");
     } else {
       const { interior, level } = parseLoc(t.loc);
       if (interior && interior !== view.interior?.interior.id) {
@@ -2481,8 +2486,13 @@
           ok = await view.enterBuilding(interior, { level });
         } catch {}
         if (!ok) {
-          toast("Couldn't open that place");
           const p = await view.gen.place(interior).catch(() => null);
+          // (Where the place stands on the surface, if known: the token can be moved out to it.)
+          const move = p && (() => {
+            const [x, y] = snapToken(p.x / 5, p.y / 5, t.size);
+            play.dispatch({ t: 'token', token: { ...t, loc: 'surface', x, y } });
+          });
+          toast("Couldn't open that place", undefined, move ? { action: { label: 'Move to the surface', run: move }, ms: 12000 } : {});
           if (p) {
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             flyToSize(p.x, p.y, 50);
@@ -3583,7 +3593,7 @@
       ask={shell.ask ? askBar : undefined}
     >
       {@const PlayMenus = Panels.play.c}
-      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} grid={gridOn} onGrid={setGrid} hexes={{ on: hexesOn, grid: hexGrid(edits), set: !!edits.hexes?.[HEX_KEY] }} onHexes={(on) => view.setHexes(on)} onHexGrid={setHexGrid} />{/if}
+      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} grid={gridOn} onGrid={setGrid} hexes={{ on: hexesOn, grid: hexGrid(edits), set: !!edits.hexes?.[HEX_KEY] }} onHexes={(on) => view.setHexes(on)} onHexGrid={setHexGrid} onGo={(id) => void showToken(id)} />{/if}
     </PlayBar>
   {:else if shell.ask}
     <div class="asking">{@render askBar()}</div>

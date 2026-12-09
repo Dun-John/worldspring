@@ -16,7 +16,7 @@ import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
 import { getAsset, keepAsset, MAX_PICTURE_BYTES, serverPut, setHostedRoom, setPictureSource } from '../world/assets';
 import { getImage, hasImage, loadSession, putImage, saveSession } from './session';
-import { apply, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, sightOf, sightSquares, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type ExtRef, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
+import { apply, FOG_N, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, sightOf, sightSquares, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type ExtRef, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
 import { BLOCKS, bitAt, computeVision, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
 import { floorOf } from '../gen/floor';
 
@@ -565,6 +565,14 @@ export class PlayController implements PointerTool {
     this.onChange();
   }
 
+  /** Select the PCs (not hidden) on the place shown: the stairs carry them along together. */
+  selectParty() {
+    const loc = this.place?.loc;
+    this.selection.clear();
+    for (const t of Object.values(this.state.tokens)) if (t.loc === loc && t.kind === 'character' && !t.hidden && roleOf(t) === 'pc') this.selection.add(t.id);
+    this.onChange();
+  }
+
   get scene(): Scene {
     const it = this.view.interior;
     return { interior: it?.interior.id ?? null, level: it?.currentLevel ?? 0, loc: this.place?.loc };
@@ -1084,7 +1092,14 @@ export class PlayController implements PointerTool {
 
   /** Every hex on the map explored, or none. */
   hexAll(reveal: boolean) {
+    const { hexAll, hexSeen } = this.state;
+    const seen = [...hexSeen];
     this.dispatch({ t: 'hexset', all: reveal });
+    if (reveal || (!hexAll && !seen.length)) return;
+    this.onUndoable('Hexes hidden', () => {
+      if (hexAll) this.dispatch({ t: 'hexset', all: true });
+      else this.dispatch({ t: 'hexes', reveal: seen, hide: [] });
+    });
   }
 
   /** The hexes as the play state has them now: drawn anew (and the players' labels asked again). */
@@ -1294,7 +1309,9 @@ export class PlayController implements PointerTool {
 
   /** Remove every selected token. */
   removeSelected() {
-    for (const id of [...this.selection]) this.dispatch({ t: 'untoken', id });
+    const gone = [...this.selection].flatMap((id) => this.state.tokens[id] ?? []);
+    for (const t of gone) this.dispatch({ t: 'untoken', id: t.id });
+    if (gone.length) this.onUndoable(gone.length === 1 ? 'Token removed' : `${gone.length} tokens removed`, () => gone.forEach((token) => this.dispatch({ t: 'token', token })));
   }
 
   /** An NPC from the notebook as a token here (with their portrait); null when there is no
@@ -1405,11 +1422,11 @@ export class PlayController implements PointerTool {
     const t = this.state.tokens[id];
     const name = t ? parseLoc(t.loc).interior : null;
     const it = name ? this.interiors.get(name) : null;
-    if (!t || !it) return;
+    if (!t || !it) return this.notify("That place isn't loaded, so the token can't change floor.");
     // (Where the stairs come out, when set by hand: the level's landing.)
     const landing = it.levels[level]?.landing;
     const sq = landing ? nearestFloor(it, level, landing[0] + 0.5, landing[1] + 0.5) : nearestFloor(it, level, t.x, t.y);
-    if (!sq) return;
+    if (!sq) return this.notify('No floor to stand on there.');
     const [x, y] = snap(sq[0], sq[1], t.size);
     this.dispatch({ t: 'token', token: { ...t, loc: locKey(it.id, level), x, y } });
   }
@@ -1442,11 +1459,12 @@ export class PlayController implements PointerTool {
     const l = this.linkOf(id);
     const here = this.place;
     const was = this.state.tokens[id];
-    if (!l || !here || !was) return;
+    if (!l || !here || !was) return this.notify('This token is not on a paired exit.');
     const at = here.toWorld(was.x, was.y);
     const it = await this.fetchInterior(l.to);
     const t = this.state.tokens[id];
-    if (!it || !t || !it.levels[l.level]) return;
+    if (!t) return;
+    if (!it || !it.levels[l.level]) return this.notify("The place on the other side couldn't be opened.");
     const sewer = l.to.startsWith('w:') && l.level === it.entry_level;
     const loc = sewer ? `w:${l.to.split(':')[1]}` : locKey(it.id, l.level);
     const [ox, oy] = sewer ? [Math.round(it.origin[0] / 5), Math.round(it.origin[1] / 5)] : [0, 0];
@@ -1477,6 +1495,8 @@ export class PlayController implements PointerTool {
     this.setSettingsAt(loc, { fog: true });
     this.onFogOn(() => this.setSettingsAt(loc, { fog: false }));
   }
+  /** A notice with Undo for what was just done (tokens removed, fog hidden). */
+  onUndoable: (text: string, undo: () => void) => void = () => {};
   /** Fog turned on by a brush stroke: `undo` turns it off again. */
   onFogOn: (undo: () => void) => void = () => {};
 
@@ -1490,7 +1510,17 @@ export class PlayController implements PointerTool {
     const place = this.place;
     if (!place) return;
     if (!reveal) {
-      this.dispatch({ t: 'fogreset', loc: place.loc });
+      const loc = place.loc;
+      // (The known squares kept, to give back.)
+      const known = Object.entries(this.state.fog[loc] ?? {}).map(([k, c]) => [k, c.map((v) => (v ? 1 : 0))] as const);
+      this.dispatch({ t: 'fogreset', loc });
+      if (!known.length) return;
+      this.onUndoable('Fog is back here', () => {
+        for (const [k, bits] of known) {
+          const [cx, cy] = k.split(',').map(Number);
+          this.dispatch({ t: 'fogbits', loc, reveal: true, x0: cx * FOG_N, y0: cy * FOG_N, w: FOG_N, h: FOG_N, bits });
+        }
+      });
       return;
     }
     // (In the sewers, the section in the middle of the view.)
@@ -1514,7 +1544,7 @@ export class PlayController implements PointerTool {
     // (The DM's window keeps its world's link in its address: the players' window opens on it
     // if no DM window answers.)
     const url = `${import.meta.env.BASE_URL}player.html${location.hash}`;
-    window.open(url, 'fantasy-map-player', 'popup=yes,width=1280,height=800');
+    if (!window.open(url, 'fantasy-map-player', 'popup=yes,width=1280,height=800')) this.notify("Popup blocked: allow popups for this site to open the players' window");
   }
 
   /** The players' view goes to the DM's once (`follow` and `lock`: and keeps up with it). */
@@ -1598,7 +1628,17 @@ export class PlayController implements PointerTool {
     if (!this.saveTimer) return;
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
-    void saveSession(this.worldHash, this.state);
+    void saveSession(this.worldHash, this.state).then((err) => {
+      if (err && !this.saveWarned) {
+        this.saveWarned = true;
+        this.notify(`This session isn't being saved: ${err}`);
+      }
+    });
+  }
+  private saveWarned = false;
+  /** Save now if a save is waiting (the page is going away or hidden). */
+  flushNow() {
+    this.flushSave();
   }
 
   // ---------------------------------------------------------------------------------------
@@ -2278,6 +2318,17 @@ export class PlayController implements PointerTool {
 
   /** Right button: a token's menu, a secret door found (or not), a shape taken away. */
   private rightClick(place: Place, gx: number, gy: number, wx: number, wy: number, e: PointerEvent): boolean {
+    // (A party's pin, or several tokens' pin inside a building: the menu is for those tokens.)
+    const pin = this.layer.pinAt(wx, wy);
+    if (pin && pin.ids.length > 1) {
+      if (!pin.ids.every((id) => this.selection.has(id))) {
+        this.selection.clear();
+        for (const id of pin.ids) this.selection.add(id);
+        this.onChange();
+      }
+      this.openTokenMenu({ id: pin.ids[0], x: e.clientX, y: e.clientY });
+      return true;
+    }
     const hit = this.tokenAt(wx, wy);
     if (hit) {
       // On a token of the selection: the menu is for all of them; else just this one.
