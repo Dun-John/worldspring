@@ -903,6 +903,9 @@ export class PlayController implements PointerTool {
    */
   private roomBase: RoomBase | null = null;
 
+  private lostToastAt = -1e9;
+  private lostShown = false;
+
   private linkChanged(s: LinkStatus, unacked: string[] = []) {
     const was = this.linkStatus;
     this.linkStatus = s;
@@ -910,8 +913,16 @@ export class PlayController implements PointerTool {
       if (s === 'down' && was === 'open') {
         const skip = new Set(unacked);
         this.roomBase = new Map(Object.values(this.state.tokens).filter((t) => !skip.has(t.id)).map((t) => [t.id, { x: t.x, y: t.y, loc: t.loc, owner: t.owner ?? '' }]));
-        this.onNotify('Room link lost — reconnecting');
-      } else if (s === 'open' && was === 'down') this.onNotify('Room link back');
+        const now = performance.now();
+        if (now - this.lostToastAt > 10000) {
+          this.lostToastAt = now;
+          this.lostShown = true;
+          this.onNotify('Room link lost — reconnecting');
+        }
+      } else if (s === 'open' && was === 'down') {
+        if (this.lostShown) this.onNotify('Room link back');
+        this.lostShown = false;
+      }
       else if (s === 'refused') {
         this.roomBase = null;
         this.onNotify('GM key refused: the room is closed to this window');
@@ -1169,8 +1180,10 @@ export class PlayController implements PointerTool {
     this.dispatch({ t: 'hexset', all: reveal });
     if (reveal || (!hexAll && !seen.length)) return;
     this.onUndoable('Hexes hidden', () => {
-      if (hexAll) this.dispatch({ t: 'hexset', all: true });
-      else this.dispatch({ t: 'hexes', reveal: seen, hide: [] });
+      if (hexAll) {
+        this.dispatch({ t: 'hexset', all: true });
+        if (seen.length) this.dispatch({ t: 'hexes', reveal: [], hide: seen });
+      } else this.dispatch({ t: 'hexes', reveal: seen, hide: [] });
     });
   }
 
@@ -2069,8 +2082,9 @@ export class PlayController implements PointerTool {
       await this.applyScene(sc);
       here = this.place;
       if (!here || here.loc !== t.loc) {
-        // (A site not found yet is held back: nowhere to go.)
-        if (here && !this.camTarget && !this.followTarget) this.notify('Your token is somewhere not yet found.');
+        // (A site not found yet is held back: nowhere to go. Else silent.)
+        const secret = sc.interior !== null && this.secretSite(sc.interior);
+        if (here && secret && !this.camTarget && !this.followTarget) this.notify('Your token is somewhere not yet found.');
         return;
       }
     }
@@ -3188,12 +3202,14 @@ export class PlayController implements PointerTool {
           this.unfollow();
           if (this.dmScene) await this.applyScene(this.dmScene);
         }
+        const wasHeld = !!this.camTarget;
         this.camTarget = m.camera.follow || m.camera.lock ? m.camera : null;
         this.view.locked = m.camera.lock;
         if (m.camera.lock) this.armPing(false);
         if (!this.camTarget) this.flyCamera(m.camera);
-        // (Held: wherever the player went, the DM's place comes with the view.)
-        else if (this.dmScene) await this.applyScene(this.dmScene);
+        // (Held: wherever the player went, the DM's place comes with the view; once, not on every pan.)
+        else if (this.dmScene && (!wasHeld || this.sceneApplied !== this.dmScene)) await this.applyScene(this.dmScene);
+        if (wasHeld !== !!this.camTarget) this.onChange();
         break;
       case 'ping':
         this.pings.push({ loc: m.loc, x: m.x, y: m.y, t: performance.now(), color: from.role === 'player' ? PING_PLAYER : PING_DM });
@@ -3215,9 +3231,11 @@ export class PlayController implements PointerTool {
         this.setOn(m.on);
         // (Play stopped: the view is the players' own again, not held frozen.)
         if (!m.on && this.role === 'player') {
+          const was = this.held;
           this.camTarget = null;
           this.view.locked = false;
           this.unfollow();
+          if (was) this.onChange();
         }
         break;
       case 'places':
@@ -3445,6 +3463,8 @@ export class PlayController implements PointerTool {
   private secretFound: string | null = null;
   /** Players: the DM's scene held back at a secret site (`applyScene`). */
   private heldScene: Scene | null = null;
+  /** Players: the scene `applyScene` was last asked for (shown or in flight). */
+  private sceneApplied: Scene | null = null;
 
   /** Players: go into the site held back once it may be entered (the features arrived and it is no
    * secret one, or the DM revealed it), if the DM is still there and the view still follows the DM. */
@@ -3463,6 +3483,7 @@ export class PlayController implements PointerTool {
 
   /** Go where the DM is: out to the surface, or into the same building or site and level. */
   private async applyScene(sc: Scene) {
+    this.sceneApplied = sc;
     const seq = ++this.sceneSeq;
     const v = this.view;
     if (!v.geom) return;
