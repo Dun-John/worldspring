@@ -116,6 +116,8 @@ const AREA_KINDS = new Set(['continent', 'ocean', 'sea', 'range', 'bay', 'lake',
 
 /** The eyes the players see by: characters with vision, each as far as its own sight. */
 const eyesOf = (toks: Token[]): Eye[] => toks.filter((t) => t.kind === 'character' && t.vision).map((t) => ({ x: t.x, y: t.y, above: 5, range: sightSquares(t), size: t.size }));
+/** Tokens a vision is worked out from: characters with sight, and lights. */
+const seesOrLights = (t: Token) => (t.kind === 'character' && t.vision) || (t.light ?? 0) > 0;
 
 /** Pings: the DM's orange, the players' blue. */
 const PING_DM = 0xf97316;
@@ -232,7 +234,7 @@ export class PlayController implements PointerTool {
   /** Players' window: which of the seat's tokens Find goes to next. */
   private findNext = 0;
   /** Players' window: what the bar depends on as it was last frame (place, seat, the DM's hold), to call `onChange` when it changes. */
-  private barSig = '';
+  private readonly barSig: [string, string | null, string, string | null] = ['', null, '', null];
   /** A player window is open. */
   /** DM: the players' windows heard from (peer id → when last), so one leaving leaves the others. */
   private readonly peers = new Map<string, number>();
@@ -387,6 +389,8 @@ export class PlayController implements PointerTool {
   private visionDirty = true;
   private visionAt = 0;
   private visionChunks = -1;
+  /** What `vision` was worked out from (`visionSig`). */
+  private visionSig = '';
   private camKey = '';
   private camAt = 0;
   private camTarget: CameraMsg | null = null;
@@ -407,7 +411,11 @@ export class PlayController implements PointerTool {
   private followVisionAt = 0;
   private followDirty = true;
   private followSurface = false;
-  private followChunks = 0;
+  /** The battlemap's `made` and layer at the last look, and the newest chunk where the surface's
+   * characters see at the last surface vision (sight is looked at again when a newer one comes). */
+  private followMade = 0;
+  private followBattle: unknown = null;
+  private followNewest = 0;
   /** Sewer sections' grids (by section id), kept until one of their doors changes. */
   private readonly sewerGrids = new Map<string, { it: Interior; grid: TacticalGrid; doors: number }>();
   /** Changes to doors, by the location they are in. */
@@ -567,6 +575,8 @@ export class PlayController implements PointerTool {
     this.interiors.set(id, null);
     const it = await this.view.gen.interior(id);
     this.interiors.set(id, it);
+    // (Sight in other places waits for it.)
+    this.followDirty = true;
     return it;
   }
 
@@ -2828,7 +2838,7 @@ export class PlayController implements PointerTool {
   // Every frame.
 
   private frame(now: number) {
-    this.pings = this.pings.filter((p) => now - p.t < 1700);
+    if (this.pings.length) this.pings = this.pings.filter((p) => now - p.t < 1700);
     if (this.menuCam) {
       const cam = this.view.cam;
       const [cx, cy, zoom] = this.menuCam;
@@ -2842,6 +2852,12 @@ export class PlayController implements PointerTool {
         // The selected tokens come along; any others are let go.
         const carried = this.prevPlace && place ? this.carry(this.prevPlace, place) : 0;
         if (!carried) this.selection.clear();
+        // (The place left keeps its vision with the others, if they still look there.)
+        const v = this.vision;
+        if (v && v.loc !== loc && this.othersSee(v.loc, loc)) {
+          this.otherVisions.set(v.loc, { sig: this.visionSig, vision: v });
+          this.vision = null;
+        }
         this.visionDirty = this.followDirty = true;
         this.channel.send({ t: 'scene', scene: this.scene });
         this.onChange();
@@ -2877,9 +2893,12 @@ export class PlayController implements PointerTool {
       }
       this.followCamera();
       // (The window's bar: Find and Ping depend on the place shown, the seat and the DM's hold.)
-      const bar = `${loc}|${this.channel.seat ?? ''}|${this.camTarget ? (this.camTarget.lock ? 'lock' : 'follow') : ''}|${this.followTarget ?? ''}`;
-      if (bar !== this.barSig) {
-        this.barSig = bar;
+      const b = this.barSig;
+      const hold = this.camTarget ? (this.camTarget.lock ? 'lock' : 'follow') : '';
+      const seat = this.channel.seat ?? null;
+      const target = this.followTarget ?? null;
+      if (b[0] !== loc || b[1] !== seat || b[2] !== hold || b[3] !== target) {
+        [b[0], b[1], b[2], b[3]] = [loc, seat, hold, target];
         this.onChange();
       }
       const labels = this.view.labels;
@@ -2948,24 +2967,73 @@ export class PlayController implements PointerTool {
     this.visionChunks = chunks;
     if (!this.visionDirty || now - this.visionAt < (this.dragging.size ? 120 : 60)) return;
     this.visionAt = now;
-    const grid = this.gridOf(place);
-    if (!grid) return;
-    this.visionDirty = false;
+    // (No grid yet: as `gridOf` gives none.)
+    if (!place.it && !place.sewers && !this.view.battle) return;
     const radius = mode === 'radius';
     // (Hidden tokens' light and sight left out: the DM's view shows what the players get.)
     const here = Object.values(s.tokens).filter((t) => t.loc === place.loc && !t.hidden);
-    const eyes = eyesOf(here);
     const dark = settings.dark && !radius;
-    const lights: Eye[] = radius ? [] : [...this.lavaOf(place, eyes, dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
     const pick = here.find((t) => this.selection.has(t.id) && t.vision) ?? here.find((t) => t.vision);
+    const toks = here.filter(seesOrLights);
+    const chunkKey = place.sewers ? `s${place.sewers.loaded}` : place.it ? '0' : this.surfaceChunks(toks).join(':');
+    const sig = this.sigOf(place.loc, mode, dark, chunkKey, toks, pick);
+    // (Arrived where the other places' vision is current: that one, as it is.)
+    const other = this.otherVisions.get(place.loc);
+    if (other?.sig === sig) {
+      this.visionDirty = false;
+      this.otherVisions.delete(place.loc);
+      this.vision = other.vision;
+      this.visionSig = sig;
+      this.channel.send({ t: 'vision', vision: this.vision });
+      return;
+    }
+    const grid = this.gridOf(place);
+    if (!grid) return;
+    this.visionDirty = false;
+    const eyes = eyesOf(here);
+    const lights: Eye[] = radius ? [] : [...this.lavaOf(place, eyes, dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
     const v = computeVision(grid, eyes, lights, dark, pick ? [pick.x, pick.y] : undefined, radius);
     if (!radius && place.it && !place.sewers && v.w) showNiches(place.it.levels[place.level], place.it.nx, place.it.ny, v);
     this.vision = { loc: place.loc, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits };
+    this.visionSig = sig;
     this.channel.send({ t: 'vision', vision: this.vision });
     // What they have seen, they know: it stays clear (dimmed under fog) once out of sight.
     if (v.w && revealsNew(s, place.loc, v.x0, v.y0, v.w, v.h, v.bits)) {
       this.dispatch({ t: 'fogbits', loc: place.loc, reveal: true, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits });
     }
+  }
+
+  /** A location's tokens a vision is worked out from (`seesOrLights`, not hidden). */
+  private sightTokens(loc: string): Token[] {
+    return Object.values(this.state.tokens).filter((t) => t.loc === loc && !t.hidden && seesOrLights(t));
+  }
+
+  /** What a location's vision is worked out from: the same signature, the same vision. `toks`: its
+   * `sightTokens`; `ref`: the eye kept to where they stand far apart (`computeVision`'s `near`). */
+  private sigOf(loc: string, mode: string, dark: boolean, chunkKey: string, toks: Token[], ref: Token | undefined): string {
+    const eyes = toks.map((t) => `${t.x},${t.y},${t.size},${t.vision ? 1 : 0},${t.sight ?? ''},${t.light ?? 0}`).join(';');
+    return `${mode}|${dark}|${this.doorChanges.get(loc) ?? 0}|${chunkKey}|${ref ? `${ref.x},${ref.y}` : ''}|${eyes}`;
+  }
+
+  /** The battlemap chunks loaded where these surface tokens see (sight with lava's reach, as
+   * `lavaOf`, and light; squares): how many, and the newest's `n`. */
+  private surfaceChunks(toks: Token[]): [number, number] {
+    const b = this.view.battle;
+    if (!b) return [0, 0];
+    let [i0, j0, i1, j1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const t of toks) {
+      const r = Math.max(t.kind === 'character' && t.vision ? sightSquares(t) + 16 : 0, t.light ?? 0) + t.size + 1;
+      [i0, j0, i1, j1] = [Math.min(i0, t.x - r), Math.min(j0, t.y - r), Math.max(i1, t.x + r), Math.max(j1, t.y + r)];
+    }
+    return Number.isFinite(i0 + j0 + i1 + j1) ? b.chunksIn(i0, j0, i1, j1) : [0, 0];
+  }
+
+  /** DM: whether the players' view still needs `loc`'s vision with the DM in `here` (as
+   * `updateFollowVision` picks them). */
+  private othersSee(loc: string, here: string): boolean {
+    if (loc.startsWith('w:') || !sightOf(settingsOf(this.state, loc))) return false;
+    if (followed(this.state, this.followTarget ?? 'party', here)?.loc === loc) return true;
+    return Object.values(this.state.tokens).some((t) => t.loc === loc && t.kind === 'character' && t.vision && !t.hidden);
   }
 
   /**
@@ -2977,13 +3045,22 @@ export class PlayController implements PointerTool {
    */
   private updateFollowVision(now: number, place: Place | null) {
     if (!this.on || !place) return;
-    const chunks = this.view.battle?.stats.chunks ?? 0;
-    if (!this.followDirty && !(this.followSurface && chunks > this.followChunks)) return;
+    const b = this.view.battle;
+    const made = b?.made ?? 0;
+    if (!this.followDirty && !(this.followSurface && (made !== this.followMade || b !== this.followBattle))) return;
     if (now - this.followVisionAt < 120) return;
     this.followVisionAt = now;
-    this.followChunks = chunks;
-    this.followDirty = this.followSurface = false;
     const s = this.state;
+    if (!this.followDirty && b === this.followBattle) {
+      // (Only battlemap chunks came or went: looked at again if a new one is where the surface's
+      // characters see; those panned past elsewhere, or dropped, change nothing.)
+      this.followMade = made;
+      if (this.surfaceChunks(this.sightTokens('surface'))[1] <= this.followNewest) return;
+    }
+    if (b !== this.followBattle) this.followNewest = 0;
+    this.followMade = made;
+    this.followBattle = b;
+    this.followDirty = this.followSurface = false;
     const locs = new Set<string>();
     const f = followed(s, this.followTarget ?? 'party', place.loc);
     if (f) locs.add(f.loc);
@@ -3003,19 +3080,22 @@ export class PlayController implements PointerTool {
         if (this.otherVisions.has(loc)) drop(loc);
         continue;
       }
+      // (An interior still being fetched: looked at again once it is in, `fetchInterior`.)
       const tp = this.placeOf(loc);
-      // (An interior still being fetched: tried again shortly.)
-      if (!tp) {
-        this.followDirty = true;
-        continue;
-      }
+      if (!tp) continue;
       const surface = loc === 'surface';
-      if (surface) this.followSurface = true;
-      if (surface && !chunks) continue;
-      const here = Object.values(s.tokens).filter((t) => t.loc === loc && !t.hidden && ((t.kind === 'character' && t.vision) || (t.light ?? 0) > 0));
+      const here = this.sightTokens(loc);
+      let chunkKey = '0';
+      if (surface) {
+        this.followSurface = true;
+        const [n, newest] = this.surfaceChunks(here);
+        if (!n) continue;
+        this.followNewest = newest;
+        chunkKey = `${n}:${newest}`;
+      }
       const radius = mode === 'radius';
       const dark = settings.dark && !radius;
-      const sig = `${mode}|${dark}|${this.doorChanges.get(loc) ?? 0}|${surface ? chunks : 0}|${here.map((t) => `${t.x},${t.y},${t.size},${t.vision ? 1 : 0},${t.sight ?? ''},${t.light ?? 0}`).join(';')}`;
+      const sig = this.sigOf(loc, mode, dark, chunkKey, here, here.find((t) => t.kind === 'character' && t.vision));
       if (this.otherVisions.get(loc)?.sig === sig) continue;
       const grid = this.gridOf(tp);
       if (!grid) continue;

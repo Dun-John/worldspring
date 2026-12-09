@@ -57,6 +57,8 @@ const REQUEST_BELOW = 1.2;
 
 interface ChunkView {
   id: string;
+  /** Its place in the order chunks were made (`made`). */
+  n: number;
   /** The edits epoch it was made with. */
   epoch: number;
   x: number;
@@ -267,6 +269,8 @@ export class BattlemapLayer {
   /** The roof patterns' scale (`colormesh.frag`: their detail fades out under ~3 px). */
   private readonly roofFrame = new UniformGroup({ uPxPerSq: { value: 16, type: 'f32' } });
   stats = { chunks: 0, alpha: 0 };
+  /** How many chunks have been made (or remade) so far: play's sight looks again when it grows. */
+  made = 0;
   /** The active craters (the overlay's `craters`, as `TileLayer.craters`): each chunk's ground draws
    *  the nearest one's lava lake and scorched ring smooth from its edge (`ground.frag`). */
   craters: number[][] = [];
@@ -688,6 +692,18 @@ export class BattlemapLayer {
     return out;
   }
 
+  /** (Play) The loaded chunks touching the box (global squares): how many, and the newest's `n`. */
+  chunksIn(i0: number, j0: number, i1: number, j1: number): [number, number] {
+    const [a, b, c, d] = [Math.floor(i0 / SQ), Math.floor(j0 / SQ), Math.floor(i1 / SQ), Math.floor(j1 / SQ)];
+    let [count, newest] = [0, 0];
+    for (const ch of this.chunks.values()) {
+      if (ch.id === 'warmup' || ch.x < a || ch.x > c || ch.y < b || ch.y > d) continue;
+      count++;
+      newest = Math.max(newest, ch.n);
+    }
+    return [count, newest];
+  }
+
   /**
    * The surface as play mode sees it, square by square (global 5-ft squares): what blocks
    * sight and movement, difficult ground and its height; squares of chunks not in memory are
@@ -826,7 +842,8 @@ export class BattlemapLayer {
     const ftPerPx = 1 / cam.ppf;
     const alpha = Math.min(1, Math.max(0, (FADE_START - ftPerPx) / (FADE_START - FADE_END)));
     const objectAlpha = Math.min(1, alpha / OBJECTS_OPAQUE_AT);
-    this.stats = { chunks: this.chunks.size, alpha };
+    this.stats.chunks = this.chunks.size;
+    this.stats.alpha = alpha;
     this.frame.uniforms.uTime = now / 1000;
     this.covering = false;
     this.lastBuilt = 0;
@@ -1338,6 +1355,7 @@ export class BattlemapLayer {
     if (old) this.destroyChunk(old);
     this.chunks.set(id, {
       id,
+      n: ++this.made,
       epoch,
       x: cx,
       y: cy,
