@@ -234,14 +234,15 @@ export class PlayLayer {
     this.imageMisses.delete(id);
   }
 
-  /** Destroys textures no sprite uses (after a grace for redraws); run when a token's picture changes or a view goes. */
+  /** Destroys the textures of pictures no token has any more and no sprite holds (after a grace for redraws); run when a token's picture changes or a view goes. */
   private sweepImages() {
     if (this.sweeping) return;
     this.sweeping = true;
     setTimeout(() => {
       this.sweeping = false;
+      // (Any token's picture stays, wherever it stands: going in and out of a building draws them again at once.)
       const used = new Set<string>();
-      for (const v of this.tokenViews.values()) if (v.tok?.image) used.add(v.tok.image);
+      for (const t of Object.values(this.ctl.state.tokens)) if (t.image) used.add(t.image);
       const held = new Set<Texture>();
       for (const v of this.tokenViews.values()) if (v.img) held.add(v.img);
       for (const [id, t] of this.images) {
