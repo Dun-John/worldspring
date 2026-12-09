@@ -76,6 +76,8 @@
 
   /** Bumped whenever the controller says something changed (the bar reads it again). */
   let version = $state(0);
+  /** The room's link is down (the socket tries again). */
+  const linkDown = $derived((void version, play.linkStatus === 'down'));
   play.onChange = () => {
     version++;
     // (A new seat, once the tokens are in: asked for a PC, unless the GM has given it one already.)
@@ -326,6 +328,8 @@
     {#if pickMsg}<p class="pick-note" role="alert">{pickMsg}</p>{/if}
     <button class="ws-btn" class:primary={!choices.list.length} onclick={closePick}>{pick.first ? 'Just watch' : 'Done'}</button>
   </div>
+{:else if linkDown}
+  <div class="status">Reconnecting…</div>
 {:else if status}
   <div class="status">{status}</div>
 {/if}

@@ -10,7 +10,7 @@ import { hexAt, hexFrame, hexKey, hexRing, parseHexKey, type HexFrame, type HexS
 import { drawnDoorsOf } from '../render/roomShapes';
 import { SECTION_N, type Sewers } from '../render/Sewers';
 import { lavaShorePoints } from '../render/underField';
-import { makeDmLink, makeLink, PlayChannel, SocketLink, type LinkSet, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type StoredMsg, type Vision } from './channel';
+import { makeDmLink, makeLink, PlayChannel, SocketLink, type LinkSet, type LinkStatus, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type StoredMsg, type Vision } from './channel';
 import { PIN, PlayLayer } from './PlayLayer';
 import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
@@ -106,6 +106,10 @@ function onFloor(it: Interior, level: number, gx: number, gy: number): boolean {
 
 /** Feature kinds that are places of interest (their labels are pins like businesses'). */
 const POI_KINDS = new Set(['waystation', 'ruin', 'tower', 'cave', 'mine', 'lava_tube', 'camp', 'entrance', 'building', 'place']);
+
+/** DM: each token's place and owner as the room had them (see `roomMerge`). */
+type RoomBase = Map<string, { x: number; y: number; loc: string; owner: string }>;
+
 /** Labels naming an area or a line (a region, a range, water, a river): hidden from players crawling
  * where any part of them reaches into a hex not explored. */
 const AREA_KINDS = new Set(['continent', 'ocean', 'sea', 'range', 'bay', 'lake', 'island', 'salt_flat', 'plains', 'desert', 'forest', 'jungle', 'glacier', 'swamp', 'taiga', 'river']);
@@ -294,6 +298,8 @@ export class PlayController implements PointerTool {
   leaveRoom() {
     if (this.links && this.roomLink) this.links.remove(this.roomLink);
     this.roomLink = null;
+    this.roomBase = null;
+    this.linkStatus = this.channel.status;
     this.hosting = null;
     setHostedRoom(null);
     this.seats.clear();
@@ -308,6 +314,8 @@ export class PlayController implements PointerTool {
   dmPlaces = false;
   /** Something the panel shows changed. */
   onChange: () => void = () => {};
+  /** The room's link (open with none): players are told while it is down, the GM in a notice. */
+  linkStatus: LinkStatus = 'open';
   /** DM: the play state changed (kept, a moment later, in this browser; the account keeps a copy). */
   onTable: () => void = () => {};
   /** DM: another world's play state was loaded. */
@@ -431,6 +439,8 @@ export class PlayController implements PointerTool {
     this.layer = new PlayLayer(view, this);
     this.channel = role === 'dm' ? (this.links = makeDmLink()) : makeLink(role);
     this.channel.onMessage = (m, from) => this.arrived(m, from);
+    this.linkStatus = this.channel.status;
+    this.channel.onStatus = (s, unacked) => this.linkChanged(s, unacked);
     view.onFrame = (now) => this.frame(now);
     view.interiorStyle.roomNames = () => !!this.state.roomNames;
     if (role === 'dm') {
@@ -441,6 +451,8 @@ export class PlayController implements PointerTool {
       // afresh, to it alone.) Only sockets call these: a room may be opened from the panel later.
       this.channel.onStored = (m) => this.roomStored(m);
       this.channel.onOpen = () => {
+        // (What the room had when the link went is no use after `stored`, which comes first if at all.)
+        this.roomBase = null;
         this.channel.send({ t: 'dm' });
         this.snapshot(true);
       };
@@ -873,12 +885,72 @@ export class PlayController implements PointerTool {
   private roomHeld: StoredMsg | null = null;
 
   private roomStored(m: StoredMsg) {
+    const base = this.roomBase;
+    this.roomBase = null;
+    if (base && this.worldHash && m.hash === this.worldHash && hasSession(this.state)) return this.roomMerge(m, base);
     this.roomHeld = m;
     // (A world already loaded and an empty session: the room's play comes back now.)
     if (!this.worldHash) return;
     const room = this.takeRoomState(this.worldHash);
     if (!room) return;
     this.takeState(room);
+    this.onChange();
+  }
+
+  /**
+   * DM: each token's place and owner as the room had them when an open link went down (the tokens with
+   * ops the room never acked left out), for `roomMerge` on reconnecting. Null otherwise.
+   */
+  private roomBase: RoomBase | null = null;
+
+  private linkChanged(s: LinkStatus, unacked: string[] = []) {
+    const was = this.linkStatus;
+    this.linkStatus = s;
+    if (this.role === 'dm') {
+      if (s === 'down' && was === 'open') {
+        const skip = new Set(unacked);
+        this.roomBase = new Map(Object.values(this.state.tokens).filter((t) => !skip.has(t.id)).map((t) => [t.id, { x: t.x, y: t.y, loc: t.loc, owner: t.owner ?? '' }]));
+        this.onNotify('Room link lost — reconnecting');
+      } else if (s === 'open' && was === 'down') this.onNotify('Room link back');
+      else if (s === 'refused') {
+        this.roomBase = null;
+        this.onNotify('GM key refused: the room is closed to this window');
+      }
+    }
+    if (s !== was) this.onChange();
+  }
+
+  /**
+   * DM, reconnecting with play of its own: what players did in the room while the link was down (moves,
+   * claims, releases, a kick's give-back) is taken onto this window's tokens before its snapshot replaces
+   * the room's. A token's place (`x`, `y`, same `loc`) or `owner` that the room changed since `base`
+   * is taken unless this window changed the same field meanwhile (the GM's wins); tokens deleted here or
+   * made since stay as they are here. By value against `base`, not by `seq`: the GM never hears its own
+   * ops' numbers.
+   */
+  private roomMerge(m: StoredMsg, base: RoomBase) {
+    const room = normalize(m.state);
+    for (const op of m.ops) apply(room, op);
+    const moved: Token[] = [];
+    for (const r of Object.values(room.tokens)) {
+      const t = this.state.tokens[r.id];
+      const b = base.get(r.id);
+      if (!t || !b) continue;
+      const next: Token = { ...t };
+      if ((r.x !== b.x || r.y !== b.y) && r.loc === b.loc && t.x === b.x && t.y === b.y && t.loc === b.loc) [next.x, next.y] = [r.x, r.y];
+      const ro = r.owner ?? '';
+      if (ro !== b.owner && (t.owner ?? '') === b.owner) {
+        if (ro) next.owner = ro;
+        else delete next.owner;
+      }
+      if (next.x === t.x && next.y === t.y && next.owner === t.owner) continue;
+      this.applyOp({ t: 'token', token: next });
+      moved.push(next);
+    }
+    if (!moved.length) return;
+    this.state.changed = Date.now();
+    this.partyExplores(moved);
+    this.scheduleSave();
     this.onChange();
   }
 
@@ -2995,7 +3067,7 @@ export class PlayController implements PointerTool {
         if (this.role === 'dm') {
           this.state.changed = Date.now();
           this.scheduleSave();
-        }
+        } else this.onNotify('Can’t move there');
         this.onChange();
       }
       return;
@@ -3036,7 +3108,9 @@ export class PlayController implements PointerTool {
         this.snapshot(true);
       } else if (m.t === 'hello' || (m.t === 'alive' && !this.peers.has(from.peer))) {
         this.peers.set(from.peer, performance.now());
-        this.snapshot();
+        // (Over a room the server answers a player's hello itself, from its snapshot and log: a
+        // snapshot from here would go to every player. A local window has only this one.)
+        if (from.peer === 'local') this.snapshot();
         this.onChange();
       } else if (m.t === 'alive') {
         this.peers.set(from.peer, performance.now());

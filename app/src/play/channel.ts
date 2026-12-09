@@ -76,6 +76,10 @@ export type Msg =
 
 export type Role = 'dm' | 'player';
 
+/** A link's state: `open`; `connecting` (never open yet); `down` (lost, trying again); `refused` (the room
+ * turned the GM key away: not tried again). A local channel is always open. */
+export type LinkStatus = 'open' | 'connecting' | 'down' | 'refused';
+
 /** Who sent a message that came over the link (a local window has the peer 'local'). */
 export interface From {
   role: Role;
@@ -95,6 +99,9 @@ export interface PlayLink {
   onOpen?: () => void;
   /** A room's server handed this GM what it holds (before `onOpen`, which then pushes the GM's own). */
   onStored?: (m: StoredMsg) => void;
+  /** The link's state changed (`unacked`, going down: the tokens whose ops this end sent the room never took). */
+  onStatus?: (s: LinkStatus, unacked?: string[]) => void;
+  readonly status: LinkStatus;
   /** Whether messages can go out now. */
   readonly open: boolean;
   /** A players' window over a room: its seat's id. */
@@ -113,6 +120,7 @@ export class PlayChannel implements PlayLink {
   onMessage: (m: Msg, from: From) => void = () => {};
   onOpen?: () => void;
   readonly open = true;
+  readonly status: LinkStatus = 'open';
   readonly remote = false;
   private readonly ch: BroadcastChannel | null;
 
@@ -298,6 +306,8 @@ export class SocketLink implements PlayLink {
   onMessage: (m: Msg, from: From) => void = () => {};
   onOpen?: () => void;
   onStored?: (m: StoredMsg) => void;
+  onStatus?: (s: LinkStatus, unacked?: string[]) => void;
+  status: LinkStatus = 'connecting';
   readonly remote = true;
   readonly peer = rand() + rand();
   private ws: WebSocket | null = null;
@@ -325,6 +335,12 @@ export class SocketLink implements PlayLink {
     private readonly join: JoinSpec | null = null,
   ) {
     this.connect();
+  }
+
+  private setStatus(s: LinkStatus, unacked?: string[]) {
+    if (s === this.status) return;
+    this.status = s;
+    this.onStatus?.(s, unacked);
   }
 
   /** A players' window: the server has given it its seat. */
@@ -383,7 +399,8 @@ export class SocketLink implements PlayLink {
         const id = env.m.id;
         const p = this.pending.get(id);
         if (!p) return;
-        if (--p.n > 0) return;
+        // (An ack lost on the way: the count is let go once the last send is old.)
+        if (--p.n > 0 && performance.now() - p.at < PENDING_MS) return;
         this.pending.delete(id);
         // (The last one acked: what the server holds goes on screen when it refused the move.)
         if (env.m.token) this.onMessage({ t: 'ack', id, token: env.m.token }, { role: 'dm', peer: env.peer });
@@ -420,6 +437,7 @@ export class SocketLink implements PlayLink {
           console.warn('The room refused the GM key');
           // (The server closes the socket: not opened again with the same key.)
           this.closed = true;
+          this.setStatus('refused');
           // (A refused key is not kept: a reload with a new one is not shadowed, a stale one not reused.)
           try {
             if (this.gmKey !== true) localStorage.removeItem(`worldspring-gmkey:${this.url}`);
@@ -456,6 +474,8 @@ export class SocketLink implements PlayLink {
       if (this.beat) clearInterval(this.beat);
       this.beat = null;
       if (this.closed) return;
+      // (The tokens whose ops are not acked: the room may never have had them.)
+      this.setStatus('down', [...this.pending.keys()]);
       const wait = Math.min(15_000, 500 * 2 ** this.tries++) * (0.75 + Math.random() * 0.5);
       this.retry = setTimeout(() => this.connect(), wait);
     };
@@ -468,13 +488,17 @@ export class SocketLink implements PlayLink {
     if (this.gmKey) {
       const m = this.gmKey === true ? { t: 'auth' } : { t: 'auth', key: this.gmKey };
       ws.send(encodeMsg({ from: this.role, peer: this.peer, m }));
-    } else this.onOpen?.();
+    } else {
+      this.setStatus('open');
+      this.onOpen?.();
+    }
   }
 
   /** The server has accepted the key (and the GM has had what the room holds). */
   private ready(ws: WebSocket) {
     this.authed = true;
     for (const t of this.queue.splice(0)) ws.send(t);
+    this.setStatus('open');
     this.onOpen?.();
   }
 
@@ -484,8 +508,10 @@ export class SocketLink implements PlayLink {
     // (The room acks token ops, and a player's extension data on its token, by the token's id.)
     const held = pendingKey(m);
     if (held && (m.t !== 'op' || m.op.t === 'token' || this.role === 'player')) {
-      const p = this.pending.get(held) ?? { n: 0, at: 0 };
-      this.pending.set(held, { n: p.n + 1, at: performance.now() });
+      // (A count older than PENDING_MS starts again: its acks are not coming.)
+      const p = this.pending.get(held);
+      const now = performance.now();
+      this.pending.set(held, { n: p && now - p.at < PENDING_MS ? p.n + 1 : 1, at: now });
     }
     if (this.gmKey && !this.authed) {
       // (Held until the server has said yes; a message not worth keeping if it never does.)
@@ -509,6 +535,7 @@ export class LinkSet implements PlayLink {
   onMessage: (m: Msg, from: From) => void = () => {};
   onOpen?: () => void;
   onStored?: (m: StoredMsg) => void;
+  onStatus?: (s: LinkStatus, unacked?: string[]) => void;
   private readonly links: PlayLink[] = [];
   constructor(links: PlayLink[]) {
     for (const l of links) this.add(l);
@@ -517,13 +544,20 @@ export class LinkSet implements PlayLink {
     l.onMessage = (m, from) => this.onMessage(m, from);
     l.onOpen = () => this.onOpen?.();
     l.onStored = (m) => this.onStored?.(m);
+    l.onStatus = (_, unacked) => this.onStatus?.(this.status, unacked);
     this.links.push(l);
+    // (A room's socket added: `connecting` until it opens, never taken for a link that went down.)
+    this.onStatus?.(this.status);
   }
   remove(l: PlayLink) {
     const i = this.links.indexOf(l);
     if (i < 0) return;
     this.links.splice(i, 1);
     l.close();
+  }
+  /** The room's socket's state (open with none). */
+  get status(): LinkStatus {
+    return this.links.find((l) => l.remote)?.status ?? 'open';
   }
   get open() {
     return this.links.some((l) => l.open);
