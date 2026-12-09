@@ -1620,8 +1620,17 @@ export class PlayController implements PointerTool {
     if (loc) this.dispatch({ t: 'unshape', id: '*', loc });
   }
 
+  /** Wipe the table (tokens, fog, doors, hexes, shapes); Undo puts the whole state back as it was
+   * (the players' windows and the room take it as a snapshot). */
   resetSession() {
+    const was = structuredClone(this.state);
     this.dispatch({ t: 'reset' });
+    this.onUndoable('Session reset', () => {
+      if (this.role !== 'dm' || !this.worldHash) return;
+      const names = JSON.stringify(this.state.roomNames ?? null) !== JSON.stringify(was.roomNames ?? null);
+      this.replaceTable(structuredClone(was));
+      if (names && this.view.interiorStyle.player) this.view.redrawInterior();
+    });
   }
 
   openPlayerWindow() {
