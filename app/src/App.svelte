@@ -197,6 +197,11 @@
   const play = new PlayController(view, 'dm');
   if (import.meta.env.DEV) (window as unknown as { __play: PlayController }).__play = play;
   let playOn = $state(false);
+  // (Another window took this table over: play stops here.)
+  play.onTableLost = () => {
+    stopPlay();
+    toast('Another window took over this table.');
+  };
   let playVersion = $state(0);
   play.onChange = () => playVersion++;
   play.onToolUsed = (t) => shell.markUsed(`play.${t}`);
@@ -324,7 +329,14 @@
 
   /** A play session: tokens, fog and doors are live (here and in the players' window) whatever
    * panel is open, until Stop playing. */
-  function startPlay() {
+  async function startPlay(steal = false): Promise<void> {
+    if (playOn) return;
+    // (One GM window per world: a second one would overwrite this one's saved session.)
+    if (!(await play.claimTable(steal))) {
+      if (shell.section === 'play') shell.section = null;
+      toast('This table is open in another window.', undefined, { sticky: true, action: { label: 'Take over here', run: () => void startPlay(true) } });
+      return;
+    }
     if (playOn) return;
     playOn = true;
     // (The place card over the map is shut: a click on a place opens it again.)
@@ -357,6 +369,7 @@
     if (!playOn) return;
     playOn = false;
     play.setOn(false);
+    play.releaseTable();
     tokenAnchor = null;
     if (shell.section === 'play') shell.section = null;
     // (The next session starts with no menu open.)
@@ -1413,7 +1426,7 @@
     remadeNotice = 0;
     // (While a world is being made: once it is.)
     if (busy) return void setTimeout(() => remadeWaiting?.w === w && takeRemade(w, gone), 500);
-    const drops = [sketchDirty() ? 'drops the sketch strokes not generated yet' : '', D.designer?.dirty ? 'drops this site’s unsaved design' : '', playOn ? 'stops play' : ''].filter(Boolean);
+    const drops = [sketchDirty() ? 'drops the sketch strokes not generated yet' : '', D.designer?.dirty ? 'drops this site’s unsaved design' : ''].filter(Boolean);
     if (drops.length) shell.ask = { kind: 'remade', proceed: () => void loadRemade(), drops: drops.join(' and ') };
     else void loadRemade();
   }
@@ -1432,11 +1445,13 @@
     remadeNotice = 0;
     if (sketchOn) leaveSketch();
     if (D.designer) D.closeDesigner();
+    const wasPlaying = playOn;
     stopPlay();
     // (The remade world, round the edits shown: they follow their places as they did in mapd,
     // whose copy is then taken.)
     const { edits: _, ...bare } = r.w;
     if (!(await generate(bare, { confirmed: true, quiet: true, gone: r.gone, remade: true }))) return;
+    if (wasPlaying) void startPlay();
     const m = lastFollowed as Followed | null;
     const count = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'}`;
     const said = playSaid(lastCarried);
@@ -1594,7 +1609,7 @@
     if (editTab === 'design' && !D.designer && !L.linkOn) void D.openDesigner();
     if (editTab === 'design' && L.linkOn) L.armLinks();
     if (to === 'world' && t === 'sketch' && !sketchOn) enterSketch();
-    if (to === 'play') startPlay();
+    if (to === 'play') void startPlay();
     syncTool();
   }
 
@@ -2465,7 +2480,8 @@
   async function showToken(id: string) {
     const t = play.state.tokens[id];
     if (!t) return;
-    startPlay();
+    await startPlay();
+    if (!playOn) return;
     // (Nothing selected, so moving to a new location doesn't carry the old selection along.)
     play.select(null);
     let at: [number, number] | null = null;

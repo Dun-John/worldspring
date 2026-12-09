@@ -25,24 +25,55 @@
   function fail(e) {
     W.notify(e.message);
   }
+  // Meta calls wait in a queue (the host allows 20 a second): a token's number shows once its call went through.
+  var queue = [];
+  var failed = null;
+  var pump = null;
   function setMeta(t, v) {
-    t.meta = v;
-    return W.tokens.setMeta(t.id, v).catch(fail);
+    queue.push({ t: t, v: v });
+    if (!pump) pump = setInterval(step, 70);
+  }
+  function step() {
+    var q = queue.shift();
+    if (!q) {
+      clearInterval(pump);
+      pump = null;
+      if (failed) fail(failed);
+      failed = null;
+      return;
+    }
+    W.tokens.setMeta(q.t.id, q.v).then(
+      function () {
+        q.t.meta = q.v;
+        render();
+      },
+      function (e) {
+        failed = e;
+      },
+    );
   }
   function setRound(r) {
     round = r;
     W.room.setMeta({ round: r }).catch(fail);
   }
 
+  var listStale = false;
   function render() {
     var gm = me && me.role === 'gm';
     document.querySelector('.gm').hidden = !gm;
     $('round').textContent = 'Round ' + round;
     var list = $('order');
-    list.textContent = '';
     var all = order();
     var current = null;
+    // (Typing in a number: the list is left as it is until it loses focus.)
+    var typing = list.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
+    if (!typing) list.textContent = '';
+    listStale = typing;
     all.forEach(function (t) {
+      if (typing) {
+        if (t.meta.cur) current = t;
+        return;
+      }
       var li = document.createElement('li');
       if (t.meta.cur) {
         li.className = 'on';
@@ -92,6 +123,11 @@
     });
   }
 
+  $('order').addEventListener('focusout', function () {
+    setTimeout(function () {
+      if (listStale) render();
+    }, 0);
+  });
   $('add').onclick = function () {
     W.scene().then(function (s) {
       tokens.forEach(function (t) {

@@ -244,6 +244,10 @@ export class PlayController implements PointerTool {
   seatList(): { id: string; name: string; online: boolean }[] {
     return [...this.seats].map(([id, s]) => ({ id, name: s.name, online: s.peers.size > 0 }));
   }
+  /** DM: whether `id` is a seat heard from this session or one that owns a token (an owner an extension may set). */
+  knownSeat(id: string): boolean {
+    return this.seats.has(id) || Object.values(this.state.tokens).some((t) => t.owner === id);
+  }
   /** Whether a room's socket is open (the DM can give a token to a seat). */
   get inRoom(): boolean {
     return this.channel.remote;
@@ -851,10 +855,15 @@ export class PlayController implements PointerTool {
   async setWorld(world: WorldFile, hash: string, carried: Carried | null = null): Promise<'own' | 'carried' | 'back'> {
     this.world = forPlayers(world);
     let how: 'own' | 'carried' | 'back' = 'own';
+    let mine = true;
     if (hash !== this.worldHash) {
       this.flushSave();
+      // (Play on: the table lock moves to the new world, or play stops if another window has it.)
+      const locked = this.lockHash !== '';
+      this.releaseTable();
       const before = this.fogKeys();
       this.worldHash = hash;
+      mine = !locked || (await this.claimTable());
       const stored = await loadSession(hash);
       if (carried) ({ state: this.state, how } = settle(carried, stored, hash));
       else this.state = stored;
@@ -885,6 +894,7 @@ export class PlayController implements PointerTool {
     }
     this.snapshot();
     this.onChange();
+    if (!mine) this.onTableLost();
     return how;
   }
 
@@ -1760,6 +1770,50 @@ export class PlayController implements PointerTool {
     });
   }
   private saveWarned = false;
+
+  private lockHash = '';
+  private lockRelease: (() => void) | null = null;
+  /** Another window took this table over (its lock stolen): play stops. */
+  onTableLost: () => void = () => {};
+  /** DM: take this world's table lock (one GM window per world; `steal`: from the window holding it). False if another has it. */
+  async claimTable(steal = false): Promise<boolean> {
+    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+    if (this.role !== 'dm' || !this.worldHash || !locks) return true;
+    const hash = this.worldHash;
+    if (this.lockHash === hash) return true;
+    this.releaseTable();
+    const got = await new Promise<boolean>((res) => {
+      let held = false;
+      locks
+        .request('worldspring-gm:' + hash, steal ? { steal: true } : { ifAvailable: true }, (lock) => {
+          if (!lock) return void res(false);
+          held = true;
+          this.lockHash = hash;
+          res(true);
+          return new Promise<void>((rel) => (this.lockRelease = rel));
+        })
+        .catch(() => {
+          // (Stolen: what this window had is saved, then it stands down.)
+          if (!held || this.lockHash !== hash) return;
+          this.lockHash = '';
+          this.lockRelease = null;
+          this.flushSave();
+          this.onTableLost();
+        });
+    });
+    // (The window that had it saves as it stands down: the table is read after.)
+    if (got && steal) {
+      await new Promise((r) => setTimeout(r, 400));
+      if (this.worldHash === hash) this.replaceTable(await loadSession(hash));
+    }
+    return got;
+  }
+  /** DM: let the table lock go (play stopped, or another world). */
+  releaseTable() {
+    this.lockRelease?.();
+    this.lockRelease = null;
+    this.lockHash = '';
+  }
   /** Save now if a save is waiting (the page is going away or hidden). */
   flushNow() {
     this.flushSave();
@@ -3439,8 +3493,10 @@ export class PlayController implements PointerTool {
   }
 
   /** An extension's message to every other window at the table. */
-  extSend(ext: string, data: unknown) {
+  extSend(ext: string, data: unknown): boolean {
+    if (!this.channel.open) return false;
     this.channel.send({ t: 'ext', ext, data });
+    return true;
   }
 
   /** A short notice (an extension's). */
