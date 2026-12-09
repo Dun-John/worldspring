@@ -7,7 +7,7 @@
   // of this window's view only (Shift+N north up, Shift+←/→ a quarter; nothing is sent).
   import { flushSync, onMount } from 'svelte';
   import type { WorldFile } from '../gen/protocol';
-  import { MapView } from '../render/MapView';
+  import { MapView, type InteriorState } from '../render/MapView';
   import { linked } from '../world/library';
   import { GEN_VERSION, readLink, sameWorld } from '../world/world';
   import { PlayController } from './controller';
@@ -45,10 +45,16 @@
   let inside = $state(false);
   /** In any building, site or the sewers: Leave is offered (unless the GM holds the view). */
   let inPlace = $state(false);
+  /** The building, site or sewers in view (its floors for the bar's Up and Down). */
+  let placeNow = $state<InteriorState | null>(null);
+  const floorName = (z: number, under: boolean) => (under ? `${z}` : z < 0 ? `B${-z > 1 ? -z : ''}` : z === 0 ? 'G' : `${z}`);
   view.onInterior = (s) => {
     inside = !!s && !s.id.startsWith('w:');
     inPlace = !!s;
+    placeNow = s;
     version++;
+    // (Leave pressed while it was still opening.)
+    if (s && play.takeLeave()) queueMicrotask(() => play.leavePlace());
   };
   let northUp = $state(false);
   let quarter = $state(0);
@@ -73,6 +79,8 @@
   play.onChange = () => {
     version++;
     // (A new seat, once the tokens are in: asked for a PC, unless the GM has given it one already.)
+    // (The GM gave this seat a PC meanwhile: nothing left to ask.)
+    if (pick?.first && play.ownTokens().length) closePick();
     if (!pickAsked && play.snapshots > 0 && play.seat && pickPending()) {
       pickAsked = true;
       if (play.ownTokens().length) pickDone();
@@ -104,12 +112,21 @@
     if (!m.ok) pickMsg = REASONS[m.reason ?? ''] ?? 'The server refused it.';
     else if (m.t === 'claimed' && pick?.first) closePick();
   };
+  let askTimer: ReturnType<typeof setTimeout> | undefined;
   function choose(id: string, take: boolean) {
     pickMsg = '';
     asking = id;
     play.claimToken(id, take);
+    // (A send dropped on a dead socket gets no answer: the buttons come back.)
+    clearTimeout(askTimer);
+    askTimer = setTimeout(() => {
+      if (asking !== id) return;
+      asking = null;
+      pickMsg = 'No answer: try again.';
+    }, 6000);
   }
   function closePick() {
+    clearTimeout(askTimer);
     pickDone();
     pick = null;
     pickMsg = '';
@@ -185,8 +202,8 @@
     chromeTimer = setTimeout(() => (chrome = false), 3000);
   }
   /** The bar also stays while the hint shows, a ping is armed, an extension's pane is open or the keyboard is in it. */
-  const showBar = $derived(chrome || hint || tools.armed || !!extOpen || focusIn);
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+  const showBar = $derived(chrome || hint || (touch && inPlace) || tools.armed || !!extOpen || focusIn);
   /** The world shown (or being drawn). */
   let shown: WorldFile | null = null;
   let queue: Promise<void> = Promise.resolve();
@@ -331,6 +348,11 @@
     {/if}
     {#if inside}
       <TurnControl {northUp} {quarter} angle={turnAngle} {setNorthUp} turn={turnQuarter} variant="bar" />
+    {/if}
+    {#if placeNow && placeNow.levels.length > 1 && !tools.held}
+      <button aria-disabled={placeNow.level >= placeNow.levels.length - 1} onclick={() => view.levelBy(1)} aria-label="Floor up" title="Up a floor"><Icon name="chevron-up" size={22} /></button>
+      <span class="floor" title={placeNow.levels[placeNow.level]?.name}>{floorName(placeNow.levels[placeNow.level]?.z ?? 0, /^[uwk]:/.test(placeNow.id))}</span>
+      <button aria-disabled={placeNow.level <= 0} onclick={() => view.levelBy(-1)} aria-label="Floor down" title="Down a floor"><Icon name="chevron-down" size={22} /></button>
     {/if}
     {#if inPlace && !tools.held}
       <button onclick={() => play.leavePlace()} aria-label="Leave" title="Leave: back out to the map (Esc)"><Icon name="leave" size={22} /></button>
@@ -485,6 +507,13 @@
   .bar button[aria-pressed='true'] {
     color: var(--accent-ink);
     background: var(--accent);
+  }
+  .floor {
+    display: grid;
+    place-items: center;
+    min-width: 24px;
+    color: var(--ink);
+    font-weight: 600;
   }
   .bar button[aria-disabled='true'] {
     opacity: 0.4;

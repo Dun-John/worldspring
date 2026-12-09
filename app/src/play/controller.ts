@@ -446,7 +446,11 @@ export class PlayController implements PointerTool {
       };
       setInterval(() => this.dropQuiet(), 10_000);
     } else {
-      this.channel.onOpen = () => this.connect();
+      this.channel.onOpen = () => {
+        // (A new socket: its hello is never the same one as an earlier socket's.)
+        this.lastHello = -1e9;
+        this.connect();
+      };
       if (this.channel.remote) {
         this.pictureAsker();
       }
@@ -1919,9 +1923,20 @@ export class PlayController implements PointerTool {
 
   /** Players' window: out of the building, site or sewers open, back to the surface (not while held). */
   leavePlace() {
-    if (this.held || !this.view.interior) return;
+    if (this.held) return;
+    // (An entry in flight is called off: `applyScene` and `findOwn` see another seq when it arrives.)
     ++this.sceneSeq;
-    this.view.exitBuilding();
+    if (this.view.interior) this.view.exitBuilding();
+    else this.leaveAsked = performance.now();
+  }
+
+  /** Players' window: a Leave pressed while a building was still opening (the view's own entry can't
+   * be called off): true once, when the interior arrives within 5 s of it. */
+  private leaveAsked = -1e9;
+  takeLeave(): boolean {
+    const was = performance.now() - this.leaveAsked < 5000;
+    this.leaveAsked = -1e9;
+    return was;
   }
 
   /** Players' window: fly to the seat's next token on the place shown (the zoom kept, unless a
@@ -1941,7 +1956,11 @@ export class PlayController implements PointerTool {
       if (!sc || this.camTarget || this.followTarget) return;
       await this.applyScene(sc);
       here = this.place;
-      if (!here || here.loc !== t.loc) return;
+      if (!here || here.loc !== t.loc) {
+        // (A site not found yet is held back: nowhere to go.)
+        if (here && !this.camTarget && !this.followTarget) this.notify('Your token is somewhere not yet found.');
+        return;
+      }
     }
     const loc = here.loc;
     const own = this.ownTokens().filter((t) => t.loc === loc).sort(byId);
@@ -3048,6 +3067,8 @@ export class PlayController implements PointerTool {
         this.view.locked = m.camera.lock;
         if (m.camera.lock) this.armPing(false);
         if (!this.camTarget) this.flyCamera(m.camera);
+        // (Held: wherever the player went, the DM's place comes with the view.)
+        else if (this.dmScene) await this.applyScene(this.dmScene);
         break;
       case 'ping':
         this.pings.push({ loc: m.loc, x: m.x, y: m.y, t: performance.now(), color: from.role === 'player' ? PING_PLAYER : PING_DM });
@@ -3067,6 +3088,12 @@ export class PlayController implements PointerTool {
         break;
       case 'mode':
         this.setOn(m.on);
+        // (Play stopped: the view is the players' own again, not held frozen.)
+        if (!m.on && this.role === 'player') {
+          this.camTarget = null;
+          this.view.locked = false;
+          this.unfollow();
+        }
         break;
       case 'places':
         this.setDmPlaces(m.on);
