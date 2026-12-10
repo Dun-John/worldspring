@@ -85,7 +85,6 @@ interface ChunkView {
   atmo: Mesh<Geometry, Shader> | null;
   atmoUniforms: UniformGroup | null;
   atmosphere: number;
-  atmoScale: number;
   /** The waterfalls drawn on it (`fallChunks`: ids, sorted, comma-joined), and the hidden caves
    * behind them. */
   falls: string;
@@ -915,12 +914,9 @@ export class BattlemapLayer {
       u.uPxPerSq = pxPerSq;
       if (c.atmoUniforms) {
         const au = c.atmoUniforms.uniforms;
-        au.uAlpha = alpha * c.atmoScale;
+        au.uAlpha = alpha;
         // Fade toward neighbours with a different atmosphere, so there is no chunk-shaped edge.
-        const same = (dx: number, dy: number) => {
-          const o = this.chunks.get(`${c.x + dx}/${c.y + dy}`);
-          return o?.atmosphere === c.atmosphere && o.atmoScale === c.atmoScale;
-        };
+        const same = (dx: number, dy: number) => this.chunks.get(`${c.x + dx}/${c.y + dy}`)?.atmosphere === c.atmosphere;
         const e = au.uEdges as Float32Array;
         e[0] = same(-1, 0) ? 1 : 0;
         e[1] = same(1, 0) ? 1 : 0;
@@ -962,7 +958,7 @@ export class BattlemapLayer {
   private *build(id: string, cx: number, cy: number, c: PreparedChunk, epoch: number, now: number): Generator<void, void, void> {
     this.atlas ??= sharedAtlas(this.renderer, this.catalog);
     const atlas = this.atlas;
-    const { data, hdata, base, atmosphere, atmoScale, nObj } = c;
+    const { data, hdata, base, atmosphere, nObj } = c;
     const dataSrc = new BufferImageSource({ resource: data, width: SQ, height: SQ, format: 'rgba8unorm', alphaMode: 'no-premultiply-alpha', scaleMode: 'nearest' });
     const hSrc = new BufferImageSource({ resource: hdata, width: HS, height: HS, format: 'rgba16float', alphaMode: 'no-premultiply-alpha', scaleMode: 'linear', addressMode: 'clamp-to-edge' });
     const textures = [new Texture({ source: dataSrc }), new Texture({ source: hSrc })];
@@ -1361,7 +1357,6 @@ export class BattlemapLayer {
       atmo,
       atmoUniforms,
       atmosphere,
-      atmoScale,
       falls: mine.map((f) => f.id).sort().join(','),
       caves: caveG,
       cavesThrough: throughG,

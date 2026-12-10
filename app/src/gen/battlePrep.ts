@@ -107,8 +107,6 @@ export interface PreparedChunk {
   flags: Uint8Array;
   nObj: number;
   atmosphere: number;
-  /** The atmosphere's opacity (0.6 for a swamp's fog, else 1). */
-  atmoScale: number;
   sea: number;
   /** Whose paving the chunk's cobbles are (`battlemap::Chunk::stone`: settlement index + 1 in the low 24
    * bits, its culture + 1 in the high 8; 0 none). */
@@ -370,8 +368,6 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     flags: tacticalFlags(data, surface, raised, objs, kinds, sprites),
     nObj,
     atmosphere,
-    // (A swamp's fog thinner, so its pools and mud stay apart: fog over swamp water, 2.)
-    atmoScale: atmosphere === 2 && swamp.includes(1) ? 0.6 : 1,
     sea,
     stone,
     base,
