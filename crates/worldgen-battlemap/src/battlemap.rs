@@ -1478,7 +1478,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
         }
     } else {
-        let ms = relief_field::mixes(t0, gsx - 1, gsy - 1, HS);
+        let ms = relief_field::mixes(rseed, t0, gsx - 1, gsy - 1, HS);
         field = vec![0f32; HS * HS];
         for k in 0..HS * HS {
             // (Never on water or by it, and depressions never cut below the water table.)
@@ -1490,9 +1490,10 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             let mut g = base + relief_field::relief_at(rseed, x, y, &ms[k]);
             // A swamp: dry ground just over its water table, pools and channels just under it.
             if ms[k].pool > 0.05 {
-                let table = relief_field::water_table(base, ms[k].pool);
+                let e = relief_field::swamp_weight(rseed, x, y, &ms[k]);
+                let table = relief_field::water_table(base, e);
                 g = g.max(table + relief_field::TABLE_LIFT);
-                g += relief_field::pool_at(rseed, x, y, &ms[k]) * (table - relief_field::POOL_FT - g);
+                g += relief_field::pool_at(rseed, x, y, e) * (table - relief_field::pool_ft(e) - g);
                 if swamp_m.is_empty() {
                     swamp_m = vec![false; HS * HS];
                 }
@@ -2102,6 +2103,18 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // v63 countryside
     if chunk.urban.contains(&URBAN_FIELD) {
         chunk.field = (0..n).map(|k| if chunk.urban[k] == URBAN_FIELD && (chunk.surface[k] == Surface::Field || (fld_h[(k / SQ + 1) * HS + k % SQ + 1] >> 6 == 3)) { fld_h[(k / SQ + 1) * HS + k % SQ + 1] } else { 0 }).collect();
+    }
+    // A swamp's own water (its pools and channels at its water table): `SWAMP_WATER` in `field` on
+    // its wet squares (`Chunk::field`), which the ground draws murky.
+    if swamp_m.iter().any(|&w| w) {
+        for k in 0..n {
+            if swamp_m[(k / SQ + 1) * HS + k % SQ + 1] && matches!(chunk.surface[k], Surface::Shallow | Surface::Deep) {
+                if chunk.field.is_empty() {
+                    chunk.field = vec![0; n];
+                }
+                chunk.field[k] = SWAMP_WATER;
+            }
+        }
     }
 
     // An active volcano's crater: a lava lake on its floor, scorched rock round it (dry open

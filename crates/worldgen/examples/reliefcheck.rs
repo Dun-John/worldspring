@@ -8,6 +8,9 @@
 //! RMS of the relief minus its 4-neighbour mean (ft; busy fine shading); `rockS%`: squares drawn bare
 //! rock in the chunk; `wet%`: squares under water in the chunk; `guar`: the battlemap guarantee's
 //! failures (dry squares too far from cover, 32² windows short of cover or with one tier).
+//! Per biome too: `flat32` (32² windows whose relief spans under 5 ft: where the guarantee raises a
+//! knoll), rock-grade patches and those 14+ squares long (ribbons), each swamp chunk's wet%, and a
+//! swamp's water share at full weight over 128² windows (the prevalence mask's spread).
 
 use std::collections::BTreeMap;
 use worldgen::battlemap::relief_field::relief_patch;
@@ -42,6 +45,14 @@ struct Acc {
     soft: f64,
     seams: usize,
     seam_max: f32,
+    /// Per chunk: its wet share (%).
+    wets: Vec<f64>,
+    /// 32² windows (stride 16) whose relief spans under 5 ft, and all windows.
+    flat_w: f64,
+    wins: f64,
+    /// Rock-grade patches (4-connected) and those whose bounding box runs 14 squares or more.
+    patches: f64,
+    ribbons: f64,
 }
 
 fn main() {
@@ -108,7 +119,41 @@ fn main() {
                     }
                 }
             }
+            for wy in (1..=SQ + 1 - 32).step_by(16) {
+                for wx in (1..=SQ + 1 - 32).step_by(16) {
+                    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+                    for q in 0..32 * 32 {
+                        let v = rv(wx + q % 32, wy + q / 32);
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                    }
+                    acc.wins += 1.0;
+                    acc.flat_w += (hi - lo < 5.0) as u8 as f64;
+                }
+            }
+            let mut seen = vec![false; HS * HS];
+            for j in 1..SQ {
+                for i in 1..SQ {
+                    if seen[j * HS + i] || !rock_at(i, j) {
+                        continue;
+                    }
+                    let (mut st, mut b) = (vec![(i, j)], [i, j, i, j]);
+                    seen[j * HS + i] = true;
+                    while let Some((x, y)) = st.pop() {
+                        b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+                        for (a, c) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                            if (1..SQ).contains(&a) && (1..SQ).contains(&c) && !seen[c * HS + a] && rock_at(a, c) {
+                                seen[c * HS + a] = true;
+                                st.push((a, c));
+                            }
+                        }
+                    }
+                    acc.patches += 1.0;
+                    acc.ribbons += ((b[2] - b[0]).max(b[3] - b[1]) + 1 >= 14) as u8 as f64;
+                }
+            }
             let a = ex.battlemap(TileKey::surface(g.max_level, tx, ty));
+            acc.wets.push(100.0 * (0..SQ * SQ).filter(|&k| a.water_level[k] > a.height[k]).count() as f64 / (SQ * SQ) as f64);
             for k in 0..SQ * SQ {
                 acc.wet += (a.water_level[k] > a.height[k]) as u8 as f64;
                 acc.rock_s += (a.surface[k] == worldgen::battlemap::Surface::Rock) as u8 as f64;
@@ -156,6 +201,15 @@ fn main() {
             a.seams,
             a.seam_max
         );
+        let mut w = a.wets.clone();
+        w.sort_by(f64::total_cmp);
+        println!(
+            "  flat32 {:.0}%  rock patches/chunk {:.1} (ribbons >= 14 sq {:.1})  wet% per chunk {}",
+            100.0 * a.flat_w / a.wins.max(1.0),
+            a.patches / a.chunks as f64,
+            a.ribbons / a.chunks as f64,
+            if name.contains("wamp") { w.iter().map(|v| format!("{v:.0}")).collect::<Vec<_>>().join(" ") } else { String::from("-") }
+        );
         if a.guar > 0 {
             println!("  {name}: {} guarantee failures", a.guar);
         }
@@ -163,6 +217,17 @@ fn main() {
         tot.seam_max = tot.seam_max.max(a.seam_max);
     }
     println!("seam mismatches {} (max {:.3} ft)", tot.seams, tot.seam_max);
+    // A swamp's water share at full weight over 128² windows (the prevalence mask's spread).
+    let mut rng = Pcg32::new(7, 3);
+    let rseed = worldgen::battlemap::relief_field::relief_seed(&World::new(WorldFile { seed: seeds[0], ..Default::default() }).unwrap());
+    let mut sh: Vec<f64> = (0..200)
+        .map(|_| {
+            let (x0, y0) = (rng.range(0.0, 1e5), rng.range(0.0, 1e5));
+            (0..64 * 64).filter(|q| worldgen::battlemap::relief_field::pool_at(rseed, x0 + (q % 64 * 2) as f64 + 0.5, y0 + (q / 64 * 2) as f64 + 0.5, 1.0) > 0.5).count() as f64 / 40.96
+        })
+        .collect();
+    sh.sort_by(f64::total_cmp);
+    println!("swamp water % per 128^2 window at full weight: p10 {:.0} p50 {:.0} p90 {:.0} mean {:.0}", sh[20], sh[100], sh[180], sh.iter().sum::<f64>() / 200.0);
 }
 
 /// The battlemap guarantee's checks (as `tests/vital/battlemap.rs`, without the castle yard cases).

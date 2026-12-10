@@ -2,8 +2,9 @@
 //! gradient noise at fixed wavelengths (a style weighs them, so styles blend across a border
 //! without stretching the noise), a domain warp, a ridged share, a patch mask multiplied in (flat
 //! ground next to broken ground), terraces, thin `|A - B|` ditches, long stretched swells (steppe),
-//! large round outcrops (alpine) and a swamp's pools and channels at its water table (`pool_at`,
-//! `water_table`). Each biome has its style
+//! a few broad rises on open ground and isolated crags (alpine), both bumps on jittered cells
+//! (`cell_bump`), and a swamp's pools and channels at its water table (`pool_at`, `water_table`,
+//! `swamp_weight`). Each biome has its style
 //! (`style`); styles come from a global lattice of biome samples, one per `RELIEF_CELL`, blended
 //! per square. Everything is a function of the seed and global square coordinates, so chunks agree.
 //! `world.params.legacy_relief` keeps the old stamps (`ground::relief_in_cell`).
@@ -26,14 +27,33 @@ const CHAN_GATE_WL: f64 = 60.0;
 const GAIN: f64 = 0.5;
 /// Wavelengths (squares) of the long swells across and along their run (steppe, savanna).
 const LONG_WL: [f64; 2] = [28.0, 76.0];
-/// Wavelength (squares) of the outcrops' blobs, of the wobble in their outline, the blob noise's
-/// level at their foot and its rise to their top (alpine).
-const CRAG_WL: [f64; 2] = [26.0, 9.0];
-const CRAG_AT: f64 = 0.3;
-const CRAG_RISE: f64 = 0.28;
+/// Alpine crags: one at most per cell of `CRAG_CELL` squares (by lot `CRAG_P`), radius
+/// `CRAG_R` squares, stretched up to `CRAG_ELONG`, their outline wobbled by noise of wavelength
+/// `CRAG_WOB_WL` (squares).
+const CRAG_CELL: f64 = 30.0;
+const CRAG_P: f64 = 0.45;
+const CRAG_R: [f64; 2] = [2.4, 4.2];
+const CRAG_ELONG: f64 = 1.35;
+const CRAG_WOB_WL: f64 = 4.0;
+/// Rises on open ground (grassland, steppe, savanna): one at most per cell of `HILL_CELL` squares
+/// (by lot `HILL_P`), radius `HILL_R` squares, stretched up to `HILL_ELONG` into a low ridge.
+const HILL_CELL: f64 = 56.0;
+const HILL_P: f64 = 0.6;
+const HILL_R: [f64; 2] = [6.0, 10.0];
+const HILL_ELONG: f64 = 2.0;
+/// The wobble (squares) in where a square reads the biome lattice, and its wavelength, so styles'
+/// borders wind instead of following the lattice's lines.
+const MIX_WOB: f64 = 9.0;
+const MIX_WOB_WL: f64 = 30.0;
 /// A swamp's pools: wavelengths (squares) of their blobs, of the two fields whose meeting line is
 /// a channel winding between them, and the channels' width (in `|A - B|` units).
 const POOL_WL: [f64; 2] = [9.0, 4.5];
+/// Wavelength (squares) of the slow mask that makes some stretches of a swamp mostly mud with a
+/// few ponds and others a maze of water, and how far it moves the pools' threshold.
+const PREV_WL: f64 = 170.0;
+const PREV: f64 = 2.2;
+/// Wavelengths (squares) of the noise that makes a swamp's border wind as its pools thin out.
+const EDGE_WL: [f64; 2] = [14.0, 5.0];
 const SLOUGH_WL: f64 = 26.0;
 const SLOUGH_W: f64 = 0.06;
 /// Depth (ft) of a swamp's pools under its water table (wadeable).
@@ -70,6 +90,8 @@ pub struct ReliefStyle {
     pub long: f64,
     /// Height (ft) of the few large steep-sided outcrops (alpine).
     pub crag: f64,
+    /// Height (ft, about) of the few broad rises on open ground.
+    pub hill: f64,
     /// 0..1: how much the ground sits at a water table with pools and channels in it (swamps).
     pub pool: f64,
 }
@@ -88,6 +110,7 @@ pub struct ReliefMix {
     pub channel_w: f64,
     pub long: f64,
     pub crag: f64,
+    pub hill: f64,
     pub pool: f64,
 }
 
@@ -115,6 +138,7 @@ impl ReliefStyle {
             channel_w: self.channel_w,
             long: self.long,
             crag: self.crag,
+            hill: self.hill,
             pool: self.pool,
         }
     }
@@ -135,12 +159,13 @@ impl ReliefMix {
         self.channel_w += o.channel_w * w;
         self.long += o.long * w;
         self.crag += o.crag * w;
+        self.hill += o.hill * w;
         self.pool += o.pool * w;
     }
 }
 
 const fn st(amp: f64, wavelength: f64, octaves: f64, warp: f64, ridged: f64, mask_coarse: f64, mask_at: f64, terrace: f64, step_ft: f64, channel: f64, channel_w: f64) -> ReliefStyle {
-    ReliefStyle { amp, wavelength, octaves, warp, ridged, mask_coarse, mask_at, terrace, step_ft, channel, channel_w, long: 0.0, crag: 0.0, pool: 0.0 }
+    ReliefStyle { amp, wavelength, octaves, warp, ridged, mask_coarse, mask_at, terrace, step_ft, channel, channel_w, long: 0.0, crag: 0.0, hill: 0.0, pool: 0.0 }
 }
 
 /// Each biome's relief: meadows rolling with flat patches and a ditch now and then, forests
@@ -151,9 +176,13 @@ const fn st(amp: f64, wavelength: f64, octaves: f64, warp: f64, ridged: f64, mas
 pub fn style(b: Biome) -> ReliefStyle {
     let mut s = base_style(b);
     match b {
-        Biome::Steppe | Biome::Savanna => s.long = 5.0,
+        Biome::Steppe | Biome::Savanna => {
+            s.long = 9.0;
+            s.hill = 6.0;
+        }
+        Biome::Grassland => s.hill = 6.0,
         Biome::Swamp => s.pool = 1.0,
-        Biome::Alpine => s.crag = 12.0,
+        Biome::Alpine => s.crag = 18.0,
         _ => {}
     }
     s
@@ -174,7 +203,7 @@ fn base_style(b: Biome) -> ReliefStyle {
         Biome::SaltFlat => st(2.5, 24.0, 1.0, 4.0, 0.0, 0.8, 0.3, 0.0, 4.0, 0.5, 0.06),
         Biome::Tundra => st(7.0, 10.0, 2.5, 4.0, 0.0, 0.4, -0.1, 0.0, 4.0, 1.0, 0.06),
         Biome::Ice => st(6.0, 14.0, 2.0, 5.0, 0.3, 0.5, 0.0, 0.0, 4.0, 0.0, 0.08),
-        Biome::Alpine => st(10.0, 28.0, 1.0, 6.0, 0.3, 0.9, -0.3, 0.0, 5.0, 1.0, 0.07),
+        Biome::Alpine => st(9.0, 28.0, 1.0, 6.0, 0.0, 0.9, -0.3, 0.0, 5.0, 1.0, 0.07),
         Biome::Volcanic => st(18.0, 9.0, 3.0, 4.0, 0.5, 0.3, -0.1, 0.3, 4.0, 1.0, 0.08),
         Biome::Swamp => st(3.0, 8.0, 1.5, 4.0, 0.0, 0.4, -0.3, 0.0, 4.0, 0.0, 0.1),
         Biome::Ashland => st(10.0, 14.0, 2.0, 5.0, 0.2, 0.5, -0.05, 0.2, 3.0, 1.0, 0.08),
@@ -183,7 +212,7 @@ fn base_style(b: Biome) -> ReliefStyle {
 
 /// The relief (ft) at global square coordinates (x, y) (a square's centre is its index + 0.5).
 pub fn relief_at(seed: u64, x: f64, y: f64, m: &ReliefMix) -> f64 {
-    let amp: f64 = m.band.iter().sum::<f64>() + m.long + m.crag;
+    let amp: f64 = m.band.iter().sum::<f64>() + m.long + m.crag + m.hill;
     if amp < 1e-3 && m.channel < 1e-3 {
         return 0.0;
     }
@@ -212,11 +241,6 @@ pub fn relief_at(seed: u64, x: f64, y: f64, m: &ReliefMix) -> f64 {
             let (u, v) = (wx * dx + wy * dy, wy * dx - wx * dy);
             h += m.long * gradient2(s(15), u / LONG_WL[1], v / LONG_WL[0]);
         }
-        // A few large outcrops: blobs of one noise, steep round their smooth outline, level on top.
-        if m.crag > 1e-3 {
-            let n = gradient2(s(16), wx / CRAG_WL[0], wy / CRAG_WL[0]) + 0.15 * gradient2(s(17), wx / CRAG_WL[1], wy / CRAG_WL[1]);
-            h += m.crag * smoothstep(CRAG_AT, CRAG_AT + CRAG_RISE, n);
-        }
         // Patches: broken ground here, flat there (multiplied in).
         let fine = gradient2(s(20), x / MASK_WL[0], y / MASK_WL[0]);
         let coarse = gradient2(s(21), x / MASK_WL[1], y / MASK_WL[1]);
@@ -227,6 +251,23 @@ pub fn relief_at(seed: u64, x: f64, y: f64, m: &ReliefMix) -> f64 {
             let f = crate::core::floor(t);
             let q = m.step_ft * (f + smoothstep(0.2, 0.8, t - f));
             h += (q - h) * m.terrace;
+        }
+        // (After the patches, so they stand whole.) A few broad rises on open ground, 4-8 ft over
+        // the ground round them, gentle all round: somewhere to take the high ground.
+        if m.hill > 1e-3 {
+            let (d, k) = cell_bump(s(18), x, y, HILL_CELL, HILL_P, HILL_R, HILL_ELONG);
+            if d < 1.0 {
+                h += m.hill * (0.67 + 0.66 * k) * (1.0 - smoothstep(0.0, 1.0, d));
+            }
+        }
+        // A few isolated crags: lumpy round outlines, steep from a narrow rounded tip to the foot
+        // (a dome's level top would read as a crater's floor inside a ring of rock).
+        if m.crag > 1e-3 {
+            let (d, k) = cell_bump(s(16), x, y, CRAG_CELL, CRAG_P, CRAG_R, CRAG_ELONG);
+            if d < 1.3 {
+                let d = d * (1.0 + 0.2 * gradient2(s(17), x / CRAG_WOB_WL, y / CRAG_WOB_WL));
+                h += m.crag * (0.6 + 0.4 * k) * (1.0 - smoothstep(0.0, 1.0, d));
+            }
         }
     }
     if m.channel > 1e-3 && m.channel_w > 1e-3 {
@@ -240,6 +281,41 @@ pub fn relief_at(seed: u64, x: f64, y: f64, m: &ReliefMix) -> f64 {
     h
 }
 
+/// The nearest bump of a lattice of `cell`-square cells at square coordinates (x, y): by lot `p`
+/// one per cell, anywhere in it, radius `r` squares, stretched up to `elong` along its own way
+/// (its reach, to 1.3 radii, under a cell, so the 3 x 3 cells round a square hold every bump reaching it). Its
+/// distance in radii (infinite: none) and a lot 0..1 for its size.
+fn cell_bump(seed: u64, x: f64, y: f64, cell: f64, p: f64, r: [f64; 2], elong: f64) -> (f64, f64) {
+    let (cx, cy) = (crate::core::floor(x / cell) as i64, crate::core::floor(y / cell) as i64);
+    let mut best = (f64::INFINITY, 0.0);
+    for j in cy - 1..=cy + 1 {
+        for i in cx - 1..=cx + 1 {
+            let h = hash2(seed, i, j);
+            if unit(h) >= p {
+                continue;
+            }
+            let mut rng = Pcg32::new(h, 7);
+            let (px, py) = ((i as f64 + rng.next_f64()) * cell, (j as f64 + rng.next_f64()) * cell);
+            let (rad, e) = (rng.range(r[0], r[1]), rng.range(1.0, elong));
+            let (ox, oy) = (x - px, y - py);
+            // (1.3 radii: a crag's outline wobbles out to there.)
+            if crate::core::fabs(ox) > 1.3 * rad * e || crate::core::fabs(oy) > 1.3 * rad * e {
+                continue;
+            }
+            let (a, b) = (rng.range(-1.0, 1.0), rng.range(-1.0, 1.0));
+            let l = crate::core::sqrt(a * a + b * b).max(1e-3);
+            let (dx, dy) = (a / l, b / l);
+            let (u, v) = ((ox * dx + oy * dy) / e, oy * dx - ox * dy);
+            let d = crate::core::sqrt(u * u + v * v) / rad;
+            let k = rng.next_f64();
+            if d < best.0 {
+                best = (d, k);
+            }
+        }
+    }
+    best
+}
+
 /// The long swells' run (a unit vector), one per world.
 fn long_dir(seed: u64) -> (f64, f64) {
     let r = hash2(seed, 0x10, 0x7e12);
@@ -248,40 +324,68 @@ fn long_dir(seed: u64) -> (f64, f64) {
     if l < 1e-3 { (1.0, 0.0) } else { (a / l, b / l) }
 }
 
-/// How wet (0..1) a swamp's ground is at global square coordinates (x, y): 1 in its pools and
-/// channels, 0 on the mounds between, fewer pools toward the swamp's edge (`m.pool` blends out).
-pub fn pool_at(seed: u64, x: f64, y: f64, m: &ReliefMix) -> f64 {
-    if m.pool < 0.4 {
+/// How much (0..1) a square is the swamp's at global square coordinates (x, y): its blended
+/// weight, pushed about by noise where it is neither, so the border winds and frays instead of
+/// following the biome lattice. 0 where the weight is under 0.05.
+pub fn swamp_weight(seed: u64, x: f64, y: f64, m: &ReliefMix) -> f64 {
+    let p = m.pool.min(1.0);
+    if p < 0.05 {
+        return 0.0;
+    }
+    if p > 0.999 {
+        return 1.0;
+    }
+    let s = |k: i64| hash2(seed, k, 0x7e13);
+    let n = gradient2(s(7), x / EDGE_WL[0], y / EDGE_WL[0]) + 0.4 * gradient2(s(8), x / EDGE_WL[1], y / EDGE_WL[1]);
+    (p + 2.4 * p * (1.0 - p) * n).clamp(0.0, 1.0)
+}
+
+/// How wet (0..1) a swamp's ground is at global square coordinates (x, y) with swamp weight `e`
+/// (`swamp_weight`): 1 in its pools and channels, 0 on the mounds between. Fewer and smaller pools
+/// toward the swamp's edge (none under weight 0.3), and more or fewer from stretch to stretch (a
+/// slow mask: mostly mud with a few ponds here, a maze of water there).
+pub fn pool_at(seed: u64, x: f64, y: f64, e: f64) -> f64 {
+    if e < 0.3 {
         return 0.0;
     }
     let s = |k: i64| hash2(seed, k, 0x7e13);
     let (wx, wy) = (x + 5.0 * gradient2(s(1), x / WARP_WL, y / WARP_WL), y + 5.0 * gradient2(s(2), x / WARP_WL, y / WARP_WL));
-    let edge = smoothstep(0.4, 1.0, m.pool);
+    let edge = smoothstep(0.3, 1.0, e);
+    let prev = gradient2(s(9), x / PREV_WL, y / PREV_WL);
     let blob = gradient2(s(3), wx / POOL_WL[0], wy / POOL_WL[0]) + 0.5 * gradient2(s(4), wx / POOL_WL[1], wy / POOL_WL[1]);
-    let t = POOL_AT + 0.8 * (1.0 - edge);
+    // (Pushed harder toward mud than toward water: dry stretches ~10-15% water, dense ones ~60%.)
+    let t = POOL_AT - PREV * prev * if prev > 0.0 { 0.3 } else { 1.0 } + 0.7 * (1.0 - edge);
     let pond = smoothstep(t - 0.08, t + 0.08, blob);
     let (a, b) = (gradient2(s(5), wx / SLOUGH_WL, wy / SLOUGH_WL), gradient2(s(6), wx / SLOUGH_WL, wy / SLOUGH_WL));
-    let w = SLOUGH_W * edge;
-    let chan = 1.0 - smoothstep(0.4 * w, w, crate::core::fabs(a - b));
+    let w = SLOUGH_W * edge * smoothstep(-0.25, 0.45, prev);
+    let chan = 1.0 - smoothstep(0.4 * w, w.max(1e-6), crate::core::fabs(a - b));
     pond.max(chan)
 }
 
 /// Pool threshold on the blob noise: lower, more water.
-const POOL_AT: f64 = 0.12;
+const POOL_AT: f64 = 0.04;
 
-/// The swamp's water table (ft) under ground of height `base` (before relief) with weight `pool`:
-/// at the ground's level in the swamp, sinking out of reach toward its edge.
-pub fn water_table(base: f64, pool: f64) -> f64 {
-    let t = 1.0 - smoothstep(0.4, 1.0, pool);
+/// Depth (ft) of a swamp's pools under its table at swamp weight `e`: shallower toward its edge.
+pub fn pool_ft(e: f64) -> f64 {
+    POOL_FT * (0.35 + 0.65 * smoothstep(0.3, 1.0, e))
+}
+
+/// The swamp's water table (ft) under ground of height `base` (before relief) at swamp weight `e`:
+/// at the ground's level wherever pools can be, sinking out of reach past them.
+pub fn water_table(base: f64, e: f64) -> f64 {
+    let t = 1.0 - smoothstep(0.05, 0.3, e);
     base - TABLE_DROP * t * t
 }
 
 /// The blended style per square of the `dim`² grid whose (0, 0) is global square (gx0, gy0), from
-/// the biome at the lattice's nodes (every `RELIEF_CELL` squares, at their true world positions).
-pub fn mixes(t0: &T0, gx0: i64, gy0: i64, dim: usize) -> Vec<ReliefMix> {
+/// the biome at the lattice's nodes (every `RELIEF_CELL` squares, at their true world positions),
+/// each square reading the lattice a little off its place (`MIX_WOB`, by noise on its global
+/// coordinates) so the styles' borders wind.
+pub fn mixes(seed: u64, t0: &T0, gx0: i64, gy0: i64, dim: usize) -> Vec<ReliefMix> {
     let rc = RELIEF_CELL;
-    let (cx0, cy0) = (gx0.div_euclid(rc), gy0.div_euclid(rc));
-    let (cx1, cy1) = ((gx0 + dim as i64 - 1).div_euclid(rc) + 1, (gy0 + dim as i64 - 1).div_euclid(rc) + 1);
+    let reach = (1.5 * MIX_WOB) as i64 + 1;
+    let (cx0, cy0) = ((gx0 - reach).div_euclid(rc), (gy0 - reach).div_euclid(rc));
+    let (cx1, cy1) = ((gx0 + dim as i64 - 1 + reach).div_euclid(rc) + 1, (gy0 + dim as i64 - 1 + reach).div_euclid(rc) + 1);
     let nw = (cx1 - cx0 + 1) as usize;
     let mut nodes = Vec::with_capacity(nw * (cy1 - cy0 + 1) as usize);
     for cy in cy0..=cy1 {
@@ -290,16 +394,15 @@ pub fn mixes(t0: &T0, gx0: i64, gy0: i64, dim: usize) -> Vec<ReliefMix> {
             nodes.push(style(Biome::from_u8(t0.sample_biome(wx, wy, t0.biome_warp(wx, wy))[0])).mix());
         }
     }
+    let s = |k: i64| hash2(seed, k, 0x7e14);
     let mut out = Vec::with_capacity(dim * dim);
     for j in 0..dim as i64 {
-        let gy = gy0 + j;
-        let cy = gy.div_euclid(rc);
-        let ty = smoothstep(0.0, 1.0, (gy - cy * rc) as f64 / rc as f64);
         for i in 0..dim as i64 {
-            let gx = gx0 + i;
-            let cx = gx.div_euclid(rc);
-            let tx = smoothstep(0.0, 1.0, (gx - cx * rc) as f64 / rc as f64);
-            let n = ((cy - cy0) as usize) * nw + (cx - cx0) as usize;
+            let (gx, gy) = ((gx0 + i) as f64, (gy0 + j) as f64);
+            let (fx, fy) = (gx + MIX_WOB * gradient2(s(1), gx / MIX_WOB_WL, gy / MIX_WOB_WL), gy + MIX_WOB * gradient2(s(2), gx / MIX_WOB_WL, gy / MIX_WOB_WL));
+            let (cx, cy) = (crate::core::floor(fx / rc as f64), crate::core::floor(fy / rc as f64));
+            let (tx, ty) = (smoothstep(0.0, 1.0, fx / rc as f64 - cx), smoothstep(0.0, 1.0, fy / rc as f64 - cy));
+            let n = ((cy as i64 - cy0) as usize) * nw + (cx as i64 - cx0) as usize;
             let mut m = ReliefMix::default();
             m.add(&nodes[n], (1.0 - tx) * (1.0 - ty));
             m.add(&nodes[n + 1], tx * (1.0 - ty));
@@ -321,7 +424,7 @@ pub fn relief_seed(world: &World) -> u64 {
 pub fn relief_patch(world: &World, t0: &T0, gx0: i64, gy0: i64, dim: usize, legacy: bool) -> Vec<f32> {
     let rseed = relief_seed(world);
     if !legacy {
-        let ms = mixes(t0, gx0, gy0, dim);
+        let ms = mixes(rseed, t0, gx0, gy0, dim);
         return (0..dim * dim).map(|k| relief_at(rseed, (gx0 + (k % dim) as i64) as f64 + 0.5, (gy0 + (k / dim) as i64) as f64 + 0.5, &ms[k]) as f32).collect();
     }
     let (mut h, water) = (vec![0f32; dim * dim], vec![-1e9f32; dim * dim]);
