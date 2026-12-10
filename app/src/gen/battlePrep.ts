@@ -107,6 +107,8 @@ export interface PreparedChunk {
   flags: Uint8Array;
   nObj: number;
   atmosphere: number;
+  /** The atmosphere's opacity (0.6 for a swamp's fog, else 1). */
+  atmoScale: number;
   sea: number;
   /** Whose paving the chunk's cobbles are (`battlemap::Chunk::stone`: settlement index + 1 in the low 24
    * bits, its culture + 1 in the high 8; 0 none). */
@@ -313,8 +315,9 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
   const shown = groundUnder(surface, raised);
   const paveEdge = pavingEdges(shown);
   // A swamp's own water (`battle::SWAMP_WATER` in the field byte on its water squares), and the open
-  // natural ground round it (surfaces 0-11), so the murky tint reaches the shore the heights draw:
-  // marked 1 in the 4th byte, which there holds no building or furrows (`builtSquare`).
+  // natural ground round it (surfaces 0-11, not a river's or lake's water: those meet it along a
+  // line), so the murky tint reaches the shore the heights draw: marked 1 in the 4th byte, which
+  // there holds no building or furrows (`builtSquare`).
   const swamp = new Uint8Array(n);
   if (field) {
     for (let k = 0; k < n; k++) {
@@ -323,7 +326,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
       for (let j = Math.max(0, y - 1); j <= Math.min(SQ - 1, y + 1); j++) {
         for (let i = Math.max(0, x - 1); i <= Math.min(SQ - 1, x + 1); i++) {
           const m = j * SQ + i;
-          if (surface[m] <= 11 && !building[m]) swamp[m] = 1;
+          if (surface[m] <= 11 && !building[m] && (field[m] === 1 || (surface[m] !== 10 && surface[m] !== 11))) swamp[m] = 1;
         }
       }
     }
@@ -367,6 +370,8 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     flags: tacticalFlags(data, surface, raised, objs, kinds, sprites),
     nObj,
     atmosphere,
+    // (A swamp's fog thinner, so its pools and mud stay apart: fog over swamp water, 2.)
+    atmoScale: atmosphere === 2 && swamp.includes(1) ? 0.6 : 1,
     sea,
     stone,
     base,
