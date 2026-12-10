@@ -1460,6 +1460,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     let legacy = world.file.params.legacy_relief;
     let (relief_base, mut reliefs) = (hh.clone(), Vec::new());
     let mut field = Vec::new();
+    // (A swamp's squares whose water level is its water table, `relief_field::water_table`.)
+    let mut swamp_m = Vec::new();
     if legacy {
         let (cx0, cy0) = (gsx.div_euclid(RELIEF_CELL) - 1, gsy.div_euclid(RELIEF_CELL) - 1);
         let (cx1, cy1) = ((gsx + SQ as i64).div_euclid(RELIEF_CELL) + 1, (gsy + SQ as i64).div_euclid(RELIEF_CELL) + 1);
@@ -1483,9 +1485,22 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             if hw[k] > hh[k] - 1.0 {
                 continue;
             }
-            let v = relief_field::relief_at(rseed, (gsx - 1 + (k % HS) as i64) as f64 + 0.5, (gsy - 1 + (k / HS) as i64) as f64 + 0.5, &ms[k]);
-            field[k] = v as f32;
-            hh[k] = (hh[k] as f64 + v).max(hw[k] as f64 + 0.5) as f32;
+            let (x, y) = ((gsx - 1 + (k % HS) as i64) as f64 + 0.5, (gsy - 1 + (k / HS) as i64) as f64 + 0.5);
+            let (base, w0) = (hh[k] as f64, hw[k] as f64);
+            let mut g = base + relief_field::relief_at(rseed, x, y, &ms[k]);
+            // A swamp: dry ground just over its water table, pools and channels just under it.
+            if ms[k].pool > 0.05 {
+                let table = relief_field::water_table(base, ms[k].pool);
+                g = g.max(table + relief_field::TABLE_LIFT);
+                g += relief_field::pool_at(rseed, x, y, &ms[k]) * (table - relief_field::POOL_FT - g);
+                if swamp_m.is_empty() {
+                    swamp_m = vec![false; HS * HS];
+                }
+                swamp_m[k] = table > w0;
+                hw[k] = table.max(w0) as f32;
+            }
+            hh[k] = g.max(w0 + 0.5) as f32;
+            field[k] = hh[k] - base as f32;
         }
     }
     // Behind and below a waterfall its shelf stays as the river carved it (`rivers::ledge`).
@@ -1510,6 +1525,12 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     for (h, &w) in plat_w.iter().enumerate() {
         if w > 0.0 {
             hh[h] = road_bed[h] + (hh[h] - road_bed[h]) * (1.0 - w);
+        }
+    }
+    // (A swamp's water table stays under ground kept as it was: roads, buildings, fields, plateaus.)
+    for h in 0..swamp_m.len() {
+        if swamp_m[h] && (protected[h] || plat_w.get(h).is_some_and(|&w| w > 0.0)) {
+            hw[h] = hw[h].min(hh[h] - 0.3);
         }
     }
     // v63 underground: a crag raised behind a dwarven hall's gate on flat ground (its rock drawn
@@ -1568,6 +1589,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 let w = 1.0 - t * t * (3.0 - 2.0 * t);
                 if w > 0.0 && road_h[h] == 0 && bld_h[h] == 0 {
                     hh[h] += (level - hh[h]) * w as f32;
+                    if swamp_m.get(h) == Some(&true) {
+                        hw[h] = hw[h].min(hh[h] - 0.3);
+                    }
                 }
             }
         }
@@ -1645,7 +1669,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // (no steeper than one in two).
     // (A park's own water and the two squares round it: `edges` bit 32, where the ground's drawing
     // keeps its dry fringe off the water's bed.)
-    let mut park_wet = vec![false; HS * HS];
+    // (A swamp's pools too: the ground's drawing follows their edges.)
+    let mut park_wet = if swamp_m.is_empty() { vec![false; HS * HS] } else { swamp_m.clone() };
     for pond in &ponds {
         let (pts, level) = (&pond.pts, pond.level);
         let b = bbox(pts);
