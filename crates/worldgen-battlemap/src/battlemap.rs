@@ -54,6 +54,7 @@ fn park_laid(l: &std::rc::Rc<crate::town::Layout>, pki: usize, biome: Biome, cit
 // v63 underground: a ruin's plan at site zoom; small closed relief drawn soft.
 pub mod ruin_plan;
 mod soft_relief;
+pub mod relief_field;
 
 // v63 castles: a castle's kitchen garden and its smithy's anvil.
 mod kitchen;
@@ -1453,21 +1454,38 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         shapes.push(VectorShape { kind: ShapeKind::Stairs, size: ((o[1] - o[0]) / SQUARE_FT) as f32, pts: vec![local(&at(lo)), local(&at(hi)), [(s0 / SQUARE_FT) as f32, (tread / SQUARE_FT) as f32]] });
     }
 
-    // Micro-relief from global feature cells (dry ground only).
-    let rseed = hash2(seed, 0x5e11, 1);
-    let (cx0, cy0) = (gsx.div_euclid(RELIEF_CELL) - 1, gsy.div_euclid(RELIEF_CELL) - 1);
-    let (cx1, cy1) = ((gsx + SQ as i64).div_euclid(RELIEF_CELL) + 1, (gsy + SQ as i64).div_euclid(RELIEF_CELL) + 1);
+    // Micro-relief (dry ground only): the continuous field (`relief_field`), or with the world's
+    // `legacy_relief` the old stamps from global feature cells.
+    let rseed = relief_field::relief_seed(world);
+    let legacy = world.file.params.legacy_relief;
     let (relief_base, mut reliefs) = (hh.clone(), Vec::new());
-    for cy in cy0..=cy1 {
-        for cx in cx0..=cx1 {
-            // Biome at the feature cell's true world position (not clamped into this chunk),
-            // so a feature straddling two chunks is identical in both.
-            let (wx, wy) = (((cx * RELIEF_CELL + RELIEF_CELL / 2) as f64 + 0.5) * SQUARE_FT, ((cy * RELIEF_CELL + RELIEF_CELL / 2) as f64 + 0.5) * SQUARE_FT);
-            let b = Biome::from_u8(t0.sample_biome(wx, wy, t0.biome_warp(wx, wy))[0]);
-            for f in relief_in_cell(rseed, cx, cy, b) {
-                apply_relief(&f, &mut hh, &hw, gsx - 1, gsy - 1, HS);
-                reliefs.push(f);
+    let mut field = Vec::new();
+    if legacy {
+        let (cx0, cy0) = (gsx.div_euclid(RELIEF_CELL) - 1, gsy.div_euclid(RELIEF_CELL) - 1);
+        let (cx1, cy1) = ((gsx + SQ as i64).div_euclid(RELIEF_CELL) + 1, (gsy + SQ as i64).div_euclid(RELIEF_CELL) + 1);
+        for cy in cy0..=cy1 {
+            for cx in cx0..=cx1 {
+                // Biome at the feature cell's true world position (not clamped into this chunk),
+                // so a feature straddling two chunks is identical in both.
+                let (wx, wy) = (((cx * RELIEF_CELL + RELIEF_CELL / 2) as f64 + 0.5) * SQUARE_FT, ((cy * RELIEF_CELL + RELIEF_CELL / 2) as f64 + 0.5) * SQUARE_FT);
+                let b = Biome::from_u8(t0.sample_biome(wx, wy, t0.biome_warp(wx, wy))[0]);
+                for f in relief_in_cell(rseed, cx, cy, b) {
+                    apply_relief(&f, &mut hh, &hw, gsx - 1, gsy - 1, HS);
+                    reliefs.push(f);
+                }
             }
+        }
+    } else {
+        let ms = relief_field::mixes(t0, gsx - 1, gsy - 1, HS);
+        field = vec![0f32; HS * HS];
+        for k in 0..HS * HS {
+            // (Never on water or by it, and depressions never cut below the water table.)
+            if hw[k] > hh[k] - 1.0 {
+                continue;
+            }
+            let v = relief_field::relief_at(rseed, (gsx - 1 + (k % HS) as i64) as f64 + 0.5, (gsy - 1 + (k / HS) as i64) as f64 + 0.5, &ms[k]);
+            field[k] = v as f32;
+            hh[k] = (hh[k] as f64 + v).max(hw[k] as f64 + 0.5) as f32;
         }
     }
     // Behind and below a waterfall its shelf stays as the river carved it (`rivers::ledge`).
@@ -1478,7 +1496,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
         }
     }
-    let soft = soft_relief::mask(&reliefs, &relief_base, gsx - 1, gsy - 1);
+    let soft = if legacy { soft_relief::mask(&reliefs, &relief_base, gsx - 1, gsy - 1) } else { relief_field::soft_mask(&field, &relief_base) };
     // Micro-relief never lifts or digs a road bed, a building, a street, a field or the ground
     // at a way underground.
     let protected: Vec<bool> =

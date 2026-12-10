@@ -6,7 +6,7 @@ import { assetIds, bundleAssets } from './assets';
 import { PINNED } from './versions';
 
 /** Must match `worldgen::world::GEN_VERSION`. */
-export const GEN_VERSION = 66;
+export const GEN_VERSION = 67;
 
 export const DEFAULT_PARAMS: WorldParams = {
   width_mi: 1200,
@@ -29,6 +29,7 @@ export const DEFAULT_PARAMS: WorldParams = {
   poi_density: 1,
   biome_weights: {},
   generated_roads: true,
+  legacy_relief: false,
 };
 
 /** Biomes whose weight can be tuned (names match `t0::biome::Biome::name`). */
@@ -161,7 +162,7 @@ function hash64(text: string): string {
 
 /** Parameters added after worlds were first keyed: part of the key only when changed, so every
  * older world keeps its key (and its edits). */
-const LATER_PARAMS = new Set(['procedural_mountains', 'generated_roads']);
+const LATER_PARAMS = new Set(['procedural_mountains', 'generated_roads', 'legacy_relief']);
 
 /** A key for a world's seed and parameters. */
 export function worldKey(w: WorldFile): string {

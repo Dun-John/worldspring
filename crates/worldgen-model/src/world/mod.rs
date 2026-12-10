@@ -12,7 +12,7 @@ use crate::core::{
 };
 
 /// Bump whenever generator output changes for an unchanged world file.
-pub const GEN_VERSION: u32 = 66;
+pub const GEN_VERSION: u32 = 67;
 
 /// Prevailing winds: latitude belts (trades, westerlies, polar easterlies) or one direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +66,10 @@ pub struct WorldParams {
     /// Left out of the file when on, so older worlds keep their hash.
     #[serde(skip_serializing_if = "is_true")]
     pub generated_roads: bool,
+    /// Battlemaps' micro-relief as before v67 (one stamped knoll or hollow per cell) instead of
+    /// the continuous relief field. Left out of the file when off, so older worlds keep their hash.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub legacy_relief: bool,
 }
 
 impl Default for WorldParams {
@@ -91,6 +95,7 @@ impl Default for WorldParams {
             poi_density: 1.0,
             biome_weights: BTreeMap::new(),
             generated_roads: true,
+            legacy_relief: false,
         }
     }
 }
