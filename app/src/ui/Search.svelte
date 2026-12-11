@@ -179,12 +179,14 @@
       .filter(([, p]) => has(p.title, t) || has(p.text, t) || p.tags.some((g) => has(g, t)))
       .slice(0, 5);
     for (const [k, p] of plotRows) out.push({ key: k, group: 'Plots', icon: 'scroll', name: p.title, sub: has(p.title, t) ? p.status : snippet(p.text, t), pick: () => onPlot(k) });
+    // (An unnamed token is found by its role: pc, npc, monster, or its kind.)
+    const kindOf = (k: { kind: string }) => (k.kind === 'character' ? roleOf(k as Parameters<typeof roleOf>[0]) : k.kind);
     if (tokens && onToken) {
       const list = Object.values(tokens())
-        .filter((k) => has(k.name, t))
+        .filter((k) => has(k.name, t) || has(kindOf(k), t))
         .sort((a, b) => Number(!a.name.toLowerCase().startsWith(t)) - Number(!b.name.toLowerCase().startsWith(t)) || a.name.localeCompare(b.name))
         .slice(0, 6);
-      for (const k of list) out.push({ key: `token:${k.id}`, group: 'Tokens', icon: 'token', name: k.name, sub: [k.kind === 'character' ? roleOf(k) : k.kind, tokenWhere(k.loc), k.hidden ? 'hidden' : ''].filter(Boolean).join(' · '), pick: () => onToken(k.id) });
+      for (const k of list) out.push({ key: `token:${k.id}`, group: 'Tokens', icon: 'token', name: k.name || kindOf(k).toUpperCase(), sub: [kindOf(k), tokenWhere(k.loc), k.hidden ? 'hidden' : ''].filter(Boolean).join(' · '), pick: () => onToken(k.id) });
     }
     const noteRows = Object.entries(notes)
       .filter(([id, n]) => has(n.text, t) || (n.tags ?? []).some((g) => has(g, t)) || has(placeName(id), t))

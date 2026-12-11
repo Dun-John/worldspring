@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kbd } from './layout.svelte';
   // The turn inside a building or site, as one capsule: a quarter anticlockwise, the compass, a
   // quarter clockwise. The compass's needle points where north is on the screen; pressed, it turns
   // the plan north up, or, once turned any way, puts the map back as it lies. In the map controls
@@ -31,7 +32,7 @@
 </script>
 
 <div class="turn {variant}" class:big role="group" aria-label="Turn the plan">
-  <button class="step" onclick={() => turn(-1)} aria-label="Turn anticlockwise" title="Turn a quarter anticlockwise (Shift+←)"><Icon name="rotate-ccw" size={15} /></button>
+  <button class="step" onclick={() => turn(-1)} aria-label="Turn anticlockwise" title={`Turn a quarter anticlockwise${kbd(' (Shift+←)')}`}><Icon name="rotate-ccw" size={15} /></button>
   <button class="compass" class:on={turned} onclick={() => (turned ? turn(0) : setNorthUp(true))} aria-label={tip} aria-pressed={turned} title={tip}>
     <svg viewBox="0 0 24 24" width={big ? 26 : 22} height={big ? 26 : 22} aria-hidden="true">
       <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.45" />
@@ -41,7 +42,7 @@
       </g>
     </svg>
   </button>
-  <button class="step" onclick={() => turn(1)} aria-label="Turn clockwise" title="Turn a quarter clockwise (Shift+→)"><Icon name="rotate-cw" size={15} /></button>
+  <button class="step" onclick={() => turn(1)} aria-label="Turn clockwise" title={`Turn a quarter clockwise${kbd(' (Shift+→)')}`}><Icon name="rotate-cw" size={15} /></button>
 </div>
 
 <style>

@@ -34,7 +34,8 @@ export interface TacticalGrid {
   noWalls?: boolean;
 }
 
-/** Hidden hazards (traps, sinkholes: their rules say "hidden") are for the DM's eyes only. */
+/** Hidden hazards (traps, sinkholes: their rules say "hidden") are for the DM's eyes only, until
+ * the DM shows one (`hazardKey`). */
 export const dmOnlyHazard = (rules: string | null | undefined) => !!rules && rules.startsWith('hidden');
 
 /** Underground terrain that blocks movement (deep water, chasms) and what one walks on over it. */
@@ -45,7 +46,7 @@ const SPANS = new Set(['rope_bridge', 'stone_bridge', 'stepping_stone']);
  * A level of a building or site: rooms, walls, and doors that are shut (`closed`, by index
  * into the level's doors; secret doors are shut until opened; a shut portcullis stops a step, not the eye).
  */
-export function interiorGrid(it: Interior, li: number, closed: (door: number) => boolean): TacticalGrid {
+export function interiorGrid(it: Interior, li: number, closed: (door: number) => boolean, found?: (item: number) => boolean): TacticalGrid {
   const lv = it.levels[li];
   const { nx, ny } = it;
   const flags = new Uint8Array(nx * ny);
@@ -59,16 +60,17 @@ export function interiorGrid(it: Interior, li: number, closed: (door: number) =>
   // (Deep water and chasms block movement, not sight, unless a rope bridge or stepping stones lie over
   // them: `kit::blocked_squares`. Spans never clear anything else.)
   const gap = new Uint8Array(nx * ny);
-  for (const f of lv.furniture) {
+  lv.furniture.forEach((f, n) => {
     const terrain = f.blocks_move && GAPS.has(f.kind);
     let v = 0;
     if (f.blocks_move && !terrain) v |= BLOCKS;
     if (terrain) for (let j = f.y; j < f.y + f.h && j < ny; j++) for (let i = f.x; i < f.x + f.w && i < nx; i++) gap[j * nx + i] = 1;
     if (f.blocks_move && f.height_ft >= 6) v |= OPAQUE;
-    // (A hidden trap is no difficult terrain: the ruler counts these in both windows.)
-    if (!f.blocks_move && (f.height_ft >= 1 || (f.hazard && !dmOnlyHazard(f.hazard)))) v |= DIFFICULT;
+    // (A hidden trap is no difficult terrain, whatever its height, until the players have found it
+    // (`found`): the ruler counts these in both windows.)
+    if (!f.blocks_move && !(f.hazard && dmOnlyHazard(f.hazard) && !found?.(n)) && (f.height_ft >= 1 || f.hazard)) v |= DIFFICULT;
     for (let j = f.y; j < f.y + f.h && j < ny; j++) for (let i = f.x; i < f.x + f.w && i < nx; i++) flags[j * nx + i] |= v;
-  }
+  });
   for (const f of lv.furniture) if (SPANS.has(f.kind)) for (let j = f.y; j < f.y + f.h && j < ny; j++) for (let i = f.x; i < f.x + f.w && i < nx; i++) gap[j * nx + i] = 0;
   for (let k = 0; k < gap.length; k++) if (gap[k]) flags[k] |= BLOCKS;
   // Raised floors (`gen/floor.ts`): ramps and the tops of steps are difficult; sight follows the heights (a ledge
@@ -180,6 +182,8 @@ export interface Eye {
   /** Eye or flame height above the ground (ft). */
   above: number;
   range: number;
+  /** A token's size (squares a side): in the dark it still sees the squares it stands on. */
+  size?: number;
 }
 
 
@@ -355,6 +359,13 @@ export function computeVision(grid: TacticalGrid, eyes: Eye[], lights: Eye[], da
     seen.fill(0);
     cast(L, e, seen);
     for (let k = 0; k < w * h; k++) if (seen[k] && (!lit || lit[k])) bits[k] = 1;
+    // (In the dark, the squares it stands on all the same: a character is never lost under the fog.)
+    if (lit) {
+      const r = (e.size ?? 1) / 2;
+      const [i0, j0] = [Math.min(Math.floor(e.x), Math.floor(e.x - r + 1e-6)), Math.min(Math.floor(e.y), Math.floor(e.y - r + 1e-6))];
+      const [i1, j1] = [Math.max(i0 + 1, Math.ceil(e.x + r - 1e-6)), Math.max(j0 + 1, Math.ceil(e.y + r - 1e-6))];
+      for (let j = Math.max(j0, y0); j < Math.min(j1, y1); j++) for (let i = Math.max(i0, x0); i < Math.min(i1, x1); i++) bits[(j - y0) * w + (i - x0)] = 1;
+    }
   }
   return { x0, y0, w, h, bits };
 }
@@ -420,21 +431,23 @@ export function rulerTerrain(squares: [number, number][], grid: TacticalGrid, fl
 /** A ruler from square `a` to square `b`: the squares crossed and the distance (squares). */
 export function measure(a: [number, number], b: [number, number], g: GridSettings): { squares: [number, number][]; dist: number } {
   const [dx, dy] = [Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])];
-  // The squares along the line (Bresenham).
+  // The squares along the line (Bresenham), between whole squares (a free end can be fractional: the walk would never meet it).
   const squares: [number, number][] = [];
-  let [x, y] = a;
-  const [sx, sy] = [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])];
-  let err = dx - dy;
-  for (;;) {
+  let [x, y] = [Math.floor(a[0]), Math.floor(a[1])];
+  const [bx, by] = [Math.floor(b[0]), Math.floor(b[1])];
+  const [ix, iy] = [Math.abs(bx - x), Math.abs(by - y)];
+  const [sx, sy] = [Math.sign(bx - x), Math.sign(by - y)];
+  let err = ix - iy;
+  for (let n = ix + iy + 2; n > 0; n--) {
     squares.push([x, y]);
-    if (x === b[0] && y === b[1]) break;
+    if (x === bx && y === by) break;
     const e2 = 2 * err;
-    if (e2 > -dy) {
-      err -= dy;
+    if (e2 > -iy) {
+      err -= iy;
       x += sx;
     }
-    if (e2 < dx) {
-      err += dx;
+    if (e2 < ix) {
+      err += ix;
       y += sy;
     }
   }

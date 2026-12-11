@@ -2,7 +2,7 @@
 // shapes, settings), keyed by the world's hash, token pictures, and what this browser knows of the
 // copy an account world keeps (`TableSync`). The player window reads
 // pictures from here too (same origin), so only their ids travel between windows.
-import { TOKEN_PICTURE_SIDE, fitPicture, hashOf, remoteImage, serverPut } from '../world/assets';
+import { TOKEN_PICTURE_SIDE, fitPicture, hashOf, looksLikeSvg, remoteImage, serverPut } from '../world/assets';
 import { openDb } from '../world/library';
 import { emptyState, normalize, type PlayState } from './state';
 
@@ -43,11 +43,14 @@ export async function loadSession(world: string): Promise<PlayState> {
   }
 }
 
-export async function saveSession(world: string, state: PlayState): Promise<void> {
+/** Null when saved, else why not. */
+export async function saveSession(world: string, state: PlayState): Promise<string | null> {
   try {
     await run('sessions', 'readwrite', (st) => st.put(state, world));
+    return null;
   } catch (e) {
     console.warn('[play] session not saved', e);
+    return e instanceof Error ? e.message : String(e ?? 'storage unavailable');
   }
 }
 
@@ -55,7 +58,16 @@ export async function saveSession(world: string, state: PlayState): Promise<void
  * of that picture, so a room server can serve it to players); an old-style random one where the
  * page can't hash. With `id` (a picture copied from the world's assets): stored under it, once. */
 export async function putImage(picture: Blob, id?: string): Promise<string> {
-  if (id && (await hasImage(id))) return id;
+  if (id && (await hasImage(id))) {
+    const kept = id;
+    void localImage(kept).then((b) => b && kept.startsWith('img-a-') && serverPut(kept.slice(6), b));
+    return id;
+  }
+  // Only what the browser can draw is kept (HEIC, a corrupt file: refused here, with a reason).
+  if (!id && !/svg/.test(picture.type)) {
+    const ok = await createImageBitmap(picture).then((b) => (b.close(), true), () => looksLikeSvg(picture));
+    if (!ok) throw new Error("This picture format isn't supported");
+  }
   // (A copy of a world asset is kept byte for byte: the server checks that the id is the bytes' hash.)
   const blob = id ? picture : await fitPicture(picture, TOKEN_PICTURE_SIDE);
   if (!id) {

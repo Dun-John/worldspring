@@ -148,6 +148,9 @@ class Shell {
 
 export const shell = new Shell();
 
+/** A key hint for a title (" (Esc)"): none on a phone, where there is no keyboard. */
+export const kbd = (hint: string) => (shell.phone ? '' : hint);
+
 /** Groups a panel keeps open or shut, as this viewer left them. */
 export function remembered(key: string, fallback: boolean): boolean {
   const v = stored(`ui.open.${key}`);

@@ -95,7 +95,7 @@ struct Conn {
 }
 
 /// The GM's last snapshot: the world file, the play state, and the message's other fields
-/// (`t`, `scene`, `camera`, `vision`, `on`, `places`); `seq`: the last op before it.
+/// (`t`, `scene`, `camera`, `vision`, `visions`, `on`, `places`); `seq`: the last op before it.
 struct Snap {
     seq: u64,
     world: Value,
@@ -121,6 +121,9 @@ struct Room {
     tokens: Map<String, Value>,
     next_seq: u64,
     batch: Batch,
+    /// The snapshot's `extra` changed since the last save: written out at the next flush (not per
+    /// message: a GM's drag sends several visions a second).
+    extra_dirty: bool,
     flush_now: bool,
     asked: Option<Instant>,
     /// Connections whose queue overflowed: closed after the message at hand.
@@ -167,6 +170,47 @@ fn ack(id: &str, token: Option<Value>) -> Utf8Bytes {
 
 fn valid_peer(p: &str) -> bool {
     !p.is_empty() && p.len() <= 64 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+}
+
+/// The most locations whose vision the snapshot keeps.
+const VISIONS_MAX: usize = 24;
+
+/// A `vision` kept in the snapshot's `visions` by its location (`vision.loc`), so a late joiner gets
+/// every location's last; `null` with a `loc` drops that location's, without one all of them.
+fn keep_vision(extra: &mut Map<String, Value>, m: &Value) {
+    // (`visionsOrder`: the locations by how lately each was set, the oldest first, for the eviction.)
+    let mut order = match extra.remove("visionsOrder") {
+        Some(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
+    let vs = extra.entry("visions").or_insert_with(|| Value::Object(Map::new()));
+    if !vs.is_object() {
+        *vs = Value::Object(Map::new());
+    }
+    let vs = vs.as_object_mut().unwrap();
+    let v = m.get("vision").filter(|v| v.is_object());
+    let loc = v.unwrap_or(m).get("loc").and_then(Value::as_str);
+    match (v, loc) {
+        (Some(v), Some(l)) => {
+            vs.insert(l.into(), v.clone());
+            order.retain(|o| o.as_str() != Some(l));
+            order.push(l.into());
+            while vs.len() > VISIONS_MAX && !order.is_empty() {
+                if let Some(k) = order.remove(0).as_str() {
+                    vs.remove(k);
+                }
+            }
+        }
+        (None, Some(l)) => {
+            vs.remove(l);
+            order.retain(|o| o.as_str() != Some(l));
+        }
+        _ => {
+            vs.clear();
+            order.clear();
+        }
+    }
+    extra.insert("visionsOrder".into(), Value::Array(order));
 }
 
 fn players_snapshot(s: &Snap) -> Value {
@@ -235,6 +279,18 @@ impl Room {
             Cmd::Leave { conn } => self.leave(conn),
             Cmd::Kick { player } => {
                 let ids: Vec<u64> = self.conns.iter().filter(|(_, c)| c.player.as_ref().is_some_and(|w| w.id == player)).map(|(id, _)| *id).collect();
+                // (The seat's tokens are given back, as its `release` would: another seat may claim them.)
+                let who = ids.iter().find_map(|id| self.conns[id].player.clone()).unwrap_or(Who { id: player.clone(), name: String::new() });
+                let peer = ids.iter().find_map(|id| self.conns[id].peer.clone()).unwrap_or_else(|| SERVER_PEER.to_string());
+                let mut owned: Vec<&String> = self.tokens.iter().filter(|(_, t)| t.get("owner").and_then(Value::as_str) == Some(player.as_str())).map(|(id, _)| id).collect();
+                owned.sort();
+                let owned: Vec<Value> = owned.into_iter().map(|id| self.tokens[id].clone()).collect();
+                for mut token in owned {
+                    if let Some(o) = token.as_object_mut() {
+                        o.remove("owner");
+                    }
+                    self.publish_owner_op(&peer, &who, token);
+                }
                 for id in ids {
                     let c = self.conns.get_mut(&id).unwrap();
                     let _ = c.tx.try_send(Out::Close);
@@ -394,6 +450,7 @@ impl Room {
                 });
                 self.batch.world = None;
                 self.batch.extra = None;
+                self.extra_dirty = false;
                 self.batch.ops.clear();
                 self.batch.version = world.get("gen_version").and_then(Value::as_i64);
                 self.shown = filter::shown_tokens(&state);
@@ -450,8 +507,11 @@ impl Room {
                     f => (f, f),
                 };
                 if let Some(s) = &mut self.snap {
+                    if t == "vision" {
+                        keep_vision(&mut s.extra, &m);
+                    }
                     s.extra.insert(field.into(), m.get(from).cloned().unwrap_or(Value::Null));
-                    self.batch.extra = Some(Value::Object(s.extra.clone()).to_string());
+                    self.extra_dirty = true;
                 }
                 self.send_players(envelope("dm", peer, m, None));
             }
@@ -594,26 +654,32 @@ impl Room {
             _ => false,
         };
         if changed {
-            let op = json!({ "t": "token", "token": token });
-            let seq = self.next_seq;
-            self.next_seq += 1;
-            let text = op.to_string();
-            self.op_bytes += text.len();
-            self.batch.ops.push((seq, text));
-            if self.batch.ops.len() >= FLUSH_OPS {
-                self.flush_now = true;
-            }
-            filter::track_tokens(&op, &mut self.tokens);
-            let mm = json!({ "t": "op", "op": op });
-            let mut gm = envelope_map("player", peer, mm.clone(), Some(seq));
-            gm.insert("player".into(), Value::String(w.id.clone()));
-            gm.insert("name".into(), Value::String(w.name.clone()));
-            self.send_gms(Utf8Bytes::from(Value::Object(gm).to_string()));
-            self.send_players(envelope("dm", SERVER_PEER, mm, Some(seq)));
-            self.ops.push((seq, op));
+            self.publish_owner_op(peer, &w, token);
         }
         self.send(conn, envelope("server", SERVER_PEER, json!({ "t": t, "ok": true, "token": id }), None));
         self.maybe_compact();
+    }
+
+    /// A token with its new `owner` (a claim, a release, a kick) as a `token` op: numbered, logged, sent
+    /// to the GM (from the seat) and to every player window.
+    fn publish_owner_op(&mut self, peer: &str, w: &Who, token: Value) {
+        let op = json!({ "t": "token", "token": token });
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        let text = op.to_string();
+        self.op_bytes += text.len();
+        self.batch.ops.push((seq, text));
+        if self.batch.ops.len() >= FLUSH_OPS {
+            self.flush_now = true;
+        }
+        filter::track_tokens(&op, &mut self.tokens);
+        let mm = json!({ "t": "op", "op": op });
+        let mut gm = envelope_map("player", peer, mm.clone(), Some(seq));
+        gm.insert("player".into(), Value::String(w.id.clone()));
+        gm.insert("name".into(), Value::String(w.name.clone()));
+        self.send_gms(Utf8Bytes::from(Value::Object(gm).to_string()));
+        self.send_players(envelope("dm", SERVER_PEER, mm, Some(seq)));
+        self.ops.push((seq, op));
     }
 
     /// Counts a token op against the connection's moves a second.
@@ -739,6 +805,11 @@ impl Room {
 
     async fn flush(&mut self) {
         self.flush_now = false;
+        if std::mem::take(&mut self.extra_dirty)
+            && let Some(s) = &self.snap
+        {
+            self.batch.extra = serde_json::to_string(&s.extra).ok();
+        }
         if self.batch.is_empty() {
             return;
         }
@@ -854,6 +925,7 @@ pub async fn run(id: String, db: Arc<Db>, registry: Registry, dropped: Arc<Atomi
         tokens,
         next_seq: loaded.next_seq,
         batch: Batch::default(),
+        extra_dirty: false,
         flush_now: false,
         asked: None,
         kick: Vec::new(),

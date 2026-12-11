@@ -357,6 +357,8 @@ export class ExtHost {
     const st = this.play.state;
     switch (call) {
       case 'ready': {
+        // (A second `ready`: the panel reloaded, and its overlay is off again.)
+        if (this.ready) this.overlay?.classList.remove('on');
         this.ready = true;
         this.sceneLoc = this.play.sceneHere.loc;
         this.themeSent = themeNow();
@@ -383,6 +385,7 @@ export class ExtHost {
           const ok = TOKEN_FIELDS[k];
           if (!ok) throw new Error(`Not a token field: ${k}`);
           if (!ok(patch[k])) throw new Error(`Not a good value for ${k}`);
+          if (k === 'owner' && typeof patch[k] === 'string' && !this.play.knownSeat(patch[k] as string)) throw new Error('Not a seat at this table');
           if (patch[k] === null || patch[k] === undefined || patch[k] === false) delete next[k];
           else next[k] = patch[k];
         }
@@ -413,7 +416,7 @@ export class ExtHost {
       case 'broadcast': {
         this.checkSize(a[0]);
         if (!this.allow('msgs', MSGS_PER_SEC)) throw new Error('Too many messages (10 a second)');
-        this.play.extSend(ext, a[0] ?? null);
+        if (!this.play.extSend(ext, a[0] ?? null)) throw new Error('Not connected');
         return null;
       }
       case 'peer': {

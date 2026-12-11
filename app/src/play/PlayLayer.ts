@@ -155,6 +155,9 @@ export class PlayLayer {
   /** Bumped whenever a fog chunk or what is seen changes. */
   private fogVersion = 0;
   private readonly images = new Map<string, Texture | null>();
+  /** Failed loads per picture id (the retry waits double each time, then caps at two minutes, never giving up). */
+  private readonly imageMisses = new Map<string, number>();
+  private sweeping = false;
   // Fog: darkness, revealed chunks and what is seen now erased from it, rendered into `fogRT`.
   private readonly fogScene = new Container();
   private readonly fogBg = new Sprite(Texture.WHITE);
@@ -225,7 +228,30 @@ export class PlayLayer {
 
   /** A token's picture is new or changed. */
   imageChanged(id: string) {
+    // (Content-addressed: a loaded id is the same bytes, so only a missing one is asked for again.)
+    if (this.images.get(id)) return;
     this.images.delete(id);
+    this.imageMisses.delete(id);
+  }
+
+  /** Destroys the textures of pictures no token has any more and no sprite holds (after a grace for redraws); run when a token's picture changes or a view goes. */
+  private sweepImages() {
+    if (this.sweeping) return;
+    this.sweeping = true;
+    setTimeout(() => {
+      this.sweeping = false;
+      // (Any token's picture stays, wherever it stands: going in and out of a building draws them again at once.)
+      const used = new Set<string>();
+      for (const t of Object.values(this.ctl.state.tokens)) if (t.image) used.add(t.image);
+      const held = new Set<Texture>();
+      for (const v of this.tokenViews.values()) if (v.img) held.add(v.img);
+      for (const [id, t] of this.images) {
+        if (!t || used.has(id) || held.has(t)) continue;
+        this.images.delete(id);
+        this.imageMisses.delete(id);
+        t.destroy(true);
+      }
+    }, 1000);
   }
 
   destroy() {
@@ -236,6 +262,8 @@ export class PlayLayer {
     this.vision?.tex.destroy(true);
     this.fogRT?.destroy(true);
     this.fogScene.destroy({ children: true });
+    for (const t of this.images.values()) t?.destroy(true);
+    this.images.clear();
     if (this.blur) {
       this.blur.src.destroy(true);
       this.blur.rt.destroy(true);
@@ -356,6 +384,7 @@ export class PlayLayer {
       const img = this.image(t.image);
       const fol = player && ctl.followedIds.has(t.id);
       if (v.tok !== t || v.sel !== sel || v.img !== img || v.grid !== s.grid || v.fol !== fol) {
+        if (v.img !== img) this.sweepImages();
         [v.tok, v.sel, v.img, v.grid, v.fol] = [t, sel, img, s.grid, fol];
         v.nameHash = strHash(t.name);
         const key = tokenKey(t, sel, player, img, s.grid);
@@ -413,6 +442,7 @@ export class PlayLayer {
       v.label.destroy();
       v.plate.destroy();
       this.tokenViews.delete(id);
+      if (v.img) this.sweepImages();
     }
 
     // Pins that overlap on screen: one party pin at their middle (who is in it is worked out
@@ -600,14 +630,27 @@ export class PlayLayer {
     if (!id) return null;
     if (this.images.has(id)) return this.images.get(id) ?? null;
     this.images.set(id, null);
+    const miss = () => {
+      // (Not there yet, or the ask failed or the file can't be decoded: asked again later, with backoff, capped.)
+      const n = (this.imageMisses.get(id) ?? 0) + 1;
+      this.imageMisses.set(id, n);
+      setTimeout(() => this.images.get(id) === null && this.images.delete(id), Math.min(120_000, 15_000 * 2 ** Math.min(n - 1, 3)));
+    };
     void getImage(id).then(async (blob) => {
-      if (!blob) {
-        // (Not there yet, or the ask failed: asked again later.)
-        setTimeout(() => this.images.get(id) === null && this.images.delete(id), 15_000);
-        return;
-      }
-      const bmp = await createImageBitmap(blob);
+      if (!blob) return miss();
       const n = 128;
+      // Decoded at the texture's size (a big picture is never held whole).
+      const probe = await createImageBitmap(blob).catch(() => null);
+      if (!probe) return miss();
+      const k0 = Math.max(n / probe.width, n / probe.height);
+      let bmp: ImageBitmap | null = probe;
+      if (k0 < 1) {
+        const [w0, h0] = [probe.width, probe.height];
+        probe.close();
+        bmp = await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(w0 * k0)), resizeHeight: Math.max(1, Math.round(h0 * k0)), resizeQuality: 'high' }).catch(() => null);
+      }
+      if (!bmp) return miss();
+      if (this.images.get(id) !== null) return bmp.close();
       const cv = document.createElement('canvas');
       cv.width = cv.height = n;
       const cx = cv.getContext('2d')!;
@@ -879,24 +922,33 @@ export class PlayLayer {
     if (!active) return;
     const w = Math.max(1, Math.ceil(cam.width));
     const h = Math.max(1, Math.ceil(cam.height));
+    // The stage turned (north up, quarter turns) turns the fog with it about the screen's middle: it
+    // covers the box round the turned screen (in the stage's frame), or the screen's corners would
+    // show the map unfogged. [ox, oy]: that box's corner, [fw, fh]: its size.
+    const tc = Math.abs(Math.cos(cam.turn));
+    const ts = Math.abs(Math.sin(cam.turn));
+    const fw = cam.turn ? Math.ceil(w * tc + h * ts) + 2 : w;
+    const fh = cam.turn ? Math.ceil(w * ts + h * tc) + 2 : h;
+    const [ox, oy] = [Math.floor((w - fw) / 2), Math.floor((h - fh) / 2)];
     this.syncVision(vision);
     const blur = fog && look === 'blur';
     if (blur) this.updateBlur(loc, w, h);
     // Unchanged since it was last drawn (the view still, nothing revealed or seen anew): keep it.
     const d = this.fogDrawn;
-    if (d.cx === cam.cx && d.cy === cam.cy && d.zoom === cam.zoom && d.w === w && d.h === h && d.fog === fog && d.look === look && d.los === los && d.loc === loc && d.rotation === rotation && d.version === this.fogVersion && d.player === player) return;
-    Object.assign(d, { cx: cam.cx, cy: cam.cy, zoom: cam.zoom, w, h, fog, look, los, loc, rotation, version: this.fogVersion, player });
+    if (d.cx === cam.cx && d.cy === cam.cy && d.zoom === cam.zoom && d.w === fw && d.h === fh && d.fog === fog && d.look === look && d.los === los && d.loc === loc && d.rotation === rotation && d.version === this.fogVersion && d.player === player) return;
+    Object.assign(d, { cx: cam.cx, cy: cam.cy, zoom: cam.zoom, w: fw, h: fh, fog, look, los, loc, rotation, version: this.fogVersion, player });
     // (Its own size is rounded to whole pixels at half resolution: compare what was asked for, or an odd
     // view would make a new one every frame.)
-    if (!this.fogRT || this.fogSize[0] !== w || this.fogSize[1] !== h) {
+    if (!this.fogRT || this.fogSize[0] !== fw || this.fogSize[1] !== fh) {
       this.fogRT?.destroy(true);
-      this.fogSize = [w, h];
+      this.fogSize = [fw, fh];
       // Half resolution: fog is soft anyway, and this is a full-screen pass every frame.
-      this.fogRT = RenderTexture.create({ width: w, height: h, resolution: 0.5 });
+      this.fogRT = RenderTexture.create({ width: fw, height: fh, resolution: 0.5 });
       this.fogSprite.texture = this.fogRT;
     }
-    this.fogBg.width = w;
-    this.fogBg.height = h;
+    this.fogBg.position.set(ox, oy);
+    this.fogBg.width = fw;
+    this.fogBg.height = fh;
     // Unseen and never revealed: black (the look's colour, the blurred map) under fog, dimmed when
     // only sight limits the view.
     this.fogBg.alpha = fog ? 1 : 0.6;
@@ -929,10 +981,10 @@ export class PlayLayer {
       v.sprite.rotation = rotation;
       v.sprite.scale.set(pxPerSq);
     }
-    this.view.app.renderer.render({ container: this.fogScene, target: this.fogRT, clear: true, clearColor: [0, 0, 0, 0] });
-    this.fogSprite.position.set(0, 0);
-    this.fogSprite.width = w;
-    this.fogSprite.height = h;
+    this.view.app.renderer.render({ container: this.fogScene, target: this.fogRT, clear: true, clearColor: [0, 0, 0, 0], transform: new Matrix(1, 0, 0, 1, -ox, -oy) });
+    this.fogSprite.position.set(ox, oy);
+    this.fogSprite.width = fw;
+    this.fogSprite.height = fh;
     // The DM sees through it (a hint of its look: its colour, the blur lighter).
     const black = !fog || look === 0;
     this.fogSprite.alpha = player ? 1 : blur ? 0.5 : 0.42;

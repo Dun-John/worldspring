@@ -37,6 +37,8 @@ export interface Token {
   image?: string;
   /** Only the DM sees it. */
   hidden?: boolean;
+  /** The notebook NPC it was dropped for (so dropping them again finds it). */
+  npc?: string;
   /** Over a room: the seat (a player's id) that may move it. */
   owner?: string;
   /** Over a room: a player character a player may claim (`owner`) from the players' window. */
@@ -161,6 +163,12 @@ export const fallCaveKey = (site: string) => `${site}#fall`;
 
 /** Whether the players know of the secret site `site` (`Feature.site`). */
 export const fallCaveFound = (s: PlayState, site: string) => !!s.doors[fallCaveKey(site)]?.found;
+
+/** A hidden hazard (a trap, a sinkhole) the players know about: kept with the doors, as
+ * `<loc>#h<id>` → { found }; `id` is its index in the level's furniture inside, its square
+ * (`<i>:<j>`, world squares) on the surface. */
+export const hazardKey = (loc: string, id: number | string) => `${loc}#h${id}`;
+export const isHazardKey = (key: string) => key.charAt(key.lastIndexOf('#') + 1) === 'h';
 
 export interface LocSettings {
   /** Fog of war: players see only what has been revealed. */
@@ -332,7 +340,7 @@ export type Op =
   | { t: 'fogbits'; loc: string; reveal: boolean; x0: number; y0: number; w: number; h: number; bits: Uint8Array }
   /** Forget everything known here. */
   | { t: 'fogreset'; loc: string }
-  | { t: 'door'; key: string; state: DoorState }
+  | { t: 'door'; key: string; state: DoorState | null }
   | { t: 'loc'; loc: string; settings: LocSettings }
   | { t: 'settings'; los: boolean }
   | { t: 'grid'; grid: GridSettings }
@@ -377,7 +385,9 @@ export function apply(s: PlayState, op: Op): string[] {
       return keys;
     }
     case 'door':
-      s.doors[op.key] = op.state;
+      // (null: the entry is dropped, as when a hazard is hidden again.)
+      if (op.state) s.doors[op.key] = op.state;
+      else delete s.doors[op.key];
       return [];
     case 'loc':
       // (An older client's settings have no `sight` or `look`: made current as `normalize` does.)
@@ -477,6 +487,7 @@ export function normalize(raw: unknown): PlayState {
     const token: Token = { id: String(t.id), loc: String(t.loc), x: Number(t.x), y: Number(t.y), name: String(t.name ?? ''), kind, size, color: Number(t.color ?? 0x8b2e2e) };
     if (t.image) token.image = String(t.image);
     if (t.hidden) token.hidden = true;
+    if (typeof t.npc === 'string' && t.npc) token.npc = t.npc;
     if (typeof t.owner === 'string' && t.owner) token.owner = t.owner;
     if (t.pc === true) token.pc = true;
     if (t.vision || t.kind === 'pc') token.vision = true;

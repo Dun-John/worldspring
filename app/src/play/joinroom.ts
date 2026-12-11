@@ -73,9 +73,13 @@ function clearInvite() {
   });
 }
 
+/** Seats and the typed name also kept here: where storage fails (a private window, a blip) the invite is gone once used. */
+const memSeats = new Map<string, { player: string; token: string; pick?: true }>();
+let typedName: string | null = null;
+
 function seatOf(room: string): { player: string; token: string; pick?: true } | null {
   const t = store(() => localStorage.getItem(seatKey(room)));
-  if (!t) return null;
+  if (!t) return memSeats.get(room) ?? null;
   try {
     const s = JSON.parse(t) as { player?: unknown; token?: unknown; pick?: unknown };
     return typeof s.player === 'string' && typeof s.token === 'string' ? { player: s.player, token: s.token, ...(s.pick === true ? { pick: true } : {}) } : null;
@@ -101,6 +105,7 @@ export function pickPending(): boolean {
 export function pickDone() {
   const room = seatRoom();
   const seat = room ? seatOf(room) : null;
+  if (room && seat?.pick) memSeats.set(room, { player: seat.player, token: seat.token });
   if (room && seat?.pick) store(() => localStorage.setItem(seatKey(room), JSON.stringify({ player: seat.player, token: seat.token })));
 }
 
@@ -121,18 +126,22 @@ export function joinSpec(ref: RoomRef): JoinSpec | null {
       if (seat) return { player: seat.player, token: seat.token };
       const inv = readInvite();
       if (!inv) return null;
-      const prefill = store(() => localStorage.getItem(NAME_KEY)) ?? '';
+      const prefill = typedName ?? store(() => localStorage.getItem(NAME_KEY)) ?? '';
       const name = (await joinUi.askName(prefill))?.trim();
+      // (A first connection that fails asks again with this name filled in.)
+      if (name) typedName = name;
       return name ? { invite: inv, name } : null;
     },
     joined(j) {
       // (A new seat: its player is asked for a PC once the map is in, `pickPending`.)
+      if (j.token) memSeats.set(key, { player: j.player, token: j.token, pick: true });
       if (j.token) store(() => localStorage.setItem(seatKey(key), JSON.stringify({ player: j.player, token: j.token, pick: true })));
       store(() => localStorage.setItem(NAME_KEY, j.name));
       clearInvite();
     },
     refused(reason) {
       // (A kicked seat stays stored: a reload is told so again, not that the invite is gone.)
+      if (reason === 'seat') memSeats.delete(key);
       if (reason === 'seat') store(() => localStorage.removeItem(seatKey(key)));
       joinUi.refused(reason);
     },

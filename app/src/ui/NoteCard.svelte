@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kbd } from './shell/layout.svelte';
   // A room's card or a point note's, inside a building or site (the DM's alone): where it is,
   // its note, and for a room the notes put down in it and a new one; a point's moved or deleted.
   import Icon from './Icon.svelte';
@@ -67,7 +68,7 @@
     {:else}
       <span class="name">{title}</span>
     {/if}
-    {#if !docked}<button class="ws-icon-btn" onclick={onClose} aria-label="Close" title="Close (Esc)"><Icon name="x" /></button>{/if}
+    {#if !docked}<button class="ws-icon-btn" onclick={onClose} aria-label="Close" title={`Close${kbd(' (Esc)')}`}><Icon name="x" /></button>{/if}
   </div>
   <div class="kind">{point ? 'a note at a point' : 'room'}{path ? ` · ${path.level}` : ''}</div>
   <div class="actions">

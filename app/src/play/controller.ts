@@ -8,16 +8,16 @@ import type { InteriorLayer } from '../render/InteriorLayer';
 import type { MapView, PointerTool } from '../render/MapView';
 import { hexAt, hexFrame, hexKey, hexRing, parseHexKey, type HexFrame, type HexSeen } from '../render/hex';
 import { drawnDoorsOf } from '../render/roomShapes';
-import { SECTION_N, type Sewers } from '../render/Sewers';
+import { SECTION_N, Sewers } from '../render/Sewers';
 import { lavaShorePoints } from '../render/underField';
-import { makeDmLink, makeLink, PlayChannel, SocketLink, type LinkSet, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type StoredMsg, type Vision } from './channel';
+import { makeDmLink, makeLink, PlayChannel, SocketLink, type LinkSet, type LinkStatus, type From, type PlayLink, type CameraMsg, type Msg, type Role, type Ruler, type Scene, type StoredMsg, type Vision } from './channel';
 import { PIN, PlayLayer } from './PlayLayer';
 import { settle, type Carried, type Carry } from './carry';
 import { forgetRehosted } from './rehosted';
 import { getAsset, keepAsset, MAX_PICTURE_BYTES, serverPut, setHostedRoom, setPictureSource } from '../world/assets';
-import { getImage, hasImage, loadSession, putImage, saveSession } from './session';
-import { apply, emptyState, fallCaveFound, fallCaveKey, hexSeenOf, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, sightOf, sightSquares, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type ExtRef, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
-import { BLOCKS, bitAt, computeVision, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
+import { getImage, hasImage, loadSession, localImage, putImage, saveSession } from './session';
+import { apply, FOG_N, emptyState, fallCaveFound, fallCaveKey, hazardKey, hexSeenOf, isHazardKey, type HexMode, followed, hasSession, isUnderground, locKey, newId, normalize, parseLoc, revealed, revealsNew, settingsOf, sightOf, sightSquares, type DoorState, type GridSettings, type LocSettings, type Op, type PlayState, type ExtRef, type Shape, type ShapeKind, roleOf, type Token, type TokenKind, type TokenRole } from './state';
+import { BLOCKS, bitAt, computeVision, dmOnlyHazard, lavaLights, showNiches, gridDistance, interiorGrid, measure, OPAQUE, rulerLabel, rulerTerrain, SOLID, UNKNOWN, type Eye, type TacticalGrid } from './vision';
 import { floorOf } from '../gen/floor';
 
 export type Tool = 'select' | 'token' | 'measure' | 'shape' | 'fog' | 'hex';
@@ -38,13 +38,15 @@ export interface Place {
 }
 
 /** A thing the players don't see (or saw only since the Vision menu opened), for its Hidden
- * items: a token (`id` its id), a secret door of this level (`id` its index) or a secret cave
- * (`id` its site). `found`: the players see it. */
+ * items: a token (`id` its id), a secret door of this level (`id` its index), a secret cave
+ * (`id` its site) or a hidden hazard (`id` its `hazardKey`, `at` its middle in squares). `found`:
+ * the players see it. */
 export interface HiddenItem {
-  kind: 'token' | 'cave' | 'door';
+  kind: 'token' | 'cave' | 'door' | 'hazard';
   id: string;
   name: string;
   found: boolean;
+  at?: [number, number];
 }
 
 /** The section of a building, site or the sewers under a square: its plan and level, where
@@ -106,12 +108,18 @@ function onFloor(it: Interior, level: number, gx: number, gy: number): boolean {
 
 /** Feature kinds that are places of interest (their labels are pins like businesses'). */
 const POI_KINDS = new Set(['waystation', 'ruin', 'tower', 'cave', 'mine', 'lava_tube', 'camp', 'entrance', 'building', 'place']);
+
+/** DM: each token's place and owner as the room had them (see `roomMerge`). */
+type RoomBase = Map<string, { x: number; y: number; loc: string; owner: string }>;
+
 /** Labels naming an area or a line (a region, a range, water, a river): hidden from players crawling
  * where any part of them reaches into a hex not explored. */
 const AREA_KINDS = new Set(['continent', 'ocean', 'sea', 'range', 'bay', 'lake', 'island', 'salt_flat', 'plains', 'desert', 'forest', 'jungle', 'glacier', 'swamp', 'taiga', 'river']);
 
 /** The eyes the players see by: characters with vision, each as far as its own sight. */
-const eyesOf = (toks: Token[]): Eye[] => toks.filter((t) => t.kind === 'character' && t.vision).map((t) => ({ x: t.x, y: t.y, above: 5, range: sightSquares(t) }));
+const eyesOf = (toks: Token[]): Eye[] => toks.filter((t) => t.kind === 'character' && t.vision).map((t) => ({ x: t.x, y: t.y, above: 5, range: sightSquares(t), size: t.size }));
+/** Tokens a vision is worked out from: characters with sight, and lights. */
+const seesOrLights = (t: Token) => (t.kind === 'character' && t.vision) || (t.light ?? 0) > 0;
 
 /** Pings: the DM's orange, the players' blue. */
 const PING_DM = 0xf97316;
@@ -150,6 +158,8 @@ export type ExtEvent =
   | { t: 'msg'; ext: string; data: unknown; from: { role: Role; player?: string; name?: string } };
 
 export class PlayController implements PointerTool {
+  /** A second finger turns a press into a pinch (the map cancels it). */
+  readonly pinchCancels = true;
   private _state: PlayState = emptyState();
   get state(): PlayState {
     return this._state;
@@ -180,14 +190,14 @@ export class PlayController implements PointerTool {
   /** A selection box being dragged out (world ft: x0, y0, x1, y1). */
   box: [number, number, number, number] | null = null;
   ruler: Ruler | null = null;
+  /** The GM's ruler is a player's, received. */
+  private peerRuler = false;
   draftShape: Shape | null = null;
   pings: { loc: string; x: number; y: number; t: number; color: number }[] = [];
   /** The fog brush under the pointer. */
   brush: { x: number; y: number; r: number; reveal: boolean } | null = null;
-  /** What the characters see now (the DM works it out and sends it). */
+  /** What the characters see now (the DM works it out, without hidden tokens' light and sight, and sends it). */
   vision: Vision | null = null;
-  /** DM: the vision the players get (without hidden tokens' light and sight). */
-  private sentVision: Vision | null = null;
   /** New tokens: their kind and role (a light keeps the role last chosen); name and colour follow the role. */
   draft: { kind: TokenKind; role: TokenRole } = { kind: 'character', role: 'pc' };
   /** The last pointer position over the map (world ft), null off it. */
@@ -221,10 +231,12 @@ export class PlayController implements PointerTool {
   readonly followedIds = new Set<string>();
   /** Players' window: the next tap or click on the map is a ping (the bar's Ping button; the map still pans and pinches meanwhile). */
   pingArmed = false;
+  /** Players' window: the next press on the map draws a ruler (kept until switched off). */
+  measureArmed = false;
   /** Players' window: which of the seat's tokens Find goes to next. */
   private findNext = 0;
   /** Players' window: what the bar depends on as it was last frame (place, seat, the DM's hold), to call `onChange` when it changes. */
-  private barSig = '';
+  private readonly barSig: [string, string | null, string, string | null] = ['', null, '', null];
   /** A player window is open. */
   /** DM: the players' windows heard from (peer id → when last), so one leaving leaves the others. */
   private readonly peers = new Map<string, number>();
@@ -237,6 +249,10 @@ export class PlayController implements PointerTool {
   /** DM, over a room: every seat heard from this session (connected or not), by name. */
   seatList(): { id: string; name: string; online: boolean }[] {
     return [...this.seats].map(([id, s]) => ({ id, name: s.name, online: s.peers.size > 0 }));
+  }
+  /** DM: whether `id` is a seat heard from this session or one that owns a token (an owner an extension may set). */
+  knownSeat(id: string): boolean {
+    return this.seats.has(id) || Object.values(this.state.tokens).some((t) => t.owner === id);
   }
   /** Whether a room's socket is open (the DM can give a token to a seat). */
   get inRoom(): boolean {
@@ -294,6 +310,8 @@ export class PlayController implements PointerTool {
   leaveRoom() {
     if (this.links && this.roomLink) this.links.remove(this.roomLink);
     this.roomLink = null;
+    this.roomBase = null;
+    this.linkStatus = this.channel.status;
     this.hosting = null;
     setHostedRoom(null);
     this.seats.clear();
@@ -308,6 +326,8 @@ export class PlayController implements PointerTool {
   dmPlaces = false;
   /** Something the panel shows changed. */
   onChange: () => void = () => {};
+  /** The room's link (open with none): players are told while it is down, the GM in a notice. */
+  linkStatus: LinkStatus = 'open';
   /** DM: the play state changed (kept, a moment later, in this browser; the account keeps a copy). */
   onTable: () => void = () => {};
   /** DM: another world's play state was loaded. */
@@ -340,6 +360,9 @@ export class PlayController implements PointerTool {
    * press it belongs to, where it began in window coordinates, the camera then, and where the
    * dragged tokens stood). */
   private hold: { timer: ReturnType<typeof setTimeout>; press: object; id: string; x: number; y: number; cam: [number, number, number]; at: { id: string; x: number; y: number }[] } | null = null;
+  /** Touch or pen held still on a door, a secret site's mouth or a shape (select tool): what the right
+   * button does there (`rightClick`). Ends with `endHold`. */
+  private ctxHold: { timer: ReturnType<typeof setTimeout>; stop: () => void; x: number; y: number } | null = null;
   /** Player window: show this world (resolves once it is loaded). */
   onWorld: (w: WorldFile) => Promise<void> = async () => {};
   /** Player window: the world's edits changed. */
@@ -368,6 +391,8 @@ export class PlayController implements PointerTool {
   private visionDirty = true;
   private visionAt = 0;
   private visionChunks = -1;
+  /** What `vision` was worked out from (`visionSig`). */
+  private visionSig = '';
   private camKey = '';
   private camAt = 0;
   private camTarget: CameraMsg | null = null;
@@ -382,18 +407,23 @@ export class PlayController implements PointerTool {
   private aim: { loc: string; ids: string[]; cx: number; cy: number; zoom: number | null; fit: boolean; first: boolean; ready: boolean } | null = null;
   private going: string | null = null;
   private aimTried = 0;
-  /** DM: the vision of the followed location when it isn't the one in view, and what it was
-   * computed from. */
-  private followVision: Vision | null = null;
-  private followSig = '';
+  /** DM: the vision of other locations than the one in view (the followed one, those characters
+   * with sight stand in), each with what it was computed from. */
+  private readonly otherVisions = new Map<string, { sig: string; vision: Vision }>();
   private followVisionAt = 0;
   private followDirty = true;
-  private followLoc = '';
-  private followChunks = 0;
+  private followSurface = false;
+  /** The battlemap's `made` and layer at the last look, and the newest chunk where the surface's
+   * characters see at the last surface vision (sight is looked at again when a newer one comes). */
+  private followMade = 0;
+  private followBattle: unknown = null;
+  private followNewest = 0;
   /** Sewer sections' grids (by section id), kept until one of their doors changes. */
   private readonly sewerGrids = new Map<string, { it: Interior; grid: TacticalGrid; doors: number }>();
   /** Changes to doors, by the location they are in. */
   private readonly doorChanges = new Map<string, number>();
+  /** DM, crawling: where each PC on the surface was when the hexes were last explored (world ft). */
+  private readonly trail = new Map<string, [number, number]>();
   private readonly concealFn = (f: Feature, path: [number, number][] | undefined, area: boolean) => this.conceal(f, path, area);
   private press: {
     kind: 'door' | 'token' | 'place' | 'measure' | 'shape' | 'fog' | 'hex' | 'ping' | 'box' | 'none';
@@ -402,7 +432,7 @@ export class PlayController implements PointerTool {
     /** (`bridge`: a castle's drawbridge on the surface, by its door key.) */
     door?: { k: number; loc: string; lock: number; secret: boolean; bridge?: string };
     /** Dragged tokens and their offsets from the pointer (world ft). */
-    group?: { id: string; dx: number; dy: number }[];
+    group?: { id: string; dx: number; dy: number; from?: [number, number] }[];
     /** World point pressed (a selection box's corner). */
     wx?: number;
     wy?: number;
@@ -431,7 +461,10 @@ export class PlayController implements PointerTool {
     this.layer = new PlayLayer(view, this);
     this.channel = role === 'dm' ? (this.links = makeDmLink()) : makeLink(role);
     this.channel.onMessage = (m, from) => this.arrived(m, from);
+    this.linkStatus = this.channel.status;
+    this.channel.onStatus = (s, unacked) => this.linkChanged(s, unacked);
     view.onFrame = (now) => this.frame(now);
+    if (role === 'player') view.canChangeLevel = () => !this.held;
     view.interiorStyle.roomNames = () => !!this.state.roomNames;
     if (role === 'dm') {
       // (A players' window left open while this one reloaded makes itself known.)
@@ -441,12 +474,18 @@ export class PlayController implements PointerTool {
       // afresh, to it alone.) Only sockets call these: a room may be opened from the panel later.
       this.channel.onStored = (m) => this.roomStored(m);
       this.channel.onOpen = () => {
+        // (What the room had when the link went is no use after `stored`, which comes first if at all.)
+        this.roomBase = null;
         this.channel.send({ t: 'dm' });
         this.snapshot(true);
       };
       setInterval(() => this.dropQuiet(), 10_000);
     } else {
-      this.channel.onOpen = () => this.connect();
+      this.channel.onOpen = () => {
+        // (A new socket: its hello is never the same one as an earlier socket's.)
+        this.lastHello = -1e9;
+        this.connect();
+      };
       if (this.channel.remote) {
         this.pictureAsker();
       }
@@ -538,6 +577,8 @@ export class PlayController implements PointerTool {
     this.interiors.set(id, null);
     const it = await this.view.gen.interior(id);
     this.interiors.set(id, it);
+    // (Sight in other places waits for it.)
+    this.followDirty = true;
     return it;
   }
 
@@ -561,6 +602,14 @@ export class PlayController implements PointerTool {
     this.onChange();
   }
 
+  /** Select the PCs (not hidden) on the place shown: the stairs carry them along together. */
+  selectParty() {
+    const loc = this.place?.loc;
+    this.selection.clear();
+    for (const t of Object.values(this.state.tokens)) if (t.loc === loc && t.kind === 'character' && !t.hidden && roleOf(t) === 'pc') this.selection.add(t.id);
+    this.onChange();
+  }
+
   get scene(): Scene {
     const it = this.view.interior;
     return { interior: it?.interior.id ?? null, level: it?.currentLevel ?? 0, loc: this.place?.loc };
@@ -570,11 +619,17 @@ export class PlayController implements PointerTool {
     return this.state.doors[`${loc}#${index}`] ?? {};
   }
 
+  /** Whether the players know of the hidden hazard `id` of `loc` (`hazardKey`). */
+  hazardFound(loc: string, id: number | string): boolean {
+    return !!this.state.doors[hazardKey(loc, id)]?.found;
+  }
+
   /** The surface's drawbridges drawn and their squares' flags as the door states have them (after
    * the states change wholesale), and the surface's vision made again. */
   private bridgesChanged() {
     this.doorChanges.set('surface', (this.doorChanges.get('surface') ?? 0) + 1);
     this.view.battle?.refreshBridges();
+    this.view.battle?.refreshHazards();
   }
 
   /**
@@ -602,7 +657,7 @@ export class PlayController implements PointerTool {
     if (!place) return null;
     if (place.sewers) return this.sewerGrid(place.sewers);
     if (!place.it) return this.view.battle?.grid() ?? null;
-    return interiorGrid(place.it, place.level, (k) => !this.door(place.loc, k).open);
+    return interiorGrid(place.it, place.level, (k) => !this.door(place.loc, k).open, (n) => this.hazardFound(place.loc, n));
   }
 
   /**
@@ -674,7 +729,7 @@ export class PlayController implements PointerTool {
     const doors = this.doorChanges.get(loc) ?? 0;
     const have = this.sewerGrids.get(it.id);
     if (have && have.it === it && have.doors === doors) return have.grid;
-    const grid = interiorGrid(it, it.entry_level, (k) => !this.door(loc, k).open);
+    const grid = interiorGrid(it, it.entry_level, (k) => !this.door(loc, k).open, (n) => this.hazardFound(loc, n));
     this.sewerGrids.set(it.id, { it, grid, doors });
     if (this.sewerGrids.size > 128) this.sewerGrids.delete(this.sewerGrids.keys().next().value!);
     return grid;
@@ -820,11 +875,17 @@ export class PlayController implements PointerTool {
   async setWorld(world: WorldFile, hash: string, carried: Carried | null = null): Promise<'own' | 'carried' | 'back'> {
     this.world = forPlayers(world);
     let how: 'own' | 'carried' | 'back' = 'own';
+    let mine = true;
     if (hash !== this.worldHash) {
       this.flushSave();
+      // (Play on: the table lock moves to the new world, or play stops if another window has it.)
+      const locked = this.lockHash !== '';
+      this.releaseTable();
       const before = this.fogKeys();
-      this.worldHash = hash;
+      // (The hash and the state change together, after both awaits: a save in between keeps the old world's.)
+      mine = !locked || (await this.claimTable(false, hash));
       const stored = await loadSession(hash);
+      this.worldHash = hash;
       if (carried) ({ state: this.state, how } = settle(carried, stored, hash));
       else this.state = stored;
       const room = this.takeRoomState(hash);
@@ -837,9 +898,9 @@ export class PlayController implements PointerTool {
       this.places.clear();
       this.layer.fogChanged([...before, ...this.fogKeys()]);
       this.selection.clear();
-      this.vision = this.sentVision = null;
-      this.followVision = null;
-      this.followSig = '';
+      this.vision = null;
+      this.otherVisions.clear();
+      this.trail.clear();
       this.ruler = null;
       this.visionDirty = true;
       this.bridgesChanged();
@@ -854,6 +915,7 @@ export class PlayController implements PointerTool {
     }
     this.snapshot();
     this.onChange();
+    if (!mine) this.onTableLost();
     return how;
   }
 
@@ -861,12 +923,83 @@ export class PlayController implements PointerTool {
   private roomHeld: StoredMsg | null = null;
 
   private roomStored(m: StoredMsg) {
+    const base = this.roomBase;
+    this.roomBase = null;
+    if (base && this.worldHash && m.hash === this.worldHash && hasSession(this.state)) return this.roomMerge(m, base);
     this.roomHeld = m;
     // (A world already loaded and an empty session: the room's play comes back now.)
     if (!this.worldHash) return;
     const room = this.takeRoomState(this.worldHash);
     if (!room) return;
     this.takeState(room);
+    this.onChange();
+  }
+
+  /**
+   * DM: each token's place and owner as the room had them when an open link went down (the tokens with
+   * ops the room never acked left out), for `roomMerge` on reconnecting. Null otherwise.
+   */
+  private roomBase: RoomBase | null = null;
+
+  private lostToastAt = -1e9;
+  private lostShown = false;
+
+  private linkChanged(s: LinkStatus, unacked: string[] = []) {
+    const was = this.linkStatus;
+    this.linkStatus = s;
+    if (this.role === 'dm') {
+      if (s === 'down' && was === 'open') {
+        const skip = new Set(unacked);
+        this.roomBase = new Map(Object.values(this.state.tokens).filter((t) => !skip.has(t.id)).map((t) => [t.id, { x: t.x, y: t.y, loc: t.loc, owner: t.owner ?? '' }]));
+        const now = performance.now();
+        if (now - this.lostToastAt > 10000) {
+          this.lostToastAt = now;
+          this.lostShown = true;
+          this.onNotify('Room link lost — reconnecting');
+        }
+      } else if (s === 'open' && was === 'down') {
+        if (this.lostShown) this.onNotify('Room link back');
+        this.lostShown = false;
+      }
+      else if (s === 'refused') {
+        this.roomBase = null;
+        this.onNotify('GM key refused: the room is closed to this window');
+      }
+    }
+    if (s !== was) this.onChange();
+  }
+
+  /**
+   * DM, reconnecting with play of its own: what players did in the room while the link was down (moves,
+   * claims, releases, a kick's give-back) is taken onto this window's tokens before its snapshot replaces
+   * the room's. A token's place (`x`, `y` and `loc` together, a floor by stairs too) or `owner` that the
+   * room changed since `base` is taken unless this window changed the same thing meanwhile (the GM's wins); tokens deleted here or
+   * made since stay as they are here. By value against `base`, not by `seq`: the GM never hears its own
+   * ops' numbers.
+   */
+  private roomMerge(m: StoredMsg, base: RoomBase) {
+    const room = normalize(m.state);
+    for (const op of m.ops) apply(room, op);
+    const moved: Token[] = [];
+    for (const r of Object.values(room.tokens)) {
+      const t = this.state.tokens[r.id];
+      const b = base.get(r.id);
+      if (!t || !b) continue;
+      const next: Token = { ...t };
+      if ((r.x !== b.x || r.y !== b.y || r.loc !== b.loc) && t.x === b.x && t.y === b.y && t.loc === b.loc) [next.x, next.y, next.loc] = [r.x, r.y, r.loc];
+      const ro = r.owner ?? '';
+      if (ro !== b.owner && (t.owner ?? '') === b.owner) {
+        if (ro) next.owner = ro;
+        else delete next.owner;
+      }
+      if (next.x === t.x && next.y === t.y && next.loc === t.loc && next.owner === t.owner) continue;
+      this.applyOp({ t: 'token', token: next });
+      moved.push(next);
+    }
+    if (!moved.length) return;
+    this.state.changed = Date.now();
+    this.partyExplores(moved);
+    this.scheduleSave();
     this.onChange();
   }
 
@@ -877,7 +1010,8 @@ export class PlayController implements PointerTool {
     void saveSession(this.worldHash, state);
     this.layer.fogChanged([...before, ...this.fogKeys()]);
     this.selection.clear();
-    this.vision = this.sentVision = null;
+    this.vision = null;
+    this.trail.clear();
     this.visionDirty = true;
     for (const t of Object.values(this.state.tokens)) {
       const id = parseLoc(t.loc).interior;
@@ -994,6 +1128,8 @@ export class PlayController implements PointerTool {
     this.on = on;
     this.view.tool = on || this.role === 'player' ? this : null;
     this.view.interiorStyle.doors = on ? (loc, k) => this.door(loc, k) : null;
+    this.view.interiorStyle.hazards = on ? (loc, n) => this.hazardFound(loc, n) : null;
+    this.view.hazardFound = on ? (key) => !!this.state.doors[key]?.found : null;
     this.view.redrawInterior();
     // (A castle's drawbridge: lowered unless shut, the reverse of a door; all lowered with play off.)
     this.view.bridgeRaised = on ? (key) => this.state.doors[key]?.open === false : null;
@@ -1016,6 +1152,7 @@ export class PlayController implements PointerTool {
     this.state.changed = Date.now();
     this.channel.send({ t: 'op', op });
     if (op.t === 'token') this.partyExplores([op.token]);
+    if (op.t === 'reset') this.trail.clear();
     // (The token the players' view follows gone: it follows the DM again.)
     // (Or hidden: the players' window goes back to the DM's scene and camera, as on Stop.)
     const ft = this.followTarget;
@@ -1031,8 +1168,9 @@ export class PlayController implements PointerTool {
     if (op.t === 'door') {
       const loc = op.key.slice(0, op.key.lastIndexOf('#'));
       this.doorChanges.set(loc, (this.doorChanges.get(loc) ?? 0) + 1);
-      if (loc === 'surface') this.view.battle?.refreshBridges();
-      else this.view.redrawInterior();
+      if (loc !== 'surface') this.view.redrawInterior();
+      else if (isHazardKey(op.key)) this.view.battle?.refreshHazards();
+      else this.view.battle?.refreshBridges();
     }
     if (op.t === 'reset') this.bridgesChanged();
     if ((op.t === 'roomnames' || op.t === 'reset') && this.view.interiorStyle.player) this.view.redrawInterior();
@@ -1060,13 +1198,13 @@ export class PlayController implements PointerTool {
    * PCs stand explored at once). */
   setHexMode(mode: HexMode) {
     this.dispatch({ t: 'hexset', mode });
-    if (mode === 'crawl') this.partyExplores(Object.values(this.state.tokens));
+    if (mode === 'crawl') this.partyExplores(Object.values(this.state.tokens), false);
   }
 
   /** A PC entering a hex reveals the six round it too (round each PC at once). */
   setHexRing(ring: boolean) {
     this.dispatch({ t: 'hexset', ring });
-    if (ring) this.partyExplores(Object.values(this.state.tokens));
+    if (ring) this.partyExplores(Object.values(this.state.tokens), false);
   }
 
   /** Whether the players see the names of rooms (the whole session; off unless set). */
@@ -1080,7 +1218,16 @@ export class PlayController implements PointerTool {
 
   /** Every hex on the map explored, or none. */
   hexAll(reveal: boolean) {
+    const { hexAll, hexSeen } = this.state;
+    const seen = [...hexSeen];
     this.dispatch({ t: 'hexset', all: reveal });
+    if (reveal || (!hexAll && !seen.length)) return;
+    this.onUndoable('Hexes hidden', () => {
+      if (hexAll) {
+        this.dispatch({ t: 'hexset', all: true });
+        if (seen.length) this.dispatch({ t: 'hexes', reveal: [], hide: seen });
+      } else this.dispatch({ t: 'hexes', reveal: seen, hide: [] });
+    });
   }
 
   /** The hexes as the play state has them now: drawn anew (and the players' labels asked again). */
@@ -1125,16 +1272,34 @@ export class PlayController implements PointerTool {
   }
 
   /** PCs on the surface moved or came there (DM, crawling): the hexes they stand in are
-   * explored, with the six round each if the DM said so (one op). */
-  private partyExplores(ts: Token[]) {
+   * explored, and those they went through since the last (`path`), with the six round each if
+   * the DM said so (one op). */
+  private partyExplores(ts: Token[], path = true) {
     const s = this.state;
     if (this.role !== 'dm' || s.hexMode !== 'crawl') return;
     const f = this.hexFrame;
     const add = new Set<string>();
-    for (const t of ts) {
-      if (t.loc !== 'surface' || t.kind !== 'character' || t.hidden || roleOf(t) !== 'pc') continue;
-      const [c, r] = hexAt(f, t.x * 5, t.y * 5);
+    const passed = new Set<string>();
+    const take = (x: number, y: number) => {
+      const [c, r] = hexAt(f, x, y);
+      if (passed.has(hexKey(c, r))) return;
+      passed.add(hexKey(c, r));
       for (const [a, b] of [[c, r], ...(s.hexRing ? hexRing(f, c, r) : [])]) if (!this.hexSeen.explored(hexKey(a, b))) add.add(hexKey(a, b));
+    };
+    for (const t of ts) {
+      if (t.loc !== 'surface' || t.kind !== 'character' || t.hidden || roleOf(t) !== 'pc') {
+        this.trail.delete(t.id);
+        continue;
+      }
+      const [x1, y1] = [t.x * 5, t.y * 5];
+      const from = path ? this.trail.get(t.id) : undefined;
+      this.trail.set(t.id, [x1, y1]);
+      if (!from) take(x1, y1);
+      else {
+        // (As the hex brush: a few points a hex along the way.)
+        const n = Math.min(4096, Math.max(1, Math.ceil(Math.hypot(x1 - from[0], y1 - from[1]) / (f.s / 4))));
+        for (let k = 0; k <= n; k++) take(from[0] + ((x1 - from[0]) * k) / n, from[1] + ((y1 - from[1]) * k) / n);
+      }
     }
     if (add.size) this.dispatch({ t: 'hexes', reveal: [...add], hide: [] });
   }
@@ -1171,7 +1336,7 @@ export class PlayController implements PointerTool {
   /** A new token at a world point (or the middle of the view), 1×1, named and coloured after
    * its role, and selected (its menu stays shut); `as`: a character with this name and picture
    * (an NPC from the notebook) rather than the token being drafted. */
-  addToken(wx?: number, wy?: number, as?: { name: string; image?: string; role?: TokenRole }): Token | null {
+  addToken(wx?: number, wy?: number, as?: { name: string; image?: string; role?: TokenRole; hidden?: boolean; npc?: string }): Token | null {
     const place = this.place;
     if (!place) return null;
     const [gx, gy] = place.toGrid(wx ?? this.view.cam.cx, wy ?? this.view.cam.cy);
@@ -1181,6 +1346,8 @@ export class PlayController implements PointerTool {
     // (A role's name is always numbered, "PC 1" on: a name given is bare until it repeats.)
     const t: Token = { id: newId(), loc: place.loc, x: 0, y: 0, name: this.numbered(name, [], !as?.name.trim()), kind: d.kind, size: 1, color: light ? LIGHT_COLOR : ROLE_COLORS[d.role] };
     if (as?.image) t.image = as.image;
+    if (as?.hidden) t.hidden = true;
+    if (as?.npc) t.npc = as.npc;
     if (d.kind === 'light') t.light = 4;
     else {
       t.role = d.role;
@@ -1290,16 +1457,31 @@ export class PlayController implements PointerTool {
 
   /** Remove every selected token. */
   removeSelected() {
-    for (const id of [...this.selection]) this.dispatch({ t: 'untoken', id });
+    const gone = [...this.selection].flatMap((id) => this.state.tokens[id] ?? []);
+    for (const t of gone) this.dispatch({ t: 'untoken', id: t.id });
+    if (gone.length) this.onUndoable(gone.length === 1 ? 'Token removed' : `${gone.length} tokens removed`, () => gone.forEach((token) => this.dispatch({ t: 'token', token })));
   }
 
-  /** An NPC from the notebook as a token here (with their portrait); null when there is no
-   * place to put one. */
-  async dropNpc(name: string, portrait: Blob | null, wx?: number, wy?: number): Promise<Token | null> {
-    if (!this.place) return null;
-    const image = portrait ? await putImage(portrait) : undefined;
+  /** An NPC from the notebook (`npc`) as a token here, hidden from the players (with their
+   * portrait); null when there is no place to put one. `again`: they already had one, now
+   * selected (and shown, if it is here) instead of a second. */
+  async dropNpc(npc: string, name: string, portrait: Blob | null, wx?: number, wy?: number): Promise<{ t: Token; again: boolean; here: boolean } | null> {
+    const place = this.place;
+    if (!place) return null;
+    const had = Object.values(this.state.tokens).find((t) => t.npc === npc);
+    if (had) {
+      const here = had.loc === place.loc;
+      if (here) {
+        this.select(had.id);
+        const [cx, cy] = place.toWorld(had.x, had.y);
+        this.view.flyTo({ cx, cy, zoom: this.view.cam.zoom });
+      }
+      return { t: had, again: true, here };
+    }
+    const image = portrait ? await putImage(portrait).catch(() => undefined) : undefined;
     if (image) this.layer.imageChanged(image);
-    return this.addToken(wx, wy, { name, image });
+    const t = this.addToken(wx, wy, { name, image, hidden: true, npc });
+    return t && { t, again: false, here: true };
   }
 
   async setTokenImage(id: string, file: File | null) {
@@ -1343,7 +1525,11 @@ export class PlayController implements PointerTool {
 
   /** These tokens' picture: one stored in this session (by id), or none. */
   setTokensImage(ids: string[], image: string | null) {
-    if (image) this.layer.imageChanged(image);
+    if (image) {
+      this.layer.imageChanged(image);
+      // (Kept on the server too, if it was stored here before sign-in; `serverPut` sends each once.)
+      if (image.startsWith('img-a-')) void localImage(image).then((b) => b && serverPut(image.slice(6), b));
+    }
     for (const id of ids) this.updateToken(id, { image: image ?? undefined });
   }
 
@@ -1351,7 +1537,10 @@ export class PlayController implements PointerTool {
    * copied into the session's store once, as `img-a-<asset>`; null if it could not be. */
   async assetImage(asset: string, load: () => Promise<Blob | null>): Promise<string | null> {
     const id = `img-a-${asset}`;
-    if (await hasImage(id)) return id;
+    if (await hasImage(id)) {
+      void localImage(id).then((b) => b && serverPut(asset, b));
+      return id;
+    }
     try {
       const blob = await load();
       if (!blob) throw new Error('That picture is no longer in this world');
@@ -1401,11 +1590,11 @@ export class PlayController implements PointerTool {
     const t = this.state.tokens[id];
     const name = t ? parseLoc(t.loc).interior : null;
     const it = name ? this.interiors.get(name) : null;
-    if (!t || !it) return;
+    if (!t || !it) return this.notify("That place isn't loaded, so the token can't change floor.");
     // (Where the stairs come out, when set by hand: the level's landing.)
     const landing = it.levels[level]?.landing;
     const sq = landing ? nearestFloor(it, level, landing[0] + 0.5, landing[1] + 0.5) : nearestFloor(it, level, t.x, t.y);
-    if (!sq) return;
+    if (!sq) return this.notify('No floor to stand on there.');
     const [x, y] = snap(sq[0], sq[1], t.size);
     this.dispatch({ t: 'token', token: { ...t, loc: locKey(it.id, level), x, y } });
   }
@@ -1438,11 +1627,12 @@ export class PlayController implements PointerTool {
     const l = this.linkOf(id);
     const here = this.place;
     const was = this.state.tokens[id];
-    if (!l || !here || !was) return;
+    if (!l || !here || !was) return this.notify('This token is not on a paired exit.');
     const at = here.toWorld(was.x, was.y);
     const it = await this.fetchInterior(l.to);
     const t = this.state.tokens[id];
-    if (!it || !t || !it.levels[l.level]) return;
+    if (!t) return;
+    if (!it || !it.levels[l.level]) return this.notify("The place on the other side couldn't be opened.");
     const sewer = l.to.startsWith('w:') && l.level === it.entry_level;
     const loc = sewer ? `w:${l.to.split(':')[1]}` : locKey(it.id, l.level);
     const [ox, oy] = sewer ? [Math.round(it.origin[0] / 5), Math.round(it.origin[1] / 5)] : [0, 0];
@@ -1473,6 +1663,8 @@ export class PlayController implements PointerTool {
     this.setSettingsAt(loc, { fog: true });
     this.onFogOn(() => this.setSettingsAt(loc, { fog: false }));
   }
+  /** A notice with Undo for what was just done (tokens removed, fog hidden). */
+  onUndoable: (text: string, undo: () => void) => void = () => {};
   /** Fog turned on by a brush stroke: `undo` turns it off again. */
   onFogOn: (undo: () => void) => void = () => {};
 
@@ -1486,7 +1678,17 @@ export class PlayController implements PointerTool {
     const place = this.place;
     if (!place) return;
     if (!reveal) {
-      this.dispatch({ t: 'fogreset', loc: place.loc });
+      const loc = place.loc;
+      // (The known squares kept, to give back.)
+      const known = Object.entries(this.state.fog[loc] ?? {}).map(([k, c]) => [k, c.map((v) => (v ? 1 : 0))] as const);
+      this.dispatch({ t: 'fogreset', loc });
+      if (!known.length) return;
+      this.onUndoable('Fog is back here', () => {
+        for (const [k, bits] of known) {
+          const [cx, cy] = k.split(',').map(Number);
+          this.dispatch({ t: 'fogbits', loc, reveal: true, x0: cx * FOG_N, y0: cy * FOG_N, w: FOG_N, h: FOG_N, bits });
+        }
+      });
       return;
     }
     // (In the sewers, the section in the middle of the view.)
@@ -1498,11 +1700,23 @@ export class PlayController implements PointerTool {
 
   clearShapes() {
     const loc = this.place?.loc;
-    if (loc) this.dispatch({ t: 'unshape', id: '*', loc });
+    if (!loc) return;
+    const gone = Object.values(this.state.shapes).filter((t) => t.loc === loc);
+    this.dispatch({ t: 'unshape', id: '*', loc });
+    if (gone.length) this.onUndoable('Shapes cleared', () => gone.forEach((shape) => this.dispatch({ t: 'shape', shape: { ...shape } })));
   }
 
+  /** Wipe the table (tokens, fog, doors, hexes, shapes); Undo puts the whole state back as it was
+   * (the players' windows and the room take it as a snapshot). */
   resetSession() {
+    const was = structuredClone(this.state);
     this.dispatch({ t: 'reset' });
+    this.onUndoable('Session reset', () => {
+      if (this.role !== 'dm' || !this.worldHash) return;
+      const names = JSON.stringify(this.state.roomNames ?? null) !== JSON.stringify(was.roomNames ?? null);
+      this.replaceTable(structuredClone(was));
+      if (names && this.view.interiorStyle.player) this.view.redrawInterior();
+    });
   }
 
   openPlayerWindow() {
@@ -1510,7 +1724,7 @@ export class PlayController implements PointerTool {
     // (The DM's window keeps its world's link in its address: the players' window opens on it
     // if no DM window answers.)
     const url = `${import.meta.env.BASE_URL}player.html${location.hash}`;
-    window.open(url, 'fantasy-map-player', 'popup=yes,width=1280,height=800');
+    if (!window.open(url, 'fantasy-map-player', 'popup=yes,width=1280,height=800')) this.notify("Popup blocked: allow popups for this site to open the players' window");
   }
 
   /** The players' view goes to the DM's once (`follow` and `lock`: and keeps up with it). */
@@ -1556,7 +1770,7 @@ export class PlayController implements PointerTool {
   visionOf(loc: string): Vision | null {
     if (this.role === 'player') return this.visions.get(loc) ?? null;
     if (this.vision?.loc === loc) return this.vision;
-    return this.followVision?.loc === loc ? this.followVision : null;
+    return this.otherVisions.get(loc)?.vision ?? null;
   }
 
   private snapshot(remoteOnly = false) {
@@ -1571,12 +1785,12 @@ export class PlayController implements PointerTool {
       state: this.state,
       scene: this.scene,
       camera: { cx: cam.cx, cy: cam.cy, w: x1 - x0, h: y1 - y0, follow: this.follow, lock: this.lock, target: this.followTarget },
-      vision: this.sentVision,
+      vision: this.vision,
+      visions: Object.fromEntries([...[...this.otherVisions].map(([loc, o]) => [loc, o.vision] as const), ...(this.vision ? [[this.vision.loc, this.vision] as const] : [])]),
       on: this.on,
       places: this.view.places,
       hash: this.worldHash || undefined,
     });
-    if (this.followVision && this.followVision.loc !== this.vision?.loc) send({ t: 'vision', vision: this.followVision });
   }
 
   private fogKeys(): string[] {
@@ -1590,11 +1804,73 @@ export class PlayController implements PointerTool {
     this.onTable();
   }
 
-  private flushSave() {
-    if (!this.saveTimer) return;
+  private flushSave(): Promise<void> {
+    if (!this.saveTimer) return Promise.resolve();
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
-    void saveSession(this.worldHash, this.state);
+    return saveSession(this.worldHash, this.state).then((err) => {
+      if (err && !this.saveWarned) {
+        this.saveWarned = true;
+        this.notify(`This session isn't being saved: ${err}`);
+      }
+    });
+  }
+  private saveWarned = false;
+
+  private lockHash = '';
+  private lockRelease: (() => void) | null = null;
+  /** Another window took this table over (its lock stolen): play stops. */
+  onTableLost: () => void = () => {};
+  /** DM: take this world's table lock (one GM window per world; `steal`: from the window holding it). False if another has it. */
+  async claimTable(steal = false, hash = this.worldHash): Promise<boolean> {
+    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+    if (this.role !== 'dm' || !hash || !locks) return true;
+    if (this.lockHash === hash) return true;
+    this.releaseTable();
+    // (A stolen-from window says so on this channel once its save has landed.)
+    const bc = steal && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('worldspring-gm-saved:' + hash) : null;
+    const saved = bc ? new Promise<void>((r) => (bc.onmessage = () => r())) : null;
+    const got = await new Promise<boolean>((res) => {
+      let held = false;
+      locks
+        .request('worldspring-gm:' + hash, steal ? { steal: true } : { ifAvailable: true }, (lock) => {
+          if (!lock) return void res(false);
+          held = true;
+          this.lockHash = hash;
+          res(true);
+          return new Promise<void>((rel) => (this.lockRelease = rel));
+        })
+        .catch(() => {
+          // (Stolen: what this window had is saved, then it stands down.)
+          if (!held || this.lockHash !== hash) return;
+          this.lockHash = '';
+          this.lockRelease = null;
+          void this.flushSave().then(() => {
+            if (typeof BroadcastChannel === 'undefined') return;
+            const out = new BroadcastChannel('worldspring-gm-saved:' + hash);
+            out.postMessage(1);
+            out.close();
+          });
+          this.onTableLost();
+        });
+    });
+    // (The window that had it saves as it stands down: the table is read after.)
+    if (got && steal) {
+      await Promise.race([saved, new Promise((r) => setTimeout(r, 1500))]);
+      if (this.worldHash === hash) this.replaceTable(await loadSession(hash));
+    }
+    bc?.close();
+    return got;
+  }
+  /** DM: let the table lock go (play stopped, or another world). */
+  releaseTable() {
+    this.lockRelease?.();
+    this.lockRelease = null;
+    this.lockHash = '';
+  }
+  /** Save now if a save is waiting (the page is going away or hidden). */
+  flushNow() {
+    this.flushSave();
   }
 
   // ---------------------------------------------------------------------------------------
@@ -1611,6 +1887,7 @@ export class PlayController implements PointerTool {
     }
     // (Ping armed: the press is the map's, so it can still pan or pinch; a tap pings, in `tap`. Before any grab of a token.)
     if (this.pingArmed) return false;
+    if (this.role === 'player' && this.measureArmed && e.button === 0) return this.startMeasure(place, gx, gy);
     if (this.role === 'player') return e.button === 0 && this.pressOwn(x, y, gx, gy, e);
     if (!this.on) return false;
     if (e.button === 2) return this.rightClick(place, gx, gy, x, y, e);
@@ -1647,7 +1924,7 @@ export class PlayController implements PointerTool {
             .filter((s) => this.selection.has(s.t.id) && s.where !== 'entrance')
             .map((s) => {
               const [wx, wy] = s.place.toWorld(s.t.x, s.t.y);
-              return { id: s.t.id, dx: wx - x, dy: wy - y };
+              return { id: s.t.id, dx: wx - x, dy: wy - y, from: [s.t.x, s.t.y] as [number, number] };
             });
           this.dragging.clear();
           for (const g of group) this.dragging.add(g.id);
@@ -1656,6 +1933,7 @@ export class PlayController implements PointerTool {
           this.onChange();
           return true;
         }
+        if (e.pointerType !== 'mouse') this.startCtxHold(place, gx, gy, x, y, e);
         const door = this.doorAt(place, gx, gy);
         if (door) {
           const d = door.sec.it.levels[door.sec.level].doors[door.k];
@@ -1681,14 +1959,7 @@ export class PlayController implements PointerTool {
         this.press = { kind: 'place', x: gx, y: gy };
         return true;
       case 'measure': {
-        // Zoomed out (squares a few pixels wide or less), a straight line between points.
-        const free = 5 * this.view.cam.ppf < 4;
-        const sq: [number, number] = free ? [gx, gy] : [Math.floor(gx), Math.floor(gy)];
-        if (this.rulerTimer) clearTimeout(this.rulerTimer);
-        this.ruler = { loc: place.loc, a: sq, b: sq, free };
-        this.press = { kind: 'measure', x: gx, y: gy };
-        this.sendRuler(true);
-        return true;
+        return this.startMeasure(place, gx, gy);
       }
       case 'shape':
         this.draftShape = { id: newId(), loc: place.loc, kind: this.shapeKind, x: Math.round(gx), y: Math.round(gy), dx: 0, dy: 0, color: this.shapeColor };
@@ -1741,7 +2012,7 @@ export class PlayController implements PointerTool {
           .filter((s) => this.selection.has(s.t.id) && s.where !== 'entrance')
           .map((s) => {
             const [wx, wy] = s.place.toWorld(s.t.x, s.t.y);
-            return { id: s.t.id, dx: wx - x, dy: wy - y };
+            return { id: s.t.id, dx: wx - x, dy: wy - y, from: [s.t.x, s.t.y] as [number, number] };
           });
     this.dragging.clear();
     for (const g of group) this.dragging.add(g.id);
@@ -1764,8 +2035,32 @@ export class PlayController implements PointerTool {
     this.hold = { timer: setTimeout(() => this.holdDone(), 500), press, id, x: e.clientX, y: e.clientY, cam: [cam.cx, cam.cy, cam.zoom], at };
   }
 
+  /** Touch or pen pressed on open ground, a door or a shape: after half a second held still (the
+   * camera too), the right-button action there. The press is spent if it did something. */
+  private startCtxHold(place: Place, gx: number, gy: number, wx: number, wy: number, e: PointerEvent) {
+    this.endHold();
+    const cam = this.view.cam;
+    const at = [cam.cx, cam.cy, cam.zoom];
+    const stop = () => this.endHold();
+    const timer = setTimeout(() => {
+      this.endHold();
+      if (!this.on || !this.press || this.place !== place) return;
+      if (Math.abs(cam.cx - at[0]) * cam.ppf > 1 || Math.abs(cam.cy - at[1]) * cam.ppf > 1 || Math.abs(cam.zoom - at[2]) > 0.0072) return;
+      if (this.rightClick(place, gx, gy, wx, wy, e) && this.press) this.press = { kind: 'none', x: gx, y: gy };
+    }, 500);
+    window.addEventListener('pointerup', stop, { once: true });
+    window.addEventListener('pointercancel', stop, { once: true });
+    this.ctxHold = { timer, stop, x: e.clientX, y: e.clientY };
+  }
+
   /** The hold is let go of (the press moved, ended or was cancelled). */
   private endHold() {
+    if (this.ctxHold) {
+      clearTimeout(this.ctxHold.timer);
+      window.removeEventListener('pointerup', this.ctxHold.stop);
+      window.removeEventListener('pointercancel', this.ctxHold.stop);
+      this.ctxHold = null;
+    }
     if (!this.hold) return;
     clearTimeout(this.hold.timer);
     this.hold = null;
@@ -1851,10 +2146,31 @@ export class PlayController implements PointerTool {
     return true;
   }
 
+  private startMeasure(place: Place, gx: number, gy: number): boolean {
+    // Zoomed out (squares a few pixels wide or less), a straight line between points.
+    const free = 5 * this.view.cam.ppf < 4;
+    const sq: [number, number] = free ? [gx, gy] : [Math.floor(gx), Math.floor(gy)];
+    if (this.rulerTimer) clearTimeout(this.rulerTimer);
+    this.peerRuler = false;
+    this.ruler = { loc: place.loc, a: sq, b: sq, free };
+    this.press = { kind: 'measure', x: gx, y: gy };
+    this.sendRuler(true);
+    return true;
+  }
+
+  /** Players' window: arm the ruler for the presses that follow (false: off). */
+  armMeasure(on: boolean) {
+    if (this.measureArmed === on) return;
+    this.measureArmed = on;
+    if (on) this.pingArmed = false;
+    this.onChange();
+  }
+
   /** Players' window: arm a ping for the next tap or click (false: disarm). */
   armPing(on: boolean) {
     if (this.pingArmed === on) return;
     this.pingArmed = on;
+    if (on) this.measureArmed = false;
     this.onChange();
   }
 
@@ -1912,14 +2228,56 @@ export class PlayController implements PointerTool {
     return own.some((t) => t.loc === loc) ? 'ok' : 'elsewhere';
   }
 
+  /** Players' window: the DM holds the view (following, locked, or on a token). */
+  get held(): boolean {
+    return !!(this.camTarget || this.followTarget);
+  }
+
+  /** Players' window: out of the building, site or sewers open, back to the surface (not while held). */
+  leavePlace() {
+    if (this.held) return;
+    // (An entry in flight is called off: `applyScene` and `findOwn` see another seq when it arrives.)
+    ++this.sceneSeq;
+    if (this.view.interior) this.view.exitBuilding();
+    else this.leaveAsked = performance.now();
+  }
+
+  /** Players' window: a Leave pressed while a building was still opening (the view's own entry can't
+   * be called off): true once, when the interior arrives within 5 s of it. */
+  private leaveAsked = -1e9;
+  takeLeave(): boolean {
+    const was = performance.now() - this.leaveAsked < 5000;
+    this.leaveAsked = -1e9;
+    return was;
+  }
+
   /** Players' window: fly to the seat's next token on the place shown (the zoom kept, unless a
-   * square is under 8 px: then about 40 px a square). */
-  findOwn() {
-    const here = this.place;
-    if (!here || this.findState !== 'ok') return;
-    const own = this.ownTokens()
-      .filter((t) => t.loc === here.loc)
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+   * square is under 8 px: then about 40 px a square). With none there ('elsewhere': the player went
+   * into a building, or onto another floor, its token didn't), first go where the next one is. */
+  async findOwn() {
+    const state = this.findState;
+    if (state !== 'ok' && state !== 'elsewhere') return;
+    const byId = (a: Token, b: Token) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    let here = this.place;
+    if (!here) return;
+    if (state === 'elsewhere') {
+      const all = this.ownTokens().sort(byId);
+      const t = all[this.findNext++ % all.length];
+      const sc = await this.sceneOf(t.loc, t);
+      // (Held meanwhile, or the place couldn't be opened: the GM's view or the map as it is wins.)
+      if (!sc || this.camTarget || this.followTarget) return;
+      await this.applyScene(sc);
+      here = this.place;
+      if (!here || here.loc !== t.loc) {
+        // (A site not found yet is held back: nowhere to go. Else silent.)
+        const secret = sc.interior !== null && this.secretSite(sc.interior);
+        if (here && secret && !this.camTarget && !this.followTarget) this.notify('Your token is somewhere not yet found.');
+        return;
+      }
+    }
+    const loc = here.loc;
+    const own = this.ownTokens().filter((t) => t.loc === loc).sort(byId);
+    if (!own.length) return;
     const t = own[this.findNext++ % own.length];
     const [cx, cy] = here.toWorld(t.x, t.y);
     const cam = this.view.cam;
@@ -1930,6 +2288,7 @@ export class PlayController implements PointerTool {
     const place = this.place;
     const p = this.press;
     if (this.hold && Math.hypot(e.clientX - this.hold.x, e.clientY - this.hold.y) > 8) this.endHold();
+    if (this.ctxHold && Math.hypot(e.clientX - this.ctxHold.x, e.clientY - this.ctxHold.y) > 8) this.endHold();
     if (p?.again && Math.hypot(e.clientX - p.again.cx, e.clientY - p.again.cy) > 6) p.again.moved = true;
     if (!place || !p) return;
     if (this.cancelOwn()) return;
@@ -2049,7 +2408,8 @@ export class PlayController implements PointerTool {
         if (still) this.addToken(...place.toWorld(gx, gy));
         break;
       case 'measure':
-        // The ruler stays a moment, for the table to read.
+        // The ruler stays a moment, for the table to read (its last end sent, past the throttle).
+        if (this.ruler) this.sendRuler(true);
         if (this.rulerTimer) clearTimeout(this.rulerTimer);
         this.rulerTimer = setTimeout(() => {
           this.ruler = null;
@@ -2189,6 +2549,36 @@ export class PlayController implements PointerTool {
     this.dispatch({ t: 'token', token: { ...now, loc: locKey(it.id, level), x, y } });
   }
 
+  /** Esc: undo the smallest thing in progress (a press, an armed ping or ruler, a half-made shape, the selection); false when none. */
+  escape(): boolean {
+    if (this.press) {
+      this.cancel();
+      this.onChange();
+      return true;
+    }
+    if (this.pingArmed || this.measureArmed) {
+      this.armPing(false);
+      this.armMeasure(false);
+      return true;
+    }
+    if (this.ruler || this.draftShape) {
+      if (this.rulerTimer) clearTimeout(this.rulerTimer);
+      if (this.ruler) {
+        this.ruler = null;
+        this.sendRuler(true);
+      }
+      this.draftShape = null;
+      this.onChange();
+      return true;
+    }
+    if (this.selection.size) {
+      this.selection.clear();
+      this.onChange();
+      return true;
+    }
+    return false;
+  }
+
   cancel() {
     this.endHold();
     // (Players' window: a drag cut short puts the token back where it stood, there and for the DM.)
@@ -2202,9 +2592,15 @@ export class PlayController implements PointerTool {
       this.droppedAt = { id: o.id, at: performance.now() };
     }
     this.owned = null;
-    for (const id of this.dragging) {
-      const t = this.state.tokens[id];
-      if (t) [t.x, t.y] = snap(t.x, t.y, t.size);
+    // (The DM's drag cut short: every token back where it was pressed, saved and sent.)
+    for (const g of this.press?.group ?? []) {
+      const t = this.state.tokens[g.id];
+      if (t && g.from && (t.x !== g.from[0] || t.y !== g.from[1])) this.dispatch({ t: 'token', token: { ...t, x: g.from[0], y: g.from[1] } });
+    }
+    if (this.press?.kind === 'measure') {
+      if (this.rulerTimer) clearTimeout(this.rulerTimer);
+      this.ruler = null;
+      this.sendRuler(true);
     }
     this.press = null;
     this.dragging.clear();
@@ -2231,8 +2627,19 @@ export class PlayController implements PointerTool {
     this.brush = { x: gx, y: gy, r: this.fogRadius, reveal: this.fogReveal };
   }
 
-  /** Right button: a token's menu, a secret door found (or not), a shape taken away. */
+  /** Right button: a token's menu, a secret door or hidden hazard found (or not), a shape taken away. */
   private rightClick(place: Place, gx: number, gy: number, wx: number, wy: number, e: PointerEvent): boolean {
+    // (A party's pin, or several tokens' pin inside a building: the menu is for those tokens.)
+    const pin = this.layer.pinAt(wx, wy);
+    if (pin && pin.ids.length > 1) {
+      if (!pin.ids.every((id) => this.selection.has(id))) {
+        this.selection.clear();
+        for (const id of pin.ids) this.selection.add(id);
+        this.onChange();
+      }
+      this.openTokenMenu({ id: pin.ids[0], x: e.clientX, y: e.clientY });
+      return true;
+    }
     const hit = this.tokenAt(wx, wy);
     if (hit) {
       // On a token of the selection: the menu is for all of them; else just this one.
@@ -2261,6 +2668,12 @@ export class PlayController implements PointerTool {
     if (door && dd?.kind === 'secret') {
       const st = this.door(door.sec.doorLoc, door.k);
       this.dispatch({ t: 'door', key: `${door.sec.doorLoc}#${door.k}`, state: { ...st, found: !st.found, open: st.found ? false : st.open } });
+      return true;
+    }
+    // On a hidden hazard (a trap, a sinkhole): the players see it (or not again).
+    const hazard = this.hazardAt(place, gx, gy, wx, wy);
+    if (hazard) {
+      this.revealHazard(hazard, !this.state.doors[hazard]?.found);
       return true;
     }
     const shape = Object.values(this.state.shapes)
@@ -2464,7 +2877,7 @@ export class PlayController implements PointerTool {
   // Every frame.
 
   private frame(now: number) {
-    this.pings = this.pings.filter((p) => now - p.t < 1700);
+    if (this.pings.length) this.pings = this.pings.filter((p) => now - p.t < 1700);
     if (this.menuCam) {
       const cam = this.view.cam;
       const [cx, cy, zoom] = this.menuCam;
@@ -2478,6 +2891,12 @@ export class PlayController implements PointerTool {
         // The selected tokens come along; any others are let go.
         const carried = this.prevPlace && place ? this.carry(this.prevPlace, place) : 0;
         if (!carried) this.selection.clear();
+        // (The place left keeps its vision with the others, if they still look there.)
+        const v = this.vision;
+        if (v && v.loc !== loc && this.othersSee(v.loc, loc)) {
+          this.otherVisions.set(v.loc, { sig: this.visionSig, vision: v });
+          this.vision = null;
+        }
         this.visionDirty = this.followDirty = true;
         this.channel.send({ t: 'scene', scene: this.scene });
         this.onChange();
@@ -2513,9 +2932,12 @@ export class PlayController implements PointerTool {
       }
       this.followCamera();
       // (The window's bar: Find and Ping depend on the place shown, the seat and the DM's hold.)
-      const bar = `${loc}|${this.channel.seat ?? ''}|${this.camTarget ? (this.camTarget.lock ? 'lock' : 'follow') : ''}|${this.followTarget ?? ''}`;
-      if (bar !== this.barSig) {
-        this.barSig = bar;
+      const b = this.barSig;
+      const hold = this.camTarget ? (this.camTarget.lock ? 'lock' : 'follow') : '';
+      const seat = this.channel.seat ?? null;
+      const target = this.followTarget ?? null;
+      if (b[0] !== loc || b[1] !== seat || b[2] !== hold || b[3] !== target) {
+        [b[0], b[1], b[2], b[3]] = [loc, seat, hold, target];
         this.onChange();
       }
       const labels = this.view.labels;
@@ -2569,9 +2991,11 @@ export class PlayController implements PointerTool {
     const settings = settingsOf(s, place.loc);
     const mode = sightOf(settings);
     if (!mode) {
+      // (None here: the players drop this location's, and keep the others'.)
       if (this.vision) {
-        this.vision = this.sentVision = null;
-        this.channel.send({ t: 'vision', vision: null });
+        const old = this.vision.loc;
+        this.vision = null;
+        this.channel.send({ t: 'vision', vision: null, loc: old });
       }
       return;
     }
@@ -2582,79 +3006,158 @@ export class PlayController implements PointerTool {
     this.visionChunks = chunks;
     if (!this.visionDirty || now - this.visionAt < (this.dragging.size ? 120 : 60)) return;
     this.visionAt = now;
+    // (No grid yet: as `gridOf` gives none.)
+    if (!place.it && !place.sewers && !this.view.battle) return;
+    const radius = mode === 'radius';
+    // (Hidden tokens' light and sight left out: the DM's view shows what the players get.)
+    const here = Object.values(s.tokens).filter((t) => t.loc === place.loc && !t.hidden);
+    const dark = settings.dark && !radius;
+    const pick = here.find((t) => this.selection.has(t.id) && t.vision) ?? here.find((t) => t.vision);
+    const toks = here.filter(seesOrLights);
+    const chunkKey = place.sewers ? `s${place.sewers.loaded}.${this.geomId(place.sewers)}` : place.it ? `${this.geomId(place.it)}` : this.surfaceChunks(toks).join(':');
+    const sig = this.sigOf(place.loc, mode, dark, chunkKey, toks, pick);
+    // (Arrived where the other places' vision is current: that one, as it is.)
+    const other = this.otherVisions.get(place.loc);
+    if (other?.sig === sig) {
+      this.visionDirty = false;
+      this.otherVisions.delete(place.loc);
+      this.vision = other.vision;
+      this.visionSig = sig;
+      this.channel.send({ t: 'vision', vision: this.vision });
+      return;
+    }
     const grid = this.gridOf(place);
     if (!grid) return;
     this.visionDirty = false;
-    const radius = mode === 'radius';
-    const here = Object.values(s.tokens).filter((t) => t.loc === place.loc);
-    const compute = (toks: Token[]) => {
-      const eyes = eyesOf(toks);
-      const dark = settings.dark && !radius;
-      const lights: Eye[] = radius ? [] : [...this.lavaOf(place, eyes, dark), ...toks.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
-      const pick = toks.find((t) => this.selection.has(t.id) && t.vision) ?? toks.find((t) => t.vision);
-      const r = computeVision(grid, eyes, lights, dark, pick ? [pick.x, pick.y] : undefined, radius);
-      if (!radius && place.it && !place.sewers && r.w) showNiches(place.it.levels[place.level], place.it.nx, place.it.ny, r);
-      return r;
-    };
-    const v = compute(here);
+    const eyes = eyesOf(here);
+    const lights: Eye[] = radius ? [] : [...this.lavaOf(place, eyes, dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
+    const v = computeVision(grid, eyes, lights, dark, pick ? [pick.x, pick.y] : undefined, radius);
+    if (!radius && place.it && !place.sewers && v.w) showNiches(place.it.levels[place.level], place.it.nx, place.it.ny, v);
     this.vision = { loc: place.loc, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits };
-    // (What the players get leaves out the light and sight of hidden tokens.)
-    const pv = here.some((t) => t.hidden && ((t.kind === 'character' && t.vision) || (t.light ?? 0) > 0)) ? compute(here.filter((t) => !t.hidden)) : v;
-    this.sentVision = pv === v ? this.vision : { loc: place.loc, x0: pv.x0, y0: pv.y0, w: pv.w, h: pv.h, bits: pv.bits };
-    this.channel.send({ t: 'vision', vision: this.sentVision });
+    this.visionSig = sig;
+    this.channel.send({ t: 'vision', vision: this.vision });
     // What they have seen, they know: it stays clear (dimmed under fog) once out of sight.
-    if (pv.w && revealsNew(s, place.loc, pv.x0, pv.y0, pv.w, pv.h, pv.bits)) {
-      this.dispatch({ t: 'fogbits', loc: place.loc, reveal: true, x0: pv.x0, y0: pv.y0, w: pv.w, h: pv.h, bits: pv.bits });
+    if (v.w && revealsNew(s, place.loc, v.x0, v.y0, v.w, v.h, v.bits)) {
+      this.dispatch({ t: 'fogbits', loc: place.loc, reveal: true, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits });
     }
   }
 
+  /** A location's tokens a vision is worked out from (`seesOrLights`, not hidden). */
+  private sightTokens(loc: string): Token[] {
+    return Object.values(this.state.tokens).filter((t) => t.loc === loc && !t.hidden && seesOrLights(t));
+  }
+
+  /** What a location's vision is worked out from: the same signature, the same vision. `toks`: its
+   * `sightTokens`; `ref`: the eye kept to where they stand far apart (`computeVision`'s `near`). */
+  private readonly geomIds = new WeakMap<object, number>();
+  private geomSeq = 0;
+  /** A number for this interior or sewer object, new when the place is rebuilt (an edited site). */
+  private geomId(o: object | null | undefined): number {
+    if (!o) return 0;
+    let n = this.geomIds.get(o);
+    if (!n) this.geomIds.set(o, (n = ++this.geomSeq));
+    return n;
+  }
+
+  private sigOf(loc: string, mode: string, dark: boolean, chunkKey: string, toks: Token[], ref: Token | undefined): string {
+    const eyes = toks.map((t) => `${t.x},${t.y},${t.size},${t.vision ? 1 : 0},${t.sight ?? ''},${t.light ?? 0}`).join(';');
+    return `${mode}|${dark}|${this.doorChanges.get(loc) ?? 0}|${chunkKey}|${ref ? `${ref.x},${ref.y}` : ''}|${eyes}`;
+  }
+
+  /** The battlemap chunks loaded where these surface tokens see (sight with lava's reach, as
+   * `lavaOf`, and light; squares): how many, and the newest's `n`. */
+  private surfaceChunks(toks: Token[]): [number, number] {
+    const b = this.view.battle;
+    if (!b) return [0, 0];
+    let [i0, j0, i1, j1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const t of toks) {
+      const r = Math.max(t.kind === 'character' && t.vision ? sightSquares(t) + 16 : 0, t.light ?? 0) + t.size + 1;
+      [i0, j0, i1, j1] = [Math.min(i0, t.x - r), Math.min(j0, t.y - r), Math.max(i1, t.x + r), Math.max(j1, t.y + r)];
+    }
+    return Number.isFinite(i0 + j0 + i1 + j1) ? b.chunksIn(i0, j0, i1, j1) : [0, 0];
+  }
+
+  /** DM: whether the players' view still needs `loc`'s vision with the DM in `here` (as
+   * `updateFollowVision` picks them). */
+  private othersSee(loc: string, here: string): boolean {
+    if (loc.startsWith('w:') || !sightOf(settingsOf(this.state, loc))) return false;
+    if (followed(this.state, this.followTarget ?? 'party', here)?.loc === loc) return true;
+    return Object.values(this.state.tokens).some((t) => t.loc === loc && t.kind === 'character' && t.vision && !t.hidden);
+  }
+
   /**
-   * The players' view follows a token or the party into another location than the DM's: work
-   * out what the characters see there too (when its tokens, doors or settings changed, or more
-   * of the surface's battlemap came in), as `updateVision` does, so their window has it. Where
-   * its grid can't be built here (the sewers, the surface with no battlemap), the last stays.
+   * What the characters see in other locations than the DM's: where the players' view follows a
+   * token or the party, and where characters with sight stand (the party split, or the DM looking
+   * elsewhere). Worked out again when their tokens, doors or settings changed, or more of the
+   * surface's battlemap came in, as `updateVision` does, so the players' window has it. Where a
+   * grid can't be built here (the sewers, the surface with no battlemap), the last stays.
    */
   private updateFollowVision(now: number, place: Place | null) {
-    const target = this.followTarget;
-    if (!target || !this.on || !place) return;
-    const chunks = this.view.battle?.stats.chunks ?? 0;
-    if (!this.followDirty && !(this.followLoc === 'surface' && chunks > this.followChunks)) return;
+    if (!this.on || !place) return;
+    const b = this.view.battle;
+    const made = b?.made ?? 0;
+    if (!this.followDirty && !(this.followSurface && (made !== this.followMade || b !== this.followBattle))) return;
     if (now - this.followVisionAt < 120) return;
     this.followVisionAt = now;
     const s = this.state;
-    const f = followed(s, target, place.loc);
-    this.followLoc = f?.loc ?? '';
-    this.followChunks = chunks;
-    // (Sight off there: what was sent is dropped in their window; sent again once it is back on.)
-    const settings = f && settingsOf(s, f.loc);
-    const mode = settings && sightOf(settings);
-    if (!f || !settings || !mode || f.loc === place.loc || f.loc.startsWith('w:')) {
-      this.followDirty = false;
-      this.followSig = '';
-      return;
+    if (!this.followDirty && b === this.followBattle) {
+      // (Only battlemap chunks came or went: looked at again if a new one is where the surface's
+      // characters see; those panned past elsewhere, or dropped, change nothing.)
+      this.followMade = made;
+      if (this.surfaceChunks(this.sightTokens('surface'))[1] <= this.followNewest) return;
     }
-    const tp = this.placeOf(f.loc);
-    // (An interior still being fetched: try again shortly.)
-    if (!tp) return;
-    this.followDirty = false;
-    const surface = f.loc === 'surface';
-    if (surface && !chunks) return;
-    const here = Object.values(s.tokens).filter((t) => t.loc === f.loc && !t.hidden && ((t.kind === 'character' && t.vision) || (t.light ?? 0) > 0));
-    const radius = mode === 'radius';
-    const dark = settings.dark && !radius;
-    const sig = `${f.loc}|${mode}|${dark}|${this.doorChanges.get(f.loc) ?? 0}|${surface ? chunks : 0}|${here.map((t) => `${t.x},${t.y},${t.vision ? 1 : 0},${t.sight ?? ''},${t.light ?? 0}`).join(';')}`;
-    if (sig === this.followSig) return;
-    const grid = this.gridOf(tp);
-    if (!grid) return;
-    this.followSig = sig;
-    const eyes = eyesOf(here);
-    const lights: Eye[] = radius ? [] : [...this.lavaOf(tp, eyes, dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
-    const v = computeVision(grid, eyes, lights, dark, undefined, radius);
-    if (!radius && tp.it && v.w) showNiches(tp.it.levels[tp.level], tp.it.nx, tp.it.ny, v);
-    this.followVision = { loc: f.loc, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits };
-    this.channel.send({ t: 'vision', vision: this.followVision });
-    if (v.w && revealsNew(s, f.loc, v.x0, v.y0, v.w, v.h, v.bits)) {
-      this.dispatch({ t: 'fogbits', loc: f.loc, reveal: true, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits });
+    if (b !== this.followBattle) this.followNewest = 0;
+    this.followMade = made;
+    this.followBattle = b;
+    this.followDirty = this.followSurface = false;
+    const locs = new Set<string>();
+    const f = followed(s, this.followTarget ?? 'party', place.loc);
+    if (f) locs.add(f.loc);
+    for (const t of Object.values(s.tokens)) if (t.kind === 'character' && t.vision && !t.hidden) locs.add(t.loc);
+    locs.delete(place.loc);
+    // (A location dropped: the players lose its sight too, unless it is the one `updateVision` covers.)
+    const drop = (loc: string) => {
+      this.otherVisions.delete(loc);
+      if (loc !== place.loc) this.channel.send({ t: 'vision', vision: null, loc });
+    };
+    for (const loc of [...this.otherVisions.keys()]) if (!locs.has(loc)) drop(loc);
+    for (const loc of locs) {
+      // (Sight off there: what was sent stays in their window, unused; sent again once it is back on.)
+      const settings = settingsOf(s, loc);
+      const mode = sightOf(settings);
+      if (!mode || loc.startsWith('w:')) {
+        if (this.otherVisions.has(loc)) drop(loc);
+        continue;
+      }
+      // (An interior still being fetched: looked at again once it is in, `fetchInterior`.)
+      const tp = this.placeOf(loc);
+      if (!tp) continue;
+      const surface = loc === 'surface';
+      const here = this.sightTokens(loc);
+      let chunkKey = String(this.geomId(tp.sewers ?? tp.it));
+      if (surface) {
+        this.followSurface = true;
+        const [n, newest] = this.surfaceChunks(here);
+        if (!n) continue;
+        this.followNewest = newest;
+        chunkKey = `${n}:${newest}`;
+      }
+      const radius = mode === 'radius';
+      const dark = settings.dark && !radius;
+      const sig = this.sigOf(loc, mode, dark, chunkKey, here, here.find((t) => t.kind === 'character' && t.vision));
+      if (this.otherVisions.get(loc)?.sig === sig) continue;
+      const grid = this.gridOf(tp);
+      if (!grid) continue;
+      const eyes = eyesOf(here);
+      const lights: Eye[] = radius ? [] : [...this.lavaOf(tp, eyes, dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
+      const v = computeVision(grid, eyes, lights, dark, undefined, radius);
+      if (!radius && tp.it && v.w) showNiches(tp.it.levels[tp.level], tp.it.nx, tp.it.ny, v);
+      const vision = { loc, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits };
+      this.otherVisions.set(loc, { sig, vision });
+      this.channel.send({ t: 'vision', vision });
+      if (v.w && revealsNew(s, loc, v.x0, v.y0, v.w, v.h, v.bits)) {
+        this.dispatch({ t: 'fogbits', loc, reveal: true, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits });
+      }
     }
   }
 
@@ -2899,7 +3402,7 @@ export class PlayController implements PointerTool {
         if (this.role === 'dm') {
           this.state.changed = Date.now();
           this.scheduleSave();
-        }
+        } else this.onNotify('Can’t move there');
         this.onChange();
       }
       return;
@@ -2940,7 +3443,9 @@ export class PlayController implements PointerTool {
         this.snapshot(true);
       } else if (m.t === 'hello' || (m.t === 'alive' && !this.peers.has(from.peer))) {
         this.peers.set(from.peer, performance.now());
-        this.snapshot();
+        // (Over a room the server answers a player's hello itself, from its snapshot and log: a
+        // snapshot from here would go to every player. A local window has only this one.)
+        if (from.peer === 'local') this.snapshot();
         this.onChange();
       } else if (m.t === 'alive') {
         this.peers.set(from.peer, performance.now());
@@ -2949,6 +3454,16 @@ export class PlayController implements PointerTool {
         this.onChange();
       } else if (m.t === 'ping') {
         this.pings.push({ loc: m.loc, x: m.x, y: m.y, t: performance.now(), color: PING_PLAYER });
+      } else if (m.t === 'ruler') {
+        // (A player's ruler: shown here; a clear from the player takes down only that one.)
+        if (m.ruler) {
+          this.ruler = m.ruler;
+          this.peerRuler = true;
+        } else if (this.peerRuler) {
+          this.ruler = null;
+          this.peerRuler = false;
+        }
+        this.onChange();
       } else if (m.t === 'picture?' && typeof m.id === 'string') {
         if (from.peer === 'local' || this.mayShowPicture(m.id)) void this.sendPicture(m.id, from.peer === 'local' ? undefined : from.peer);
       }
@@ -2966,6 +3481,7 @@ export class PlayController implements PointerTool {
         this.layer.fogChanged([...before, ...this.fogKeys()]);
         this.vision = m.vision;
         this.visions.clear();
+        for (const v of Object.values(m.visions ?? {})) this.visions.set(v.loc, v);
         if (m.vision) this.visions.set(m.vision.loc, m.vision);
         this.setOn(m.on);
         this.setDmPlaces(m.places);
@@ -2981,7 +3497,7 @@ export class PlayController implements PointerTool {
         this.camTarget = m.camera && (m.camera.follow || m.camera.lock) ? m.camera : null;
         this.view.locked = !!this.camTarget?.lock;
         // (Locked: no ping stays armed for when it is let go.)
-        if (this.view.locked) this.armPing(false);
+        if (this.view.locked) (this.armPing(false), this.armMeasure(false));
         if (m.camera) this.jumpCamera(m.camera);
         await this.applyScene(m.scene);
         break;
@@ -3018,10 +3534,14 @@ export class PlayController implements PointerTool {
           this.unfollow();
           if (this.dmScene) await this.applyScene(this.dmScene);
         }
+        const wasHeld = !!this.camTarget;
         this.camTarget = m.camera.follow || m.camera.lock ? m.camera : null;
         this.view.locked = m.camera.lock;
         if (m.camera.lock) this.armPing(false);
         if (!this.camTarget) this.flyCamera(m.camera);
+        // (Held: wherever the player went, the DM's place comes with the view; once, not on every pan.)
+        else if (this.dmScene && (!wasHeld || this.sceneApplied !== this.dmScene)) await this.applyScene(this.dmScene);
+        if (wasHeld !== !!this.camTarget) this.onChange();
         break;
       case 'ping':
         this.pings.push({ loc: m.loc, x: m.x, y: m.y, t: performance.now(), color: from.role === 'player' ? PING_PLAYER : PING_DM });
@@ -3031,7 +3551,9 @@ export class PlayController implements PointerTool {
         break;
       case 'vision':
         this.vision = m.vision;
-        if (!m.vision) this.visions.clear();
+        // (None in a location: that one's dropped; with no location, all.)
+        if (!m.vision && m.loc) this.visions.delete(m.loc);
+        else if (!m.vision) this.visions.clear();
         else {
           this.visions.delete(m.vision.loc);
           this.visions.set(m.vision.loc, m.vision);
@@ -3041,6 +3563,14 @@ export class PlayController implements PointerTool {
         break;
       case 'mode':
         this.setOn(m.on);
+        // (Play stopped: the view is the players' own again, not held frozen.)
+        if (!m.on && this.role === 'player') {
+          const was = this.held;
+          this.camTarget = null;
+          this.view.locked = false;
+          this.unfollow();
+          if (was) this.onChange();
+        }
         break;
       case 'places':
         this.setDmPlaces(m.on);
@@ -3120,8 +3650,10 @@ export class PlayController implements PointerTool {
   }
 
   /** An extension's message to every other window at the table. */
-  extSend(ext: string, data: unknown) {
+  extSend(ext: string, data: unknown): boolean {
+    if (!this.channel.open) return false;
     this.channel.send({ t: 'ext', ext, data });
+    return true;
   }
 
   /** A short notice (an extension's). */
@@ -3195,8 +3727,49 @@ export class PlayController implements PointerTool {
       items.push({ kind: 'door', id: String(k), name, found: !!this.door(place.loc, k).found });
     });
     const cavesFar = !it && !place.sewers && 1 / this.view.cam.ppf > 150;
+    for (const h of this.hazardsInView(place, n, !cavesFar)) items.push({ kind: 'hazard', id: h.key, name: h.name, found: !!this.state.doors[h.key]?.found, at: [h.x, h.y] });
     if (!cavesFar) for (const c of this.secretSitesInView(n)) items.push({ kind: 'cave', id: c.site, name: c.name, found: c.found });
     return { items, cavesFar };
+  }
+
+  /** DM: the hidden hazards (`dmOnlyHazard`) of this place in view (`surface`: none on the
+   * surface), at most `n`. */
+  private hazardsInView(place: Place, n: number, surface: boolean): { key: string; name: string; x: number; y: number }[] {
+    const [x0, y0, x1, y1] = this.view.cam.viewRect();
+    if (!place.it && !place.sewers) return surface ? (this.view.battle?.hiddenHazards(x0, y0, x1, y1, n) ?? []) : [];
+    const out: { key: string; name: string; x: number; y: number }[] = [];
+    const secs: Section[] = [];
+    if (place.sewers) {
+      // (The sewers: the loaded sections in view, while few are.)
+      const [[sx0, sy0], [sx1, sy1]] = [Sewers.sectionOf(x0, y0), Sewers.sectionOf(x1, y1)];
+      if ((sx1 - sx0 + 1) * (sy1 - sy0 + 1) <= 16) {
+        for (let sy = sy0; sy <= sy1; sy++) {
+          for (let sx = sx0; sx <= sx1; sx++) {
+            const it = place.sewers.interiorAt(sx, sy);
+            if (it) secs.push({ it, level: it.entry_level, ox: Math.round(it.origin[0] / 5), oy: Math.round(it.origin[1] / 5), doorLoc: locKey(it.id, it.entry_level) });
+          }
+        }
+      }
+    } else if (place.it) secs.push({ it: place.it, level: place.level, ox: 0, oy: 0, doorLoc: place.loc });
+    for (const sec of secs) {
+      sec.it.levels[sec.level]?.furniture.forEach((f, k) => {
+        if (out.length >= n || !dmOnlyHazard(f.hazard)) return;
+        const [x, y] = [sec.ox + f.x + f.w / 2, sec.oy + f.y + f.h / 2];
+        const [wx, wy] = place.toWorld(x, y);
+        if (wx < x0 || wx > x1 || wy < y0 || wy > y1) return;
+        out.push({ key: hazardKey(sec.doorLoc, k), name: f.name || f.kind, x, y });
+      });
+    }
+    return out;
+  }
+
+  /** DM: the hidden hazard under a point of `place` (grid squares; `wx`, `wy` world feet), if any. */
+  private hazardAt(place: Place, gx: number, gy: number, wx: number, wy: number): string | null {
+    if (!place.it && !place.sewers) return this.view.battle?.hiddenHazards(wx - 10, wy - 10, wx + 10, wy + 10, 1, [wx, wy])[0]?.key ?? null;
+    const sec = this.sectionAt(place, gx, gy);
+    const [x, y] = sec ? [gx - sec.ox, gy - sec.oy] : [0, 0];
+    const k = sec?.it.levels[sec.level]?.furniture.findIndex((f) => dmOnlyHazard(f.hazard) && x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h) ?? -1;
+    return sec && k >= 0 ? hazardKey(sec.doorLoc, k) : null;
   }
 
   /** DM: fly the map to a hidden item of `hiddenInView` and mark it with a ping on this window
@@ -3211,6 +3784,8 @@ export class PlayController implements PointerTool {
     } else if (h.kind === 'door') {
       const d = place.it?.levels[place.level]?.doors[Number(h.id)];
       if (d) at = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
+    } else if (h.kind === 'hazard') {
+      at = h.at ?? null;
     } else {
       const f = this.secretSites().find((f) => f.site === h.id);
       if (f) at = place.toGrid(f.x, f.y);
@@ -3235,11 +3810,19 @@ export class PlayController implements PointerTool {
     this.onChange();
   }
 
+  /** DM: show the hidden hazard `key` (`hazardKey`) to the players, or hide it again. */
+  revealHazard(key: string, found: boolean) {
+    if (this.role !== 'dm') return;
+    this.dispatch({ t: 'door', key, state: found ? { found } : null });
+    this.onChange();
+  }
+
   /** DM: reveal the secret site `site` to the players, or hide it again. */
   revealSecret(site: string, found: boolean) {
     if (this.role !== 'dm') return;
     const key = fallCaveKey(site);
-    this.dispatch({ t: 'door', key, state: { ...(this.state.doors[key] ?? {}), found } });
+    const st = this.state.doors[key] ?? {};
+    this.dispatch({ t: 'door', key, state: found || Object.keys(st).some((k) => k !== 'found') ? { ...st, found } : null });
     this.onChange();
   }
 
@@ -3267,6 +3850,8 @@ export class PlayController implements PointerTool {
   private secretFound: string | null = null;
   /** Players: the DM's scene held back at a secret site (`applyScene`). */
   private heldScene: Scene | null = null;
+  /** Players: the scene `applyScene` was last asked for (shown or in flight). */
+  private sceneApplied: Scene | null = null;
 
   /** Players: go into the site held back once it may be entered (the features arrived and it is no
    * secret one, or the DM revealed it), if the DM is still there and the view still follows the DM. */
@@ -3285,6 +3870,7 @@ export class PlayController implements PointerTool {
 
   /** Go where the DM is: out to the surface, or into the same building or site and level. */
   private async applyScene(sc: Scene) {
+    this.sceneApplied = sc;
     const seq = ++this.sceneSeq;
     const v = this.view;
     if (!v.geom) return;
@@ -3407,11 +3993,11 @@ export class PlayController implements PointerTool {
     if (this.aim?.loc === loc && this.place?.loc === loc) this.aimAt();
   }
 
-  /** The scene that shows a location (the sewers: the section under the followed token). */
-  private async sceneOf(loc: string): Promise<Scene | null> {
+  /** The scene that shows a location (the sewers: the section under `near`, else the followed token). */
+  private async sceneOf(loc: string, near?: Token): Promise<Scene | null> {
     if (loc === 'surface') return { interior: null, level: 0 };
     if (loc.startsWith('w:') && !loc.includes('@')) {
-      const t = this.aim?.ids.map((id) => this.state.tokens[id]).find((t) => t?.loc === loc);
+      const t = near ?? this.aim?.ids.map((id) => this.state.tokens[id]).find((t) => t?.loc === loc);
       if (!t) return null;
       const id = `${loc}:${Math.floor(t.x / SECTION_N)}:${Math.floor(t.y / SECTION_N)}`;
       const it = await this.view.gen.interior(id);

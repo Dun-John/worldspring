@@ -5,9 +5,9 @@
   // seat: claim a PC the GM flagged, or give one back), Find my token (an online seat with a token), Ping (the next tap or click; right-click or Alt-click ping too),
   // the GM's extensions with a panel, and full screen (F). Inside a building or site, the turn
   // of this window's view only (Shift+N north up, Shift+←/→ a quarter; nothing is sent).
-  import { flushSync, onMount } from 'svelte';
+  import { flushSync, onDestroy, onMount, untrack } from 'svelte';
   import type { WorldFile } from '../gen/protocol';
-  import { MapView } from '../render/MapView';
+  import { MapView, type InteriorState } from '../render/MapView';
   import { linked } from '../world/library';
   import { GEN_VERSION, readLink, sameWorld } from '../world/world';
   import { PlayController } from './controller';
@@ -43,7 +43,19 @@
 
   /** Inside a building or site (not the sewers): the turn is offered, this window's own. */
   let inside = $state(false);
-  view.onInterior = (s) => (inside = !!s && !s.id.startsWith('w:'));
+  /** In any building, site or the sewers: Leave is offered (unless the GM holds the view). */
+  let inPlace = $state(false);
+  /** The building, site or sewers in view (its floors for the bar's Up and Down). */
+  let placeNow = $state<InteriorState | null>(null);
+  const floorName = (z: number, under: boolean) => (under ? `${z}` : z < 0 ? `B${-z > 1 ? -z : ''}` : z === 0 ? 'G' : `${z}`);
+  view.onInterior = (s) => {
+    inside = !!s && !s.id.startsWith('w:');
+    inPlace = !!s;
+    placeNow = s;
+    version++;
+    // (Leave pressed while it was still opening.)
+    if (s && play.takeLeave()) queueMicrotask(() => play.leavePlace());
+  };
   let northUp = $state(false);
   let quarter = $state(0);
   let turnAngle = $state(0);
@@ -64,9 +76,13 @@
 
   /** Bumped whenever the controller says something changed (the bar reads it again). */
   let version = $state(0);
+  /** The room's link is down (the socket tries again). */
+  const linkDown = $derived((void version, play.linkStatus === 'down'));
   play.onChange = () => {
     version++;
     // (A new seat, once the tokens are in: asked for a PC, unless the GM has given it one already.)
+    // (The GM gave this seat a PC meanwhile: nothing left to ask.)
+    if (pick?.first && play.ownTokens().length) closePick();
     if (!pickAsked && play.snapshots > 0 && play.seat && pickPending()) {
       pickAsked = true;
       if (play.ownTokens().length) pickDone();
@@ -98,12 +114,21 @@
     if (!m.ok) pickMsg = REASONS[m.reason ?? ''] ?? 'The server refused it.';
     else if (m.t === 'claimed' && pick?.first) closePick();
   };
+  let askTimer: ReturnType<typeof setTimeout> | undefined;
   function choose(id: string, take: boolean) {
     pickMsg = '';
     asking = id;
     play.claimToken(id, take);
+    // (A send dropped on a dead socket gets no answer: the buttons come back.)
+    clearTimeout(askTimer);
+    askTimer = setTimeout(() => {
+      if (asking !== id) return;
+      asking = null;
+      pickMsg = 'No answer: try again.';
+    }, 6000);
   }
   function closePick() {
+    clearTimeout(askTimer);
     pickDone();
     pick = null;
     pickMsg = '';
@@ -112,22 +137,35 @@
   /** Token pictures for the picker, by picture id (missing: none, or not yet). */
   let pics = $state<Record<string, string>>({});
   const picAsked = new Set<string>();
+  let gone = false;
   $effect(() => {
     for (const { t } of choices.list) {
       const id = t.image;
       if (!id || picAsked.has(id)) continue;
       picAsked.add(id);
-      void getImage(id).then((b) => b && (pics = { ...pics, [id]: URL.createObjectURL(b) }));
+      void getImage(id).then((b) => {
+        // (Not there yet: asked again after a while.)
+        if (!b) return void setTimeout(() => picAsked.delete(id), 15_000);
+        if (gone) return;
+        pics = { ...pics, [id]: URL.createObjectURL(b) };
+      });
     }
   });
+  onDestroy(() => {
+    gone = true;
+    for (const u of Object.values(untrack(() => pics))) URL.revokeObjectURL(u);
+  });
+  /** Key hints are for keyboards: none in titles on a touch screen. */
+  const keyHint = (s: string) => (touch ? '' : s);
   const hex = (t: Token) => `#${(t.color & 0xffffff).toString(16).padStart(6, '0')}`;
   /** What the bar shows: Find's state (hidden at 'none'), whether a ping is armed, whether the DM locked the view (no pings then). */
   const tools = $derived.by(() => {
     void version;
-    return { find: play.findState, armed: play.pingArmed && !view.locked, locked: view.locked };
+    return { find: play.findState, armed: play.pingArmed && !view.locked, measuring: play.measureArmed && !view.locked, locked: view.locked, held: play.held };
   });
-  const findTip = $derived(tools.find === 'held' ? 'The GM holds the view' : tools.find === 'elsewhere' ? "Your token isn't on the floor or place shown" : 'Find my token');
-  const pingTip = $derived(tools.locked ? 'The GM holds the view' : tools.armed ? 'Tap the map to ping (Esc cancels)' : 'Ping (then tap the map)');
+  const findTip = $derived(tools.find === 'held' ? 'The GM holds the view' : tools.find === 'elsewhere' ? 'Find my token (it is on another floor or place: go there)' : 'Find my token');
+  const pingTip = $derived(tools.locked ? 'The GM holds the view' : tools.armed ? `Tap the map to ping${keyHint(' (Esc cancels)')}` : 'Ping (then tap the map)');
+  const rulerTip = $derived(tools.locked ? 'The GM holds the view' : tools.measuring ? `Drag on the map to measure${keyHint(' (Esc cancels)')}` : 'Measure (then drag on the map)');
   /** Full screen is offered only where the browser has it. */
   const canFull = typeof document !== 'undefined' && !!document.fullscreenEnabled;
   /** The window is in full screen. */
@@ -179,8 +217,8 @@
     chromeTimer = setTimeout(() => (chrome = false), 3000);
   }
   /** The bar also stays while the hint shows, a ping is armed, an extension's pane is open or the keyboard is in it. */
-  const showBar = $derived(chrome || hint || tools.armed || !!extOpen || focusIn);
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+  const showBar = $derived(chrome || hint || (touch && inPlace) || tools.armed || tools.measuring || !!extOpen || focusIn);
   /** The world shown (or being drawn). */
   let shown: WorldFile | null = null;
   let queue: Promise<void> = Promise.resolve();
@@ -236,9 +274,10 @@
         e.preventDefault();
         e.stopImmediatePropagation();
       } else if (e.key === 'f' || e.key === 'F') fullscreen();
-      else if (e.key === 'Escape' && play.pingArmed) {
+      else if (e.key === 'Escape' && (play.pingArmed || play.measureArmed)) {
         play.armPing(false);
-        // (Only the ping is cancelled: the map doesn't leave the building as well.)
+        play.armMeasure(false);
+        // (Only the ping or ruler is cancelled: the map doesn't leave the building as well.)
         e.preventDefault();
         e.stopImmediatePropagation();
       }
@@ -303,6 +342,8 @@
     {#if pickMsg}<p class="pick-note" role="alert">{pickMsg}</p>{/if}
     <button class="ws-btn" class:primary={!choices.list.length} onclick={closePick}>{pick.first ? 'Just watch' : 'Done'}</button>
   </div>
+{:else if linkDown}
+  <div class="status">Reconnecting…</div>
 {:else if status}
   <div class="status">{status}</div>
 {/if}
@@ -326,11 +367,22 @@
     {#if inside}
       <TurnControl {northUp} {quarter} angle={turnAngle} {setNorthUp} turn={turnQuarter} variant="bar" />
     {/if}
-    {#if tools.find !== 'none'}
-      <button aria-disabled={tools.find !== 'ok'} onclick={() => play.findOwn()} aria-label="Find my token" title={findTip}><Icon name="target" size={22} /></button>
+    {#if placeNow && placeNow.levels.length > 1 && !tools.held}
+      <button aria-disabled={placeNow.level >= placeNow.levels.length - 1} onclick={() => (placeNow && placeNow.level >= placeNow.levels.length - 1 ? play.notify('This is the top floor') : view.levelBy(1))} aria-label="Floor up" title="Up a floor"><Icon name="chevron-up" size={22} /></button>
+      <span class="floor" title={placeNow.levels[placeNow.level]?.name}>{floorName(placeNow.levels[placeNow.level]?.z ?? 0, /^[uwk]:/.test(placeNow.id))}</span>
+      <button aria-disabled={placeNow.level <= 0} onclick={() => (placeNow && placeNow.level <= 0 ? play.notify('This is the bottom floor') : view.levelBy(-1))} aria-label="Floor down" title="Down a floor"><Icon name="chevron-down" size={22} /></button>
     {/if}
-    <button aria-pressed={tools.armed} aria-disabled={tools.locked} onclick={() => !tools.locked && play.armPing(!play.pingArmed)} aria-label="Ping" title={pingTip}>
+    {#if inPlace && !tools.held}
+      <button onclick={() => play.leavePlace()} aria-label="Leave" title={`Leave: back out to the map${keyHint(' (Esc)')}`}><Icon name="leave" size={22} /></button>
+    {/if}
+    {#if tools.find !== 'none'}
+      <button aria-disabled={tools.find === 'held'} onclick={() => (tools.find === 'held' ? play.notify('The GM holds the view') : void play.findOwn())} aria-label="Find my token" title={findTip}><Icon name="target" size={22} /></button>
+    {/if}
+    <button aria-pressed={tools.armed} aria-disabled={tools.locked} onclick={() => (tools.locked ? play.notify('The GM holds the view') : play.armPing(!play.pingArmed))} aria-label="Ping" title={pingTip}>
       <Icon name="ping" size={22} />
+    </button>
+    <button aria-pressed={tools.measuring} aria-disabled={tools.locked} onclick={() => (tools.locked ? play.notify('The GM holds the view') : play.armMeasure(!play.measureArmed))} aria-label="Measure" title={rulerTip}>
+      <Icon name="ruler" size={22} />
     </button>
     {#each withPanel as e (e.id)}
       <button aria-pressed={openExt === e.id} onclick={() => (openExt = openExt === e.id ? null : e.id)} aria-label={e.name} title={e.name}>
@@ -338,7 +390,7 @@
       </button>
     {/each}
     {#if canFull}
-      <button aria-pressed={isFull} onclick={fullscreen} aria-label="Full screen" title={isFull ? 'Leave full screen (F)' : 'Full screen (F)'}><Icon name="expand" size={22} /></button>
+      <button aria-pressed={isFull} onclick={fullscreen} aria-label="Full screen" title={`${isFull ? 'Leave full screen' : 'Full screen'}${keyHint(' (F)')}`}><Icon name="expand" size={22} /></button>
     {/if}
   </div>
   {#each live as e (e.id)}
@@ -476,6 +528,13 @@
   .bar button[aria-pressed='true'] {
     color: var(--accent-ink);
     background: var(--accent);
+  }
+  .floor {
+    display: grid;
+    place-items: center;
+    min-width: 24px;
+    color: var(--ink);
+    font-weight: 600;
   }
   .bar button[aria-disabled='true'] {
     opacity: 0.4;

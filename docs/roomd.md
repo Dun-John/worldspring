@@ -252,8 +252,8 @@ invite), `name` (empty), `seat` (unknown seat or wrong token), `kicked`, `full` 
 
 Every message a joined player sends on carries `player` (its seat id) and `name` in the envelope
 next to `peer`, so the GM can list its players from their `hello` and `bye`. A kicked seat's
-connections are closed, the GM is sent a `bye` for each (with `player`), and the seat's token no
-longer works. Rotating the invite doesn't touch seats.
+connections are closed, the GM is sent a `bye` for each (with `player`), its tokens lose their
+`owner` (see `claim`), and the seat's token no longer works. Rotating the invite doesn't touch seats.
 
 ### The GM: `auth`
 
@@ -268,7 +268,9 @@ and is followed, to that GM only, by `{ "t": "stored", "world", "state", "ops": 
 snapshot's other fields }` (unfiltered: the snapshot and the ops since, not yet applied). A GM window
 whose own session for the same world (`hash`, which the app puts in its snapshots) is empty adopts it
 and saves it locally instead of pushing its own state, so a fresh browser profile cannot wipe the
-room; otherwise the GM's snapshot wins as before. For another world the GM's replaces the room's
+room; otherwise the GM's snapshot wins as before. A GM window whose link dropped and came back first takes
+from it what players did meanwhile: a token's `x`, `y` or `owner` that the room changed since the link went
+(and the window didn't) is taken onto the window's play before its snapshot goes out. For another world the GM's replaces the room's
 (with a console warning). The app holds its own first snapshot until the `stored` message is handled.
 A refused key is removed from the browser's storage. Several GM connections may be open at once (they don't hear
 each other). When a GM authenticates, the players are sent `{ "t": "dm" }` (from `dm`); when it goes,
@@ -281,7 +283,7 @@ they are told nothing.
 | `snapshot` | becomes the room's snapshot (the op log starts again; its world the bound world's); sent to players filtered, with `seq` |
 | `op` | numbered (`seq`), logged, sent to players filtered |
 | `edits` | replaces the snapshot's world (and the bound world's); sent to players filtered |
-| `scene`, `camera`, `vision` | stored in the snapshot's field of that name; forwarded |
+| `scene`, `camera`, `vision` | stored in the snapshot's field of that name; forwarded. A `vision` is also kept in the snapshot's `visions` object by its location (`vision.loc`; the last 24), so a late joiner gets each location's; `vision: null` with a `loc` drops that location's, without one all of them |
 | `mode`, `places` | their `on` stored as the snapshot's `on` / `places`; forwarded |
 | `ping`, `ruler`, `dm`, `bye` | forwarded to players |
 | `ext` | ephemeral extension message, to everyone else in the room (GMs and players); `data` at most 16384 chars of JSON, else dropped |
@@ -319,8 +321,8 @@ Anything else (other `op`s, `snapshot`, `edits`, a wrong key…) is dropped and 
   counted, nothing logged), `{ "t": "claimed", "ok": false, "token", "reason" }` with the reason `unknown`,
   `hidden`, `notpc`, `taken` (another seat has it; two claims at once: the first wins) or `busy` (claims and
   releases count against the 30 moves a second). A seat may hold several tokens. The GM gives and takes tokens
-  as before (a `token` op with another `owner`, or none); a kicked seat's tokens keep their `owner` until the GM
-  changes it.
+  as before (a `token` op with another `owner`, or none). A kicked seat's tokens are given back as its `release`
+  would: each goes on without `owner` as a `token` op (to the GM from `player` with the seat's `player`).
 - `release` `{ "t": "release", "token" }`: the seat gives back a token it owns (any, not only a PC): the token
   without `owner` goes on as for `claim`, answered with `{ "t": "released", "ok", "token", "reason"? }` (reasons
   as above, and `notyours`).
@@ -332,7 +334,8 @@ Anything else (other `op`s, `snapshot`, `edits`, a wrong key…) is dropped and 
   A token hidden *now* leaves no trace in it: its earlier `token` ops (name, old positions) are
   dropped, and one `untoken` is sent only if the snapshot as players see it had the token. One shown
   again after hiding arrives as a plain token, so the catch-up ends with the shown state.
-  The hello is also passed to the GM.
+  The hello is also passed to the GM (the app's GM window doesn't answer it with a snapshot: that would go
+  to every player).
 - `alive`, `bye`, `picture?`: to the GM only.
 - `ping`, `ruler`: to everyone else in the room (the GM and the other players).
 - A player whose connection ends without a `bye` is announced to the GM with a `bye` in its name.
@@ -374,7 +377,8 @@ Not hidden from a player who reads the socket or runs the generator:
 - **Vision**: the bitmap players get is computed by the GM's window without hidden tokens' light and sight
   (so is what it reveals in the fog). The GM's own view still counts them.
 - **`camera.target`** can name a hidden token's id (not its place: players don't hold it).
-- **Shapes and doors** have no hidden state: every shape and door state is sent.
+- **Shapes and doors** have no hidden state: every shape and door state is sent (the doors' also
+  hold which secret sites and hidden hazards the players were shown: `#fall`, `#h<id>` keys).
 - **Pictures**: the GM's window answers `picture?` only for ids of tokens not hidden and ids that appear in the
   players' world file, as the server serves its stored pictures (Pictures above). A picture is shown to a
   player as long as the room refers to it: a token's picture is no secret once the token is shown.

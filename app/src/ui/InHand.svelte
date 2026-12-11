@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kbd } from './shell/layout.svelte';
   // What is in the hand in Objects' Place and Rooms' Furniture (Props): the chosen item, or the piece
   // picked up; turned either way, back to the turn it takes by itself (Auto), sized, put away (×:
   // empty the hand, or put the held piece back).
@@ -31,13 +32,13 @@
 <div class="inhand" role="group" aria-label="In hand">
   <span class="ws-chip on">
     {held ? 'Holding ' : ''}{name}{turn ? ` · ${turn}` : ''}
-    <button class="x" onclick={onEmpty} aria-label={held ? 'Put it back' : 'Empty the hand'} title={held ? 'Put it back (Esc)' : 'Empty the hand (Esc)'}><Icon name="x" size={12} /></button>
+    <button class="x" onclick={onEmpty} aria-label={held ? 'Put it back' : 'Empty the hand'} title={(held ? 'Put it back' : 'Empty the hand') + kbd(' (Esc)')}><Icon name="x" size={12} /></button>
   </span>
   {#if turns}
-    <button class="ws-icon-btn" title={quarter ? 'Turn a quarter anticlockwise (Shift+T)' : 'Turn anticlockwise (Shift+T)'} aria-label="Turn anticlockwise" onclick={() => onTurn(-1)}><Icon name="rotate-ccw" size={16} /></button>
-    <button class="ws-icon-btn" title={quarter ? 'Turn a quarter clockwise (T)' : 'Turn clockwise (T)'} aria-label="Turn clockwise" onclick={() => onTurn(1)}><Icon name="rotate-cw" size={16} /></button>
+    <button class="ws-icon-btn" title={(quarter ? 'Turn a quarter anticlockwise' : 'Turn anticlockwise') + kbd(' (Shift+T)')} aria-label="Turn anticlockwise" onclick={() => onTurn(-1)}><Icon name="rotate-ccw" size={16} /></button>
+    <button class="ws-icon-btn" title={(quarter ? 'Turn a quarter clockwise' : 'Turn clockwise') + kbd(' (T)')} aria-label="Turn clockwise" onclick={() => onTurn(1)}><Icon name="rotate-cw" size={16} /></button>
   {/if}
-  {#if auto}<button class="ws-btn quiet" title={quarter ? 'Face the way it would by itself (Z)' : 'Turn at random again (Z)'} onclick={onAuto}>Auto</button>{/if}
+  {#if auto}<button class="ws-btn quiet" title={(quarter ? 'Face the way it would by itself' : 'Turn at random again') + kbd(' (Z)')} onclick={onAuto}>Auto</button>{/if}
   {#if look}{@render look()}{/if}
   {#if size}<span class="size">{@render size()}</span>{/if}
 </div>

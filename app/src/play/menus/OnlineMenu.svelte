@@ -20,6 +20,7 @@
 
   const hosting = $derived((void version, play.hosting));
   const live = $derived((void version, new Set(play.seatsOnline().map((s) => s.id))));
+  const link = $derived((void version, play.linkStatus));
 
   let seats = $state<SeatInfo[]>([]);
   let busy = $state(false);
@@ -104,17 +105,19 @@
     if (err) error = err;
   }
   const copy = (room: string) => run(async () => {
+    // (Only the secret's hash is kept on the server: a browser without it makes a new one.)
     let secret = known(room);
+    const fresh = !secret;
     if (!secret) {
       secret = await rotateInvite(room);
       remember(room, secret);
     }
-    const link = inviteLink(room, secret, (await roomPages(room)).player);
+    const url = inviteLink(room, secret, (await roomPages(room)).player);
     try {
-      await navigator.clipboard.writeText(link);
-      note = 'Invite link copied.';
+      await navigator.clipboard.writeText(url);
+      note = fresh ? 'New invite link copied; earlier links no longer work.' : 'Invite link copied.';
     } catch {
-      note = link;
+      note = fresh ? `New invite link (earlier links no longer work): ${url}` : url;
     }
   });
   async function confirmed() {
@@ -148,6 +151,8 @@
         <button class="ws-btn" onclick={() => void copy(hosting!)} disabled={busy} title={known(hosting) ? 'Copy the invite link' : 'Make an invite link and copy it'}>Copy</button>
         <button class="ws-btn" onclick={() => (ask = { kind: 'rotate', id: hosting!, label: '' })} disabled={busy} title="The old link stops working; players already seated stay">New link</button>
       </div>
+      {#if link === 'down'}<div class="ws-hint warn">Room link lost — reconnecting…</div>
+      {:else if link === 'refused'}<div class="ws-hint warn">GM key refused: this window can’t run the room. Stop, then host or open it again.</div>{/if}
       {#if warn}<div class="ws-hint warn">This server has no copy of the map version this game was made with. Players may see a different map.</div>{/if}
     {:else}
       <div class="ws-opt">

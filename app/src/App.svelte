@@ -72,7 +72,7 @@
   import { lowMemory } from './ui/support';
   import { MapdSync, markSynced, syncedStamp, type Change } from './sync/mapd';
   import { carrySession, sessionLayouts, type Carried } from './play/carry';
-  import { PlayController, type Tool as PlayTool } from './play/controller';
+  import { PlayController, snap as snapToken, type Tool as PlayTool } from './play/controller';
   import TokenMenu from './play/TokenMenu.svelte';
   import PicturePicker, { type PictureItem } from './play/PicturePicker.svelte';
   import { describe, tidy, type Step } from './sync/history';
@@ -197,6 +197,11 @@
   const play = new PlayController(view, 'dm');
   if (import.meta.env.DEV) (window as unknown as { __play: PlayController }).__play = play;
   let playOn = $state(false);
+  // (Another window took this table over: play stops here.)
+  play.onTableLost = () => {
+    stopPlay();
+    toast('Another window took over this table.');
+  };
   let playVersion = $state(0);
   play.onChange = () => playVersion++;
   play.onToolUsed = (t) => shell.markUsed(`play.${t}`);
@@ -220,6 +225,10 @@
   play.onError = (t) => toast(t);
   play.onNotify = (t) => toast(t);
   play.onFogOn = (undo) => toast('Fog of war is on here now', undo);
+  play.onUndoable = (t, undo) => toast(t, undo);
+  // (A save waiting its turn goes out when the page is hidden or closed.)
+  addEventListener('pagehide', () => play.flushNow());
+  addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && play.flushNow());
   /** The token menu (a right press on a token) and the picture picker, while open. */
   let tokenMenu = $state<{ ids: string[]; x: number; y: number; box: [number, number, number, number] } | null>(null);
   let picker = $state<{ ids: string[]; items: PictureItem[]; current: string | null } | null>(null);
@@ -320,7 +329,17 @@
 
   /** A play session: tokens, fog and doors are live (here and in the players' window) whatever
    * panel is open, until Stop playing. */
-  function startPlay() {
+  let starting = false;
+  async function startPlay(steal = false): Promise<void> {
+    if (playOn || starting) return;
+    starting = true;
+    // (One GM window per world: a second one would overwrite this one's saved session.)
+    const got = await play.claimTable(steal).finally(() => (starting = false));
+    if (!got) {
+      if (shell.section === 'play') shell.section = null;
+      toast('This table is open in another window.', undefined, { sticky: true, action: { label: 'Take over here', run: () => void startPlay(true) } });
+      return;
+    }
     if (playOn) return;
     playOn = true;
     // (The place card over the map is shut: a click on a place opens it again.)
@@ -353,6 +372,7 @@
     if (!playOn) return;
     playOn = false;
     play.setOn(false);
+    play.releaseTable();
     tokenAnchor = null;
     if (shell.section === 'play') shell.section = null;
     // (The next session starts with no menu open.)
@@ -1409,7 +1429,7 @@
     remadeNotice = 0;
     // (While a world is being made: once it is.)
     if (busy) return void setTimeout(() => remadeWaiting?.w === w && takeRemade(w, gone), 500);
-    const drops = [sketchDirty() ? 'drops the sketch strokes not generated yet' : '', D.designer?.dirty ? 'drops this site’s unsaved design' : '', playOn ? 'stops play' : ''].filter(Boolean);
+    const drops = [sketchDirty() ? 'drops the sketch strokes not generated yet' : '', D.designer?.dirty ? 'drops this site’s unsaved design' : ''].filter(Boolean);
     if (drops.length) shell.ask = { kind: 'remade', proceed: () => void loadRemade(), drops: drops.join(' and ') };
     else void loadRemade();
   }
@@ -1428,11 +1448,13 @@
     remadeNotice = 0;
     if (sketchOn) leaveSketch();
     if (D.designer) D.closeDesigner();
+    const wasPlaying = playOn;
     stopPlay();
     // (The remade world, round the edits shown: they follow their places as they did in mapd,
     // whose copy is then taken.)
     const { edits: _, ...bare } = r.w;
     if (!(await generate(bare, { confirmed: true, quiet: true, gone: r.gone, remade: true }))) return;
+    if (wasPlaying) void startPlay();
     const m = lastFollowed as Followed | null;
     const count = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'}`;
     const said = playSaid(lastCarried);
@@ -1590,7 +1612,7 @@
     if (editTab === 'design' && !D.designer && !L.linkOn) void D.openDesigner();
     if (editTab === 'design' && L.linkOn) L.armLinks();
     if (to === 'world' && t === 'sketch' && !sketchOn) enterSketch();
-    if (to === 'play') startPlay();
+    if (to === 'play') void startPlay();
     syncTool();
   }
 
@@ -2461,7 +2483,8 @@
   async function showToken(id: string) {
     const t = play.state.tokens[id];
     if (!t) return;
-    startPlay();
+    await startPlay();
+    if (!playOn) return;
     // (Nothing selected, so moving to a new location doesn't carry the old selection along.)
     play.select(null);
     let at: [number, number] | null = null;
@@ -2471,6 +2494,7 @@
     } else if (sewer) {
       const [sx, sy] = [Math.floor((t.x * 5) / 480), Math.floor((t.y * 5) / 480)];
       if (await view.enterBuilding(`w:${sewer[1]}:${sx}:${sy}`)) at = [t.x * 5, t.y * 5];
+      else toast("Couldn't open the sewers there");
     } else {
       const { interior, level } = parseLoc(t.loc);
       if (interior && interior !== view.interior?.interior.id) {
@@ -2481,8 +2505,13 @@
           ok = await view.enterBuilding(interior, { level });
         } catch {}
         if (!ok) {
-          toast("Couldn't open that place");
           const p = await view.gen.place(interior).catch(() => null);
+          // (Where the place stands on the surface, if known: the token can be moved out to it.)
+          const move = p && (() => {
+            const [x, y] = snapToken(p.x / 5, p.y / 5, t.size);
+            play.dispatch({ t: 'token', token: { ...t, loc: 'surface', x, y } });
+          });
+          toast("Couldn't open that place", undefined, move ? { action: { label: 'Move to the surface', run: move }, ms: 12000 } : {});
           if (p) {
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             flyToSize(p.x, p.y, 50);
@@ -2728,8 +2757,11 @@
     if (!n) return;
     const at = npcInView(id);
     const picture = n.portrait ? ((await getAsset(n.portrait))?.blob ?? null) : null;
-    const t = await play.dropNpc(n.name, picture, ...(at ?? []));
-    toast(t ? `${n.name} is on the map` : 'There is nowhere to put a token here');
+    const r = await play.dropNpc(id, n.name, picture, ...(at ?? []));
+    if (!r) return void toast('There is nowhere to put a token here');
+    if (r.again) return void toast(r.here ? `${n.name} already has a token here` : `${n.name} already has a token, in another place`);
+    const t = r.t;
+    toast(`${n.name} is on the map${at ? '' : ', in the middle of the view,'} hidden from players`, undefined, { action: { label: 'Show to players', run: () => play.updateToken(t.id, { hidden: undefined }) } });
   }
 
   const clampZoom = (z: number) => Math.max(view.cam.minZoom, Math.min(view.cam.maxZoom, z));
@@ -2964,6 +2996,7 @@
         return true;
       },
       () => (shell.section === 'play' && shell.playMenu ? ((shell.playMenu = null), true) : false),
+      () => (playOn ? play.escape() : false),
       () => !!S.placer()?.escape(),
       () => !!G.groundArmed?.escape(),
       () => (Sel.tool ? Sel.clear() : false),
@@ -3063,11 +3096,15 @@
       await generate(w, { from: w.edits ? 'link' : null });
       const benchMod = params.has('bench') && params.get('bench') !== 'heavy' ? await import('./dev/bench') : null;
       if (params.get('bench') === 'play') {
+        // (Awaited: play waits for the table's lock, and the bench fails without it.)
+        await startPlay();
         go('play');
         benchRunning = true;
         bench = await benchMod!.runPlayBench(view, play);
         benchRunning = false;
       } else if (params.get('bench') === 'play-inside') {
+        // (Awaited: play waits for the table's lock, and the bench fails without it.)
+        await startPlay();
         go('play');
         benchRunning = true;
         bench = await benchMod!.runPlayInsideBench(view, play);
@@ -3583,7 +3620,7 @@
       ask={shell.ask ? askBar : undefined}
     >
       {@const PlayMenus = Panels.play.c}
-      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} grid={gridOn} onGrid={setGrid} hexes={{ on: hexesOn, grid: hexGrid(edits), set: !!edits.hexes?.[HEX_KEY] }} onHexes={(on) => view.setHexes(on)} onHexGrid={setHexGrid} />{/if}
+      {#if PlayMenus}<PlayMenus {play} version={playVersion} menu={shell.playMenu} grid={gridOn} onGrid={setGrid} hexes={{ on: hexesOn, grid: hexGrid(edits), set: !!edits.hexes?.[HEX_KEY] }} onHexes={(on) => view.setHexes(on)} onHexGrid={setHexGrid} onGo={(id) => void showToken(id)} />{/if}
     </PlayBar>
   {:else if shell.ask}
     <div class="asking">{@render askBar()}</div>

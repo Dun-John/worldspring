@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kbd } from './shell/layout.svelte';
   // Info panel for the selected feature or building; the name renames in place. Notes are
   // edited here; the NPCs and plot points at the place open in the notebook.
   import type { Npc, Plot } from '../gen/protocol';
@@ -157,7 +158,7 @@
     {:else}
       <button class="name" title="Rename" onclick={startEdit}>{name}<span class="pen"><Icon name="pencil" size={13} /><span class="word">Rename</span></span></button>
     {/if}
-    {#if !docked}<button class="ws-icon-btn" onclick={onClose} aria-label="Close" title="Close (Esc)"><Icon name="x" /></button>{/if}
+    {#if !docked}<button class="ws-icon-btn" onclick={onClose} aria-label="Close" title={`Close${kbd(' (Esc)')}`}><Icon name="x" /></button>{/if}
   </div>
   <div class="kind">{kind}</div>
 

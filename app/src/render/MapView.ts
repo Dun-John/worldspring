@@ -199,6 +199,8 @@ export class MapView {
   battle: BattlemapLayer | null = null;
   /** Play's drawbridges raised, by door key (`BattlemapLayer.raisedOf`); null: all lowered. */
   bridgeRaised: ((key: string) => boolean) | null = null;
+  /** Play's hidden hazards the players have found, by door key (`BattlemapLayer.foundOf`). */
+  hazardFound: ((key: string) => boolean) | null = null;
   labels: Labels | null = null;
   /** What hides labels in this window (the players': play mode's), handed to each `Labels` as it
    * is made, so none draws before it has it. */
@@ -368,6 +370,8 @@ export class MapView {
   /** Zoom only, no panning or going anywhere (the players' window while its view follows a
    * token or the party: it keeps them centred). Zooming keeps the middle of the view. */
   zoomOnly = false;
+  /** Players' window: false while the DM holds the view, so no floor change (keys, buttons). */
+  canChangeLevel: () => boolean = () => true;
   /** Play mode: tokens and templates (under the labels), fog, rulers and pings (over all). */
   readonly playUnder = new Container();
   readonly playOver = new Container();
@@ -493,7 +497,7 @@ export class MapView {
 
   /** Up (1) or down (-1) a floor inside a building or site. */
   levelBy(d: number) {
-    if (this.interior) this.setInteriorLevel(this.interior.currentLevel + d);
+    if (this.interior && this.canChangeLevel()) this.setInteriorLevel(this.interior.currentLevel + d);
   }
 
   get grid(): boolean {
@@ -620,6 +624,7 @@ export class MapView {
     this.battle.setGrid(this.gridOn);
     this.battle.craters = this.tiles?.craters ?? [];
     this.battle.raisedOf = (key) => !!this.bridgeRaised?.(key);
+    this.battle.foundOf = (key) => !!this.hazardFound?.(key);
     this.battle.sprites = this.edits.sprites ?? {};
     if (this.secretCaves !== null) this.battle.showSecretCaves = this.secretCaves;
     this.battle.secretCaveShown = this.caveShown;
@@ -2428,7 +2433,7 @@ export class MapView {
     // Stairs, ladders, the way out, trapdoors, tunnels: take the first way on from the square
     // (into another site, arriving at its way back here).
     const moves = this.interiorAt(x, y)?.movesAt(x, y) ?? [];
-    if (moves.length) {
+    if (moves.length && this.canChangeLevel()) {
       await this.move(moves[0]);
       return;
     }
