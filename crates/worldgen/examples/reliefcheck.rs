@@ -3,7 +3,8 @@
 //! Per biome over sampled chunks: the relief alone (mean, std, max |ft|), the share of squares whose
 //! grade from the relief alone passes a cliff face's (`cliff::CLIFF_SLOPE`) and bare rock's (0.9),
 //! the share of dry squares drawn soft (edges bit 128), and each chunk's halo against its east and
-//! south neighbours' own squares (seam mismatches over 0.01 ft, heights and water levels). Also
+//! south neighbours' own squares (seam mismatches over 0.01 ft, heights and water levels), and the
+//! soft bit's flips across those edges against one row in (equal when the mask is chunk-blind). Also
 //! `iso%`: rock-grade squares with under two rock-grade 4-neighbours (per-square speckle); `fine`:
 //! RMS of the relief minus its 4-neighbour mean (ft; busy fine shading); `rockS%`: squares drawn bare
 //! rock in the chunk; `wet%`: squares under water in the chunk; `guar`: the battlemap guarantee's
@@ -45,6 +46,10 @@ struct Acc {
     soft: f64,
     seams: usize,
     seam_max: f32,
+    /// Soft bit (128) flips between dry neighbours: across a chunk edge, and one row in from it
+    /// ([flips, pairs] each; a mask that sees less past the edge flips more across it).
+    soft_seam: [f64; 2],
+    soft_inner: [f64; 2],
     /// Per chunk: its wet share (%).
     wets: Vec<f64>,
     /// 32² windows (stride 16) whose relief spans under 5 ft, and all windows.
@@ -163,6 +168,20 @@ fn main() {
                 }
             }
             acc.guar += guarantee_failures(&a);
+            // Soft bit across the east and south edges against the pair one row in.
+            let soft_dry = |c: &worldgen::battlemap::Chunk, i: usize, j: usize| (c.water_level[j * SQ + i] < c.height[j * SQ + i]).then_some(c.edges[j * SQ + i] & 128 != 0);
+            for (ox, oy) in [(1u32, 0u32), (0, 1)] {
+                let b = ex.battlemap(TileKey::surface(g.max_level, tx + ox, ty + oy));
+                for k in 0..SQ {
+                    let (p, q, r) = if ox == 1 { ((SQ - 2, k), (SQ - 1, k), (0, k)) } else { ((k, SQ - 2), (k, SQ - 1), (k, 0)) };
+                    if let (Some(x), Some(y), Some(z)) = (soft_dry(&a, p.0, p.1), soft_dry(&a, q.0, q.1), soft_dry(&b, r.0, r.1)) {
+                        acc.soft_inner[0] += (x != y) as u8 as f64;
+                        acc.soft_inner[1] += 1.0;
+                        acc.soft_seam[0] += (y != z) as u8 as f64;
+                        acc.soft_seam[1] += 1.0;
+                    }
+                }
+            }
             // Seams: A's halo against its east and south neighbours' own squares, and theirs against A's.
             let own = |c: &worldgen::battlemap::Chunk, i: usize, j: usize| c.height[j * SQ + i];
             for (ox, oy) in [(1u32, 0u32), (0, 1)] {
@@ -215,8 +234,18 @@ fn main() {
         }
         tot.seams += a.seams;
         tot.seam_max = tot.seam_max.max(a.seam_max);
+        for i in 0..2 {
+            tot.soft_seam[i] += a.soft_seam[i];
+            tot.soft_inner[i] += a.soft_inner[i];
+        }
     }
     println!("seam mismatches {} (max {:.3} ft)", tot.seams, tot.seam_max);
+    println!(
+        "soft bit flips between dry neighbours: across chunk edges {:.2}% ({} pairs), one row in {:.2}%",
+        100.0 * tot.soft_seam[0] / tot.soft_seam[1].max(1.0),
+        tot.soft_seam[1],
+        100.0 * tot.soft_inner[0] / tot.soft_inner[1].max(1.0)
+    );
     // A swamp's water share at full weight over 128² windows (the prevalence mask's spread).
     let mut rng = Pcg32::new(7, 3);
     let rseed = worldgen::battlemap::relief_field::relief_seed(&World::new(WorldFile { seed: seeds[0], ..Default::default() }).unwrap());

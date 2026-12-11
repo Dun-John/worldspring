@@ -447,9 +447,12 @@ pub fn relief_patch(world: &World, t0: &T0, gx0: i64, gy0: i64, dim: usize, lega
 /// passes `OUTCROP`.
 const OUTCROP_AT: f64 = 0.45;
 const OUTCROP: f64 = 0.3;
-/// Least relief (ft) within `MARGIN` squares for a square to count as in the field's swells.
-const NOTICED_FT: f32 = 1.0;
-const MARGIN: usize = 2;
+/// Least relief (ft) within `MARGIN` squares for a square to count as in the field's swells. The
+/// margin is the halo's width, so a chunk's edge square sees what the same square would mid-chunk
+/// (at 2 it couldn't see past the halo and lost its mark: an inked rim along chunk edges); the
+/// lower threshold keeps the soft share about what 1 ft over 2 squares gave.
+const NOTICED_FT: f32 = 0.55;
+const MARGIN: usize = 1;
 
 /// The `HS`² soft mask for the field (`relief`: its value per halo square): squares by noticeable
 /// relief whose ground before it (`base`) is gentle, except the field's own steep outcrops.
