@@ -22,12 +22,21 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
     }
     kinds.sort_by(|a, b| (a.0 as u8, a.1 as u16).cmp(&(b.0 as u8, b.1 as u16)));
     for (b, kind, dens, wet_ok) in kinds {
-        // Twice the lattice density, thinned by a clustering field (keyed to world position):
-        // things gather in patches and leave open ground between, at the same mean density.
-        let spacing = 10.0 / crate::core::sqrt(dens);
+        // Twice the lattice density (times the layout's own oversampling), thinned by a field keyed to
+        // world position (`Lay`): things gather in patches, groves, lines or bands and leave open ground
+        // between, at about the profile's mean density.
+        let (lay, over) = lay(b, kind);
+        let spacing = 10.0 / crate::core::sqrt(dens * over);
         let cell = (spacing * 0.7).max(1.0);
         let lat_seed = hash3(seed, b as i64, kind as u16 as i64, 0x0b1);
         let clump_seed = hash3(grove_seed, b as i64, kind as u16 as i64, 0xc1);
+        // Species patches (one field per biome, shared by its tree kinds), lines and bands along one axis
+        // per biome, and grove tones per kind.
+        let species_seed = hash3(grove_seed, b as i64, 0x5e, 0xc2);
+        let line_seed = hash3(grove_seed, b as i64, 0x11e, 0xc3);
+        let tone_seed = hash3(grove_seed, b as i64, kind as u16 as i64, 0xc4);
+        let ang = unit(hash3(seed, b as i64, 0xa15, 0xc5)) * std::f64::consts::PI;
+        let (ca, sa) = (libm::cos(ang), libm::sin(ang));
         let (lx0, ly0) = (crate::core::floor(gsx as f64 / cell) as i64 - 1, crate::core::floor(gsy as f64 / cell) as i64 - 1);
         let (lx1, ly1) = (crate::core::floor((gsx + SQ as i64) as f64 / cell) as i64 + 1, crate::core::floor((gsy + SQ as i64) as f64 / cell) as i64 + 1);
         let is_tree = info(kind as u16).height_ft >= 15.0 && info(kind as u16).blocks_move;
@@ -47,6 +56,25 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                 if biome[k] != b || c.surface[k].is_road() || c.building[k] != 0 {
                     continue;
                 }
+                // The layout's field: how likely this point is kept, and its grove depth (0 open, 1 core).
+                let (w, depth_g) = lay_field(lay, px, py, grove_seed, clump_seed, species_seed, line_seed, (ca, sa));
+                if rng.next_f64() > 0.85 * 0.98 * w {
+                    continue;
+                }
+                let jit = rng.next_f64();
+                let scale = if is_tree {
+                    if lay == Lay::Copse && depth_g < 0.1 {
+                        // A lone big tree out on the open plain.
+                        1.12 + 0.18 * jit
+                    } else {
+                        // Old trees in the cores, saplings at the fringe.
+                        (0.62 + 0.62 * depth_g + 0.16 * (jit - 0.5)).min(1.32)
+                    }
+                } else if kind == Kind::Cactus && b == Biome::HotDesert {
+                    1.0 + 0.45 * jit
+                } else {
+                    0.8 + 0.45 * jit
+                };
                 // No trees or plants on a beach (a hot desert's own sand keeps its palms and cacti), nor a
                 // tree whose trunk stands by one.
                 let plant = TREES_AND_COVER.contains(&kind);
@@ -85,9 +113,9 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                 // Canopies and boulders keep clear of buildings (roofs stay visible), and
                 // nothing overhangs a road or street: no square of one within the footprint.
                 let r = info(kind as u16).radius as f64;
-                // (A tree's drawn crown reaches 1.25 x its footprint at the largest scale, so trees and
-                // boulders keep that, and one more square off a croft or field.)
-                let (crown, farm_gap) = if tall { (1.6 * r, 1.0) } else { (1.1 * r, 0.0) };
+                // (A tree's drawn crown reaches 1.28 x its footprint at its scale, so trees and boulders
+                // keep that, and one more square off a croft or field.)
+                let (crown, farm_gap) = if tall { (1.28 * r * scale, 1.0) } else { (1.1 * r, 0.0) };
                 let reach = crate::core::ceil((r * 1.25).max(if tall { crown + farm_gap } else { 0.0 })) as i64;
                 let (ox, oy) = (px - gsx as f64, py - gsy as f64);
                 let blocked = (-reach..=reach).any(|dy| {
@@ -111,29 +139,135 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                 if blocked {
                     continue;
                 }
-                // Groves and glades for trees (one shared field, so species mix in a grove);
-                // tighter patches of rocks and bushes.
-                let clump = if is_tree { 0.5 + 0.5 * fbm(grove_seed, px / 34.0, py / 34.0, 3, 2.0, 0.5) } else { 0.5 + 0.5 * fbm(clump_seed, px / 13.0, py / 13.0, 3, 2.0, 0.55) };
-                let p = 0.85 * 0.98 * smoothstep(0.32, 0.68, clump);
-                if rng.next_f64() > p {
-                    continue;
-                }
                 let depth = c.water_level[k] - c.height[k];
                 let ok = (if wet_ok { depth < 3.0 } else { depth <= 0.0 }) && !matches!(c.surface[k], Surface::Lava);
                 if !ok || (is_tree && slope[k] > 0.8) {
                     continue;
                 }
+                // A grove reads as one tone (a slow field's quartiles; the renderer's four looks per tree),
+                // with the odd tree off it.
+                let variant = if is_tree && (h >> 52) % 9 != 0 {
+                    let t = fbm(tone_seed, px / 20.0, py / 20.0, 2, 2.0, 0.5);
+                    if t < -TONE_Q { 0 } else if t < 0.0 { 1 } else if t < TONE_Q { 2 } else { 3 }
+                } else {
+                    (h >> 40) as u8 & 7
+                };
                 c.objects.push(Object {
                     kind,
-                    variant: (h >> 40) as u8 & 7,
+                    variant,
                     x: (px - gsx as f64) as f32,
                     y: (py - gsy as f64) as f32,
                     rot: rng.range(0.0, std::f64::consts::TAU) as f32,
-                    scale: rng.range(0.8, 1.25) as f32,
+                    scale: scale as f32,
                     sprite: 0,
                     turned: false,
                 });
             }
+        }
+    }
+}
+
+/// Quartiles of a two-octave `fbm` (about): a grove's tone (`place_objects`) splits the trees into four even shares.
+const TONE_Q: f64 = 0.17;
+
+/// How `place_objects` lays out a (biome, kind) pair: the field that thins its lattice.
+#[derive(Clone, Copy, PartialEq)]
+enum Lay {
+    /// Its own patches (13 squares): rocks, flowers, the rest.
+    Patches,
+    /// Trees in the groves (one field for all, 34 squares).
+    Grove,
+    /// One of a biome's tree species in the groves: it claims the species field (about 60 ft) above `t`
+    /// (`hi`) or below it, with a soft mixed band between.
+    Species { t: f64, hi: bool },
+    /// Lone trees round the groves' edges (taiga's broadleaves).
+    EdgeTree,
+    /// Plains trees: a few small groves and the odd lone big tree.
+    Copse,
+    /// Shrubs under the groves and thickest round their edges, few in the glades.
+    Understorey,
+    /// Hedgerow lines with gaps along a stretched field (plains bushes and brambles).
+    Hedge,
+    /// Tight clumps (plains tall grass).
+    Tussock,
+    /// Bands and ridges along a stretched field (desert rocks).
+    Ridge,
+}
+
+/// A (biome, kind) pair's layout and how much denser than its count its lattice is, so that the field's
+/// thinning leaves about the profile's count.
+fn lay(b: Biome, kind: Kind) -> (Lay, f64) {
+    use Biome as B;
+    use Kind as K;
+    // A minor species' share of the field above `t`: 0.2 for t = 0.58 (the field's spread is about 0.1).
+    match (b, kind) {
+        (B::TemperateRainforest, K::TreeDeciduous) | (B::Jungle, K::TreeJungle) => (Lay::Species { t: 0.58, hi: false }, 1.25),
+        (B::TemperateRainforest, K::TreeConifer) | (B::Jungle, K::TreePalm) => (Lay::Species { t: 0.58, hi: true }, 5.0),
+        (B::Swamp, K::TreeWillow) => (Lay::Species { t: 0.53, hi: false }, 1.6),
+        (B::Swamp, K::TreeDead) => (Lay::Species { t: 0.53, hi: true }, 2.67),
+        (B::Taiga, K::TreeDeciduous) => (Lay::EdgeTree, 1.2),
+        (B::Grassland, K::TreeDeciduous) | (B::Savanna, K::TreeAcacia) => (Lay::Copse, 4.0),
+        (B::TemperateForest | B::TemperateRainforest | B::Taiga | B::Jungle, K::Bush | K::Thicket) => (Lay::Understorey, 1.05),
+        (B::Grassland | B::Steppe | B::Savanna, K::Bush | K::Brambles) => (Lay::Hedge, 3.5),
+        (B::Grassland | B::Steppe | B::Savanna, K::TallGrass) => (Lay::Tussock, 1.45),
+        (B::HotDesert | B::ColdDesert, K::Boulder | K::RockSmall | K::RockPile) => (Lay::Ridge, 1.9),
+        _ if info(kind as u16).height_ft >= 15.0 && info(kind as u16).blocks_move => (Lay::Grove, 1.0),
+        _ => (Lay::Patches, 1.0),
+    }
+}
+
+/// `lay`'s field at a lattice point: the chance weight (0-1) and the grove depth there (0 open, 1 a grove's
+/// core; 1 for things outside the groves). At most two `fbm`s.
+#[allow(clippy::too_many_arguments)]
+fn lay_field(lay: Lay, px: f64, py: f64, grove_seed: u64, clump_seed: u64, species_seed: u64, line_seed: u64, (ca, sa): (f64, f64)) -> (f64, f64) {
+    let grove = || smoothstep(0.32, 0.68, 0.5 + 0.5 * fbm(grove_seed, px / 34.0, py / 34.0, 3, 2.0, 0.5));
+    let own = || 0.5 + 0.5 * fbm(clump_seed, px / 13.0, py / 13.0, 3, 2.0, 0.55);
+    // Along and across the biome's axis, the across stretched: a field whose zero lines run with the axis.
+    let line = |along: f64, across: f64| fbm(line_seed, (px * ca + py * sa) / along, (py * ca - px * sa) / across, 2, 2.0, 0.5);
+    match lay {
+        Lay::Patches => (smoothstep(0.32, 0.68, own()), 1.0),
+        Lay::Grove => {
+            let g = grove();
+            (g, g)
+        }
+        Lay::Species { t, hi } => {
+            let g = grove();
+            if g <= 0.0 {
+                return (0.0, 0.0);
+            }
+            let s = smoothstep(t - 0.04, t + 0.04, 0.5 + 0.5 * fbm(species_seed, px / 12.0, py / 12.0, 2, 2.0, 0.5));
+            (g * if hi { s } else { 1.0 - s }, g)
+        }
+        Lay::EdgeTree => {
+            let g = grove();
+            let e = 4.0 * g * (1.0 - g);
+            (e * e, g)
+        }
+        Lay::Copse => {
+            // Small groves (16 squares, only the field's crests) and a lone tree now and then.
+            let g = smoothstep(0.6, 0.74, 0.5 + 0.5 * fbm(grove_seed, px / 16.0, py / 16.0, 2, 2.0, 0.5));
+            ((g + 0.05).min(1.0), g)
+        }
+        Lay::Understorey => {
+            let g = grove();
+            if g <= 0.0 {
+                return (0.06 * smoothstep(0.32, 0.68, own()), g);
+            }
+            let u = smoothstep(0.05, 0.35, g) * (1.0 - 0.35 * g);
+            (smoothstep(0.25, 0.6, own()) * (0.06 + 0.94 * u), g)
+        }
+        Lay::Hedge => {
+            let n = crate::core::fabs(line(36.0, 10.0));
+            if n > 0.06 {
+                return (0.05 * smoothstep(0.32, 0.68, own()), 1.0);
+            }
+            // Gaps where the bush's own patches thin.
+            (smoothstep(0.06, 0.015, n).max(0.05) * smoothstep(0.25, 0.42, own()), 1.0)
+        }
+        Lay::Tussock => (smoothstep(0.45, 0.65, 0.5 + 0.5 * fbm(clump_seed, px / 6.0, py / 6.0, 2, 2.0, 0.5)), 1.0),
+        Lay::Ridge => {
+            let n = crate::core::fabs(line(40.0, 12.0));
+            ((0.08 + 0.92 * smoothstep(0.1, 0.03, n)) * smoothstep(0.2, 0.45, own()), 1.0)
         }
     }
 }

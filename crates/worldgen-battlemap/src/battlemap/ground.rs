@@ -7,13 +7,13 @@ pub(super) fn profile(b: Biome) -> &'static [(Kind, f64, bool)] {
     use Kind::*;
     match b {
         Biome::TemperateForest => &[(TreeDeciduous, 9.0, false), (Bush, 3.0, false), (FallenLog, 0.4, false), (Stump, 0.4, false), (Boulder, 0.3, false), (Flowers, 0.3, false), (Mushrooms, 0.3, false), (Brambles, 0.25, false)],
-        Biome::TemperateRainforest => &[(TreeDeciduous, 7.0, false), (TreeConifer, 5.0, false), (Thicket, 1.5, false), (FallenLog, 0.8, false), (Mushrooms, 0.6, false), (Boulder, 0.4, false)],
-        Biome::Taiga => &[(TreeConifer, 9.0, false), (Boulder, 0.6, false), (FallenLog, 0.5, false), (Bush, 1.0, false), (Snowdrift, 0.3, false)],
+        Biome::TemperateRainforest => &[(TreeDeciduous, 9.6, false), (TreeConifer, 2.4, false), (Thicket, 1.5, false), (FallenLog, 0.8, false), (Mushrooms, 0.6, false), (Boulder, 0.4, false)],
+        Biome::Taiga => &[(TreeConifer, 8.6, false), (TreeDeciduous, 0.4, false), (Boulder, 0.6, false), (FallenLog, 0.5, false), (Bush, 1.0, false), (Snowdrift, 0.3, false)],
         Biome::Jungle => &[(TreeJungle, 8.0, false), (TreePalm, 2.0, false), (Thicket, 4.0, false), (Bush, 5.0, false), (Flowers, 0.6, false), (Quicksand, 0.08, false)],
-        Biome::Grassland => &[(TallGrass, 3.0, false), (Bush, 0.6, false), (TreeDeciduous, 0.35, false), (Boulder, 0.3, false), (Flowers, 1.0, false), (Brambles, 0.12, false)],
+        Biome::Grassland => &[(TallGrass, 2.6, false), (Bush, 0.9, false), (TreeDeciduous, 0.35, false), (Boulder, 0.3, false), (Flowers, 0.8, false), (Brambles, 0.15, false), (FallenLog, 0.1, false), (RockPile, 0.1, false)],
         Biome::Steppe => &[(TallGrass, 2.0, false), (Boulder, 0.4, false), (Bush, 0.5, false), (RockSmall, 1.0, false), (Bones, 0.1, false)],
         Biome::Savanna => &[(TallGrass, 3.0, false), (TreeAcacia, 0.7, false), (Bush, 1.0, false), (Boulder, 0.3, false), (Bones, 0.1, false)],
-        Biome::HotDesert => &[(Cactus, 0.35, false), (Boulder, 0.25, false), (RockSmall, 0.6, false), (Bones, 0.15, false), (Quicksand, 0.05, false)],
+        Biome::HotDesert => &[(Cactus, 0.35, false), (TreeDead, 0.04, false), (Boulder, 0.25, false), (RockSmall, 0.6, false), (Bones, 0.15, false), (Quicksand, 0.05, false)],
         Biome::ColdDesert => &[(Boulder, 0.8, false), (RockSmall, 2.0, false), (RockPile, 0.4, false), (Bush, 0.4, false)],
         Biome::Tundra => &[(Boulder, 0.6, false), (RockSmall, 1.0, false), (Snowdrift, 0.6, false), (Bush, 0.3, false), (ThinIce, 0.03, false)],
         Biome::Alpine => &[(Boulder, 1.6, false), (RockPile, 1.0, false), (RockSmall, 2.0, false), (TreeConifer, 0.4, false), (Scree, 0.3, false)],
