@@ -10,6 +10,7 @@ import type { KindInfo } from '../../gen/client';
 import { acacia, brambles, cactus, canopy, jungleTree, conifer, deadTree, mushroomRing, palm, reeds, strokes, tallGrass, trunkOnly, wildflowers } from './plants';
 import { baobab, birch, fir, treeFern } from './dressing';
 import { ancientOak, beastSkeleton, corpseFlower, fairyRing, hollowOak, hunterHide, idolHead, mossBoulder, nurseLog, termiteMound, warren, wateringHole } from './finds';
+import { antlerPile, avalancheDebris, desertShrub, drownedStatue, frozenChest, frozenPool, giantRibcage, hoodoo, lilyRaft, oasis, petrifiedTree, prayerCairn, stiltHut, warpedStones } from './finds2b';
 import { bones, fallenLog, stump } from './wood';
 import { boulderStone, rockPile, scree, smallRocks } from './stones';
 import { barrels, cart, crates, haystack, headstone, marketStall, statue, well } from './yard';
@@ -169,6 +170,21 @@ const DRAW: Record<number, Draw> = {
   174: beastSkeleton,
   // Biome finds batch 2a, still proposed (gallery id: `PROPOSED_FINDS` in atlas/finds.ts).
   912: hollowOak,
+  // Biome finds batch 2b, proposed (gallery ids: `PROPOSED_FINDS_2B` in atlas/finds2b.ts).
+  925: oasis,
+  926: giantRibcage,
+  927: hoodoo,
+  928: desertShrub,
+  929: antlerPile,
+  930: frozenPool,
+  931: prayerCairn,
+  932: avalancheDebris,
+  933: lilyRaft,
+  934: drownedStatue,
+  935: stiltHut,
+  936: warpedStones,
+  937: petrifiedTree,
+  938: frozenChest,
 };
 
 /** Room in the frame beyond the footprint (squares, by kind id) for things drawn bigger than their catalog radius

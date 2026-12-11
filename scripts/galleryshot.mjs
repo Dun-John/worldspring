@@ -57,6 +57,10 @@ const jobs = [
   { family: 'finds2a-fixed', n: 1, query: '&items=finds2a&finds=912,913,918,922&sq=44' },
   { family: 'acacia', n: 1, query: '&kinds=1,5,163&sq=40' },
   ...[['0,1', '5a7a3a'], ['2,3', '6a7e3e'], ['4', 'b0a468']].map(([b, gr], i) => ({ family: 'finds2a-grounds', n: i + 1, query: `&items=finds2a&biomes=${b}&grounds=${gr}&sq=24` })),
+  // Biome finds batch 2b (proposed): a biome or a few a sheet, the small ones close, then on their grounds.
+  ...['0', '1,2', '3', '4,5,6'].map((b, i) => ({ family: 'finds2b', n: i + 1, query: `&items=finds2b&biomes=${b}` })),
+  { family: 'finds2b', n: 5, query: '&items=finds2b&finds=928,929,933,938&sq=96' },
+  ...[['0', 'c8a870'], ['1', '9a9a7a'], ['2,6', 'dfe8ee'], ['3', '4a5a3a'], ['4,5', '4a4640']].map(([b, gr], i) => ({ family: 'finds2b-grounds', n: i + 1, query: `&items=finds2b&biomes=${b}&grounds=${gr}&sq=24` })),
 ].filter((j) => !only || only.includes(j.family));
 if (inkSheet) jobs.length = 0;
 
