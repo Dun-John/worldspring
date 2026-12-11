@@ -69,6 +69,8 @@ uniform float uForestTint;
 
 const vec3 INK = vec3(0.20, 0.18, 0.16);
 const vec3 CONTOUR_INK = vec3(0.42, 0.33, 0.24);
+// Contours trace the ground smoothed over about this many pixels.
+const float CONTOUR_SMOOTH_PX = 32.0;
 const vec3 SAND = vec3(0.90, 0.85, 0.68);
 const float SAMPLES = 257.0;
 // Cliff faces, as the battlemap's (`ground.frag`): the grade they start at and three matte tones
@@ -471,12 +473,28 @@ void main() {
     if (uPatAlpha > 0.0) col = INK;
 #endif
 
+    // (Contours, below: derivatives taken outside the branch: `wet` differs between neighbouring pixels.)
+    vec2 st = vUV * SAMPLES;
+    vec2 tpp = fwidth(st);
     // Contours on land; fade out where they would crowd closer than a few pixels.
     // Only where the ground slopes in the samples: level ground at a contour height (a plateau's
     // top) has d ~ 0 everywhere, and the height's f16 rounding per tile or a hair of float noise
     // must not ink it across. (fw never 0: smoothstep's edges must not meet.)
     if (!wet && uContour > 0.0) {
-        float f = (h - uSea) / uContour;
+        // They follow the ground low-passed over ~CONTOUR_SMOOTH_PX: the map tiles' fine relief
+        // (biome factors, patches) would wind them into small loops. Eight bilinear taps, a square's
+        // corners and a smaller diamond (at most 16 samples across); at a tile's edge back to the samples themselves, which
+        // its neighbour shares, so the lines meet across it.
+        float hd = min(CONTOUR_SMOOTH_PX * 0.5 * max(tpp.x, tpp.y), 8.0);
+        vec2 lo = vec2(0.5 / SAMPLES), hi = vec2(1.0 - 0.5 / SAMPLES);
+        float ha = 0.7 * hd;
+        float hs = 0.125 * (textureLod(uTex, clamp((st + vec2(hd, hd)) / SAMPLES, lo, hi), 0.0).r + textureLod(uTex, clamp((st + vec2(-hd, hd)) / SAMPLES, lo, hi), 0.0).r
+            + textureLod(uTex, clamp((st + vec2(hd, -hd)) / SAMPLES, lo, hi), 0.0).r + textureLod(uTex, clamp((st + vec2(-hd, -hd)) / SAMPLES, lo, hi), 0.0).r
+            + textureLod(uTex, clamp((st + vec2(ha, 0.0)) / SAMPLES, lo, hi), 0.0).r + textureLod(uTex, clamp((st + vec2(-ha, 0.0)) / SAMPLES, lo, hi), 0.0).r
+            + textureLod(uTex, clamp((st + vec2(0.0, ha)) / SAMPLES, lo, hi), 0.0).r + textureLod(uTex, clamp((st + vec2(0.0, -ha)) / SAMPLES, lo, hi), 0.0).r);
+        vec2 ed = min(st - 0.5, SAMPLES - 0.5 - st);
+        float hc = mix(h, uBase + hs, clamp(min(ed.x, ed.y) / (hd + 1.0), 0.0, 1.0));
+        float f = (hc - uSea) / uContour;
         float fw = max(fwidth(f), 1e-6);
         float d = abs(fract(f + 0.5) - 0.5);
         float isIndex = mod(floor(f + 0.5), uIndexEvery) < 0.5 ? 1.0 : 0.0;
