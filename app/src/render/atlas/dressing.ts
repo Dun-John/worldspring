@@ -94,46 +94,70 @@ function seedHeads(g: Graphics, r: number, rnd: Rnd, v: number) {
       g.moveTo(x, y).lineTo(x + c * l, y + s * l).stroke({ width: 2.6, color: shade(tones[0], 0.45), cap: 'round' });
       g.moveTo(x, y).lineTo(x + c * l, y + s * l).stroke({ width: 1.2, color: 0xc4b06a, cap: 'round' });
       const [hx, hy] = [x + c * l * 0.78, y + s * l * 0.78];
-      g.poly(oval(hx, hy, r * 0.17, r * 0.065, a)).fill(gold).stroke({ width: LINE * 0.8, color: INK });
-      g.poly(oval(hx - r * 0.025, hy - r * 0.025, r * 0.1, r * 0.025, a)).fill({ color: shade(gold, 1.25), alpha: 0.9 });
+      g.poly(oval(hx, hy, r * 0.22, r * 0.085, a)).fill(gold).stroke({ width: LINE * 0.8, color: INK });
+      g.poly(oval(hx - r * 0.03, hy - r * 0.03, r * 0.13, r * 0.032, a)).fill({ color: shade(gold, 1.25), alpha: 0.9 });
     }
   }
 }
 
-/** G2: fern clumps (forest and rainforest floor): one or two rosettes of feathery fronds, a fiddlehead or two
- * curled at the heart. */
-function fernClump(g: Graphics, r: number, rnd: Rnd, v: number) {
-  const green = [0x4e7e34, 0x5a8a38, 0x44743a, 0x62863a][v];
-  const two = v % 2 === 1;
-  const ph = rnd() * Math.PI * 2;
-  const spots = two
-    ? [
-        [Math.cos(ph) * r * 0.24, Math.sin(ph) * r * 0.24],
-        [-Math.cos(ph) * r * 0.24, -Math.sin(ph) * r * 0.24],
-      ]
-    : [[0, 0]];
-  for (const [x, y] of spots) {
-    const m = 6 + Math.floor(rnd() * 2);
-    const fp = rnd() * Math.PI * 2;
-    const bend = (rnd() < 0.5 ? -1 : 1) * 0.14;
-    for (let i = 0; i < m; i++) {
-      const a = fp + ((i + (rnd() - 0.5) * 0.4) / m) * Math.PI * 2;
-      const len = r * (two ? 0.6 : 0.82) * (0.8 + 0.2 * rnd());
-      featherFrond(g, x, y, a, len, len * 0.24, bend, shade(green, 0.85 + 0.25 * lit(a)), rnd, 9, 1.8);
-    }
-    g.circle(x, y, r * 0.06).fill(0x5a4026).stroke({ width: 1.2, color: INK });
-    fiddlehead(g, x - r * 0.08, y - r * 0.05, r * 0.05, shade(green, 1.3));
+/** One fern frond from (x0, y0) out along `a`: an arching spine with a pale midrib and short pinnae stroked
+ * along both sides (separated, so the edge is notched), tapering to a pointed, paler tip. */
+function fernFrond(g: Graphics, x0: number, y0: number, a: number, len: number, bend: number, color: number, rnd: Rnd) {
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const p1 = [x0 + c * len * 0.5 - s * len * bend, y0 + s * len * 0.5 + c * len * bend];
+  const p2 = [x0 + c * len - s * len * bend * 0.9, y0 + s * len + c * len * bend * 0.9];
+  const steps = 8;
+  const pin: [number, number, number, number, number][] = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / (steps + 0.6);
+    const u = 1 - t;
+    const x = u * u * x0 + 2 * u * t * p1[0] + t * t * p2[0];
+    const y = u * u * y0 + 2 * u * t * p1[1] + t * t * p2[1];
+    const dx = 2 * u * (p1[0] - x0) + 2 * t * (p2[0] - p1[0]);
+    const dy = 2 * u * (p1[1] - y0) + 2 * t * (p2[1] - p1[1]);
+    const m = Math.hypot(dx, dy) || 1;
+    const [tx, ty] = [dx / m, dy / m];
+    const ll = len * 0.27 * Math.min(1, 0.5 + t * 1.3) * (1 - t * 0.8) * (0.9 + 0.2 * rnd());
+    for (const side of [1, -1]) pin.push([x, y, x + (-ty * side * 0.95 + tx * 0.45) * ll, y + (tx * side * 0.95 + ty * 0.45) * ll, t]);
   }
+  const spine = () => g.moveTo(x0, y0).quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]);
+  spine();
+  for (const [x, y, x2, y2] of pin) g.moveTo(x, y).lineTo(x2, y2);
+  g.stroke({ width: 4.2, color: shade(color, 0.4), cap: 'round', join: 'round' });
+  for (const pale of [false, true]) {
+    spine();
+    for (const [x, y, x2, y2, t] of pin) if (pale === t > 0.6) g.moveTo(x, y).lineTo(x2, y2);
+    g.stroke({ width: 2.4, color: pale ? shade(color, 1.28) : color, cap: 'round', join: 'round' });
+  }
+  spine();
+  g.stroke({ width: 1.3, color: shade(color, 1.5), cap: 'round' });
+}
+
+/** G2: fern clumps (forest and rainforest floor): a few long, arching, pointed fronds radiating from one
+ * centre, each with a midrib and notched sides, a curled fiddlehead at the heart; cooler and lighter than the
+ * broadleaf shrubs. */
+function fernClump(g: Graphics, r: number, rnd: Rnd, v: number) {
+  const green = [0x5c9664, 0x64a06a, 0x56946c, 0x6aa266][v];
+  const m = 6 + (v % 2);
+  const fp = rnd() * Math.PI * 2;
+  const bend = (rnd() < 0.5 ? -1 : 1) * 0.3;
+  const fr: [number, number][] = [];
+  for (let i = 0; i < m; i++) fr.push([fp + ((i + (rnd() - 0.5) * 0.35) / m) * Math.PI * 2, r * (0.82 + 0.16 * rnd())]);
+  // The far (SE) fronds first, so the lit NW ones lie over them.
+  fr.sort((p, q) => Math.cos(q[0]) + Math.sin(q[0]) - (Math.cos(p[0]) + Math.sin(p[0])));
+  for (const [a, len] of fr) fernFrond(g, 0, 0, a, len, bend, shade(green, 0.88 + 0.22 * lit(a)), rnd);
+  g.circle(0, 0, r * 0.1).fill(0x5a4026).stroke({ width: 1.2, color: INK });
+  fiddlehead(g, -r * 0.02, -r * 0.02, r * 0.1, shade(green, 1.35));
 }
 
 /** G3: sedge and rush tussocks (swamp edges, tundra): dense round tussocks of fine blades arching out from a
  * dark heart, a few rush stems with brown tips. */
 function sedge(g: Graphics, r: number, rnd: Rnd, v: number) {
   const tones = [
-    [0x46603a, 0x627c48, 0x86a05e],
-    [0x52643a, 0x707e46, 0x96a05c],
-    [0x6a6440, 0x8a8450, 0xaeaa6a],
-    [0x4c6444, 0x688052, 0x8ca46c],
+    [0x38584a, 0x4c7058, 0x70987a],
+    [0x3e5a46, 0x547660, 0x7ca084],
+    [0x4c5a44, 0x66744e, 0x8c9a68],
+    [0x38604c, 0x4c7a5e, 0x70a484],
   ][v];
   const n = 1 + Math.floor(rnd() * 2);
   const ph = rnd() * Math.PI * 2;
@@ -283,6 +307,19 @@ export function birch(g: Graphics, r: number, rnd: Rnd, v: number) {
     const [nx, ny] = [(-(y2 - y) / len) * w * 0.45, ((x2 - x) / len) * w * 0.45];
     g.moveTo(mx - nx, my - ny).lineTo(mx + nx, my + ny).stroke({ width: Math.max(1.4, w * 0.35), color: 0x2a2622, cap: 'round' });
   }
+  // Darker bark flecks along every limb, so the white trunk stays readable on pale ground.
+  for (const [x, y, x2, y2, w] of limbs) {
+    const len = Math.hypot(x2 - x, y2 - y) || 1;
+    const [tx, ty] = [(x2 - x) / len, (y2 - y) / len];
+    const nf = Math.max(2, Math.round(len / 9));
+    for (let i = 0; i < nf; i++) {
+      const t = (i + 0.3 + 0.4 * rnd()) / nf;
+      const o = (rnd() - 0.5) * w * 0.55;
+      const [fx, fy] = [x + (x2 - x) * t - ty * o, y + (y2 - y) * t + tx * o];
+      const fl = 2 + 2.5 * rnd();
+      g.moveTo(fx - tx * fl * 0.3 - ty * fl * 0.5, fy - ty * fl * 0.3 + tx * fl * 0.5).lineTo(fx + tx * fl * 0.3 + ty * fl * 0.5, fy + ty * fl * 0.3 - tx * fl * 0.5).stroke({ width: 1.5, color: 0x4a4038, cap: 'round' });
+    }
+  }
   // The crown: a ring of clusters, lowest (SE) first, and a smaller one near the heart, gaps left between.
   const k = 5 + (v % 2);
   const ph = rnd() * Math.PI * 2;
@@ -326,10 +363,10 @@ export function treeFern(g: Graphics, r: number, rnd: Rnd, v: number) {
  * shallow notches), each smaller and nearer the light than the one below. */
 export function fir(g: Graphics, r: number, rnd: Rnd, v: number) {
   const tones = [
-    [0x14282a, 0x1c3832, 0x26483a, 0x325a44, 0x406c4c, 0x5a845c],
-    [0x162a24, 0x1e3a2c, 0x284a34, 0x345c3c, 0x446e46, 0x5c8656],
-    [0x122630, 0x1a3638, 0x244640, 0x2e584a, 0x3c6a54, 0x568264],
-    [0x182c26, 0x22402e, 0x2c5036, 0x386240, 0x48744a, 0x628a5a],
+    [0x172c26, 0x1f3a30, 0x2b4c3a, 0x395e44, 0x477249, 0x5c8856],
+    [0x182c22, 0x203a2c, 0x2c4c36, 0x39603e, 0x487444, 0x5e8a52],
+    [0x162c2a, 0x1e3a34, 0x2a4c3e, 0x38604a, 0x46744e, 0x5c8a5a],
+    [0x1a2e24, 0x233e2e, 0x2f5038, 0x3c6442, 0x4c764a, 0x628c56],
   ][v];
   const layers: [number, number, number][] = [
     [1, 20, 0.84],
@@ -365,11 +402,12 @@ export function baobab(g: Graphics, r: number, rnd: Rnd, v: number) {
   const bark = [0x5e524a, 0x948476, 0xbcae9e];
   const tr = r * 0.27;
   const limbs = bareLimbs(rnd, 6 + Math.floor(rnd() * 2), r * 0.4, r * 0.13, 1, 0.45, 1, 0.3, 0.2);
-  // The trunk's top, then its limbs over it, with a lit rim on its NW side.
-  g.poly(blob(0, 0, tr, 12, 0.18, rnd)).fill(bark[1]).stroke({ width: OUT, color: INK, join: 'round' });
+  // The limbs first, then the trunk's top over their roots, softly shaded and rimmed light on its NW side.
   drawLimbs(g, limbs, bark, 3);
-  g.poly(blob(0, 0, tr * 0.55, 9, 0.25, rnd)).fill(bark[1]);
-  g.moveTo(Math.cos(3.6) * tr * 0.8, Math.sin(3.6) * tr * 0.8).arc(0, 0, tr * 0.8, 3.6, 4.9).stroke({ width: 3, color: bark[2], alpha: 0.85, cap: 'round' });
+  g.poly(blob(0, 0, tr, 12, 0.18, rnd)).fill(bark[1]).stroke({ width: OUT, color: INK, join: 'round' });
+  g.poly(blob(tr * 0.12, tr * 0.12, tr * 0.8, 10, 0.18, rnd)).fill({ color: bark[0], alpha: 0.3 });
+  g.poly(blob(-tr * 0.1, -tr * 0.1, tr * 0.6, 9, 0.25, rnd)).fill(bark[1]);
+  g.moveTo(Math.cos(3.3) * tr * 0.86, Math.sin(3.3) * tr * 0.86).arc(0, 0, tr * 0.86, 3.3, 5.0).stroke({ width: 3.2, color: shade(bark[2], 1.12), alpha: 0.95, cap: 'round' });
   // Leaf clusters at the limbs' ends (the ends no other limb starts from), kept inside the crown's flat round.
   const starts = new Set(limbs.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`));
   const ends = limbs.filter(([, , x2, y2]) => !starts.has(`${x2.toFixed(2)},${y2.toFixed(2)}`));
@@ -377,7 +415,7 @@ export function baobab(g: Graphics, r: number, rnd: Rnd, v: number) {
   for (const [x, y, x2, y2] of ends) {
     if (v === 3 && rnd() < 0.4) continue;
     const d = Math.hypot(x2, y2) || 1;
-    const k = Math.min(1, (r * 0.7) / d);
+    const k = Math.min(1, (r * 0.62) / d);
     parts.push([x2 * k, y2 * k, r * (0.19 + 0.06 * rnd())]);
     // A smaller cluster partway along, so the crown reads as one broad flat spread with gaps in it.
     if (v !== 3 && rnd() < 0.7) parts.push([(x + x2) * 0.5, (y + y2) * 0.5, r * (0.14 + 0.04 * rnd())]);

@@ -746,7 +746,9 @@ export function trunkOnly(g: Graphics, r: number, ring: number, rnd: () => numbe
     g.moveTo(Math.cos(a0) * ring, Math.sin(a0) * ring).arc(0, 0, ring, a0, a1).stroke({ width: 1.4, color: INK, alpha: 0.6, cap: 'round' });
   }
   // The trunk's own shadow, falling to the SE (light from the NW).
-  for (let i = 0; i < 5; i++) g.circle(size * 0.45, size * 0.55, size * (2 - i * 0.25)).fill({ color: 0x000000, alpha: 0.06 });
+  // (A very broad trunk's is tighter and fainter, so it matches the others' in the gallery.)
+  const fat = t.trunk > 0.2;
+  for (let i = 0; i < 5; i++) g.circle(size * 0.45, size * 0.55, size * (fat ? 1.4 - i * 0.17 : 2 - i * 0.25)).fill({ color: 0x000000, alpha: fat ? 0.04 : 0.06 });
   rootsAndTrunk(g, rnd, size, t.bark, t.roots);
   // A birch's black marks: short dark bars across the trunk's white rim.
   if (t.marks) {
@@ -759,5 +761,5 @@ export function trunkOnly(g: Graphics, r: number, ring: number, rnd: () => numbe
     }
   }
   // Bark lit along the NW side.
-  g.moveTo(Math.cos(3.6) * size * 0.75, Math.sin(3.6) * size * 0.75).arc(0, 0, size * 0.75, 3.6, 4.9).stroke({ width: 1.5, color: t.bark[2], alpha: 0.8, cap: 'round' });
+  g.moveTo(Math.cos(3.6) * size * 0.75, Math.sin(3.6) * size * 0.75).arc(0, 0, size * 0.75, 3.6, 4.9).stroke({ width: fat ? 3 : 1.5, color: t.bark[2], alpha: fat ? 0.95 : 0.8, cap: 'round' });
 }
