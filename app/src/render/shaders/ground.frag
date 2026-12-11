@@ -43,6 +43,10 @@ uniform highp sampler2D uLavaF;
 
 const float N = 128.0;
 const vec3 INK = vec3(0.12, 0.10, 0.08);
+// A swamp's murky water (teal-olive, darker than its mud): shallow, deep, and its duckweed.
+const vec3 BOG = vec3(0.20, 0.29, 0.28);
+const vec3 BOG_DEEP = vec3(0.11, 0.18, 0.19);
+const vec3 SCUM = vec3(0.47, 0.50, 0.27);
 
 const vec3 SURF[23] = vec3[23](
     vec3(0.40, 0.54, 0.25), // grass
@@ -207,6 +211,23 @@ float fbm3(vec2 p) {
 
 vec4 dataAt(ivec2 s) {
     return texelFetch(uData, clamp(s, ivec2(0), ivec2(int(N) - 1)), 0) * 255.0;
+}
+
+// A swamp's water mark at square s (4th data byte 1 on natural ground and water, `battlePrep`).
+float swampAt(ivec2 s) {
+    vec4 v = dataAt(s);
+    return int(v.r + 0.5) <= 11 && v.a > 0.5 ? 1.0 : 0.0;
+}
+
+// The swamp mark at p (squares), bilinear between the four nearest square centres (raw: the caller
+// sharpens it, so swamp water meets a river's along a wavering line, not a square-sized smudge).
+float swampMurk(vec2 p) {
+    vec2 c = p - 0.5;
+    ivec2 i = ivec2(floor(c));
+    vec2 f = c - floor(c);
+    float a = mix(swampAt(i), swampAt(i + ivec2(1, 0)), f.x);
+    float b = mix(swampAt(i + ivec2(0, 1)), swampAt(i + ivec2(1, 1)), f.x);
+    return mix(a, b, f.y);
 }
 
 float tierDiff(float nb, float own) {
@@ -820,6 +841,17 @@ void main() {
     float band = pave >= 0.0 && surf == 14 ? 1.0 - smoothstep(0.5, 0.8, pave) : 0.0;
     bool fanned = surf == 14 && plaza && (!onRoad || roadInPlaza);
     vec3 col = surfaceColor(surf, w, fanned, 1.0 - band);
+    // A swamp's own water and its shore (`swampMurk`, looked up only by water): its water murky
+    // (below), its bed at the very edge a paler teal-olive rim, not a lake's blue; the natural
+    // ground just outside its line dark wet mud.
+    // (Sharpened to about a foot; `murkRaw` crossing 0.5 in water is where it meets a river's.)
+    float murkRaw = depth > -2.0 ? swampMurk(q + warp * 0.5) : 0.0;
+    float murk = smoothstep(0.4, 0.6, murkRaw);
+    float murkW = max(fwidth(murkRaw), 1e-4);
+    if (murk > 0.0) {
+        if (surf == 10 || surf == 11) col = mix(col, BOG * vec3(1.3, 1.34, 1.24), murk);
+        else if (depth <= 0.0 && surf <= 11 && !onRoad) col *= 1.0 - 0.18 * murk * smoothstep(-1.5, -0.2, depth);
+    }
     if (frim > 0.0) col = mix(col, SURF[18] * vec3(0.74, 0.68, 0.62), frim * 0.85);
     if (band > 0.0) {
         // The ground laps over the edge: soft (a pixel or so, never a stair), a few tufts of it
@@ -931,18 +963,47 @@ void main() {
     // `battlePrep`) is shaded soft: a narrower range, which gentle ground stays inside.
     bool softRelief = (int(d.g + 0.5) & 8) != 0;
     col *= clamp(0.35 + 0.65 * dot(n, L) / L.z, softRelief ? 0.8 : 0.45, softRelief ? 1.12 : 1.25);
+    // Gentle rises (a grassland's 4-8 ft swells): their faces painted in two soft tones, the side
+    // turned to the light a shade brighter, the far side a shade darker, meeting along the crest,
+    // so the high ground reads at a glance. Only on gentle grades (cliffs and steep ground have
+    // their own faces), never on water, steps, roads or plazas.
+    {
+        vec2 g2 = vec2(hx, hy) / 5.0;
+        float sl = length(g2);
+        float gentle = smoothstep(0.035, 0.09, sl) * (1.0 - smoothstep(0.3, 0.5, sl));
+        if (gentle > 0.0 && !onStair && !onRoad && !fanned && hw.y - h <= 0.0) {
+            float lit = dot(g2 / sl, vec2(0.7071));
+            col *= 1.0 + gentle * (0.07 * smoothstep(0.05, 0.45, lit) - 0.11 * smoothstep(0.05, 0.45, -lit));
+        }
+    }
 
     // Water.
     if (depth > 0.0) {
         float t = clamp(depth / 8.0, 0.0, 1.0);
         vec3 water = mix(vec3(0.33, 0.56, 0.58), vec3(0.13, 0.27, 0.36), sqrt(t));
         float rip = vnoise(w * 1.3 + vec2(uTime * 0.25, uTime * 0.15)) * vnoise(w * 2.1 - vec2(uTime * 0.2, 0.0));
+        // A swamp's own water (`murk`): murky teal, darker where deeper, its ripples x0.7, a paler
+        // rim inside its line, a few big rafts of duckweed toward the shores, and now and then a
+        // short dull sheen streak lit from the upper left.
+        if (murk > 0.0) {
+            vec3 bog = mix(BOG, BOG_DEEP, sqrt(t));
+            bog += vec3(0.05, 0.065, 0.045) * (1.0 - smoothstep(0.15, 1.0, depth));
+            float weed = 0.4 * vnoise(w * 0.33 + vec2(uTime * 0.01, 0.0)) + 0.6 * vnoise(w * 0.6 + 5.0);
+            float scum = smoothstep(0.80, 0.86, weed + 0.2 * (1.0 - smoothstep(0.3, 3.0, depth)) - 0.1) * smoothstep(0.25, 0.5, vnoise(w * 1.1 + 3.0));
+            bog = mix(bog, SCUM, scum * 0.6);
+            vec2 sd = vec2(dot(w, vec2(0.7071, -0.7071)) * 0.2, dot(w, vec2(0.7071)) * 0.45);
+            bog += vec3(0.04, 0.05, 0.045) * smoothstep(0.82, 0.9, vnoise(sd + vec2(uTime * 0.02, 0.0))) * (1.0 - scum);
+            water = mix(water, bog, murk);
+            rip *= 1.0 - 0.3 * murk;
+        }
         water += vec3(0.10, 0.12, 0.12) * smoothstep(0.35, 0.55, rip);
         col = mix(col, water, smoothstep(0.0, 0.6, depth) * 0.92 + 0.08);
     }
     float fwh = max(fwidth(h), 1e-3);
     float shore = 1.0 - smoothstep(0.0, 1.5, abs(depth) / fwh);
     col = mix(col, INK, shore * 0.8 * step(-3.0, depth));
+    // Where a swamp's water meets a river's: a faint ink line along the murk's edge.
+    if (depth > 0.0 && murkRaw > 0.0) col = mix(col, INK, (1.0 - smoothstep(0.0, 1.5, abs(murkRaw - 0.5) / murkW)) * 0.28 * smoothstep(0.1, 0.4, depth));
 
     // Elevation from the smooth height field. Slope in ft per ft; gradient points uphill.
     vec2 grad = vec2(hx, hy) / 5.0;

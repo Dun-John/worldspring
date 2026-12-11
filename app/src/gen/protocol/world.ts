@@ -26,6 +26,8 @@ export interface WorldParams {
   biome_weights: Record<string, number>;
   /** Off: only the roads drawn in the sketch (with short spurs to the settlements beside them). */
   generated_roads: boolean;
+  /** Battlemaps' micro-relief as before v67 (stamped knolls per cell) instead of the relief field. */
+  legacy_relief: boolean;
 }
 
 export interface WorldFile {

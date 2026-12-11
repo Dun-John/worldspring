@@ -91,7 +91,8 @@ pub struct Chunk {
     /// those. The ground picks the stone's colour by them.
     pub stone: u32,
     /// v63 countryside: each field square's furrows (`town::fields::square_byte`; 0 elsewhere; empty: no
-    /// field here).
+    /// field here). On a water square (`Surface::Shallow`, `Deep`), `SWAMP_WATER` marks a swamp's own
+    /// pools and channels (v67).
     pub field: Vec<u8>,
     /// (Roadmap 7, 199) Lava drawn by hand near the chunk: per square of the `LS`² grid (the chunk
     /// and a `LAVA_HALO`-square ring round it), the two bytes of `waters::lava_field_at` at its
@@ -99,6 +100,9 @@ pub struct Chunk {
     /// its crust plates' clearance and its scorched rock's edge from it, smooth across chunks.
     pub lava_field: Vec<u8>,
 }
+
+/// `Chunk::field` on a water square: a swamp's pool or channel (drawn murky), not a lake's or river's.
+pub const SWAMP_WATER: u8 = 1;
 
 /// The lava field's ring round the chunk (squares), and its grid's side.
 pub const LAVA_HALO: usize = 5;

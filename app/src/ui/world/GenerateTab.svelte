@@ -35,7 +35,7 @@
   /** [key, label, min, max, step, format] */
   type Slider = [Num, string, number, number, number, (v: number) => string];
   const times = (v: number) => (Math.abs(v - 1) < 1e-6 ? 'Normal' : `×${v.toFixed(v * 10 === Math.round(v * 10) ? 1 : 2)}`);
-  const GROUPS: { key: string; label: string; open: boolean; sliders: Slider[]; wind?: boolean; roads?: boolean }[] = [
+  const GROUPS: { key: string; label: string; open: boolean; sliders: Slider[]; wind?: boolean; roads?: boolean; relief?: boolean }[] = [
     {
       key: 'size',
       label: 'Size & land',
@@ -50,6 +50,7 @@
       key: 'terrain',
       label: 'Terrain',
       open: false,
+      relief: true,
       sliders: [
         ['ruggedness', 'Ruggedness', 0.1, 2.5, 0.05, times],
         ['procedural_mountains', 'Generated mountains', 0, 1, 0.05, (v) => (v >= 0.999 ? 'All' : v <= 0.001 ? 'None' : `${Math.round(v * 100)}%`)],
@@ -100,13 +101,15 @@
   const moot = (key: Num) => key === 'land_fraction' && sketchLand;
   const isChanged = (key: Num) => p[key] !== DEFAULT_PARAMS[key];
   const generated = $derived(p.generated_roads !== false);
+  const legacyRelief = $derived(p.legacy_relief === true);
   const changedIn = (g: (typeof GROUPS)[number]) =>
-    g.sliders.filter(([k]) => isChanged(k) && !moot(k)).length + (g.wind && p.wind !== DEFAULT_PARAMS.wind ? 1 : 0) + (g.roads && !generated ? 1 : 0);
+    g.sliders.filter(([k]) => isChanged(k) && !moot(k)).length + (g.wind && p.wind !== DEFAULT_PARAMS.wind ? 1 : 0) + (g.roads && !generated ? 1 : 0) + (g.relief && legacyRelief ? 1 : 0);
   function reset(g: (typeof GROUPS)[number]) {
     const next = { ...draft.p };
     for (const [k] of g.sliders) (next as Record<string, unknown>)[k] = DEFAULT_PARAMS[k];
     if (g.wind) next.wind = DEFAULT_PARAMS.wind;
     if (g.roads) next.generated_roads = true;
+    if (g.relief) next.legacy_relief = false;
     draft.p = next;
   }
 
@@ -157,6 +160,15 @@
           {#if key === 'settlement_density' && p.settlement_density <= 0 && pins}<div class="ws-hint">Your {pins} sketched {pins === 1 ? 'settlement still appears' : 'settlements still appear'}.</div>{/if}
           {#if key === 'poi_density' && p.poi_density <= 0}<div class="ws-hint">Places you add in Edit › Places still appear.</div>{/if}
         {/each}
+        {#if g.relief}
+          <div class="ws-field" title="The small rises and dips of the ground on battlemaps">
+            Local relief
+            <div class="ws-seg">
+              <button class:on={!legacyRelief} onclick={() => (draft.p.legacy_relief = false)}>Rolling</button>
+              <button class:on={legacyRelief} onclick={() => (draft.p.legacy_relief = true)}>Classic knolls</button>
+            </div>
+          </div>
+        {/if}
         {#if g.roads}
           <div class="ws-field">
             Roads

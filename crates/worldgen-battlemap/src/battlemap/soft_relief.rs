@@ -1,5 +1,6 @@
 //! Small closed relief drawn soft (v63 underground): the knolls, hollows and ditches of
-//! `relief_in_cell` are marked with edge bit 128 where they stand on gentle ground, and
+//! `relief_in_cell` (v67: the swells of `relief_field`, its `soft_mask`) are marked with edge bit
+//! 128 where they stand on gentle ground, and
 //! `ground.frag` draws them with soft shading and a faint contour instead of a rock face and a
 //! bold rim. Real slopes, banks and cliffs (steep ground under the feature) and the face of a
 //! dwarven hall's crag keep their ink; the crag's back and horns are soft. Rendering only: tiers
@@ -14,7 +15,7 @@ pub const SOFT: u8 = 128;
 /// Squares (beyond a feature's rim) still marked, so the face never meets an unmarked square.
 const MARGIN_SQ: f64 = 2.0;
 /// Steepest grade (ft per ft) of the ground under a feature that still counts as gentle.
-const GENTLE: f64 = 0.35;
+pub(super) const GENTLE: f64 = 0.35;
 
 /// Distance (squares) from a feature's rim, negative inside (as `relief_value`'s outline).
 fn past_rim(f: &Relief, x: f64, y: f64) -> f64 {
@@ -58,7 +59,7 @@ pub(super) fn mask(features: &[Relief], base: &[f32], gsx: i64, gsy: i64) -> Vec
 }
 
 /// Grade (ft per ft) of the `HS`² grid at (x, y), from its neighbours (one-sided at the rim).
-fn grade(h: &[f32], x: usize, y: usize) -> f64 {
+pub(super) fn grade(h: &[f32], x: usize, y: usize) -> f64 {
     let at = |x: usize, y: usize| h[y * HS + x] as f64;
     let (xa, xb) = (x.saturating_sub(1), (x + 1).min(HS - 1));
     let (ya, yb) = (y.saturating_sub(1), (y + 1).min(HS - 1));

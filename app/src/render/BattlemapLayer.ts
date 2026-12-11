@@ -17,7 +17,7 @@ import {
   UniformGroup,
   type Renderer,
 } from 'pixi.js';
-import { builtinKind, FIELD, fromHalf, HS, kindRules, LS, prepareChunk, SPRITE_KIND, SQ, toHalf, type ChunkSprite, type PreparedChunk, type Shape } from '../gen/battlePrep';
+import { builtinKind, builtSquare, fromHalf, HS, kindRules, LS, prepareChunk, SPRITE_KIND, SQ, toHalf, type ChunkSprite, type PreparedChunk, type Shape } from '../gen/battlePrep';
 import type { KindInfo } from '../gen/client';
 import type { Geom, Placed, Rect, SpriteMeta, WantTile } from '../gen/protocol';
 import { dmOnlyHazard, UNKNOWN, type TacticalGrid } from '../play/vision';
@@ -528,7 +528,7 @@ export class BattlemapLayer {
     if (!c) return false;
     const k = Math.floor((wy - cy * ts) / SQUARE_FT) * SQ + Math.floor((wx - cx * ts) / SQUARE_FT);
     if (k < 0 || k >= SQ * SQ) return false;
-    return (c.data[k * 4 + 3] !== 0 && c.surface[k] !== FIELD) || (!!c.raised && c.raised[k * 2] > 0 && c.raised[k * 2 + 1] === 8);
+    return builtSquare(c.data, c.surface, k) || (!!c.raised && c.raised[k * 2] > 0 && c.raised[k * 2 + 1] === 8);
   }
 
   /** The object whose footprint holds a world position (the nearest centre), if its chunk is
