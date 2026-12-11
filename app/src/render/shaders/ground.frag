@@ -213,12 +213,13 @@ vec4 dataAt(ivec2 s) {
     return texelFetch(uData, clamp(s, ivec2(0), ivec2(int(N) - 1)), 0) * 255.0;
 }
 
-// A swamp's water mark at square s (4th data byte 1 on natural ground and water, `battlePrep`), and
-// the same only on its water squares.
+// A swamp's water mark at square s (4th data byte 255 on natural ground and water, `battlePrep`; a
+// building's id is at most 254, and its roof squares show a neighbour's ground), and the same only
+// on its water squares.
 vec2 swampAt(ivec2 s) {
     vec4 v = dataAt(s);
     int r = int(v.r + 0.5);
-    float m = r <= 11 && v.a > 0.5 ? 1.0 : 0.0;
+    float m = r <= 11 && v.a > 254.5 ? 1.0 : 0.0;
     return vec2(m, r >= 10 ? m : 0.0);
 }
 

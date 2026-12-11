@@ -315,9 +315,10 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
   // A swamp's own water and the open natural ground round it (`battle::SWAMP_WATER` in the field
   // byte, which the generator sets from its halo, so both sides of a chunk edge agree; never a
   // river's or lake's water: those meet it along a line), so the murky tint reaches the shore the
-  // heights draw: marked 1 in the 4th byte, which there holds no building or furrows (`builtSquare`).
+  // heights draw: marked 255 in the 4th byte, which there holds no furrows (`builtSquare`) and a
+  // building's id never takes (the shader can't tell a roof from the ground `groundUnder` shows).
   const swamp = new Uint8Array(n);
-  if (field) for (let k = 0; k < n; k++) swamp[k] = field[k] === 1 && surface[k] <= 11 && !building[k] ? 1 : 0;
+  if (field) for (let k = 0; k < n; k++) swamp[k] = field[k] === 1 && surface[k] <= 11 && !building[k] ? 255 : 0;
   for (let k = 0; k < n; k++) {
     data[k * 4] = shown[k];
     // (Bit 64: a plaza or market square, `URBAN_PLAZA`, whose cobbles the ground lays in fans;
@@ -327,10 +328,10 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     // of their slope-edge-east bit.)
     data[k * 4 + 1] = (edges[k] & 0x33) | (edges[k] & 64 ? 4 : 0) | (edges[k] & 128 ? 8 : 0) | (raised && raised[k * 2 + 1] === 3 ? 64 : 0) | paveEdge[k];
     data[k * 4 + 2] = tier[k] & 255;
-    // Building id (1..255, wrapping) for per-building roof colour and wall edges; on a field's square
+    // Building id (1..254, wrapping) for per-building roof colour and wall edges; on a field's square
     // (never a building's) its furrows (v63 countryside, `town::fields::square_byte`).
-    // (A swamp's water and its shore: 1, see `swamp`.)
-    data[k * 4 + 3] = building[k] ? 1 + ((building[k] - 1) % 255) : field && surface[k] === FIELD ? field[k] : swamp[k];
+    // (A swamp's water and its shore: 255, see `swamp`.)
+    data[k * 4 + 3] = building[k] ? 1 + ((building[k] - 1) % 254) : field && surface[k] === FIELD ? field[k] : swamp[k];
   }
 
   // Objects: short things first, then by y (canopies overlap downward).
