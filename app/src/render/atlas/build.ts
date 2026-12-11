@@ -24,7 +24,7 @@ import { beehive, gate, ironRailing, picketFence, stockade, vegRow, wattleFence 
 import { anvil, cairn, kurgan, lychgate, standingStone, tombSlab, yew } from './graves';
 import { hitchingRail, horse } from './stable';
 import { bollard, buoy, dockCrane, fishingBoat, netRack, rowboat } from './harbour';
-import { DRAWN_R, TREE_KINDS, looks, type Atlas } from '../atlas';
+import { DRAWN_R, HALF_RES_R, TREE_KINDS, looks, type Atlas } from '../atlas';
 
 /** Atlas width: wide enough that the height stays within 4096 too (many phones' largest texture). */
 const ATLAS_W = 4096;
@@ -179,14 +179,21 @@ const ROOM: Record<number, number> = { 1: 1.44, 9: 1.24, 106: 1.1, 155: 0.85, 14
  * radius (squares), so it is still the same size on screen. */
 const DRAW_R: Record<number, number> = { 41: 0.9, 60: 0.7, 49: 0.75, 57: 0.55, 50: 0.5, 48: 0.55 };
 
+const frameR = (info: KindInfo) => Math.max(info.radius, DRAW_R[info.id] ?? 0, ROOM[info.id] ?? 0);
+
+/** Whether a kind's frames are drawn at half resolution (`HALF_RES_R`). */
+const halfRes = (info: KindInfo) => frameR(info) > HALF_RES_R;
+
 export function frameRadiusPx(info: KindInfo): number {
-  // Radius in atlas px at scale 1 plus room for outlines.
-  return Math.ceil(Math.max(info.radius, DRAW_R[info.id] ?? 0, ROOM[info.id] ?? 0) * PX + 6);
+  // Radius in px at scale 1 plus room for outlines (even when drawn at half resolution, so it halves exactly).
+  const r = Math.ceil(frameR(info) * PX + 6);
+  return halfRes(info) ? r + (r & 1) : r;
 }
 
 export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
   const root = new Container();
-  const placements: { id: number; v: number; x: number; y: number; size: number }[] = [];
+  // (`size` is a frame's logical size, `px` its size in the atlas: half that for `halfRes` kinds.)
+  const placements: { id: number; v: number; x: number; y: number; size: number; px: number }[] = [];
   let x = 0;
   let y = 0;
   let rowH = 0;
@@ -204,14 +211,18 @@ export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
     return at;
   };
   // Biggest frames first, so each row's frames are about one height (the atlas stays within 4096 px).
-  const bySize = [...catalog].sort((a, b) => frameRadiusPx(b) - frameRadiusPx(a));
+  // The big ones are drawn scaled by a half (strokes and all, so their lines keep their weight on the map).
+  const res = (info: KindInfo) => (halfRes(info) ? 0.5 : 1);
+  const bySize = [...catalog].sort((a, b) => frameRadiusPx(b) * res(b) - frameRadiusPx(a) * res(a));
   for (const info of bySize) {
     const rpx = frameRadiusPx(info);
     const size = rpx * 2;
+    const s = res(info);
     for (let v = 0; v < looks(info.id); v++) {
-      const at = place(size);
+      const at = place(size * s);
       const g = new Graphics();
-      g.position.set(at.x + rpx, at.y + rpx);
+      g.position.set(at.x + rpx * s, at.y + rpx * s);
+      g.scale.set(s);
       (DRAW[info.id] ?? DRAW[12])(g, (DRAW_R[info.id] ?? info.radius) * PX, rng(info.id * 131 + v * 17 + 7), v);
       const b = g.getLocalBounds();
       (DRAWN_R[info.id] ??= [])[v] = Math.max(1, (b.maxX - b.minX + b.maxY - b.minY) / 4 - 1);
@@ -221,22 +232,24 @@ export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
         if (over > 0.5) console.warn(`[atlas] ${info.id} ${info.name} v${v}: ${over.toFixed(1)} px past its frame`);
       }
       root.addChild(g);
-      placements.push({ id: info.id, v, x: at.x, y: at.y, size });
+      placements.push({ id: info.id, v, x: at.x, y: at.y, size, px: size * s });
     }
   }
   // Each tree with its crown hidden (the canopy toggle): a frame the size of its others, the ring where its
   // first look's crown spreads.
-  const trunkAt: { id: number; x: number; y: number; size: number }[] = [];
+  const trunkAt: { id: number; x: number; y: number; size: number; px: number }[] = [];
   for (const info of bySize) {
     if (!TREE_KINDS.has(info.id)) continue;
     const rpx = frameRadiusPx(info);
-    const at = place(rpx * 2);
+    const s = res(info);
+    const at = place(rpx * 2 * s);
     const g = new Graphics();
-    g.position.set(at.x + rpx, at.y + rpx);
+    g.position.set(at.x + rpx * s, at.y + rpx * s);
+    g.scale.set(s);
     const ring = Math.min(rpx - 4, DRAWN_R[info.id]?.[0] ?? info.radius * PX);
     trunkOnly(g, (DRAW_R[info.id] ?? info.radius) * PX, ring, rng(info.id * 131 + 977), info.id);
     root.addChild(g);
-    trunkAt.push({ id: info.id, x: at.x, y: at.y, size: rpx * 2 });
+    trunkAt.push({ id: info.id, x: at.x, y: at.y, size: rpx * 2, px: rpx * 2 * s });
   }
   // Shadow blob: stacked translucent discs approximate a soft falloff.
   const shadowAt = place(128);
@@ -253,13 +266,15 @@ export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
     textureSourceOptions: { autoGenerateMipmaps: true, mipLevelCount: MIP_LEVELS },
   });
   root.destroy({ children: true });
+  // A half-resolution frame's texture keeps its logical size (`orig`: what sprites and particles size their quads
+  // by), so it is stretched back over the same area as a full one.
+  const tex = (p: { x: number; y: number; size: number; px: number }) =>
+    new Texture({ source: rt.source, frame: new Rectangle(p.x, p.y, p.px, p.px), orig: new Rectangle(0, 0, p.size, p.size) });
   const frames: Texture[][] = [];
-  for (const p of placements) {
-    (frames[p.id] ??= [])[p.v] = new Texture({ source: rt.source, frame: new Rectangle(p.x, p.y, p.size, p.size) });
-  }
+  for (const p of placements) (frames[p.id] ??= [])[p.v] = tex(p);
   const shadow = new Texture({ source: rt.source, frame: new Rectangle(shadowAt.x, shadowAt.y, 128, 128) });
   const trunks: Texture[] = [];
-  for (const p of trunkAt) trunks[p.id] = new Texture({ source: rt.source, frame: new Rectangle(p.x, p.y, p.size, p.size) });
+  for (const p of trunkAt) trunks[p.id] = tex(p);
   if (import.meta.env.DEV && height > 4096) console.warn(`[atlas] ${height} px tall: past 4096`);
   return { frames, shadow, trunks };
 }
