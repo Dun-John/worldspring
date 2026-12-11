@@ -39,6 +39,7 @@ import type { Interior, InteriorItem, UnderCatalog } from '../gen/protocol';
 import type { DoorState } from '../play/state';
 import { BATTLE_GROUPS, ITEM_GROUPS, looks as insideLooks } from '../editor/itemGroups';
 import { looks, PX, TREE_KINDS, UPRIGHT_FOOT, VARIANTS, type Atlas } from '../render/atlas';
+import { PROPOSED_FINDS } from '../render/atlas/finds';
 import { buildAtlas } from '../render/atlas/build';
 import { loadSprites } from '../render/spriteCode';
 import { drawnTurned, dropShadowOf, isStanding, LONG_SHADOW, OWN_SHADOW, SPARSE, TURNABLE } from '../render/BattlemapLayer';
@@ -358,6 +359,31 @@ export async function runGallery(target: HTMLElement) {
     const atlas = buildAtlas(app.renderer, catalog);
     const shown = only ?? (pickKinds.length ? pickKinds : undefined);
     kindCells(atlas, catalog.filter((info) => !shown || shown.includes(info.id)));
+  }
+  // Biome finds art batch 2a (proposed), a row a biome (`&items=finds2a` alone; `&biomes=0,1` only those of the six;
+  // `&grounds=7e8c4c,c8b48a` each on those grounds; `&finds=` ids). Built into one atlas with the whole catalog, to show its height.
+  if (pick?.includes('finds2a')) {
+    const byId = new Map(catalog.map((k) => [k.id, k]));
+    const fake = PROPOSED_FINDS.map((p): KindInfo => ({ ...byId.get(p.like)!, id: p.id, name: `${p.name} (proposed)`, radius: p.radius, height_ft: p.height }));
+    const atlas = buildAtlas(app.renderer, catalog.concat(fake));
+    const without = buildAtlas(app.renderer, catalog);
+    const noOaks = buildAtlas(app.renderer, catalog.concat(fake.filter((k) => !TREE_KINDS.has(k.id))));
+    head(`Biome finds batch 2a (proposed): the atlas is ${without.shadow.source.height} px tall, ${atlas.shadow.source.height} with them, ${noOaks.shadow.source.height} with all but the oaks (limit 4096)`);
+    without.shadow.source.destroy();
+    noOaks.shadow.source.destroy();
+    const biomes = [...new Set(PROPOSED_FINDS.map((p) => p.biome))];
+    const pickBiomes = query.get('biomes')?.split(',').map(Number);
+    // (`&finds=913,920`: only those ids, say the small ones at a bigger `&sq=`.)
+    const pickIds = query.get('finds')?.split(',').map(Number);
+    const rows = biomes
+      .filter((_, i) => !pickBiomes || pickBiomes.includes(i))
+      .map((b) => fake.filter((k, i) => PROPOSED_FINDS[i].biome === b && (!pickIds || pickIds.includes(k.id))))
+      .filter((list) => list.length);
+    const grounds = query.get('grounds')?.split(',').map((h) => parseInt(h, 16));
+    for (const gnd of grounds ?? [groundAll]) {
+      if (grounds) head(`on #${gnd!.toString(16).padStart(6, '0')}`);
+      for (const list of rows) kindCells(atlas, list, gnd);
+    }
   }
   /** Battlemap kinds' frames, every look (and a tree's trunk-only frame under them), in rows of cells sized to
    * the widest; moves `y` past them. */

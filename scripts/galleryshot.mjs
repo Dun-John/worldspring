@@ -50,6 +50,10 @@ const jobs = [
   { family: 'plaza', n: 1, query: '&panels=plaza' },
   { family: 'plaza', n: 2, query: '&panels=plaza&set=2' },
   { family: 'plaza', n: 3, query: '&panels=plaza&set=3' },
+  // Biome finds batch 2a (proposed): a biome or two a sheet, then on the grounds they would lie on.
+  ...['0', '1,2', '3,4', '5'].map((b, i) => ({ family: 'finds2a', n: i + 1, query: `&items=finds2a&biomes=${b}${b === '3,4' ? '&sq=36' : ''}` })),
+  { family: 'finds2a', n: 5, query: '&items=finds2a&finds=913,917,920,921,922&sq=120' },
+  ...[['0,1', '5a7a3a'], ['2,3', '6a7e3e'], ['4,5', 'b0a468']].map(([b, gr], i) => ({ family: 'finds2a-grounds', n: i + 1, query: `&items=finds2a&biomes=${b}&grounds=${gr}&sq=24` })),
 ].filter((j) => !only || only.includes(j.family));
 if (inkSheet) jobs.length = 0;
 
@@ -106,9 +110,13 @@ try {
     if (!ws) await sleep(500);
   }
   await new Promise((r) => ws.addEventListener('open', r, { once: true }));
+  const warned = new Set();
   ws.addEventListener('message', (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.method === 'Runtime.exceptionThrown') console.error('[page exception]', msg.params.exceptionDetails?.exception?.description ?? msg.params.exceptionDetails?.text);
+    // The atlas's warnings (art past its frame, too tall), once each.
+    const said = msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'warning' ? String(msg.params.args?.[0]?.value ?? '') : '';
+    if (said.startsWith('[atlas]') && !warned.has(said)) warned.add(said) && console.error(said);
   });
   await send('Runtime.enable');
   await send('Page.enable');

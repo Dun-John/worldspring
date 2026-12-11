@@ -9,6 +9,7 @@ import { ballista, shotStones } from '../fortProps';
 import type { KindInfo } from '../../gen/client';
 import { acacia, brambles, cactus, canopy, jungleTree, conifer, deadTree, mushroomRing, palm, reeds, strokes, tallGrass, trunkOnly, wildflowers } from './plants';
 import { baobab, birch, fir, treeFern } from './dressing';
+import { ancientOak, beastSkeleton, corpseFlower, fairyRing, hollowOak, horseSkull, hunterHide, idolHead, mossBoulder, nurseLog, stoneBaba, termiteMound, warren, wateringHole } from './finds';
 import { bones, fallenLog, stump } from './wood';
 import { boulderStone, rockPile, scree, smallRocks } from './stones';
 import { barrels, cart, crates, haystack, headstone, marketStall, statue, well } from './yard';
@@ -154,6 +155,21 @@ const DRAW: Record<number, Draw> = {
   161: treeFern,
   162: fir,
   163: baobab,
+  // Biome finds batch 2a, proposed (gallery ids: `PROPOSED_FINDS` in atlas/finds.ts).
+  911: fairyRing,
+  912: hollowOak,
+  913: hunterHide,
+  914: nurseLog,
+  915: mossBoulder,
+  916: idolHead,
+  917: corpseFlower,
+  918: warren,
+  919: ancientOak,
+  920: stoneBaba,
+  921: horseSkull,
+  922: termiteMound,
+  923: wateringHole,
+  924: beastSkeleton,
 };
 
 /** Room in the frame beyond the footprint (squares, by kind id) for things drawn bigger than their catalog radius

@@ -9,7 +9,7 @@ import { fade } from './hazards';
 // Parks and gardens.
 
 /** `n` points round (0, 0) at radius `R(a)`, from angle `ph`. */
-function around(n: number, R: (a: number) => number, ph = 0): number[] {
+export function around(n: number, R: (a: number) => number, ph = 0): number[] {
   const pts: number[] = [];
   for (let i = 0; i < n; i++) {
     const a = ph + (i / n) * Math.PI * 2;
@@ -47,7 +47,7 @@ export function rimBand(g: Graphics, outer: number[], inner: number[], tone: num
 
 /** Water seen from above inside the outline `R(a)` (a basin, a pond): deeper toward the middle, the shadow
  * of its rim or bank along the NW side, two ripples and a glint; murky water green and still. */
-function water(g: Graphics, R: (a: number) => number, rnd: () => number, murky = false) {
+export function water(g: Graphics, R: (a: number) => number, rnd: () => number, murky = false) {
   const t = murky ? [0x2e4a2a, 0x4a6a3c, 0x6e8a58] : [0x22566a, 0x3a7f8a, 0x6ab0a8];
   const s = (R(0) + R(Math.PI / 2) + R(Math.PI) + R(Math.PI * 1.5)) / 4;
   g.poly(around(64, R)).fill(t[1]);
