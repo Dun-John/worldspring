@@ -37,6 +37,9 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
         let tone_seed = hash3(grove_seed, b as i64, kind as u16 as i64, 0xc4);
         let ang = unit(hash3(seed, b as i64, 0xa15, 0xc5)) * std::f64::consts::PI;
         let (ca, sa) = (libm::cos(ang), libm::sin(ang));
+        if b == Biome::Grassland && kind == Kind::Bush {
+            hedgerows(c, biome, slope, road_near, keep, seed, gsx, gsy, (ca, sa));
+        }
         let (lx0, ly0) = (crate::core::floor(gsx as f64 / cell) as i64 - 1, crate::core::floor(gsy as f64 / cell) as i64 - 1);
         let (lx1, ly1) = (crate::core::floor((gsx + SQ as i64) as f64 / cell) as i64 + 1, crate::core::floor((gsy + SQ as i64) as f64 / cell) as i64 + 1);
         let is_tree = info(kind as u16).height_ft >= 15.0 && info(kind as u16).blocks_move;
@@ -213,11 +216,19 @@ fn lay(b: Biome, kind: Kind) -> (Lay, f64) {
         (B::Taiga, K::TreeConifer) => (Lay::Stand, 2.4),
         (B::Grassland, K::TreeDeciduous) | (B::Savanna, K::TreeAcacia) => (Lay::Copse, 3.4),
         (B::TemperateForest | B::TemperateRainforest | B::Taiga | B::Jungle, K::Bush | K::Thicket) => (Lay::Understorey, 1.05),
-        (B::Grassland | B::Steppe | B::Savanna, K::Bush | K::Brambles) => (Lay::Hedge, 4.3),
-        (B::Grassland | B::Steppe | B::Savanna, K::TallGrass) => (Lay::Tussock, 1.45),
-        (B::HotDesert | B::ColdDesert, K::Boulder) => (Lay::Ridge, 4.4),
-        (B::HotDesert | B::ColdDesert, K::RockPile) => (Lay::Ridge, 5.6),
-        (B::HotDesert | B::ColdDesert, K::RockSmall) => (Lay::Ridge, 3.6),
+        // Grassland's hedgerows are chained hedge pieces (`hedgerows`): only the odd free bush or bramble
+        // patch is left. Savanna's thorn bushes stand in loose lines, the steppe's in clumps.
+        (B::Grassland, K::Bush | K::Brambles) => (Lay::Patches, 0.1),
+        (B::Savanna, K::Bush | K::Brambles) => (Lay::Hedge, 4.3),
+        (B::Steppe, K::Bush) => (Lay::Patches, 1.0),
+        (B::Grassland, K::TallGrass) => (Lay::Tussock, 0.85),
+        (B::Steppe | B::Savanna, K::TallGrass) => (Lay::Tussock, 1.45),
+        (B::HotDesert, K::Boulder) => (Lay::Ridge, 7.0 * 4.4),
+        (B::HotDesert, K::RockPile) => (Lay::Ridge, 7.0 * 5.6),
+        (B::HotDesert, K::RockSmall) => (Lay::Ridge, 7.0 * 3.6),
+        (B::ColdDesert, K::Boulder) => (Lay::Ridge, 2.8 * 4.4),
+        (B::ColdDesert, K::RockPile) => (Lay::Ridge, 2.8 * 5.6),
+        (B::ColdDesert, K::RockSmall) => (Lay::Ridge, 2.8 * 3.6),
         _ if info(kind as u16).height_ft >= 15.0 && info(kind as u16).blocks_move => (Lay::Grove, 1.33),
         _ => (Lay::Patches, 1.0),
     }
@@ -278,12 +289,127 @@ fn lay_field(lay: Lay, px: f64, py: f64, grove_seed: u64, clump_seed: u64, speci
         }
         Lay::Tussock => (smoothstep(0.45, 0.65, 0.5 + 0.5 * fbm(clump_seed, px / 6.0, py / 6.0, 2, 2.0, 0.5)), 1.0),
         Lay::Ridge => {
-            let n = crate::core::fabs(line(70.0, 14.0));
-            // Dense bands (with boulder clusters where the rock's own patches crest), almost bare between.
-            ((0.01 + 0.99 * smoothstep(0.07, 0.03, n)) * (0.55 + 0.45 * smoothstep(0.4, 0.6, own())), 1.0)
+            let n = crate::core::fabs(line(RIDGE_ALONG, RIDGE_ACROSS));
+            if n >= RIDGE_W {
+                return (0.0, 1.0);
+            }
+            // Dense rocky bands (thickest down their middles, with boulder clusters where the rock's own
+            // patches crest), bare between.
+            (smoothstep(RIDGE_W, 0.35 * RIDGE_W, n) * (0.6 + 0.4 * smoothstep(0.4, 0.6, own())), 1.0)
         }
     }
 }
+
+/// Grassland hedgerows: chained `Hedge` pieces along the zero lines of two stretched fields, one with the
+/// biome's axis and one across it (so they meet now and then at a corner), broken by gates and longer
+/// gaps where a slow field says the land is open, with a bush, a bramble patch or a hedgerow tree along
+/// them now and then. Each square a line crosses (the fields at its corners, global lattice points) gets
+/// one piece, from where the line enters it to where it leaves, so neighbouring chunks agree.
+#[allow(clippy::too_many_arguments)]
+fn hedgerows(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], keep: &Keep, seed: u64, gsx: i64, gsy: i64, (ca, sa): (f64, f64)) {
+    let b = Biome::Grassland;
+    let hs = hash3(seed, b as i64, 0x4ed9, 0xc6);
+    let (s1, s2, sm, sg) = (hash2(hs, 1, 0), hash2(hs, 2, 0), hash2(hs, 3, 0), hash2(hs, 4, 0));
+    let n = SQ + 1;
+    // The two line fields at the chunk's square corners.
+    let mut f = [vec![0.0; n * n], vec![0.0; n * n]];
+    for j in 0..n {
+        for i in 0..n {
+            let (x, y) = ((gsx + i as i64) as f64, (gsy + j as i64) as f64);
+            let (al, ac) = (x * ca + y * sa, y * ca - x * sa);
+            f[0][j * n + i] = fbm(s1, al / HEDGE_ALONG, ac / HEDGE_ACROSS, 2, 2.0, 0.4);
+            f[1][j * n + i] = fbm(s2, ac / HEDGE_ALONG, al / HEDGE_ACROSS, 2, 2.0, 0.4);
+        }
+    }
+    // Clear of buildings, settlements, water, crofts and roads within `r` squares.
+    let clear = |ix: i64, iy: i64, r: i64| {
+        (-r..=r).all(|dy| {
+            (-r..=r).all(|dx| {
+                let (x, y) = (ix + dx, iy + dy);
+                if x >= -1 && y >= -1 && x <= SQ as i64 && y <= SQ as i64 && keep.farm.get((y + 1) as usize * HS + (x + 1) as usize).is_some_and(|&f| f) {
+                    return false;
+                }
+                if x >= -2 && y >= -2 && x < SQ as i64 + 2 && y < SQ as i64 + 2 && road_near[(y + 2) as usize * RN + (x + 2) as usize] {
+                    return false;
+                }
+                if x < 0 || y < 0 || x >= SQ as i64 || y >= SQ as i64 {
+                    return true;
+                }
+                let k = y as usize * SQ + x as usize;
+                c.building[k] == 0 && c.urban[k] == 0 && dry(c, k) && !c.surface[k].is_road()
+            })
+        })
+    };
+    let mut out: Vec<Object> = Vec::new();
+    for (fi, f) in f.iter().enumerate() {
+        for iy in 0..SQ {
+            for ix in 0..SQ {
+                let k = iy * SQ + ix;
+                if biome[k] != b {
+                    continue;
+                }
+                let v = [f[iy * n + ix], f[iy * n + ix + 1], f[(iy + 1) * n + ix + 1], f[(iy + 1) * n + ix]];
+                let corner = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+                let mut pts = [(0.0, 0.0); 4];
+                let mut m = 0;
+                for e in 0..4 {
+                    let (a, bb) = (v[e], v[(e + 1) % 4]);
+                    if (a < 0.0) != (bb < 0.0) {
+                        let t = a / (a - bb);
+                        let (p, q) = (corner[e], corner[(e + 1) % 4]);
+                        pts[m] = (p.0 + t * (q.0 - p.0), p.1 + t * (q.1 - p.1));
+                        m += 1;
+                    }
+                }
+                // (A saddle, two lines through one square, is left open.)
+                if m != 2 {
+                    continue;
+                }
+                let (gx, gy) = (gsx + ix as i64, gsy + iy as i64);
+                let (px, py) = (gx as f64 + 0.5 * (pts[0].0 + pts[1].0), gy as f64 + 0.5 * (pts[0].1 + pts[1].1));
+                // Long gaps where the land is open, and gates a few squares wide.
+                if fbm(sm, px / 90.0, py / 90.0, 2, 2.0, 0.5) < HEDGE_OPEN || fbm(sg, px / 6.0, py / 6.0, 1, 2.0, 0.5) > HEDGE_GATE {
+                    continue;
+                }
+                if !clear(ix as i64, iy as i64, 1) || beach_sand(c, k, b) || slope[k] > 1.0 {
+                    continue;
+                }
+                let (dx, dy) = (pts[1].0 - pts[0].0, pts[1].1 - pts[0].1);
+                let h = hash3(hs, gx, gy, fi as i64);
+                let (ox, oy) = ((px - gsx as f64) as f32, (py - gsy as f64) as f32);
+                // (A field hedge about 5 ft thick, each piece long enough to overlap its neighbours'.)
+                let scale = HEDGE_SCALE;
+                out.push(Object { kind: Kind::Hedge, variant: 0, x: ox, y: oy, rot: libm::atan2(dy, dx) as f32, scale: scale as f32, sprite: 0, turned: false });
+                // Now and then a bush or a bramble patch in the hedge, or a tree grown out of it.
+                let r = h % 997;
+                let jit = unit(hash2(h, 7, 0));
+                if r < 50 {
+                    let kind = if r < 38 { Kind::Bush } else { Kind::Brambles };
+                    let (variant, scale) = ((h >> 40) as u8 & 7, (1.0 + 0.3 * jit) as f32);
+                    out.push(Object { kind, variant, x: ox, y: oy, rot: (jit * std::f64::consts::TAU) as f32, scale, sprite: 0, turned: false });
+                } else if r < 66 && clear(ix as i64, iy as i64, 3) {
+                    let (variant, scale) = ((h >> 40) as u8 & 3, (0.95 + 0.25 * jit) as f32);
+                    out.push(Object { kind: Kind::TreeDeciduous, variant, x: ox, y: oy, rot: (jit * std::f64::consts::TAU) as f32, scale, sprite: 0, turned: false });
+                }
+            }
+        }
+    }
+    c.objects.extend(out);
+}
+
+/// Grassland hedgerows: the line fields' scales along and across their lines (squares), the slow
+/// field below which the land is open, and the gate field above which a hedge has a gap.
+const HEDGE_ALONG: f64 = 120.0;
+const HEDGE_ACROSS: f64 = 120.0;
+const HEDGE_OPEN: f64 = 0.0;
+const HEDGE_GATE: f64 = 0.25;
+const HEDGE_SCALE: f64 = 1.4;
+
+/// Desert ridges: the line field's scales along and across the biome's axis (squares), the band's
+/// half-width in the field.
+const RIDGE_ALONG: f64 = 180.0;
+const RIDGE_ACROSS: f64 = 40.0;
+const RIDGE_W: f64 = 0.03;
 
 /// Thins a grove's core: big trees there stand apart and leave room for tokens (the budget moves to the
 /// edges and mid-depth).
