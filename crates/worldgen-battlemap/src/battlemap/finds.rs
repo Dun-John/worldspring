@@ -1,0 +1,289 @@
+//! The wild's rare finds (biome dressing, 0.67): a fairy ring in a forest glade, a hunter's hide at a grove's
+//! edge, a mossy nurse log, an idol head among broken walls, a lone ancient oak, a savanna's termite mounds or
+//! watering hole, and the like, about one a screen or two.
+//!
+//! One candidate per `CELL` x `CELL` squares of a global lattice (keyed by seed and cell, jittered), kept by
+//! its biome's chance. A find stands wholly in the chunk holding its middle, its clearing well in from the
+//! chunk's edges (`EDGE`, past any crown leaning in from the next chunk), so every decision about it is that
+//! chunk's alone and no seam cuts one. It clears the land's own scatter off its footprint.
+
+use super::*;
+
+/// Side of a find's lattice cell (squares).
+const CELL: f64 = 40.0;
+/// Room kept between a find's footprint and its chunk's edges (squares): more than the widest crown of the
+/// scatter leaning in from the next chunk.
+const EDGE: f64 = 5.0;
+/// Steepest ground a find takes (`slope`).
+const STEEP: f64 = 0.6;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Find {
+    FairyRing,
+    HunterHide,
+    Camp,
+    Stone,
+    NurseLog,
+    MossBoulder,
+    Idol,
+    CorpseFlower,
+    Warren,
+    AncientOak,
+    StoneRing,
+    Cart,
+    Cairn,
+    Kurgan,
+    Termites,
+    WateringHole,
+    Skeleton,
+}
+
+/// A biome's chance of keeping a candidate, and its finds with their weights.
+fn finds(b: Biome) -> (f64, &'static [(Find, u32)]) {
+    use Find::*;
+    match b {
+        Biome::TemperateForest => (0.25, &[(FairyRing, 3), (HunterHide, 3), (Camp, 2), (Stone, 2)]),
+        Biome::TemperateRainforest => (0.25, &[(NurseLog, 3), (MossBoulder, 2)]),
+        Biome::Jungle => (0.25, &[(Idol, 2), (CorpseFlower, 3)]),
+        Biome::Grassland => (0.25, &[(Warren, 3), (AncientOak, 2), (StoneRing, 2), (Cart, 2), (Cairn, 2)]),
+        Biome::Steppe => (0.15, &[(Kurgan, 2), (Cairn, 3)]),
+        Biome::Savanna => (0.25, &[(Termites, 3), (WateringHole, 2), (Skeleton, 2)]),
+        _ => (0.0, &[]),
+    }
+}
+
+/// A find's reach round its middle (squares): its pieces and the clearing kept round them.
+fn reach(f: Find) -> f64 {
+    use Find::*;
+    match f {
+        FairyRing => 3.4,
+        HunterHide => 1.3,
+        Camp => 3.0,
+        Stone => 1.6,
+        NurseLog => 3.3,
+        MossBoulder => 1.6,
+        Idol => 4.3,
+        CorpseFlower => 2.2,
+        Warren => 2.0,
+        // (Its crown and a ring of open grass round it.)
+        AncientOak => 6.0,
+        StoneRing => 4.2,
+        Cart => 1.9,
+        Cairn => 1.2,
+        Kurgan => 4.6,
+        Termites => 4.0,
+        WateringHole => 3.8,
+        Skeleton => 3.6,
+    }
+}
+
+/// A piece of a find: its kind, place from the middle (squares), scale and look.
+type Piece = (Kind, f64, f64, f64, u8);
+
+/// A find's pieces round its middle.
+fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
+    use std::f64::consts::TAU;
+    let mut v: Vec<Piece> = Vec::new();
+    let polar = |a: f64, d: f64| (libm::cos(a) * d, libm::sin(a) * d);
+    match f {
+        Find::FairyRing => v.push((Kind::FairyRing, 0.0, 0.0, 1.0, look)),
+        Find::HunterHide => v.push((Kind::HunterHide, 0.0, 0.0, 1.0, look)),
+        Find::Camp => {
+            v.push((Kind::Campfire, 0.0, 0.0, 1.0, look8(rng)));
+            let a0 = rng.range(0.0, TAU);
+            let beds = 1 + rng.below(2) as usize;
+            for i in 0..beds {
+                let (x, y) = polar(a0 + i as f64 * rng.range(0.9, 1.5), rng.range(1.5, 1.9));
+                v.push((Kind::Bedroll, x, y, 1.0, look8(rng)));
+            }
+            let (x, y) = polar(a0 + std::f64::consts::PI + rng.range(-0.5, 0.5), 2.0);
+            v.push((Kind::Firewood, x, y, 1.0, look8(rng)));
+        }
+        Find::Stone => v.push((Kind::StandingStone, 0.0, 0.0, rng.range(1.0, 1.3), look8(rng))),
+        Find::NurseLog => v.push((Kind::NurseLog, 0.0, 0.0, 1.0, look)),
+        Find::MossBoulder => v.push((Kind::MossBoulder, 0.0, 0.0, rng.range(0.95, 1.15), look)),
+        Find::Idol => {
+            v.push((Kind::IdolHead, 0.0, 0.0, 1.0, look));
+            // A few broken walls of what stood round it.
+            let walls = 2 + rng.below(3) as usize;
+            let a0 = rng.range(0.0, TAU);
+            for i in 0..walls {
+                let (x, y) = polar(a0 + i as f64 * TAU / walls as f64 + rng.range(-0.4, 0.4), rng.range(2.6, 3.5));
+                v.push((Kind::RuinWall, x, y, rng.range(0.85, 1.15), look8(rng)));
+            }
+        }
+        Find::CorpseFlower => {
+            let n = 1 + rng.below(3) as usize;
+            let a0 = rng.range(0.0, TAU);
+            for i in 0..n {
+                let (x, y) = if i == 0 { (0.0, 0.0) } else { polar(a0 + i as f64 * 2.4, rng.range(1.1, 1.6)) };
+                v.push((Kind::CorpseFlower, x, y, rng.range(0.85, 1.1), (look + i as u8) & 3));
+            }
+        }
+        Find::Warren => v.push((Kind::Warren, 0.0, 0.0, 1.0, look)),
+        Find::AncientOak => v.push((Kind::AncientOak, 0.0, 0.0, 1.0, look)),
+        Find::StoneRing => {
+            let n = 5 + rng.below(5) as usize;
+            let rad = rng.range(2.6, 3.6);
+            let a0 = rng.range(0.0, TAU);
+            for i in 0..n {
+                let (x, y) = polar(a0 + (i as f64 + rng.range(-0.15, 0.15)) * TAU / n as f64, rad);
+                v.push((Kind::StandingStone, x, y, rng.range(0.85, 1.15), look8(rng)));
+            }
+        }
+        Find::Cart => v.push((Kind::Cart, 0.0, 0.0, 1.0, look8(rng))),
+        Find::Cairn => v.push((Kind::Cairn, 0.0, 0.0, rng.range(1.0, 1.4), look8(rng))),
+        Find::Kurgan => v.push((Kind::Kurgan, 0.0, 0.0, rng.range(0.85, 1.15), look8(rng))),
+        Find::Termites => {
+            // Often two to four together, a mound's width or two apart.
+            let n = if rng.below(3) == 0 { 1 } else { 2 + rng.below(3) as usize };
+            let mut at: Vec<(f64, f64)> = vec![(0.0, 0.0)];
+            for _ in 0..24 {
+                if at.len() >= n {
+                    break;
+                }
+                let (x, y) = polar(rng.range(0.0, TAU), rng.range(1.9, 3.0));
+                if at.iter().all(|&(px, py)| (px - x) * (px - x) + (py - y) * (py - y) > 1.9 * 1.9) {
+                    at.push((x, y));
+                }
+            }
+            for (i, (x, y)) in at.into_iter().enumerate() {
+                let s = if i == 0 { rng.range(1.0, 1.15) } else { rng.range(0.7, 1.0) };
+                v.push((Kind::TermiteMound, x, y, s, (look + i as u8) & 3));
+            }
+        }
+        Find::WateringHole => {
+            v.push((Kind::WateringHole, 0.0, 0.0, 1.0, look));
+            // Reeds round a part of its rim.
+            let a0 = rng.range(0.0, TAU);
+            let n = 3 + rng.below(4) as usize;
+            for i in 0..n {
+                let (x, y) = polar(a0 + (i as f64 - n as f64 / 2.0) * 0.38 + rng.range(-0.1, 0.1), rng.range(2.4, 2.9));
+                v.push((Kind::Reeds, x, y, rng.range(0.8, 1.1), look8(rng)));
+            }
+        }
+        Find::Skeleton => {
+            v.push((Kind::BeastSkeleton, 0.0, 0.0, 1.0, look));
+            let a0 = rng.range(0.0, TAU);
+            for i in 0..1 + rng.below(3) as usize {
+                let (x, y) = polar(a0 + i as f64 * 1.3, rng.range(2.3, 3.0));
+                v.push((Kind::Bones, x, y, rng.range(0.8, 1.1), look8(rng)));
+            }
+            let a1 = rng.range(0.0, TAU);
+            for i in 0..2 + rng.below(3) as usize {
+                let (x, y) = polar(a1 + i as f64 * 1.1, rng.range(1.6, 3.0));
+                v.push((Kind::TallGrass, x, y, rng.range(0.8, 1.05), look8(rng)));
+            }
+        }
+    }
+    v
+}
+
+/// A random look of an older kind (its variant byte, as the scatter's).
+fn look8(rng: &mut Pcg32) -> u8 {
+    (rng.next_u32() >> 8) as u8 & 7
+}
+
+#[inline]
+fn dist(dx: f64, dy: f64) -> f64 {
+    crate::core::sqrt(dx * dx + dy * dy)
+}
+
+/// A thing's reach over the ground round its middle (squares): a tall thing's drawn crown, else its footprint.
+fn spread(o: &Object) -> f64 {
+    let i = info(o.kind as u16);
+    i.radius as f64 * o.scale as f64 * if i.height_ft >= 5.0 { 1.28 } else { 1.0 }
+}
+
+/// Lays the finds whose middles are in this chunk, after the land's scatter (`place_objects`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &Keep, hedges: &[([f64; 2], [f64; 2])], seed: u64, gsx: i64, gsy: i64) {
+    let fseed = hash2(seed, 0xf1d5, 67);
+    let (lx0, ly0) = (crate::core::floor(gsx as f64 / CELL) as i64, crate::core::floor(gsy as f64 / CELL) as i64);
+    let (lx1, ly1) = (crate::core::floor((gsx + SQ as i64) as f64 / CELL) as i64, crate::core::floor((gsy + SQ as i64) as f64 / CELL) as i64);
+    // Finds laid so far (middle, reach): no two overlap.
+    let mut laid: Vec<(f64, f64, f64)> = Vec::new();
+    for ly in ly0..=ly1 {
+        for lx in lx0..=lx1 {
+            let h = hash2(fseed, lx, ly);
+            let mut rng = Pcg32::new(h, 11);
+            let px = (lx as f64 + 0.1 + 0.8 * rng.next_f64()) * CELL - gsx as f64;
+            let py = (ly as f64 + 0.1 + 0.8 * rng.next_f64()) * CELL - gsy as f64;
+            if px < 0.0 || py < 0.0 || px >= SQ as f64 || py >= SQ as f64 {
+                continue;
+            }
+            let k = crate::core::floor(py) as usize * SQ + crate::core::floor(px) as usize;
+            let b = biome[k];
+            let (chance, table) = finds(b);
+            if table.is_empty() || rng.next_f64() >= chance {
+                continue;
+            }
+            let total: u32 = table.iter().map(|t| t.1).sum();
+            let mut pick = rng.below(total);
+            let f = table.iter().find(|t| if pick < t.1 { true } else { pick -= t.1; false }).map_or(table[0].0, |t| t.0);
+            let r = reach(f);
+            // Wholly in this chunk, well in from its edges.
+            let m = r + EDGE;
+            if px < m || py < m || px > SQ as f64 - m || py > SQ as f64 - m {
+                continue;
+            }
+            if laid.iter().any(|&(x, y, rr)| (x - px) * (x - px) + (y - py) * (y - py) < (r + rr + 1.0) * (r + rr + 1.0)) {
+                continue;
+            }
+            // Its ground: the one biome, dry and open, off roads and their verges, buildings, settlements,
+            // crofts and fields, beaches and steep ground; off the hedgerows.
+            let ri = crate::core::ceil(r) as i64;
+            let (cx, cy) = (crate::core::floor(px) as i64, crate::core::floor(py) as i64);
+            let open = (-ri..=ri).all(|dy| {
+                (-ri..=ri).all(|dx| {
+                    let (x, y) = (cx + dx, cy + dy);
+                    let (ex, ey) = (x as f64 + 0.5 - px, y as f64 + 0.5 - py);
+                    if ex * ex + ey * ey > (r + 0.5) * (r + 0.5) {
+                        return true;
+                    }
+                    let q = y as usize * SQ + x as usize;
+                    biome[q] == b
+                        && !c.surface[q].is_road()
+                        && !matches!(c.surface[q], Surface::Lava | Surface::Sand)
+                        && c.building[q] == 0
+                        && c.urban[q] == 0
+                        && c.water_level[q] <= c.height[q]
+                        && slope[q] <= STEEP
+                        && !keep.verge[(y + 2) as usize * RN + (x + 2) as usize]
+                        && !keep.farm.get((y + 1) as usize * HS + (x + 1) as usize).is_some_and(|&f| f)
+                })
+            });
+            if !open || hedges.iter().any(|&(a, e)| crate::town::geom::seg_dist([px, py], a, e) < r + 1.0) {
+                continue;
+            }
+            // A hunter's hide stands at a grove's edge: a few trees near, not deep in the wood.
+            if f == Find::HunterHide {
+                let trees = c.objects.iter().filter(|o| info(o.kind as u16).height_ft >= 15.0 && dist(o.x as f64 - px, o.y as f64 - py) < 6.0).count();
+                if !(3..=9).contains(&trees) {
+                    continue;
+                }
+            }
+            let look = (h >> 40) as u8 & 3;
+            let parts = pieces(f, &mut rng, look);
+            // The land's scatter gives way to it.
+            c.objects.retain(|o| dist(o.x as f64 - px, o.y as f64 - py) >= r + spread(o));
+            for (kind, dx, dy, scale, variant) in parts {
+                c.objects.push(Object { kind, variant, x: (px + dx) as f32, y: (py + dy) as f32, rot: rng.range(0.0, std::f64::consts::TAU) as f32, scale: scale as f32, sprite: 0, turned: false });
+            }
+            // A watering hole's rim trodden bare.
+            if f == Find::WateringHole {
+                for dy in -4..=4i64 {
+                    for dx in -4..=4i64 {
+                        let (x, y) = (cx + dx, cy + dy);
+                        let q = y as usize * SQ + x as usize;
+                        let d = dist(x as f64 + 0.5 - px, y as f64 + 0.5 - py);
+                        if d < 2.7 + 0.9 * unit(hash2(h, x, y)) && matches!(c.surface[q], Surface::Grass | Surface::DryGrass) {
+                            c.surface[q] = Surface::Dirt;
+                        }
+                    }
+                }
+            }
+            laid.push((px, py, r));
+        }
+    }
+}

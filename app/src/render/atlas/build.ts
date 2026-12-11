@@ -155,25 +155,26 @@ const DRAW: Record<number, Draw> = {
   161: treeFern,
   162: fir,
   163: baobab,
-  // Biome finds batch 2a, proposed (gallery ids: `PROPOSED_FINDS` in atlas/finds.ts).
-  911: fairyRing,
+  // Its rare finds (`battlemap::finds`).
+  164: fairyRing,
+  165: hunterHide,
+  166: nurseLog,
+  167: mossBoulder,
+  168: idolHead,
+  169: corpseFlower,
+  170: warren,
+  171: ancientOak,
+  172: termiteMound,
+  173: wateringHole,
+  174: beastSkeleton,
+  // Biome finds batch 2a, still proposed (gallery id: `PROPOSED_FINDS` in atlas/finds.ts).
   912: hollowOak,
-  913: hunterHide,
-  914: nurseLog,
-  915: mossBoulder,
-  916: idolHead,
-  917: corpseFlower,
-  918: warren,
-  919: ancientOak,
-  922: termiteMound,
-  923: wateringHole,
-  924: beastSkeleton,
 };
 
 /** Room in the frame beyond the footprint (squares, by kind id) for things drawn bigger than their catalog radius
  * (tall things drawn from a high angle; the standing stone, whose top is longer than its footprint is wide; the
  * deciduous tree's and thicket's lobes, a little past their radius). */
-const ROOM: Record<number, number> = { 1: 1.44, 9: 1.24, 106: 1.1, 155: 0.85, 142: 0.4, 107: 1.06, 100: 1.9, 101: 0.45, 103: 1.45, 105: 0.84, 62: 1.16, 56: 0.68 };
+const ROOM: Record<number, number> = { 1: 1.44, 171: 4.5, 9: 1.24, 106: 1.1, 155: 0.85, 142: 0.4, 107: 1.06, 100: 1.9, 101: 0.45, 103: 1.45, 105: 0.84, 62: 1.16, 56: 0.68 };
 
 /** Kinds whose footprint radius was cut to fit the top-down drawing (v66): the drawing keeps its old reference
  * radius (squares), so it is still the same size on screen. */

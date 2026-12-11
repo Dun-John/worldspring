@@ -1919,7 +1919,7 @@ function shadowsPanel(app: Application, catalog: KindInfo[], root: Container, y0
 }
 
 /** Trees and plants (by id), and topiary (drawn upright): never turned by hand. */
-const PLANTS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 18, 19, 57, 160, 161, 162, 163]);
+const PLANTS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 18, 19, 57, 160, 161, 162, 163, 171]);
 
 /** `&turn=1`: battlemap props that may be turned by hand, at four turns on grass with their shadows
  * (✓: in `TURNABLE`), then furniture and props with a back, at each side (as the designer turns

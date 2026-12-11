@@ -1,6 +1,6 @@
-// Biome dressing, art batch 2a (proposed 2026-12-11, for the user's approval in `?gallery=1&items=finds2a` before
-// the generator places them): the rare finds of the forests, rainforest, jungle, grassland and savanna.
-// Gallery ids in `PROPOSED_FINDS` until they have kinds of their own.
+// Biome dressing, art batch 2a (2026-12-11): the rare finds of the forests, rainforest, jungle, grassland and
+// savanna (kinds 164-174, `battlemap::finds`); the hollow oak still proposed, a gallery id in `PROPOSED_FINDS`
+// (`?gallery=1&items=finds2a`).
 import { Graphics } from 'pixi.js';
 import { INK, blob, oval, shade } from './common';
 import { FT, LINE, OUT } from '../pen';
@@ -17,21 +17,10 @@ const SHADE = 0x2a2416;
 /** Bleached bone: dark, mid, light. */
 const BONE = [0xb4a888, 0xdcd3ba, 0xf4efe0];
 
-/** Batch 2a's drawings as gallery-only kinds: `like` is the catalog kind whose info the gallery copies (a
- * flat thing copies the boulder with no height, so it casts no drop shadow), `biome` its row. */
+/** Batch 2a's drawings still awaiting approval, as gallery-only kinds: `like` is the catalog kind whose info the
+ * gallery copies, `biome` its row. (The approved finds are kinds 164-174, placed by `battlemap::finds`.) */
 export const PROPOSED_FINDS: readonly { id: number; name: string; like: number; radius: number; height: number; biome: string }[] = [
-  { id: 911, name: 'fairy ring', like: 12, radius: 1.4, height: 0, biome: 'temperate forest' },
   { id: 912, name: 'hollow giant oak', like: 1, radius: 3.7, height: 60, biome: 'temperate forest' },
-  { id: 913, name: "hunter's hide", like: 12, radius: 0.72, height: 5, biome: 'temperate forest' },
-  { id: 914, name: 'mossy nurse log', like: 12, radius: 3, height: 0, biome: 'rainforest' },
-  { id: 915, name: 'mossy boulder', like: 12, radius: 1.1, height: 7, biome: 'rainforest' },
-  { id: 916, name: 'stone idol head', like: 12, radius: 1.3, height: 0, biome: 'jungle' },
-  { id: 917, name: 'corpse flower', like: 12, radius: 0.48, height: 0, biome: 'jungle' },
-  { id: 918, name: 'rabbit warren', like: 12, radius: 1.5, height: 0, biome: 'grassland' },
-  { id: 919, name: 'ancient oak', like: 1, radius: 4.4, height: 70, biome: 'grassland' },
-  { id: 922, name: 'termite mound', like: 12, radius: 0.85, height: 9, biome: 'savanna' },
-  { id: 923, name: 'watering hole', like: 12, radius: 2.5, height: 0, biome: 'savanna' },
-  { id: 924, name: 'beast skeleton', like: 12, radius: 1.8, height: 0, biome: 'savanna' },
 ];
 
 /** How far apart two angles are (0 to pi). */

@@ -109,6 +109,18 @@ pub enum Kind {
     TreeFern = 161,
     Fir = 162,
     Baobab = 163,
+    // Its rare finds.
+    FairyRing = 164,
+    HunterHide = 165,
+    NurseLog = 166,
+    MossBoulder = 167,
+    IdolHead = 168,
+    CorpseFlower = 169,
+    Warren = 170,
+    AncientOak = 171,
+    TermiteMound = 172,
+    WateringHole = 173,
+    BeastSkeleton = 174,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -222,10 +234,10 @@ pub const CATALOG: [KindInfo; 63] = [
 ];
 
 /// What a rock floor keeps off: every tree and the ground's plants.
-pub const TREES_AND_COVER: [Kind; 20] = [
+pub const TREES_AND_COVER: [Kind; 21] = [
     Kind::TreeDeciduous, Kind::TreeConifer, Kind::TreePalm, Kind::TreeJungle, Kind::TreeAcacia, Kind::TreeDead, Kind::TreeWillow, Kind::Bush,
     Kind::Thicket, Kind::FallenLog, Kind::Stump, Kind::Reeds, Kind::Cactus, Kind::TallGrass, Kind::Flowers, Kind::Brambles,
-    Kind::Birch, Kind::TreeFern, Kind::Fir, Kind::Baobab,
+    Kind::Birch, Kind::TreeFern, Kind::Fir, Kind::Baobab, Kind::AncientOak,
 ];
 
 /// Every kind, by id - 1.
@@ -257,12 +269,25 @@ static MORE: [&[(Kind, KindInfo)]; 7] = [
     &DRESSING,
 ];
 
-/// The biome dressing's trees (`battlemap::objects`): ids 160-189.
-const DRESSING: [(Kind, KindInfo); 4] = [
+/// The biome dressing's trees and rare finds (`battlemap::objects`, `battlemap::finds`): ids 160-189.
+const DRESSING: [(Kind, KindInfo); 15] = [
     (Kind::Birch, k(Kind::Birch, "birch", 1.6, true, true, 2, false, 40.0, false)),
     (Kind::TreeFern, k(Kind::TreeFern, "tree fern", 1.2, true, false, 1, false, 15.0, false)),
-    (Kind::Fir, k(Kind::Fir, "fir", 0.9, true, true, 2, false, 50.0, false)),
+    (Kind::Fir, k(Kind::Fir, "fir", 1.1, true, true, 2, false, 50.0, false)),
     (Kind::Baobab, k(Kind::Baobab, "baobab", 3.0, true, true, 2, false, 45.0, false)),
+    // (Flat things with no height cast no drop shadow.)
+    (Kind::FairyRing, k(Kind::FairyRing, "fairy ring", 1.4, false, false, 0, false, 0.0, true)),
+    (Kind::HunterHide, k(Kind::HunterHide, "hunter's hide", 0.72, true, true, 3, false, 5.0, true)),
+    (Kind::NurseLog, k(Kind::NurseLog, "mossy nurse log", 3.0, false, false, 2, true, 0.0, true)),
+    (Kind::MossBoulder, k(Kind::MossBoulder, "mossy boulder", 1.1, true, true, 2, false, 7.0, false)),
+    (Kind::IdolHead, k(Kind::IdolHead, "stone idol head", 1.3, false, false, 1, true, 0.0, true)),
+    (Kind::CorpseFlower, k(Kind::CorpseFlower, "corpse flower", 0.48, false, false, 0, false, 0.0, true)),
+    (Kind::Warren, k(Kind::Warren, "rabbit warren", 1.5, false, false, 0, true, 0.0, true)),
+    (Kind::AncientOak, k(Kind::AncientOak, "ancient oak", 4.4, true, true, 2, false, 70.0, false)),
+    (Kind::TermiteMound, k(Kind::TermiteMound, "termite mound", 0.85, true, true, 2, false, 9.0, true)),
+    // (As a pond: wading, hard going.)
+    (Kind::WateringHole, k(Kind::WateringHole, "watering hole", 2.5, false, false, 0, true, 0.0, true)),
+    (Kind::BeastSkeleton, k(Kind::BeastSkeleton, "beast skeleton", 1.8, false, false, 1, false, 0.0, true)),
 ];
 
 #[inline]

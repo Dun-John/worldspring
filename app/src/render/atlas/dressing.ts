@@ -370,21 +370,21 @@ export function fir(g: Graphics, r: number, rnd: Rnd, v: number) {
     [0x1a2c2a, 0x243c36, 0x304e42, 0x40624e, 0x52785c],
   ][v];
   const layers: [number, number, number][] = [
-    [0.8, 9, 0.52],
-    [0.63, 8, 0.52],
-    [0.47, 7, 0.54],
-    [0.32, 6, 0.56],
-    [0.18, 5, 0.55],
+    [1, 9, 0.52],
+    [0.79, 8, 0.52],
+    [0.59, 7, 0.54],
+    [0.4, 6, 0.56],
+    [0.225, 5, 0.55],
   ];
   let ph = rnd() * Math.PI * 2;
   layers.forEach(([k, n, inner], l) => {
-    const off = -l * r * 0.04;
+    const off = -l * r * 0.05;
     const tips: [number, number][] = [];
     for (let i = 0; i < n; i++) tips.push([ph + ((i + (rnd() - 0.5) * 0.25) / n) * Math.PI * 2, 0.9 + 0.1 * rnd()]);
     // The next tier's points fall between these.
     ph += Math.PI / n;
     if (l > 0) {
-      whorl(g, off + r * 0.035, off + r * 0.035, r * k * 1.04, tips, inner);
+      whorl(g, off + r * 0.044, off + r * 0.044, r * k * 1.04, tips, inner);
       g.fill({ color: 0x0c1614, alpha: 0.45 });
     }
     whorl(g, off, off, r * k, tips, inner);
