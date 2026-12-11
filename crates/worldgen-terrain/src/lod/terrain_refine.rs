@@ -16,13 +16,85 @@ use crate::core::{
     rng,
     tile::{HALO, PADDED, TILE_N, TileKey},
 };
-use crate::t0::{T0, hydro::DRY};
+use crate::t0::{T0, biome::Biome, hydro::DRY};
 
 /// Detail amplitude scale: amplitude = C * wavelength^H (ft).
 const DETAIL_C: f64 = 0.05;
 const DETAIL_H: f64 = 0.8;
 /// Detail wavelength in samples of the level being generated.
 const DETAIL_WAVELENGTH: f64 = 5.0;
+
+/// Wavelength (ft) of the slow patch mask that makes stretches of hilly ground beside flat
+/// ground. It shapes a level's detail fully while the detail's wavelength is under an eighth of
+/// it, and not at all from a half (the product would leave the level's band).
+const PATCH_WL_FT: f64 = 12_000.0;
+
+/// A biome's map relief: (detail factor, patch contrast, ridged share). The factor scales the
+/// refinement detail, the contrast how far the patch mask moves it (factor x 1 -/+ contrast),
+/// the ridged share how much of it has sharp crests. In step with the battlemap field's
+/// styles (`battlemap::relief_field::style`): grassland rolling and patchy, steppe and savanna
+/// long and low, desert dunes, alpine broken, swamps and salt flats near flat, water none.
+fn biome_relief(b: Biome) -> [f64; 3] {
+    match b {
+        Biome::Ocean | Biome::Lake => [0.0, 0.0, 0.0],
+        Biome::Grassland => [2.4, 0.85, 0.0],
+        Biome::TemperateForest | Biome::TemperateRainforest => [1.9, 0.7, 0.0],
+        Biome::Jungle => [1.9, 0.7, 0.1],
+        Biome::Taiga => [1.8, 0.7, 0.1],
+        Biome::Blight => [1.5, 0.6, 0.0],
+        Biome::Steppe | Biome::Savanna => [1.4, 0.35, 0.0],
+        Biome::HotDesert => [2.2, 0.5, 0.35],
+        Biome::ColdDesert => [1.8, 0.6, 0.15],
+        Biome::SaltFlat => [0.15, 0.0, 0.0],
+        Biome::Tundra => [1.2, 0.6, 0.0],
+        Biome::Ice => [1.0, 0.3, 0.2],
+        Biome::Alpine => [2.0, 0.6, 0.5],
+        Biome::Volcanic => [1.9, 0.7, 0.35],
+        Biome::Swamp => [0.2, 0.0, 0.0],
+        Biome::Ashland => [1.5, 0.6, 0.15],
+    }
+}
+
+/// `biome_relief` bilinear on the T0 grid (cell (i, j) sits at (i, j) x `cell_ft`, each cell its
+/// two biomes blended), with the four corners kept while a row stays in one cell.
+struct BiomeRelief<'a> {
+    t0: &'a T0,
+    cell: (usize, usize),
+    corners: [[f64; 3]; 4],
+}
+
+impl<'a> BiomeRelief<'a> {
+    fn new(t0: &'a T0) -> Self {
+        BiomeRelief { t0, cell: (usize::MAX, usize::MAX), corners: [[0.0; 3]; 4] }
+    }
+
+    fn texel(&self, i: usize, j: usize) -> [f64; 3] {
+        let b = self.t0.biome.get(i, j);
+        let (p, q) = (biome_relief(Biome::from_u8((b & 0xff) as u8)), biome_relief(Biome::from_u8(((b >> 8) & 0xff) as u8)));
+        // The blend byte holds twice the secondary's share (`biome::classify`).
+        let t = 0.5 * ((b >> 16) & 0xff) as f64 / 255.0;
+        [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]
+    }
+
+    fn at(&mut self, x_ft: f64, y_ft: f64) -> [f64; 3] {
+        let g = &self.t0.biome;
+        let (cx, cy) = ((x_ft / self.t0.cell_ft).max(0.0), (y_ft / self.t0.cell_ft).max(0.0));
+        let (i, j) = ((crate::core::floor(cx) as usize).min(g.w.saturating_sub(2)), (crate::core::floor(cy) as usize).min(g.h.saturating_sub(2)));
+        if self.cell != (i, j) {
+            self.cell = (i, j);
+            self.corners = [self.texel(i, j), self.texel(i + 1, j), self.texel(i, j + 1), self.texel(i + 1, j + 1)];
+        }
+        let (fx, fy) = ((cx - i as f64).clamp(0.0, 1.0), (cy - j as f64).clamp(0.0, 1.0));
+        let c = &self.corners;
+        let mut out = [0.0; 3];
+        for k in 0..3 {
+            let top = c[0][k] + (c[1][k] - c[0][k]) * fx;
+            let bot = c[2][k] + (c[3][k] - c[2][k]) * fx;
+            out[k] = top + (bot - top) * fy;
+        }
+        out
+    }
+}
 
 /// Padded heights: `PADDED`² f32, row-major; sample (i, j) of the tile, with i and j in
 /// `-HALO ..= TILE_N + HALO`, lives at `(j + HALO) * PADDED + (i + HALO)`.
@@ -280,6 +352,13 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
     let mut out = vec![0f32; PADDED * PADDED];
     // (Along a row the samples ask about the same noise cell several times running.)
     let (mut detail_noise, mut along_noise) = (Gradient::new(seed), Gradient::new(gseed ^ 0x77));
+    // Biome character and the patch mask. Both fields are slow; each shapes a level only while
+    // the level's detail is short beside it, so every level's addition stays in its band (at the
+    // levels just under T0 the detail is as wide as a T0 cell and keeps its plain roughness).
+    let k_biome = 1.0 - smoothstep(t0.cell_ft, 4.0 * t0.cell_ft, wavelength);
+    let k_patch = k_biome * (1.0 - smoothstep(PATCH_WL_FT / 8.0, PATCH_WL_FT / 2.0, wavelength));
+    let mut biome_relief = BiomeRelief::new(t0);
+    let mut patch_noise = Gradient::new(rng::hash2(world.stream("lod.patch"), 0, 0));
     for cj in -h..=n + h {
         let t = 2 * off_y + cj;
         let pv = t.div_euclid(2);
@@ -332,12 +411,35 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
             }
 
             let above = base - p.sea_level_ft;
-            let mut rough = 0.22 + 2.4 * smoothstep(0.03, 0.6, slope) + 0.8 * smoothstep(1_500.0, 6_000.0, above);
+            // Roughness of open ground, and what slope and height add to it.
+            let (mut rough, mut more) = (0.22, 2.4 * smoothstep(0.03, 0.6, slope) + 0.8 * smoothstep(1_500.0, 6_000.0, above));
+            let nx = (gx0 + ci) as f64 / DETAIL_WAVELENGTH;
+            let mut n0 = detail_noise.at(nx, ny);
+            // A biome's character (and the patches) shape open ground fully; ground already rough
+            // with slope or height is calmed as much but roughened only a third as much (no new
+            // cliffs on the slopes).
+            if k_biome > 0.0 {
+                let (x, y) = ((gx0 + ci) as f64 * s, (gy0 + cj) as f64 * s);
+                let [f, contrast, ridged] = biome_relief.at(x, y);
+                let mut g = 1.0 + (f - 1.0) * k_biome;
+                if k_patch > 0.0 && contrast > 0.0 {
+                    let m = smoothstep(-0.25, 0.25, patch_noise.at(x / PATCH_WL_FT, y / PATCH_WL_FT));
+                    g *= 1.0 + contrast * k_patch * (2.0 * m - 1.0);
+                }
+                rough *= g;
+                more *= g.min(1.0 + (g - 1.0) / 3.0);
+                // Ridged share: crests where the noise crosses zero (about zero-mean), raised a
+                // little to keep the mix's spread (|n| varies less than n).
+                let r = ridged * k_biome;
+                if r > 0.0 {
+                    n0 = (n0 + r * (0.5 - 2.0 * crate::core::fabs(n0) - n0)) * (1.0 + 0.6 * r);
+                }
+            }
+            let mut rough = rough + more;
             if above < 0.0 {
                 rough *= 0.25;
             }
-            let nx = (gx0 + ci) as f64 / DETAIL_WAVELENGTH;
-            let mut detail = amp * rough * flat * detail_noise.at(nx, ny);
+            let mut detail = amp * rough * flat * n0;
 
             // Gullies: ridges and furrows running down the fall line on steep ground, blended
             // over local cells so the direction stays stable at any world coordinate.
