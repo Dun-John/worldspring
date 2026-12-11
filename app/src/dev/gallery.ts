@@ -38,7 +38,7 @@ import type { KindInfo } from '../gen/client';
 import type { Interior, InteriorItem, UnderCatalog } from '../gen/protocol';
 import type { DoorState } from '../play/state';
 import { BATTLE_GROUPS, ITEM_GROUPS, looks as insideLooks } from '../editor/itemGroups';
-import { looks, PX, TREE_KINDS, UPRIGHT_FOOT, VARIANTS } from '../render/atlas';
+import { looks, PROPOSED, PX, TREE_KINDS, UPRIGHT_FOOT, VARIANTS, type Atlas } from '../render/atlas';
 import { buildAtlas } from '../render/atlas/build';
 import { loadSprites } from '../render/spriteCode';
 import { drawnTurned, dropShadowOf, isStanding, LONG_SHADOW, OWN_SHADOW, SPARSE, TURNABLE } from '../render/BattlemapLayer';
@@ -326,7 +326,7 @@ export async function runGallery(target: HTMLElement) {
     root.addChild(bg, t);
   };
   const sq = Number(query.get('sq')) || (trueScale ? 44 : 48);
-  const ground = query.has('ground') ? parseInt(query.get('ground') || '948c80', 16) : null;
+  const groundAll = query.has('ground') ? parseInt(query.get('ground') || '948c80', 16) : null;
   if (query.has('turn')) {
     turning(app, catalog, root, head, () => y, (v) => (y = v), width, sq);
     const bg = new Graphics().rect(0, 0, width, y).fill(0xefe6d2);
@@ -356,18 +356,39 @@ export async function runGallery(target: HTMLElement) {
   if ((!pick || pickKinds.length) && (!family || family === 'battlemap')) {
     head(`Battlemap objects (atlas, ${catalog.length} kinds × ${VARIANTS} variants; market stalls 16, four to a row)`);
     const atlas = buildAtlas(app.renderer, catalog);
+    const shown = only ?? (pickKinds.length ? pickKinds : undefined);
+    kindCells(atlas, catalog.filter((info) => !shown || shown.includes(info.id)));
+  }
+  // Biome dressing art batch 1 (proposed): each new look beside the one it relates to (`&items=biome1` alone).
+  if ((!pick && !only && (!family || family === 'battlemap' || family === 'biome1')) || pick?.includes('biome1')) {
+    head('Biome dressing batch 1 (proposed): new grass looks and trees, each beside the look it relates to');
+    const byId = new Map(catalog.map((k) => [k.id, k]));
+    const fake = PROPOSED.map((p): KindInfo => ({ ...byId.get(p.like)!, id: p.id, name: `${p.name} (proposed)`, radius: p.radius, height_ft: p.height }));
+    const atlas = buildAtlas(app.renderer, [...new Set(PROPOSED.map((p) => p.like))].map((id) => byId.get(id)!).concat(fake));
+    // (`&groups=0,1`: only those of the five groups: grasses, fir, birch, tree fern, baobab.)
+    const pickGroups = query.get('groups')?.split(',').map(Number);
+    const groups = [17, 2, 1, 3, 5].filter((_, i) => !pickGroups || pickGroups.includes(i)).map((like) => [byId.get(like)!, ...fake.filter((_, i) => PROPOSED[i].like === like)]);
+    // `&grounds=7f8f4a,c9b38a,...`: the grasses, then the trees, on each of those grounds in turn.
+    const grounds = query.get('grounds')?.split(',').map((h) => parseInt(h, 16));
+    if (grounds) {
+      for (const gnd of grounds) {
+        head(`on #${gnd.toString(16).padStart(6, '0')}`);
+        for (const list of [groups[0], groups.slice(1).flat()]) if (list?.length) kindCells(atlas, list, gnd);
+      }
+    } else for (const list of groups) kindCells(atlas, list);
+  }
+  /** Battlemap kinds' frames, every look (and a tree's trunk-only frame under them), in rows of cells sized to
+   * the widest; moves `y` past them. */
+  function kindCells(atlas: Atlas, list: KindInfo[], ground = groundAll) {
     const scale = sq / PX;
     // On the ground, every frame at full size (as on the battlemap), with the ground round it.
-    const shown = only ?? (pickKinds.length ? pickKinds : undefined);
-    const widest = Math.max(...catalog.filter((info) => !shown || shown.includes(info.id)).map((info) => atlas.frames[info.id][0].width));
+    const widest = Math.max(...list.map((info) => atlas.frames[info.id][0].width));
     // `&scale=1`: a cell holds the biggest frame at true size with the 2-ft body disc beside it.
     const cell = trueScale ? Math.ceil(widest * scale) + Math.ceil(0.4 * sq) + 12 : Math.max(104, Math.ceil((sq / 48) * 104), ground === null ? 0 : Math.ceil(widest * scale + 64 * scale));
     const cellW = 4 * cell + 24;
     const per = Math.max(1, Math.floor((width - 32) / cellW));
     let rowH = 0;
-    catalog
-      .filter((info) => !shown || shown.includes(info.id))
-      .forEach((info, k) => {
+    list.forEach((info, k) => {
         if (k % per === 0 && k) {
           y += rowH + 30;
           rowH = 0;

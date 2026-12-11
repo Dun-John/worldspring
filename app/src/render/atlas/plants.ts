@@ -2,6 +2,7 @@ import { Graphics } from 'pixi.js';
 import { INK, blob, oval, shade } from './common';
 
 import { OUT } from '../pen';
+import { grassLook } from './dressing';
 /** Leafy canopy: cluster of lobes, dark base → light top-left highlights, ink rim. */
 export function canopy(g: Graphics, r: number, rnd: () => number, colors: readonly number[], lobes: number) {
   const [dark, mid, light] = colors;
@@ -282,7 +283,7 @@ export function palm(g: Graphics, r: number, rnd: () => number, v: number) {
 /** Bare limbs forking out from (0, 0): `n` limbs `len` long and `w` thick at the base, each bending
  * at `bends` points by up to `twist` and forking `depth` times (a third, short spur now and then with
  * `spurs`), lengths `spread` apart. Segments [x, y, x2, y2, width]. */
-function bareLimbs(rnd: () => number, n: number, len: number, w: number, depth: number, twist: number, bends = 1, spurs = 0, spread = 0.2): number[][] {
+export function bareLimbs(rnd: () => number, n: number, len: number, w: number, depth: number, twist: number, bends = 1, spurs = 0, spread = 0.2): number[][] {
   const segs: number[][] = [];
   const limb = (x: number, y: number, a: number, len: number, w: number, depth: number) => {
     let [px, py, pa] = [x, y, a];
@@ -306,7 +307,7 @@ function bareLimbs(rnd: () => number, n: number, len: number, w: number, depth: 
 
 /** Limbs drawn in ink, then bark, then a thin lighter line along each one's NW side (`bark`: dark, mid,
  * light; `ink` the outline's width beyond the limb). */
-function drawLimbs(g: Graphics, segs: number[][], bark: readonly number[], ink = 3) {
+export function drawLimbs(g: Graphics, segs: number[][], bark: readonly number[], ink = 3) {
   for (const [x, y, x2, y2, w] of segs) g.moveTo(x, y).lineTo(x2, y2).stroke({ width: w + ink, color: INK, cap: 'round' });
   for (const [x, y, x2, y2, w] of segs) g.moveTo(x, y).lineTo(x2, y2).stroke({ width: w, color: bark[1], cap: 'round' });
   for (const [x, y, x2, y2, w] of segs) {
@@ -322,9 +323,9 @@ function drawLimbs(g: Graphics, segs: number[][], bark: readonly number[], ink =
 
 /** Roots spreading over the ground from a trunk `size` across (darker than the limbs above them, in
  * shade), and the trunk's foot: a lobed base where they meet. */
-function rootsAndTrunk(g: Graphics, rnd: () => number, size: number, bark: readonly number[]) {
+function rootsAndTrunk(g: Graphics, rnd: () => number, size: number, bark: readonly number[], reach = 2.5) {
   // Unforked and wavering, tapering to a point as they run into the ground.
-  const len = size * 2.5;
+  const len = size * reach;
   const roots = bareLimbs(rnd, 6 + Math.floor(rnd() * 2), len, size * 0.7, 0, 0.9, 2, 0, 0.5).map(([x, y, x2, y2, w]) => {
     const d = Math.hypot((x + x2) / 2, (y + y2) / 2) / len;
     return [x, y, x2, y2, w * Math.max(0.25, 1 - 0.85 * d)];
@@ -465,6 +466,8 @@ export function reeds(g: Graphics, r: number, rnd: () => number, v: number) {
 /** Tall grass: two or three bold tufts, each a fountain of narrow blades (drawn like a conifer whorl) with
  * a lighter inner tuft nearer the light; few, big shapes so it stays clean zoomed out. */
 export function tallGrass(g: Graphics, r: number, rnd: () => number, v: number) {
+  // (Looks 4 on, four by four: the biome dressing's grasses, `dressing.ts`.)
+  if (v >= 4) return grassLook(g, r, rnd, (v - 4) >> 2, v & 3);
   const greens = [
     [0x68943a, 0x84ae46, 0xa6c860],
     [0x78963a, 0x96ae48, 0xb6c662],
@@ -708,8 +711,9 @@ export function brambles(g: Graphics, r: number, rnd: () => number, v: number) {
 }
 
 /** Each tree's look with its crown hidden (the canopy toggle, `BattlemapLayer.setCanopy`), by kind id: its
- * bark [dark, mid, light], its trunk's radius (fraction of the crown's drawing radius) and its crown's colour. */
-export const TRUNKS: Record<number, { bark: readonly number[]; trunk: number; crown: number }> = {
+ * bark [dark, mid, light], its trunk's radius (fraction of the crown's drawing radius) and its crown's colour;
+ * `roots` how far its roots reach (trunk radii, default 2.5), `marks` dark bark marks (the birch's). */
+export const TRUNKS: Record<number, { bark: readonly number[]; trunk: number; crown: number; roots?: number; marks?: boolean }> = {
   1: { bark: [0x4e3424, 0x7d5a3c, 0xa8825a], trunk: 0.15, crown: 0x4d6e2d },
   2: { bark: [0x4a2a1c, 0x7a4630, 0xa66a48], trunk: 0.14, crown: 0x2f4a2a },
   3: { bark: [0x5a4a36, 0x8a7658, 0xb8a27e], trunk: 0.11, crown: 0x5a7a30 },
@@ -719,6 +723,11 @@ export const TRUNKS: Record<number, { bark: readonly number[]; trunk: number; cr
   7: { bark: [0x463a2a, 0x6e5e46, 0x9a8a6c], trunk: 0.15, crown: 0x5f8058 },
   62: { bark: [0x523628, 0x84603e, 0xb08a5e], trunk: 0.13, crown: 0x557a32 },
   102: { bark: [0x5a2e22, 0x8a4a36, 0xb4705a], trunk: 0.2, crown: 0x2a4026 },
+  // Biome dressing batch 1 (proposed; gallery ids, `PROPOSED` in atlas.ts): birch, tree fern, fir, baobab.
+  907: { bark: [0xc4c0b4, 0xe2ded2, 0xfaf8f0], trunk: 0.11, crown: 0x7a9a3e, roots: 2.2, marks: true },
+  908: { bark: [0x3a2a1c, 0x5e4430, 0x86664a], trunk: 0.11, crown: 0x4e8a3a, roots: 1.8 },
+  909: { bark: [0x3e2a20, 0x664434, 0x8e6a50], trunk: 0.12, crown: 0x1e3a2e },
+  910: { bark: [0x5e524a, 0x948476, 0xbcae9e], trunk: 0.27, crown: 0x6e8034, roots: 1.5 },
 };
 
 /** A tree with its crown hidden: a soft shadow under the trunk, the trunk's foot and its root flare seen from
@@ -738,7 +747,17 @@ export function trunkOnly(g: Graphics, r: number, ring: number, rnd: () => numbe
   }
   // The trunk's own shadow, falling to the SE (light from the NW).
   for (let i = 0; i < 5; i++) g.circle(size * 0.45, size * 0.55, size * (2 - i * 0.25)).fill({ color: 0x000000, alpha: 0.06 });
-  rootsAndTrunk(g, rnd, size, t.bark);
+  rootsAndTrunk(g, rnd, size, t.bark, t.roots);
+  // A birch's black marks: short dark bars across the trunk's white rim.
+  if (t.marks) {
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + rnd() * 0.8;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      g.moveTo(c * size * 0.55 - s * size * 0.22, s * size * 0.55 + c * size * 0.22)
+        .lineTo(c * size * 0.55 + s * size * 0.22, s * size * 0.55 - c * size * 0.22)
+        .stroke({ width: Math.max(1.2, size * 0.16), color: 0x2a2622, cap: 'round' });
+    }
+  }
   // Bark lit along the NW side.
   g.moveTo(Math.cos(3.6) * size * 0.75, Math.sin(3.6) * size * 0.75).arc(0, 0, size * 0.75, 3.6, 4.9).stroke({ width: 1.5, color: t.bark[2], alpha: 0.8, cap: 'round' });
 }

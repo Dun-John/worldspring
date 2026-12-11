@@ -8,6 +8,7 @@ import { Texture, Graphics, type Renderer, Container, Rectangle } from 'pixi.js'
 import { ballista, shotStones } from '../fortProps';
 import type { KindInfo } from '../../gen/client';
 import { acacia, brambles, cactus, canopy, jungleTree, conifer, deadTree, mushroomRing, palm, reeds, strokes, tallGrass, trunkOnly, wildflowers } from './plants';
+import { baobab, birch, fir, treeFern } from './dressing';
 import { bones, fallenLog, stump } from './wood';
 import { boulderStone, rockPile, scree, smallRocks } from './stones';
 import { barrels, cart, crates, haystack, headstone, marketStall, statue, well } from './yard';
@@ -148,11 +149,18 @@ const DRAW: Record<number, Draw> = {
   151: ironRailing,
   152: stockade,
   155: gate,
+  // Biome dressing art batch 1, proposed (gallery ids: `PROPOSED` in atlas.ts): tall grass looks 4-27, four trees.
+  ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((k): [number, Draw] => [901 + k, (g, r, rnd, v) => tallGrass(g, r, rnd, 4 + k * 4 + v)])),
+  907: birch,
+  908: treeFern,
+  909: fir,
+  910: baobab,
 };
 
 /** Room in the frame beyond the footprint (squares, by kind id) for things drawn bigger than their catalog radius
- * (tall things drawn from a high angle; the standing stone, whose top is longer than its footprint is wide). */
-const ROOM: Record<number, number> = { 106: 1.1, 155: 0.85, 142: 0.4, 107: 1.06, 100: 1.9, 101: 0.45, 103: 1.45, 105: 0.84, 62: 1.16, 56: 0.68 };
+ * (tall things drawn from a high angle; the standing stone, whose top is longer than its footprint is wide; the
+ * deciduous tree's and thicket's lobes, a little past their radius). */
+const ROOM: Record<number, number> = { 1: 1.44, 9: 1.24, 106: 1.1, 155: 0.85, 142: 0.4, 107: 1.06, 100: 1.9, 101: 0.45, 103: 1.45, 105: 0.84, 62: 1.16, 56: 0.68 };
 
 /** Kinds whose footprint radius was cut to fit the top-down drawing (v66): the drawing keeps its old reference
  * radius (squares), so it is still the same size on screen. */

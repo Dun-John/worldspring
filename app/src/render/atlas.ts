@@ -24,7 +24,23 @@ export interface Atlas {
 }
 
 /** The trees, by kind id: what the canopy toggle strips to their trunks (`trunkOnly`). */
-export const TREE_KINDS: ReadonlySet<number> = new Set([1, 2, 3, 4, 5, 6, 7, 62, 102]);
+export const TREE_KINDS: ReadonlySet<number> = new Set([1, 2, 3, 4, 5, 6, 7, 62, 102, 907, 908, 909, 910]);
+
+/** Biome dressing art batch 1, proposed (gallery ids until the generator has kinds for them; the gallery shows
+ * each beside `like`, the look it relates to): the tall grass's new looks (drawn as tall grass looks 4-27, four
+ * each) and four trees. */
+export const PROPOSED: readonly { id: number; name: string; like: number; radius: number; height: number }[] = [
+  { id: 901, name: 'G1 seed-head grass', like: 17, radius: 0.6, height: 3 },
+  { id: 902, name: 'G2 fern clump', like: 17, radius: 0.6, height: 2 },
+  { id: 903, name: 'G3 sedge tussock', like: 17, radius: 0.6, height: 2 },
+  { id: 904, name: 'G4 heather', like: 17, radius: 0.6, height: 1.5 },
+  { id: 905, name: 'G5 dry bunchgrass', like: 17, radius: 0.6, height: 2 },
+  { id: 906, name: 'G6 snow-tipped grass', like: 17, radius: 0.6, height: 2 },
+  { id: 909, name: 'T3 fir', like: 2, radius: 0.9, height: 50 },
+  { id: 907, name: 'T1 birch', like: 1, radius: 1.6, height: 40 },
+  { id: 908, name: 'T2 tree fern', like: 3, radius: 1.2, height: 15 },
+  { id: 910, name: 'T4 baobab', like: 5, radius: 3, height: 45 },
+];
 
 /** Where the standing part of a thing stands in its frame when it is off the middle: px below the centre (above
  * when negative), by kind id, before the frame is turned (its drop shadow falls from there: `BattlemapLayer`).
