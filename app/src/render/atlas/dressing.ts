@@ -359,35 +359,46 @@ export function treeFern(g: Graphics, r: number, rnd: Rnd, v: number) {
   }
 }
 
-/** T3 fir: a second conifer, narrower and darker than the spruce, in six close, dense tiers (more bough tips,
- * shallow notches), each smaller and nearer the light than the one below. */
+/** T3 fir: a second conifer, a narrow spire set apart from the spruce by its shape: five starry tiers of few,
+ * long, pointed bough tips with deep notches, each tier's points between the ones below and casting a dark
+ * band on the tier under it, so it reads as stacked layers to a sharp top; a shade more blue-grey. */
 export function fir(g: Graphics, r: number, rnd: Rnd, v: number) {
   const tones = [
-    [0x172c26, 0x1f3a30, 0x2b4c3a, 0x395e44, 0x477249, 0x5c8856],
-    [0x182c22, 0x203a2c, 0x2c4c36, 0x39603e, 0x487444, 0x5e8a52],
-    [0x162c2a, 0x1e3a34, 0x2a4c3e, 0x38604a, 0x46744e, 0x5c8a5a],
-    [0x1a2e24, 0x233e2e, 0x2f5038, 0x3c6442, 0x4c764a, 0x628c56],
+    [0x172a2a, 0x203a38, 0x2c4c46, 0x3b6052, 0x4e7660],
+    [0x182c28, 0x223c34, 0x2e4e40, 0x3d624c, 0x50785a],
+    [0x162a2e, 0x1f3a3c, 0x2a4c4a, 0x395f58, 0x4b7466],
+    [0x1a2c2a, 0x243c36, 0x304e42, 0x40624e, 0x52785c],
   ][v];
   const layers: [number, number, number][] = [
-    [1, 20, 0.84],
-    [0.82, 17, 0.82],
-    [0.65, 14, 0.8],
-    [0.49, 11, 0.78],
-    [0.34, 8, 0.76],
-    [0.2, 6, 0.72],
+    [0.8, 9, 0.52],
+    [0.63, 8, 0.52],
+    [0.47, 7, 0.54],
+    [0.32, 6, 0.56],
+    [0.18, 5, 0.55],
   ];
+  let ph = rnd() * Math.PI * 2;
   layers.forEach(([k, n, inner], l) => {
-    const off = -l * r * 0.035;
-    const tips = boughs(n, rnd);
+    const off = -l * r * 0.04;
+    const tips: [number, number][] = [];
+    for (let i = 0; i < n; i++) tips.push([ph + ((i + (rnd() - 0.5) * 0.25) / n) * Math.PI * 2, 0.9 + 0.1 * rnd()]);
+    // The next tier's points fall between these.
+    ph += Math.PI / n;
+    if (l > 0) {
+      whorl(g, off + r * 0.035, off + r * 0.035, r * k * 1.04, tips, inner);
+      g.fill({ color: 0x0c1614, alpha: 0.45 });
+    }
     whorl(g, off, off, r * k, tips, inner);
     g.fill(tones[l]);
     if (l === 0) g.stroke({ width: OUT, color: INK, join: 'round' });
-    else g.stroke({ width: 1.5, color: shade(tones[l - 1], 0.7), join: 'round' });
+    else g.stroke({ width: 1.4, color: shade(tones[l - 1], 0.6), join: 'round' });
     const h = r * k * 0.07;
-    whorl(g, off - h, off - h, r * k * 0.82, tips, inner);
-    g.fill({ color: shade(tones[l], 1.18), alpha: 0.5 });
+    whorl(g, off - h, off - h, r * k * 0.78, tips, inner);
+    g.fill({ color: shade(tones[l], 1.2), alpha: 0.5 });
   });
-  g.circle(-r * 0.2, -r * 0.2, r * 0.05).fill(shade(tones[5], 1.3));
+  // The leader: a sharp little four-pointed tip.
+  const [tx, ty] = [-r * 0.17, -r * 0.17];
+  whorl(g, tx, ty, r * 0.07, [0, 1, 2, 3].map((i): [number, number] => [ph + (i * Math.PI) / 2, 1]), 0.35);
+  g.fill(shade(tones[4], 1.3));
 }
 
 /** T4 baobab: a broad, flat-topped, sparse crown: small leaf clusters at the ends of stubby, thick limbs that
@@ -395,17 +406,18 @@ export function fir(g: Graphics, r: number, rnd: Rnd, v: number) {
  * rim); the dry-season look (v3) sparser, with bare limbs showing. */
 export function baobab(g: Graphics, r: number, rnd: Rnd, v: number) {
   const colors = [
-    [0x4a5e28, 0x6e8034, 0x98a64e],
-    [0x52602a, 0x768436, 0xa0aa52],
-    [0x44582c, 0x667a3a, 0x8ea056],
-    [0x5e6028, 0x868236, 0xb0a852],
+    [0x5e5e2a, 0x8a8a3e, 0xb6b25e],
+    [0x645f28, 0x928c3c, 0xbeb55e],
+    [0x585c2c, 0x828842, 0xb0b262],
+    [0x6a6428, 0x989038, 0xc4b65a],
   ][v];
   const bark = [0x5e524a, 0x948476, 0xbcae9e];
   const tr = r * 0.27;
   const limbs = bareLimbs(rnd, 6 + Math.floor(rnd() * 2), r * 0.4, r * 0.13, 1, 0.45, 1, 0.3, 0.2);
   // From above the crown hides the trunk: the limbs show only toward the rim, over them a darker central mass.
   drawLimbs(g, limbs, bark, 3);
-  const dark = colors.map((c) => shade(c, 0.82));
+  // (The heart a little darker than the rim, so the rim's separate clusters stand out round it.)
+  const dark = colors.map((c) => shade(c, 0.78));
   const hub = v === 3 ? 0.2 : 0.3;
   if (v === 3) {
     // Dry season: the trunk's top is a small mass under the limb hub, mostly covered by a few bare-ish clusters.

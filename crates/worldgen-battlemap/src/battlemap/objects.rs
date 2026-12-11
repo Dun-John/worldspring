@@ -21,6 +21,8 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
         }
     }
     kinds.sort_by(|a, b| (a.0 as u8, a.1 as u16).cmp(&(b.0 as u8, b.1 as u16)));
+    // The objects the hedgerows put in their own lines.
+    let mut hedge_own = 0..0;
     for (b, kind, dens, wet_ok) in kinds {
         // Twice the lattice density (times the layout's own oversampling), thinned by a field keyed to
         // world position (`Lay`): things gather in patches, groves, lines or bands and leave open ground
@@ -38,7 +40,9 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
         let ang = unit(hash3(seed, b as i64, 0xa15, 0xc5)) * std::f64::consts::PI;
         let (ca, sa) = (libm::cos(ang), libm::sin(ang));
         if b == Biome::Grassland && kind == Kind::Bush {
+            let at = c.objects.len();
             hedgerows(c, biome, slope, road_near, keep, seed, gsx, gsy, (ca, sa), hedges);
+            hedge_own = at..c.objects.len();
         }
         let (lx0, ly0) = (crate::core::floor(gsx as f64 / cell) as i64 - 1, crate::core::floor(gsy as f64 / cell) as i64 - 1);
         let (lx1, ly1) = (crate::core::floor((gsx + SQ as i64) as f64 / cell) as i64 + 1, crate::core::floor((gsy + SQ as i64) as f64 / cell) as i64 + 1);
@@ -66,7 +70,10 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                 }
                 let jit = rng.next_f64();
                 let scale = if is_tree {
-                    if lay == Lay::Copse && depth_g < 0.1 {
+                    if lay == Lay::Lone {
+                        // A landmark: full grown (the baobab about 27 ft across).
+                        1.0 + 0.08 * jit
+                    } else if lay == Lay::Copse && depth_g < 0.1 {
                         // A lone big tree out on the open plain.
                         1.12 + 0.18 * jit
                     } else {
@@ -75,6 +82,12 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                     }
                 } else if kind == Kind::Cactus && b == Biome::HotDesert {
                     1.0 + 0.45 * jit
+                } else if kind == Kind::Snowdrift && b == Biome::Taiga {
+                    // A forest's drifts: small patches left in the shade, not the open snowfields'.
+                    0.55 + 0.25 * jit
+                } else if kind == Kind::TallGrass && matches!(b, Biome::TemperateForest | Biome::TemperateRainforest) {
+                    // The forest floor's fern clumps, a little fuller than the plains' tufts.
+                    0.95 + 0.45 * jit
                 } else {
                     0.8 + 0.45 * jit
                 };
@@ -170,6 +183,20 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
             }
         }
     }
+    // Rocks, bushes and the like keep off the hedgerows' lines (low ground cover and trees may stand in
+    // them; the hedges' own bushes and trees are on them by design).
+    if !hedges.is_empty() {
+        let mut i = 0;
+        c.objects.retain(|o| {
+            i += 1;
+            if hedge_own.contains(&(i - 1)) || matches!(o.kind, Kind::TallGrass | Kind::Flowers) || info(o.kind as u16).height_ft >= 15.0 {
+                return true;
+            }
+            let reach = info(o.kind as u16).radius as f64 * o.scale as f64 + HEDGE_CLEAR;
+            let p = [o.x as f64, o.y as f64];
+            !hedges.iter().any(|&(a, e)| crate::town::geom::seg_dist(p, a, e) < reach)
+        });
+    }
 }
 
 /// A tall grass tuft's variant: its clump's look (the clump's nearest point of a jittered 8-square lattice,
@@ -195,7 +222,7 @@ fn grass_variant(b: Biome, surface: Surface, height: f64, clump_seed: u64, px: f
         Biome::Grassland if height > GRASS_HEATHER_FT => Some(3),
         Biome::Grassland => (u < 0.12).then_some(0),
         Biome::Steppe | Biome::Savanna => (u < 0.5).then_some(0),
-        Biome::TemperateForest | Biome::TemperateRainforest => (u < 0.8).then_some(1),
+        Biome::TemperateForest | Biome::TemperateRainforest => (u < 0.9).then_some(1),
         Biome::Swamp => Some(2),
         Biome::Tundra if surface == Surface::Snow => Some(5),
         Biome::Tundra => Some(if u < 0.6 { 2 } else { 5 }),
@@ -458,7 +485,14 @@ fn hedgerows(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], 
                 if fbm(sm, px / 90.0, py / 90.0, 2, 2.0, 0.5) < HEDGE_OPEN || fbm(sg, px / 6.0, py / 6.0, 1, 2.0, 0.5) > HEDGE_GATE {
                     continue;
                 }
-                if !clear(ix as i64, iy as i64, 1) || beach_sand(c, k, b) || slope[k] > 1.0 {
+                // Off steep ground, and a square's width clear of a step in the ground itself (a rise's
+                // inked rim, a face: the micro-relief the tile's `slope` doesn't see).
+                let step = |x: usize, y: usize| {
+                    let h0 = c.height[y * SQ + x];
+                    (x + 1 < SQ && (c.height[y * SQ + x + 1] - h0).abs() as f64 > HEDGE_STEP_FT) || (y + 1 < SQ && (c.height[(y + 1) * SQ + x] - h0).abs() as f64 > HEDGE_STEP_FT)
+                };
+                let steep = slope[k] > 1.0 || (iy.saturating_sub(1)..(iy + 2).min(SQ)).any(|y| (ix.saturating_sub(1)..(ix + 2).min(SQ)).any(|x| step(x, y)));
+                if !clear(ix as i64, iy as i64, 1) || beach_sand(c, k, b) || steep {
                     continue;
                 }
                 pieces.push((ids, pts));
@@ -559,6 +593,11 @@ const HEDGE_ACROSS: f64 = 120.0;
 const HEDGE_OPEN: f64 = 0.0;
 const HEDGE_GATE: f64 = 0.25;
 const HEDGE_TOL: f64 = 0.12;
+/// The step (ft) between neighbouring squares a hedgerow keeps a square clear of (a grade of 0.45, where
+/// a steep face starts to be drawn: `relief_field::OUTCROP_AT`).
+const HEDGE_STEP_FT: f64 = 0.45 * 5.0;
+/// How far (squares) past its footprint a rock or a bush keeps off a hedgerow's line.
+const HEDGE_CLEAR: f64 = 0.4;
 
 /// Desert ridges: the line field's scales along and across the biome's axis (squares), the band's
 /// half-width in the field.

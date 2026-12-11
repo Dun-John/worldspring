@@ -44,21 +44,22 @@ function crystals(g: Graphics, r: number, rnd: () => number, n: number, tones: r
   }
 }
 
-/** Snowdrift: a lumpy mound with soft lavender shade on the SE, two lighter tiers toward the light and
- * wind-swept ridge lines. */
+/** Snowdrift: an irregular, lumpy mound that fades into the ground at its edge (a faint ground-toned rim, a
+ * light cool line), off-white with a cool grey-blue shade on the SE, a lighter tier toward the light and
+ * soft wind-swept ridge lines. */
 export function snowdrift(g: Graphics, r: number, rnd: () => number, v: number) {
-  const pts = blob(0, 0, r * 0.95, 14, 0.18, rnd);
-  g.poly(pts).fill(0xb9c6dc).stroke({ width: 1.8, color: 0x8a98b4, join: 'round' });
-  g.poly(scaled(pts, 0.84, 0, 0, -r * 0.06, -r * 0.06)).fill(0xdfe6ef);
-  g.poly(scaled(blob(0, 0, r * 0.95, 11, 0.22, rnd), 0.55, 0, 0, -r * 0.16, -r * 0.16)).fill(0xf2f4f6);
-  g.poly(blob(-r * 0.3, -r * 0.3, r * 0.14, 7, 0.3, rnd)).fill({ color: 0xfffaf0, alpha: 0.9 });
+  const pts = blob(0, 0, r * 0.82, 16, 0.3, rnd);
+  fade(g, scaled(pts, 1.1), 0x7c7a6c, 0.4);
+  g.poly(pts).fill(0xc2cad4).stroke({ width: 1.2, color: 0x96a0b0, alpha: 0.55, join: 'round' });
+  g.poly(scaled(pts, 0.8, 0, 0, -r * 0.07, -r * 0.07)).fill(0xd8dde2);
+  g.poly(scaled(blob(0, 0, r * 0.9, 11, 0.3, rnd), 0.5, 0, 0, -r * 0.16, -r * 0.16)).fill({ color: 0xe6e8ea, alpha: 0.9 });
   const a = rnd() * Math.PI * 2 + v;
-  for (let i = 0; i < 3; i++) {
-    const d = r * (0.25 + 0.2 * i);
+  for (let i = 0; i < 2; i++) {
+    const d = r * (0.3 + 0.24 * i);
     const b = a + (rnd() - 0.5) * 0.6;
     g.moveTo(Math.cos(b - 0.7) * d, Math.sin(b - 0.7) * d).quadraticCurveTo(Math.cos(b) * d * 1.15, Math.sin(b) * d * 1.15, Math.cos(b + 0.7) * d, Math.sin(b + 0.7) * d);
   }
-  g.stroke({ width: 1.5, color: 0xaab8d0, alpha: 0.9, cap: 'round' });
+  g.stroke({ width: 1.3, color: 0xa4aebe, alpha: 0.6, cap: 'round' });
 }
 
 /** One faceted ice pinnacle from above: an irregular outline round a short ridge, each side a flat facet

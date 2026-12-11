@@ -6,8 +6,8 @@ use super::*;
 pub(super) fn profile(b: Biome) -> &'static [(Kind, f64, bool)] {
     use Kind::*;
     match b {
-        Biome::TemperateForest => &[(TreeDeciduous, 8.4, false), (Birch, 0.6, false), (Bush, 2.4, false), (TallGrass, 0.6, false), (FallenLog, 0.4, false), (Stump, 0.4, false), (Boulder, 0.3, false), (Flowers, 0.3, false), (Mushrooms, 0.3, false), (Brambles, 0.25, false)],
-        Biome::TemperateRainforest => &[(TreeDeciduous, 9.6, false), (TreeConifer, 1.2, false), (TreeFern, 1.2, false), (Thicket, 1.0, false), (TallGrass, 0.5, false), (FallenLog, 0.8, false), (Mushrooms, 0.6, false), (Boulder, 0.4, false)],
+        Biome::TemperateForest => &[(TreeDeciduous, 8.4, false), (Birch, 0.6, false), (Bush, 2.15, false), (TallGrass, 0.85, false), (FallenLog, 0.4, false), (Stump, 0.4, false), (Boulder, 0.3, false), (Flowers, 0.3, false), (Mushrooms, 0.3, false), (Brambles, 0.25, false)],
+        Biome::TemperateRainforest => &[(TreeDeciduous, 9.6, false), (TreeConifer, 1.2, false), (TreeFern, 1.2, false), (Thicket, 0.8, false), (TallGrass, 0.7, false), (FallenLog, 0.8, false), (Mushrooms, 0.6, false), (Boulder, 0.4, false)],
         Biome::Taiga => &[(TreeConifer, 5.2, false), (Fir, 3.4, false), (Birch, 0.4, false), (Boulder, 0.6, false), (FallenLog, 0.5, false), (Bush, 0.7, false), (TallGrass, 0.3, false), (Snowdrift, 0.3, false)],
         Biome::Jungle => &[(TreeJungle, 8.0, false), (TreePalm, 2.0, false), (Thicket, 3.6, false), (TreeFern, 0.4, false), (Bush, 5.0, false), (Flowers, 0.6, false), (Quicksand, 0.08, false)],
         Biome::Grassland => &[(TallGrass, 2.6, false), (Bush, 0.9, false), (TreeDeciduous, 0.35, false), (Boulder, 0.3, false), (Flowers, 0.8, false), (Brambles, 0.15, false), (FallenLog, 0.1, false), (RockPile, 0.1, false)],
