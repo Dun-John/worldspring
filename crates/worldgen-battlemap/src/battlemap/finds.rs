@@ -106,26 +106,29 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
         Find::MossBoulder => v.push((Kind::MossBoulder, 0.0, 0.0, rng.range(0.95, 1.15), look, f64::NAN)),
         Find::Idol => {
             v.push((Kind::IdolHead, 0.0, 0.0, 1.0, look, f64::NAN));
-            // The broken walls of what stood round it: two or three sides of a square, a square's segment
-            // at a time along each side (as a ruin's), with breaches, the open end crumbled.
+            // The broken walls of what stood round it: two or three sides of a square,
+            // low lines of rubble, with breaches, the open end crumbled.
             let half = rng.range(2.7, 3.1);
             let turn = rng.range(0.0, TAU);
             let (cs, sn) = (libm::cos(turn), libm::sin(turn));
             let corner = |i: usize| [[-half, -half], [half, -half], [half, half], [-half, half]][i % 4];
             let (s0, sides) = (rng.below(4) as usize, 2 + rng.below(2) as usize);
-            let steps = crate::core::round(2.0 * half) as usize;
             for side in s0..s0 + sides {
                 let (a, e) = (corner(side), corner(side + 1));
-                let along = libm::atan2(e[1] - a[1], e[0] - a[0]) + turn;
-                for st in 0..steps {
-                    // (The last side's far end and a breach here and there gone.)
-                    let worn = side + 1 == s0 + sides && st + 1 + rng.below(3) as usize > steps;
-                    if worn || rng.next_f64() < 0.25 {
+                // (Tumbled footings: rubble about a square apart along the side, with gaps.)
+                let len = 2.0 * half;
+                let m = crate::core::round(len) as usize;
+                for st in 0..m {
+                    let worn = side + 1 == s0 + sides && st + 1 + rng.below(3) as usize > m;
+                    if worn || rng.next_f64() < 0.2 {
                         continue;
                     }
-                    let t = (st as f64 + 0.5) / steps as f64;
-                    let (x, y) = (a[0] + (e[0] - a[0]) * t, a[1] + (e[1] - a[1]) * t);
-                    v.push((Kind::RuinWall, x * cs - y * sn, x * sn + y * cs, 1.0, look8(rng), along));
+                    let t = (st as f64 + 0.5 + rng.range(-0.2, 0.2)) / m as f64;
+                    let off = rng.range(-0.25, 0.25);
+                    let (dx, dy) = ((e[0] - a[0]) / len, (e[1] - a[1]) / len);
+                    let (x, y) = (a[0] + (e[0] - a[0]) * t - dy * off, a[1] + (e[1] - a[1]) * t + dx * off);
+                    let (kind, sc) = if rng.below(3) == 0 { (Kind::Boulder, rng.range(0.5, 0.8)) } else { (Kind::RockPile, rng.range(0.8, 1.3)) };
+                    v.push((kind, x * cs - y * sn, x * sn + y * cs, sc, look8(rng), rng.range(0.0, TAU)));
                 }
             }
         }
@@ -140,13 +143,13 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
         Find::Warren => v.push((Kind::Warren, 0.0, 0.0, 1.0, look, f64::NAN)),
         Find::AncientOak => v.push((Kind::AncientOak, 0.0, 0.0, 1.0, look, f64::NAN)),
         Find::StoneRing => {
-            // (A ring's and a lone stone's are megaliths, some 6 ft long: the churchyard's kind drawn bigger.)
-            let n = 5 + rng.below(5) as usize;
+            // (A ring of big boulders; a lone stone is a megalith, some 6 ft long.)
+            let n = 6 + rng.below(4) as usize;
             let rad = rng.range(3.2, 4.0);
             let a0 = rng.range(0.0, TAU);
             for i in 0..n {
                 let (x, y) = polar(a0 + (i as f64 + rng.range(-0.15, 0.15)) * TAU / n as f64, rad);
-                v.push((Kind::StandingStone, x, y, rng.range(1.9, 2.3), look8(rng), f64::NAN));
+                v.push((Kind::Boulder, x, y, rng.range(1.6, 2.2), look8(rng), f64::NAN));
             }
         }
         Find::Cart => v.push((Kind::Cart, 0.0, 0.0, 1.0, look8(rng), f64::NAN)),
