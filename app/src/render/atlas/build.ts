@@ -149,12 +149,11 @@ const DRAW: Record<number, Draw> = {
   151: ironRailing,
   152: stockade,
   155: gate,
-  // Biome dressing art batch 1, proposed (gallery ids: `PROPOSED` in atlas.ts): tall grass looks 4-27, four trees.
-  ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((k): [number, Draw] => [901 + k, (g, r, rnd, v) => tallGrass(g, r, rnd, 4 + k * 4 + v)])),
-  907: birch,
-  908: treeFern,
-  909: fir,
-  910: baobab,
+  // Biome dressing (its grasses are the tall grass's looks 8-31): birch, tree fern, fir, baobab.
+  160: birch,
+  161: treeFern,
+  162: fir,
+  163: baobab,
 };
 
 /** Room in the frame beyond the footprint (squares, by kind id) for things drawn bigger than their catalog radius
@@ -190,7 +189,9 @@ export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
     rowH = Math.max(rowH, step(size));
     return at;
   };
-  for (const info of catalog) {
+  // Biggest frames first, so each row's frames are about one height (the atlas stays within 4096 px).
+  const bySize = [...catalog].sort((a, b) => frameRadiusPx(b) - frameRadiusPx(a));
+  for (const info of bySize) {
     const rpx = frameRadiusPx(info);
     const size = rpx * 2;
     for (let v = 0; v < looks(info.id); v++) {
@@ -212,7 +213,7 @@ export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
   // Each tree with its crown hidden (the canopy toggle): a frame the size of its others, the ring where its
   // first look's crown spreads.
   const trunkAt: { id: number; x: number; y: number; size: number }[] = [];
-  for (const info of catalog) {
+  for (const info of bySize) {
     if (!TREE_KINDS.has(info.id)) continue;
     const rpx = frameRadiusPx(info);
     const at = place(rpx * 2);

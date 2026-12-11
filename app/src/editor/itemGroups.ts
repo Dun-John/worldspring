@@ -7,7 +7,7 @@ import { BACKED, ON_WALL, SCATTERED, sharedKind } from '../render/InteriorLayer'
 
 /** Battlemap objects by group (catalog ids), in the order the picker shows them. */
 export const BATTLE_GROUPS: [string, number[]][] = [
-  ['Trees', [1, 2, 3, 4, 5, 6, 7]],
+  ['Trees', [1, 2, 162, 160, 3, 4, 5, 163, 161, 6, 7]],
   ['Plants', [8, 9, 10, 11, 15, 16, 17, 18, 19]],
   ['Rocks', [12, 13, 14, 20, 21, 22, 23, 24]],
   ['Hazards', [25, 26, 27, 28, 29, 30, 31, 32]],

@@ -152,6 +152,8 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                 let variant = if is_tree && (h >> 52) % 9 != 0 {
                     let t = fbm(tone_seed, px / 20.0, py / 20.0, 2, 2.0, 0.5);
                     if t < -TONE_Q { 0 } else if t < 0.0 { 1 } else if t < TONE_Q { 2 } else { 3 }
+                } else if kind == Kind::TallGrass {
+                    grass_variant(b, c.surface[k], c.height[k] as f64, clump_seed, px, py, h)
                 } else {
                     (h >> 40) as u8 & 7
                 };
@@ -170,6 +172,47 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
     }
 }
 
+/// A tall grass tuft's variant: its clump's look (the clump's nearest point of a jittered 8-square lattice,
+/// so a clump reads as one grass) by biome. Variants 0-7 are the old four looks, 8 on the biome dressing's six,
+/// four each: G1 seed-head, G2 fern clump, G3 sedge, G4 heather, G5 dry bunchgrass, G6 snow-tipped.
+fn grass_variant(b: Biome, surface: Surface, height: f64, clump_seed: u64, px: f64, py: f64, h: u64) -> u8 {
+    const CELL: f64 = 8.0;
+    let (cx, cy) = (crate::core::floor(px / CELL) as i64, crate::core::floor(py / CELL) as i64);
+    let mut best = (f64::MAX, 0u64);
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let hh = hash3(clump_seed, cx + dx, cy + dy, 0x96);
+            let (fx, fy) = (((cx + dx) as f64 + unit(hh)) * CELL, ((cy + dy) as f64 + unit(hash2(hh, 1, 0))) * CELL);
+            let d = (fx - px) * (fx - px) + (fy - py) * (fy - py);
+            if d < best.0 {
+                best = (d, hh);
+            }
+        }
+    }
+    let u = unit(hash2(best.1, 2, 0));
+    // (None: an old look.)
+    let look = match b {
+        Biome::Grassland if height > GRASS_HEATHER_FT => Some(3),
+        Biome::Grassland => (u < 0.12).then_some(0),
+        Biome::Steppe | Biome::Savanna => (u < 0.5).then_some(0),
+        Biome::TemperateForest | Biome::TemperateRainforest => (u < 0.8).then_some(1),
+        Biome::Swamp => Some(2),
+        Biome::Tundra if surface == Surface::Snow => Some(5),
+        Biome::Tundra => Some(if u < 0.6 { 2 } else { 5 }),
+        Biome::Alpine | Biome::ColdDesert => Some(3),
+        Biome::HotDesert | Biome::Ashland => Some(4),
+        Biome::Taiga => Some(5),
+        _ => None,
+    };
+    match look {
+        Some(l) => 8 + 4 * l + ((h >> 40) as u8 & 3),
+        None => (h >> 40) as u8 & 7,
+    }
+}
+
+/// Grassland's high ground (`grass_variant`): heather above this height (ft).
+const GRASS_HEATHER_FT: f64 = 550.0;
+
 /// A grove's tone (`place_objects`) splits a two-octave `fbm` into four looks: the middle two are common (about
 /// 38% each), the extreme two rare (about 12%), so a grove's patches differ softly.
 const TONE_Q: f64 = 0.3;
@@ -181,13 +224,20 @@ enum Lay {
     Patches,
     /// Trees in the groves (one field for all, 34 squares).
     Grove,
-    /// Taiga's stands: fewer, tighter groves with real clearings between.
-    Stand,
     /// One of a biome's tree species in the groves: it claims the species field (about 60 ft) above `t`
     /// (`hi`) or below it, with a soft mixed band between.
     Species { t: f64, hi: bool },
-    /// Lone trees round the groves' edges (taiga's broadleaves).
+    /// Like `Species`, over taiga's stands (fewer, tighter groves with real clearings between): its spruce
+    /// and fir.
+    StandSpecies { t: f64, hi: bool },
+    /// Lone trees round the groves' edges (taiga's birches).
     EdgeTree,
+    /// A minor species along the groves' fringes (the forest's birches).
+    Fringe,
+    /// Tufts in the clearings between the stands (taiga's grass).
+    Glade,
+    /// A rare lone landmark tree out on the plain, away from the copses (the savanna's baobabs).
+    Lone,
     /// Plains trees: a few small groves and the odd lone big tree.
     Copse,
     /// Shrubs under the groves and thickest round their edges, few in the glades.
@@ -212,8 +262,16 @@ fn lay(b: Biome, kind: Kind) -> (Lay, f64) {
         (B::TemperateRainforest, K::TreeConifer) | (B::Jungle, K::TreePalm) => (Lay::Species { t: 0.58, hi: true }, 5.6),
         (B::Swamp, K::TreeWillow) => (Lay::Species { t: 0.53, hi: false }, 1.6),
         (B::Swamp, K::TreeDead) => (Lay::Species { t: 0.53, hi: true }, 3.05),
-        (B::Taiga, K::TreeDeciduous) => (Lay::EdgeTree, 1.6),
-        (B::Taiga, K::TreeConifer) => (Lay::Stand, 2.4),
+        // Taiga's spruce and fir in their own patches (about 40% fir), birches round the stands' edges.
+        (B::Taiga, K::TreeConifer) => (Lay::StandSpecies { t: 0.525, hi: false }, 2.4 / 0.6),
+        (B::Taiga, K::Fir) => (Lay::StandSpecies { t: 0.525, hi: true }, 2.4 / 0.4),
+        (B::Taiga, K::TreeDeciduous | K::Birch) => (Lay::EdgeTree, 1.6),
+        (B::TemperateForest, K::Birch) => (Lay::Fringe, 1.2),
+        (B::Taiga, K::TallGrass) => (Lay::Glade, 2.0),
+        (B::Savanna, K::Baobab) => (Lay::Lone, 1.0),
+        // Tree ferns and fern clumps under and between the broadleaves.
+        (B::TemperateRainforest | B::Jungle, K::TreeFern) | (B::TemperateForest | B::TemperateRainforest, K::TallGrass) => (Lay::Understorey, 1.05),
+        (B::Swamp | B::Tundra | B::Alpine | B::ColdDesert | B::HotDesert | B::Ashland, K::TallGrass) => (Lay::Tussock, 1.45),
         (B::Grassland, K::TreeDeciduous) | (B::Savanna, K::TreeAcacia) => (Lay::Copse, 3.4),
         (B::TemperateForest | B::TemperateRainforest | B::Taiga | B::Jungle, K::Bush | K::Thicket) => (Lay::Understorey, 1.05),
         // Grassland's hedgerows are chained hedge pieces (`hedgerows`): only the odd free bush or bramble
@@ -249,12 +307,16 @@ fn lay_field(lay: Lay, px: f64, py: f64, grove_seed: u64, clump_seed: u64, speci
             let g = grove();
             (g * core_thin(g), g)
         }
-        Lay::Stand => {
-            let g = stand();
-            (g * core_thin(g), g)
-        }
         Lay::Species { t, hi } => {
             let g = grove();
+            if g <= 0.0 {
+                return (0.0, 0.0);
+            }
+            let s = smoothstep(t - 0.09, t + 0.09, 0.5 + 0.5 * fbm(species_seed, px / 12.0, py / 12.0, 2, 2.0, 0.5));
+            (g * core_thin(g) * if hi { s } else { 1.0 - s }, g)
+        }
+        Lay::StandSpecies { t, hi } => {
+            let g = stand();
             if g <= 0.0 {
                 return (0.0, 0.0);
             }
@@ -265,6 +327,20 @@ fn lay_field(lay: Lay, px: f64, py: f64, grove_seed: u64, clump_seed: u64, speci
             let g = stand();
             let e = 4.0 * g * (1.0 - g);
             (e * e, g)
+        }
+        Lay::Fringe => {
+            let g = grove();
+            let e = 4.0 * g * (1.0 - g);
+            (e * e, g)
+        }
+        Lay::Glade => {
+            let g = stand();
+            ((1.0 - g) * smoothstep(0.45, 0.65, 0.5 + 0.5 * fbm(clump_seed, px / 6.0, py / 6.0, 2, 2.0, 0.5)), 1.0)
+        }
+        Lay::Lone => {
+            // Clear of the copses (`Copse`'s field) and its fringes.
+            let r = 0.5 + 0.5 * fbm(grove_seed, px / 22.0, py / 22.0, 2, 2.0, 0.5);
+            (1.0 - smoothstep(0.45, 0.56, r), 0.6)
         }
         Lay::Copse => {
             // Small groves (16 squares, only the field's crests) and a lone tree now and then.

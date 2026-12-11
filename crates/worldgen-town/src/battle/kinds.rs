@@ -104,6 +104,11 @@ pub enum Kind {
     IronRailing = 151,
     Stockade = 152,
     Gate = 155,
+    // Biome dressing (0.67): the wild's trees (160-189 held for its finds).
+    Birch = 160,
+    TreeFern = 161,
+    Fir = 162,
+    Baobab = 163,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -217,9 +222,10 @@ pub const CATALOG: [KindInfo; 63] = [
 ];
 
 /// What a rock floor keeps off: every tree and the ground's plants.
-pub const TREES_AND_COVER: [Kind; 16] = [
+pub const TREES_AND_COVER: [Kind; 20] = [
     Kind::TreeDeciduous, Kind::TreeConifer, Kind::TreePalm, Kind::TreeJungle, Kind::TreeAcacia, Kind::TreeDead, Kind::TreeWillow, Kind::Bush,
     Kind::Thicket, Kind::FallenLog, Kind::Stump, Kind::Reeds, Kind::Cactus, Kind::TallGrass, Kind::Flowers, Kind::Brambles,
+    Kind::Birch, Kind::TreeFern, Kind::Fir, Kind::Baobab,
 ];
 
 /// Every kind, by id - 1.
@@ -236,7 +242,7 @@ const KINDS: [Kind; 63] = [
 ];
 
 /// Kinds past `CATALOG`, with explicit ids (each lane's range, `docs/lane-common.md`).
-static MORE: [&[(Kind, KindInfo)]; 6] = [
+static MORE: [&[(Kind, KindInfo)]; 7] = [
     // v63 castles
     &kitchen::KINDS,
     // R5 towns
@@ -247,6 +253,16 @@ static MORE: [&[(Kind, KindInfo)]; 6] = [
     &crate::town::harbour::KINDS,
     // Roadmap 6 R6
     &crate::town::fence::KINDS,
+    // Biome dressing
+    &DRESSING,
+];
+
+/// The biome dressing's trees (`battlemap::objects`): ids 160-189.
+const DRESSING: [(Kind, KindInfo); 4] = [
+    (Kind::Birch, k(Kind::Birch, "birch", 1.6, true, true, 2, false, 40.0, false)),
+    (Kind::TreeFern, k(Kind::TreeFern, "tree fern", 1.2, true, false, 1, false, 15.0, false)),
+    (Kind::Fir, k(Kind::Fir, "fir", 0.9, true, true, 2, false, 50.0, false)),
+    (Kind::Baobab, k(Kind::Baobab, "baobab", 3.0, true, true, 2, false, 45.0, false)),
 ];
 
 #[inline]

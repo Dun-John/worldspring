@@ -466,8 +466,10 @@ export function reeds(g: Graphics, r: number, rnd: () => number, v: number) {
 /** Tall grass: two or three bold tufts, each a fountain of narrow blades (drawn like a conifer whorl) with
  * a lighter inner tuft nearer the light; few, big shapes so it stays clean zoomed out. */
 export function tallGrass(g: Graphics, r: number, rnd: () => number, v: number) {
-  // (Looks 4 on, four by four: the biome dressing's grasses, `dressing.ts`.)
-  if (v >= 4) return grassLook(g, r, rnd, (v - 4) >> 2, v & 3);
+  // (Looks 8 on, four by four: the biome dressing's grasses, `dressing.ts`; 4-7 the old four again, so an
+  // object's variant byte from 0 to 7 still picks an old look.)
+  if (v >= 8) return grassLook(g, r, rnd, (v - 8) >> 2, v & 3);
+  v &= 3;
   const greens = [
     [0x68943a, 0x84ae46, 0xa6c860],
     [0x78963a, 0x96ae48, 0xb6c662],
@@ -723,11 +725,11 @@ export const TRUNKS: Record<number, { bark: readonly number[]; trunk: number; cr
   7: { bark: [0x463a2a, 0x6e5e46, 0x9a8a6c], trunk: 0.15, crown: 0x5f8058 },
   62: { bark: [0x523628, 0x84603e, 0xb08a5e], trunk: 0.13, crown: 0x557a32 },
   102: { bark: [0x5a2e22, 0x8a4a36, 0xb4705a], trunk: 0.2, crown: 0x2a4026 },
-  // Biome dressing batch 1 (proposed; gallery ids, `PROPOSED` in atlas.ts): birch, tree fern, fir, baobab.
-  907: { bark: [0xc4c0b4, 0xe2ded2, 0xfaf8f0], trunk: 0.11, crown: 0x7a9a3e, roots: 2.2, marks: true },
-  908: { bark: [0x3a2a1c, 0x5e4430, 0x86664a], trunk: 0.11, crown: 0x4e8a3a, roots: 1.8 },
-  909: { bark: [0x3e2a20, 0x664434, 0x8e6a50], trunk: 0.12, crown: 0x1e3a2e },
-  910: { bark: [0x5e524a, 0x948476, 0xbcae9e], trunk: 0.27, crown: 0x6e8034, roots: 1.5 },
+  // Biome dressing: birch, tree fern, fir, baobab.
+  160: { bark: [0xc4c0b4, 0xe2ded2, 0xfaf8f0], trunk: 0.11, crown: 0x7a9a3e, roots: 2.2, marks: true },
+  161: { bark: [0x3a2a1c, 0x5e4430, 0x86664a], trunk: 0.11, crown: 0x4e8a3a, roots: 1.8 },
+  162: { bark: [0x3e2a20, 0x664434, 0x8e6a50], trunk: 0.12, crown: 0x1e3a2e },
+  163: { bark: [0x5e524a, 0x948476, 0xbcae9e], trunk: 0.27, crown: 0x6e8034, roots: 1.5 },
 };
 
 /** A tree with its crown hidden: a soft shadow under the trunk, the trunk's foot and its root flare seen from
