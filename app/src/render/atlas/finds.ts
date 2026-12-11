@@ -1,5 +1,5 @@
 // Biome dressing, art batch 2a (proposed 2026-12-11, for the user's approval in `?gallery=1&items=finds2a` before
-// the generator places them): the rare finds of the forests, rainforest, jungle, grassland, steppe and savanna.
+// the generator places them): the rare finds of the forests, rainforest, jungle, grassland and savanna.
 // Gallery ids in `PROPOSED_FINDS` until they have kinds of their own.
 import { Graphics } from 'pixi.js';
 import { INK, blob, oval, shade } from './common';
@@ -29,8 +29,6 @@ export const PROPOSED_FINDS: readonly { id: number; name: string; like: number; 
   { id: 917, name: 'corpse flower', like: 12, radius: 0.48, height: 0, biome: 'jungle' },
   { id: 918, name: 'rabbit warren', like: 12, radius: 1.5, height: 0, biome: 'grassland' },
   { id: 919, name: 'ancient oak', like: 1, radius: 4.4, height: 70, biome: 'grassland' },
-  { id: 920, name: 'stone baba', like: 12, radius: 0.34, height: 5, biome: 'steppe' },
-  { id: 921, name: 'horse skull', like: 12, radius: 0.26, height: 0, biome: 'steppe' },
   { id: 922, name: 'termite mound', like: 12, radius: 0.85, height: 9, biome: 'savanna' },
   { id: 923, name: 'watering hole', like: 12, radius: 2.5, height: 0, biome: 'savanna' },
   { id: 924, name: 'beast skeleton', like: 12, radius: 1.8, height: 0, biome: 'savanna' },
@@ -105,9 +103,9 @@ export function fairyRing(g: Graphics, r: number, rnd: Rnd, v: number) {
   }
 }
 
-/** Hollow giant oak: an old broadleaf 37 ft across, its crown parted on one side by a split where its broken,
- * hollow trunk top shows (bark round a dark hole) and bare dead limbs, grey with age, reach out over the
- * leaves; the crown in old, dark oak greens. */
+/** Hollow giant oak: an old broadleaf 37 ft across, its crown split by a V from the middle out to one side,
+ * the V floored with pale dead wood and litter; at its point the big broken trunk top, splintered round a dark
+ * hollow, and bare dead limbs, grey with age, reaching out along the V; the crown in old, dark oak greens. */
 export function hollowOak(g: Graphics, r: number, rnd: Rnd, v: number) {
   const colors = [
     [0x2c4220, 0x46602a, 0x6e8a3a],
@@ -116,51 +114,85 @@ export function hollowOak(g: Graphics, r: number, rnd: Rnd, v: number) {
     [0x2a4026, 0x425e34, 0x68884a],
   ][v];
   const gap = rnd() * TAU;
-  const gw = 0.62 + 0.14 * (v % 2) + 0.1 * rnd();
+  const gw = 0.42 + 0.08 * (v % 2) + 0.06 * rnd();
+  const [gc, gs] = [Math.cos(gap), Math.sin(gap)];
+  // The V's point, a little behind the middle; the split opens from it out to the rim.
+  const tc = [-gc * r * 0.06, -gs * r * 0.06];
+  /** The angle of (x, y) seen from the V's point, from the split's line. */
+  const off = (x: number, y: number) => adiff(Math.atan2(y - tc[1], x - tc[0]), gap);
   soft(g, blob(r * 0.06, r * 0.08, r * 0.9, 18, 0.1, rnd), 0.22);
   const parts: number[][] = [];
-  const outer = 10;
+  const outer = 12;
   for (let i = 0; i < outer; i++) {
     const a = gap + ((i + 0.5 + (rnd() - 0.5) * 0.4) / outer) * TAU;
-    if (adiff(a, gap) < gw) continue;
-    parts.push([Math.cos(a) * r * (0.52 + 0.05 * rnd()), Math.sin(a) * r * (0.52 + 0.05 * rnd()), r * (0.33 + 0.06 * rnd())]);
+    const [x, y, rr] = [Math.cos(a) * r * (0.55 + 0.05 * rnd()), Math.sin(a) * r * (0.55 + 0.05 * rnd()), r * (0.3 + 0.06 * rnd())];
+    if (off(x, y) < gw + rr / (r * 0.6)) continue;
+    parts.push([x, y, rr]);
   }
-  for (let i = 0; i < 5; i++) {
-    const a = gap + ((i + 0.5) / 5) * TAU + (rnd() - 0.5) * 0.4;
-    if (adiff(a, gap) < 1.5) continue;
-    parts.push([Math.cos(a) * r * 0.26, Math.sin(a) * r * 0.26, r * (0.3 + 0.05 * rnd())]);
+  for (let i = 0; i < 6; i++) {
+    const a = gap + ((i + 0.5) / 6) * TAU + (rnd() - 0.5) * 0.3;
+    const [x, y, rr] = [Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3, r * (0.26 + 0.04 * rnd())];
+    if (off(x, y) < gw + rr / (r * 0.3)) continue;
+    parts.push([x, y, rr]);
   }
+  // The V's floor: pale, dead wood and litter under the crown's edges and the limbs, its far end rounded off.
+  const vee = [tc[0], tc[1]];
+  for (let k = -4; k <= 4; k++) {
+    const a = gap + (k / 4) * (gw + 0.16);
+    const d = r * (0.8 - 0.1 * (k / 4) ** 2 + 0.04 * rnd());
+    vee.push(Math.cos(a) * d, Math.sin(a) * d);
+  }
+  const deadWood = [0x6a6254, 0x9e9480, 0xc8bea6];
+  smooth(g, vee);
+  g.fill(deadWood[1]).stroke({ width: LINE, color: deadWood[0], join: 'round' });
+  smooth(g, vee.map((p, i) => (i % 2 ? tc[1] + (p - tc[1]) * 0.8 : tc[0] + (p - tc[0]) * 0.8) - r * 0.025));
+  g.fill({ color: deadWood[2], alpha: 0.75 });
+  for (let i = 0; i < 14; i++) {
+    const a = gap + (rnd() - 0.5) * 1.6 * gw;
+    const d = r * (0.25 + 0.55 * rnd());
+    const t = rnd() * TAU;
+    const [x, y] = [tc[0] + Math.cos(a) * d, tc[1] + Math.sin(a) * d];
+    g.moveTo(x, y).lineTo(x + Math.cos(t) * r * 0.06, y + Math.sin(t) * r * 0.06);
+  }
+  g.stroke({ width: LINE * 0.75, color: deadWood[0], cap: 'round' });
   crown(g, parts, colors, rnd, 22, r);
-  // The dead limbs: grey, forked, out through the split from the trunk top.
-  const tc = [Math.cos(gap) * r * 0.24, Math.sin(gap) * r * 0.24];
+  // The dead limbs: grey, forked, out along the V from the trunk top.
   const bark = [0x4a3a2a, 0x76604a, 0xa08a6c];
   const dead = [0x5e564c, 0x928878, 0xc4baa8];
   const segs: number[][] = [];
-  const limbs = 2 + (v === 3 ? 2 : 1);
+  const limbs = 2 + (v === 3 ? 1 : 0);
   for (let i = 0; i < limbs; i++) {
-    let a = gap + (i - (limbs - 1) / 2) * (gw * 0.8) + (rnd() - 0.5) * 0.2;
-    let [x, y] = tc;
-    let [len, w] = [r * 0.24, r * 0.05];
+    let a = gap + (i - (limbs - 1) / 2) * gw * 0.7 + (rnd() - 0.5) * 0.15;
+    let [x, y] = [tc[0] + Math.cos(a) * r * 0.2, tc[1] + Math.sin(a) * r * 0.2];
+    let [len, w] = [r * 0.22, r * 0.05];
     for (let k = 0; k < 3; k++) {
       const [x2, y2] = [x + Math.cos(a) * len, y + Math.sin(a) * len];
       segs.push([x, y, x2, y2, w]);
       if (k > 0) segs.push([x2, y2, x2 + Math.cos(a + 0.7) * len * 0.5, y2 + Math.sin(a + 0.7) * len * 0.5, w * 0.5]);
       [x, y] = [x2, y2];
-      a += (rnd() - 0.5) * 0.6;
+      a += (rnd() - 0.5) * 0.4;
       [len, w] = [len * 0.72, w * 0.65];
     }
   }
   drawLimbs(g, segs, dead, 2.5);
-  // The trunk's broken top, gnarled, and the dark hollow in it.
-  const ts = r * 0.17;
-  g.poly(blob(tc[0], tc[1], ts, 11, 0.3, rnd)).fill(bark[1]).stroke({ width: OUT, color: INK, join: 'round' });
-  g.poly(blob(tc[0] - ts * 0.15, tc[1] - ts * 0.15, ts * 0.72, 9, 0.25, rnd)).fill(bark[2]);
-  const hole = blob(tc[0] + ts * 0.08, tc[1] + ts * 0.08, ts * 0.5, 9, 0.35, rnd);
-  g.poly(hole).fill(0x1e1610).stroke({ width: LINE, color: INK, join: 'round' });
-  g.poly(blob(tc[0] + ts * 0.2, tc[1] + ts * 0.2, ts * 0.26, 7, 0.3, rnd)).fill({ color: 0x3a2a1a, alpha: 0.9 });
-  for (let i = 0; i < 4; i++) {
-    const a = rnd() * TAU;
-    g.moveTo(tc[0] + Math.cos(a) * ts * 0.58, tc[1] + Math.sin(a) * ts * 0.58).lineTo(tc[0] + Math.cos(a) * ts * 0.92, tc[1] + Math.sin(a) * ts * 0.92);
+  // The trunk's broken top: a big ring of bark, splintered all round, round the dark hollow.
+  const ts = r * 0.25;
+  const rim: number[] = [];
+  const nr = 22;
+  const ph = rnd() * TAU;
+  for (let i = 0; i < nr; i++) {
+    const a = ph + (i / nr) * TAU;
+    const d = ts * (i % 2 ? 0.86 + 0.1 * rnd() : 1 + 0.18 * rnd());
+    rim.push(tc[0] + Math.cos(a) * d, tc[1] + Math.sin(a) * d);
+  }
+  g.poly(rim).fill(bark[1]).stroke({ width: OUT, color: INK, join: 'round' });
+  g.poly(blob(tc[0] - ts * 0.12, tc[1] - ts * 0.12, ts * 0.74, 12, 0.2, rnd)).fill(bark[2]);
+  const hole = blob(tc[0] + ts * 0.06, tc[1] + ts * 0.06, ts * 0.58, 11, 0.3, rnd);
+  g.poly(hole).fill(0x1a120c).stroke({ width: LINE, color: INK, join: 'round' });
+  g.poly(blob(tc[0] + ts * 0.16, tc[1] + ts * 0.16, ts * 0.32, 8, 0.3, rnd)).fill({ color: 0x3a2a1a, alpha: 0.9 });
+  for (let i = 0; i < 7; i++) {
+    const a = ph + (i / 7) * TAU + rnd() * 0.4;
+    g.moveTo(tc[0] + Math.cos(a) * ts * 0.62, tc[1] + Math.sin(a) * ts * 0.62).lineTo(tc[0] + Math.cos(a) * ts * 0.95, tc[1] + Math.sin(a) * ts * 0.95);
   }
   g.stroke({ width: LINE * 0.75, color: bark[0], cap: 'round' });
 }
@@ -179,7 +211,7 @@ function brush(g: Graphics, x: number, y: number, s: number, rnd: Rnd, tones: re
 
 /** Hunter's hide, about 7 ft: a low blind of bent poles with a hide stretched over it, stitched along its
  * seams, the poles' ends crossed above its top, brush piled round its foot and on it, a dark way in; look 2
- * a lean-to under a ridge pole. */
+ * a longer, lower dome thatched over with brush. */
 export function hunterHide(g: Graphics, r: number, rnd: Rnd, v: number) {
   const hide = [0x9a7450, 0x84664a, 0xb08a5e, 0x7e6c52][v];
   const greens = v === 1 ? [0x8a6a3a, 0x6e7a3a, 0xa0803e] : [0x4e6e2e, 0x6a8a3a, 0x7e6a3a];
@@ -191,22 +223,8 @@ export function hunterHide(g: Graphics, r: number, rnd: Rnd, v: number) {
     const a = (i / 9) * TAU + rnd() * 0.4;
     brush(g, Math.cos(a) * r * 0.68, Math.sin(a) * r * 0.62, r * 0.2, rnd, greens);
   }
-  if (v === 2) {
-    // A lean-to: the hide from a ridge pole down to the ground on one side.
-    const [W, H] = [r * 0.62, r * 0.46];
-    const quad = [...at(-W, -H), ...at(W, -H), ...at(W * 0.92, H), ...at(-W * 0.92, H)];
-    g.poly(quad).fill(hide).stroke({ width: OUT, color: INK, join: 'round' });
-    g.poly([...at(-W, -H), ...at(W, -H), ...at(W * 0.96, -H * 0.2), ...at(-W * 0.96, -H * 0.2)]).fill({ color: shade(hide, 1.15), alpha: 0.9 });
-    for (const u of [-0.35, 0.3]) g.moveTo(...at(W * u, -H)).lineTo(...at(W * u * 0.94, H));
-    g.stroke({ width: LINE * 0.75, color: shade(hide, 0.6), cap: 'round' });
-    g.moveTo(...at(-W * 1.18, -H)).lineTo(...at(W * 1.18, -H)).stroke({ width: r * 0.09 + 3, color: INK, cap: 'round' });
-    g.moveTo(...at(-W * 1.18, -H)).lineTo(...at(W * 1.18, -H)).stroke({ width: r * 0.09, color: 0x7a5a3a, cap: 'round' });
-    g.moveTo(...at(-W * 1.1, -H - r * 0.02)).lineTo(...at(W * 1.1, -H - r * 0.02)).stroke({ width: r * 0.03, color: 0xa88458, cap: 'round' });
-    for (let i = 0; i < 3; i++) brush(g, ...at(W * (rnd() - 0.5) * 1.2, H * (rnd() - 0.2)), r * 0.16, rnd, greens);
-    return;
-  }
   // A dome: the hide over bent poles, its seams curving to the top, a way in on one side.
-  const [rx, ry] = [r * 0.56, r * 0.48];
+  const [rx, ry] = v === 2 ? [r * 0.66, r * 0.4] : [r * 0.56, r * 0.48];
   const body = oval(0, 0, rx, ry, rot, 20);
   g.poly(body).fill(shade(hide, 0.86)).stroke({ width: OUT, color: INK, join: 'round' });
   g.poly(oval(-r * 0.06, -r * 0.06, rx * 0.8, ry * 0.8, rot, 18)).fill(hide);
@@ -229,9 +247,10 @@ export function hunterHide(g: Graphics, r: number, rnd: Rnd, v: number) {
     g.moveTo(-x * 0.2, -y * 0.2).lineTo(x, y).stroke({ width: r * 0.05, color: 0x8a6a44, cap: 'round' });
   }
   g.circle(0, 0, r * 0.05).fill(0x5a4430).stroke({ width: LINE * 0.8, color: INK });
-  for (let i = 0; i < (v === 3 ? 4 : 2); i++) {
+  for (let i = 0; i < [2, 2, 6, 4][v]; i++) {
     const a = rnd() * TAU;
-    brush(g, Math.cos(a) * rx * 0.55, Math.sin(a) * ry * 0.55, r * 0.15, rnd, greens);
+    const d = v === 2 ? 0.3 + 0.4 * rnd() : 0.55;
+    brush(g, Math.cos(a) * rx * d, Math.sin(a) * ry * d, r * 0.15, rnd, greens);
   }
 }
 
@@ -541,16 +560,17 @@ export function corpseFlower(g: Graphics, r: number, rnd: Rnd, v: number) {
 
 // --- Grassland ----------------------------------------------------------------------------------------------
 
-/** Rabbit warren, about 15 ft: low mounds of dug earth, each with a burrow mouth and a fan of loose spoil
- * before it, worn runs between them through cropped grass, droppings. */
+/** Rabbit warren, about 15 ft: low, flat heaps of dug earth, each with a burrow mouth (a dark hole in a
+ * darker, trodden rim) and a fan of loose spoil before it scored with claw scratches, worn runs between
+ * them, grass tufts round the heaps, droppings. */
 export function warren(g: Graphics, r: number, rnd: Rnd, v: number) {
   const earth = [
-    [0x7a5a3a, 0x9a7650, 0xbc9a6a],
-    [0x6e5a40, 0x8e7a56, 0xb09c74],
-    [0x84603c, 0xa47e54, 0xc8a270],
-    [0x6a5236, 0x8a6e4a, 0xae9068],
+    [0x5e4630, 0x76593c, 0x8c6e4c],
+    [0x584834, 0x705e44, 0x867456],
+    [0x644a30, 0x7e5e3e, 0x967250],
+    [0x54422e, 0x6c563c, 0x826a4c],
   ][v];
-  soft(g, blob(0, 0, r * 0.9, 14, 0.25, rnd), 0.3, 0x5a4a2c);
+  soft(g, blob(0, 0, r * 0.9, 14, 0.25, rnd), 0.12, 0x5a4a2c);
   const k = 3 + (v % 3);
   const mounds: number[][] = [];
   const ph = rnd() * TAU;
@@ -566,26 +586,40 @@ export function warren(g: Graphics, r: number, rnd: Rnd, v: number) {
     g.moveTo(x, y).quadraticCurveTo((x + x2) / 2 + (rnd() - 0.5) * r * 0.2, (y + y2) / 2 + (rnd() - 0.5) * r * 0.2, x2, y2);
     g.moveTo(0, 0).lineTo(x, y);
   }
-  g.stroke({ width: r * 0.05, color: earth[1], alpha: 0.45, cap: 'round' });
+  g.stroke({ width: r * 0.05, color: earth[1], alpha: 0.4, cap: 'round' });
   for (const [x, y, s, a] of mounds) {
-    const [hx, hy] = [x + Math.cos(a) * s * 0.7, y + Math.sin(a) * s * 0.7];
-    // The spoil: loose earth fanned out from the mouth.
-    soft(g, oval(x + Math.cos(a) * s * 1.1, y + Math.sin(a) * s * 1.1, s * 0.62, s * 0.5, a, 14), 0.9, earth[2]);
-    const m = blob(x, y, s, 11, 0.22, rnd);
-    soft(g, m.map((p, i) => p + (i % 2 ? s * 0.18 : s * 0.12)), 0.25);
+    const [hx, hy] = [x + Math.cos(a) * s * 0.55, y + Math.sin(a) * s * 0.55];
+    // The spoil: loose earth fanned out from the mouth, scored with claw marks.
+    const [fx, fy] = [x + Math.cos(a) * s * 1.1, y + Math.sin(a) * s * 1.1];
+    soft(g, oval(fx, fy, s * 0.66, s * 0.5, a, 14), 0.75, earth[2]);
+    // The heap: a low, flat patch of churned earth, a soft darker edge, clods on it; no rim of light.
+    const m = blob(x, y, s * 1.05, 13, 0.4, rnd);
     smooth(g, m);
-    g.fill(earth[0]).stroke({ width: LINE, color: INK, alpha: 0.3, join: 'round' });
-    smooth(g, m.map((p, i) => (i % 2 ? y : x) + (p - (i % 2 ? y : x)) * 0.8 - s * 0.1));
-    g.fill(earth[1]);
-    smooth(g, m.map((p, i) => (i % 2 ? y : x) + (p - (i % 2 ? y : x)) * 0.4 - s * 0.3));
-    g.fill({ color: earth[2], alpha: 0.7 });
-    g.poly(oval(hx, hy, s * 0.34, s * 0.26, a, 12)).fill(0x1e160e).stroke({ width: LINE, color: INK, join: 'round' });
-    if (rnd() < 0.6) footGrass(g, x + Math.cos(a + Math.PI) * s * 0.7, y + Math.sin(a + Math.PI) * s * 0.7, s * 0.35, rnd);
+    g.fill(earth[1]).stroke({ width: 2.5, color: earth[0], alpha: 0.8, join: 'round' });
+    for (let j = 0; j < 7; j++) {
+      const [t, d] = [rnd() * TAU, s * 0.75 * Math.sqrt(rnd())];
+      g.circle(x + Math.cos(t) * d, y + Math.sin(t) * d, s * (0.05 + 0.04 * rnd())).fill(j % 2 ? earth[0] : earth[2]);
+    }
+    for (let j = 0; j < 4; j++) {
+      const t = a + (rnd() - 0.5) * 1.2;
+      const d = s * (0.95 + 0.45 * rnd());
+      const [cx, cy] = [x + Math.cos(t) * d, y + Math.sin(t) * d];
+      const [ux, uy] = [Math.cos(t) * s * 0.12, Math.sin(t) * s * 0.12];
+      for (const o of [-1, 1]) g.moveTo(cx - ux - uy * o * 0.3, cy - uy + ux * o * 0.3).lineTo(cx + ux - uy * o * 0.3, cy + uy + ux * o * 0.3);
+    }
+    g.stroke({ width: 1, color: shade(earth[0], 0.7), alpha: 0.8, cap: 'round' });
+    // The burrow: a darker trodden rim round a deep hole.
+    g.poly(oval(hx, hy, s * 0.46, s * 0.36, a, 12)).fill(shade(earth[0], 0.62));
+    g.poly(oval(hx, hy, s * 0.32, s * 0.24, a, 12)).fill(0x140e08).stroke({ width: LINE, color: INK, join: 'round' });
+    for (let j = 0; j < 2 + Math.floor(rnd() * 2); j++) {
+      const t = a + Math.PI + (rnd() - 0.5) * 2.4;
+      footGrass(g, x + Math.cos(t) * s * 1.05, y + Math.sin(t) * s * 1.05, s * (0.28 + 0.12 * rnd()), rnd);
+    }
   }
   for (let i = 0; i < 4; i++) {
     const a = rnd() * TAU;
     const d = r * 0.7 * Math.sqrt(rnd());
-    for (let j = 0; j < 4; j++) g.circle(Math.cos(a) * d + (rnd() - 0.5) * r * 0.06, Math.sin(a) * d + (rnd() - 0.5) * r * 0.06, 1.3).fill(0x3a2e1e);
+    for (let j = 0; j < 4; j++) g.circle(Math.cos(a) * d + (rnd() - 0.5) * r * 0.06, Math.sin(a) * d + (rnd() - 0.5) * r * 0.06, 1.3).fill(0x2a2014);
   }
 }
 
@@ -616,124 +650,93 @@ export function ancientOak(g: Graphics, r: number, rnd: Rnd, v: number) {
   crown(g, parts, colors, rnd, 40, r);
 }
 
-// --- Steppe -------------------------------------------------------------------------------------------------
-
-/** Stone baba, a squat carved figure about 3 ft across, strictly from above: rounded shoulders, the head with
- * a carved cap (a brim ring and a knob), plaits cut down its back, the rim of the bowl it holds before its
- * belly; lichen on the stone. */
-export function stoneBaba(g: Graphics, r: number, rnd: Rnd, v: number) {
-  const t = STONE[[0, 2, 1, 3][v]];
-  const R = r * 0.95;
-  const rot = rnd() * TAU;
-  const [c, s] = [Math.cos(rot), Math.sin(rot)];
-  const at = (x: number, y: number): [number, number] => [x * c - y * s, x * s + y * c];
-  soft(g, oval(R * 0.12, R * 0.15, R * 0.95, R * 0.75, rot, 16), 0.28);
-  // The bowl's rim, in front (+y) of the belly.
-  const [bx, by] = at(0, R * 0.52);
-  g.poly(oval(bx, by, R * 0.36, R * 0.24, rot, 14)).fill(t[1]).stroke({ width: LINE, color: INK, join: 'round' });
-  g.poly(oval(bx + R * 0.02, by + R * 0.02, R * 0.24, R * 0.14, rot, 12)).fill(t[0]);
-  // Shoulders.
-  const sh = oval(0, -R * 0.02, R * 0.9, R * 0.55, rot, 22);
-  g.poly(sh).fill(t[0]).stroke({ width: OUT, color: INK, join: 'round' });
-  g.poly(oval(-R * 0.07, -R * 0.09, R * 0.78, R * 0.44, rot, 20)).fill(t[1]);
-  // Plaits down the back (-y).
-  for (const k of [-1, 1]) {
-    const [x0, y0] = at(k * R * 0.14, -R * 0.3);
-    const [x1, y1] = at(k * R * 0.17, -R * 0.52);
-    g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: R * 0.11, color: t[0], cap: 'round' });
-    g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: R * 0.05, color: t[2], cap: 'round' });
-  }
-  // The head and its cap.
-  g.circle(0, 0, R * 0.42).fill(t[0]).stroke({ width: LINE, color: INK });
-  g.circle(-R * 0.04, -R * 0.04, R * 0.34).fill(t[2]);
-  g.circle(0, 0, R * 0.24).stroke({ width: LINE * 0.75, color: INK, alpha: 0.85 });
-  g.circle(-R * 0.03, -R * 0.03, R * 0.1).fill(t[3]).stroke({ width: LINE * 0.75, color: INK });
-  // Lichen.
-  for (let i = 0; i < 4; i++) {
-    const [x, y] = at((rnd() - 0.5) * R * 1.3, (rnd() - 0.5) * R * 0.7);
-    g.circle(x, y, R * (0.05 + 0.04 * rnd())).fill({ color: [0xc8b45a, 0x9aa070, 0xd8d4b8][i % 3], alpha: 0.8 });
-  }
-}
-
-/** Horse skull, about 2 ft, bleached, from above: the rounded braincase, the eye rims standing out at its
- * sides, the long tapering muzzle, the nostrils' notch and the front teeth at its tip; look 1 the lower jaw
- * beside it, look 2 grass through an eye, look 3 weathered yellower. */
-export function horseSkull(g: Graphics, r: number, rnd: Rnd, v: number) {
-  const b = v === 3 ? [0xa8986e, 0xd0c49e, 0xeae0c0] : BONE;
-  const L = r * 0.92;
-  const rot = rnd() * TAU;
-  const [c, s] = [Math.cos(rot), Math.sin(rot)];
-  const P = (pts: number[]) => pts.map((_, i) => (i % 2 ? pts[i - 1] * s + pts[i] * c : pts[i] * c - pts[i + 1] * s));
-  soft(g, P(oval(L * 0.06, L * 0.1, L, L * 0.45, 0, 14)), 0.3);
-  if (v === 1) {
-    const jaw = P([L * 0.95, L * 0.3, -L * 0.2, L * 0.5, -L * 0.35, L * 0.85, -L * 0.25, L * 0.92, -L * 0.1, L * 0.6, L * 0.95, L * 0.38]);
-    g.poly(jaw).fill(b[1]).stroke({ width: LINE, color: INK, join: 'round' });
-  }
-  // The outline: the round braincase at the back, the eye rims flaring out at its sides, the long muzzle.
-  const skull = P([-L, 0, -L * 0.92, -L * 0.22, -L * 0.68, -L * 0.3, -L * 0.42, -L * 0.46, -L * 0.22, -L * 0.44, -L * 0.1, -L * 0.24, L * 0.5, -L * 0.15, L * 0.95, -L * 0.1, L, 0, L * 0.95, L * 0.1, L * 0.5, L * 0.15, -L * 0.1, L * 0.24, -L * 0.22, L * 0.44, -L * 0.42, L * 0.46, -L * 0.68, L * 0.3, -L * 0.92, L * 0.22]);
-  smooth(g, skull);
-  g.fill(b[0]).stroke({ width: LINE, color: INK, join: 'round' });
-  smooth(g, skull.map((p) => p * 0.84 - L * 0.04));
-  g.fill(b[1]);
-  g.poly(P(oval(-L * 0.68, -L * 0.06, L * 0.2, L * 0.13, 0, 10))).fill(b[2]);
-  // Eye sockets in the rims, the nasal seam, the nostrils' notch, the front teeth.
-  for (const k of [-1, 1]) g.poly(P(oval(-L * 0.32, k * L * 0.34, L * 0.1, L * 0.07, 0, 10))).fill(0x3a3226).stroke({ width: 1.2, color: INK });
-  g.moveTo(...(P([-L * 0.15, 0]) as [number, number])).lineTo(...(P([L * 0.6, 0]) as [number, number])).stroke({ width: 1.2, color: b[0] });
-  g.poly(P([L * 0.62, -L * 0.03, L * 0.78, -L * 0.08, L * 0.78, L * 0.08, L * 0.62, L * 0.03])).fill(0x5a4e3a);
-  for (const k of [-0.05, 0.05]) g.moveTo(...(P([L * 0.88, k * L]) as [number, number])).lineTo(...(P([L * 0.98, k * L]) as [number, number]));
-  g.stroke({ width: 1, color: b[0] });
-  if (v === 2) {
-    const [x, y] = P([-L * 0.22, L * 0.36]);
-    footGrass(g, x, y, L * 0.28, rnd);
-  }
-}
-
 // --- Savanna ------------------------------------------------------------------------------------------------
 
-/** Termite mound, about 8 ft across and as tall, from above: a lumpy red-earth base stepping up to a few
- * chimneys, each a stack of rounded tiers to a vent at its tip, runnels down its sides; look 3 a low dome
- * with many small vents, look 2 paler earth. */
+/** Termite mound, about 8 ft across and 9 ft tall, from above: a lumpy red-earth skirt stepping up to a tall
+ * knobbly core, several chimney spires and ridges rising off it, each tier lighter toward its top and a
+ * knob with a vent at its tip; darker runnels streak down the sides, small vents pock the core; each look
+ * its own red earth. */
 export function termiteMound(g: Graphics, r: number, rnd: Rnd, v: number) {
-  const e = v === 2 ? [0x7e6048, 0xa8886a, 0xc8ae8a, 0xe2d0b0] : [0x7e4228, 0xa8623c, 0xc8865a, 0xe2b07e];
-  const R = r * 0.9;
-  // The base: a lumpy heap of rounded lumps, one ink edge round them all.
+  const e = [
+    [0x74341f, 0x9c4e2e, 0xbe6e48, 0xd8926a],
+    [0x7e4228, 0xa8623c, 0xc8865a, 0xe2a87a],
+    [0x6a2c1c, 0x92442a, 0xb46244, 0xd08664],
+    [0x7a3a22, 0xa25834, 0xc27a50, 0xdc9c72],
+  ][v];
+  const R = r * 0.8;
+  /** Lumps (x, y, size) as one heap: ink edge round them all, dark base, a mid top toward the light. */
+  const heap = (lumps: number[][], k: number) => {
+    for (const [x, y, s] of lumps) g.circle(x, y, s + LINE).fill(INK);
+    for (const [x, y, s] of lumps) g.circle(x, y, s).fill(e[k]);
+    for (const [x, y, s] of lumps) g.circle(x - s * 0.2, y - s * 0.22, s * 0.78).fill(shade(e[k + 1], 1 + 0.08 * lit(Math.atan2(y, x))));
+  };
+  // The skirt: a ring of low lumps.
   const base: number[][] = [];
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU + rnd() * 0.5;
+    const s = R * (0.26 + 0.1 * rnd());
+    base.push([Math.cos(a) * (R - s) * (0.82 + 0.18 * rnd()), Math.sin(a) * (R - s) * (0.82 + 0.18 * rnd()), s]);
+  }
+  base.push([0, 0, R * 0.6]);
+  soft(g, blob(R * 0.2, R * 0.26, R * 1.02, 14, 0.15, rnd), 0.34);
+  heap(base, 0);
+  // Runnels: darker streaks from the core down over the skirt.
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * TAU + rnd() * 0.5;
-    const s = R * (0.3 + 0.12 * rnd());
-    base.push([Math.cos(a) * (R - s) * (0.8 + 0.2 * rnd()), Math.sin(a) * (R - s) * (0.8 + 0.2 * rnd()), s]);
+    const [d0, d1] = [R * 0.3, R * (0.7 + 0.2 * rnd())];
+    const b = a + (rnd() - 0.5) * 0.3;
+    g.moveTo(Math.cos(a) * d0, Math.sin(a) * d0).quadraticCurveTo(Math.cos(b) * (d0 + d1) * 0.5, Math.sin(b) * (d0 + d1) * 0.5, Math.cos(a) * d1, Math.sin(a) * d1);
   }
-  base.push([0, 0, R * 0.55]);
-  soft(g, blob(R * 0.16, R * 0.2, R * 1.02, 14, 0.15, rnd), 0.32);
-  for (const [x, y, s] of base) g.circle(x, y, s + OUT).fill(INK);
-  for (const [x, y, s] of base) g.circle(x, y, s).fill(e[0]);
-  for (const [x, y, s] of base) g.circle(x - s * 0.2, y - s * 0.22, s * 0.78).fill(shade(e[1], 1 + 0.08 * lit(Math.atan2(y, x))));
-  // Chimneys: stacks of rounded tiers, each smaller, a crescent of shade on the SE of each, a vent at the tip.
-  const spires: number[][] = [];
-  const k = v === 3 ? 5 : 2 + (v % 2) + Math.floor(rnd() * 2);
-  for (let i = 0; i < k; i++) {
-    const a = rnd() * TAU;
-    const d = i === 0 ? R * 0.06 : R * (0.32 + 0.2 * rnd());
-    spires.push([Math.cos(a) * d, Math.sin(a) * d, v === 3 ? R * (0.16 + 0.05 * rnd()) : i === 0 ? R * 0.5 : R * (0.24 + 0.08 * rnd())]);
-  }
-  spires.sort((p, q) => p[2] - q[2]);
-  for (const [x, y, s] of spires) {
-    const tiers = v === 3 ? 1 : 3;
-    for (let t = 0; t < tiers; t++) {
-      const sz = s * (1 - t * 0.3);
-      const [cx, cy] = [x - s * 0.05 * t, y - s * 0.05 * t];
-      const p = blob(cx, cy, sz, 10, 0.18, rnd);
-      if (t === 0) g.poly(p).fill(e[0]).stroke({ width: LINE, color: INK, join: 'round' });
-      else g.poly(p).fill({ color: e[0], alpha: 0.5 });
-      g.poly(p.map((q, i) => (i % 2 ? cy : cx) + (q - (i % 2 ? cy : cx)) * 0.82 - sz * 0.12)).fill(e[1]);
-      g.poly(p.map((q, i) => (i % 2 ? cy : cx) + (q - (i % 2 ? cy : cx)) * 0.42 - sz * 0.34)).fill({ color: e[2], alpha: 0.9 });
+  g.stroke({ width: Math.max(1.6, R * 0.035), color: e[0], cap: 'round', alpha: 0.85 });
+  // The core: a lumpy cone in two tiers, the upper smaller and lighter, shifted NW (its height).
+  for (let t = 0; t < 2; t++) {
+    const sz = R * (0.5 - t * 0.16);
+    const [cx, cy] = [-R * 0.05 * t, -R * 0.06 * t];
+    const lumps: number[][] = [[cx, cy, sz * 0.7]];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + rnd() * 0.6;
+      lumps.push([cx + Math.cos(a) * sz * 0.45, cy + Math.sin(a) * sz * 0.45, sz * (0.38 + 0.12 * rnd())]);
     }
-    const top = s * (tiers === 3 ? 0.4 : 1);
-    g.circle(x - s * 0.1, y - s * 0.1, Math.max(1.8, top * 0.3)).fill(0x2a160c).stroke({ width: LINE * 0.75, color: INK });
+    heap(lumps, t);
+  }
+  // Chimney spires and ridges off the core: a ridge up to each, then a knobbly column to a knob with a vent,
+  // each casting a short shadow to the SE.
+  const spires: number[][] = [];
+  const k = 3 + (v % 2) + Math.floor(rnd() * 2);
+  const ph = rnd() * TAU;
+  for (let i = 0; i < k; i++) {
+    const a = ph + ((i + (rnd() - 0.5) * 0.4) / k) * TAU;
+    const d = R * (0.3 + 0.16 * rnd());
+    spires.push([Math.cos(a) * d - R * 0.08, Math.sin(a) * d - R * 0.1, R * (0.12 + 0.05 * rnd())]);
+  }
+  spires.push([-R * 0.12, -R * 0.15, R * 0.16]);
+  spires.sort((p, q) => q[1] + q[0] - p[1] - p[0]);
+  for (const [x, y, s] of spires) {
+    g.moveTo(-R * 0.08, -R * 0.1).lineTo(x, y).stroke({ width: s * 1.1 + LINE * 2, color: INK, cap: 'round' });
+    g.moveTo(-R * 0.08, -R * 0.1).lineTo(x, y).stroke({ width: s * 1.1, color: e[1], cap: 'round' });
+    g.moveTo(-R * 0.08 - s * 0.15, -R * 0.1 - s * 0.18).lineTo(x - s * 0.15, y - s * 0.18).stroke({ width: s * 0.35, color: e[2], cap: 'round' });
+  }
+  for (const [x, y, s] of spires) g.poly(blob(x + s * 0.7, y + s * 0.85, s * 1.05, 9, 0.2, rnd)).fill({ color: SHADE, alpha: 0.3 });
+  for (const [x, y, s] of spires) {
+    // Two knobbly tiers, the upper smaller, lighter and stepped to the NW; a small vent near the tip.
+    const p = blob(x, y, s, 9, 0.35, rnd);
+    g.poly(p).fill(e[0]).stroke({ width: LINE, color: INK, join: 'round' });
+    g.poly(p.map((q, i) => (i % 2 ? y : x) + (q - (i % 2 ? y : x)) * 0.85 - s * 0.1)).fill(e[1]);
+    const [ux, uy] = [x - s * 0.3, y - s * 0.36];
+    const top = blob(ux, uy, s * 0.6, 8, 0.35, rnd);
+    g.poly(top).fill(e[1]).stroke({ width: LINE * 0.8, color: INK, join: 'round' });
+    g.poly(top.map((q, i) => (i % 2 ? uy : ux) + (q - (i % 2 ? uy : ux)) * 0.8 - s * 0.08)).fill(e[2]);
+    g.circle(ux - s * 0.08, uy - s * 0.06, Math.max(1.4, s * 0.12)).fill(0x24120a);
+  }
+  // Small vents pocking the core and skirt.
+  for (let i = 0; i < 8; i++) {
+    const a = rnd() * TAU;
+    const d = R * (0.2 + 0.55 * rnd());
+    g.circle(Math.cos(a) * d, Math.sin(a) * d, Math.max(1.4, R * 0.035)).fill(0x2a140c);
   }
   for (let i = 0; i < 4; i++) {
     const a = rnd() * TAU;
-    tuft(g, Math.cos(a) * R * 0.86, Math.sin(a) * R * 0.86, 6, R * 0.2, R * 0.05, [0xb0a050, 0x988a44, 0xc8b868], rnd);
+    tuft(g, Math.cos(a) * R * 0.95, Math.sin(a) * R * 0.95, 6, R * 0.22, R * 0.05, [0xb0a050, 0x988a44, 0xc8b868], rnd);
   }
 }
 

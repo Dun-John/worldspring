@@ -373,7 +373,7 @@ export async function runGallery(target: HTMLElement) {
     noOaks.shadow.source.destroy();
     const biomes = [...new Set(PROPOSED_FINDS.map((p) => p.biome))];
     const pickBiomes = query.get('biomes')?.split(',').map(Number);
-    // (`&finds=913,920`: only those ids, say the small ones at a bigger `&sq=`.)
+    // (`&finds=913,922`: only those ids, say the small ones at a bigger `&sq=`.)
     const pickIds = query.get('finds')?.split(',').map(Number);
     const rows = biomes
       .filter((_, i) => !pickBiomes || pickBiomes.includes(i))

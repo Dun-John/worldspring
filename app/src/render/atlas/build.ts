@@ -9,7 +9,7 @@ import { ballista, shotStones } from '../fortProps';
 import type { KindInfo } from '../../gen/client';
 import { acacia, brambles, cactus, canopy, jungleTree, conifer, deadTree, mushroomRing, palm, reeds, strokes, tallGrass, trunkOnly, wildflowers } from './plants';
 import { baobab, birch, fir, treeFern } from './dressing';
-import { ancientOak, beastSkeleton, corpseFlower, fairyRing, hollowOak, horseSkull, hunterHide, idolHead, mossBoulder, nurseLog, stoneBaba, termiteMound, warren, wateringHole } from './finds';
+import { ancientOak, beastSkeleton, corpseFlower, fairyRing, hollowOak, hunterHide, idolHead, mossBoulder, nurseLog, termiteMound, warren, wateringHole } from './finds';
 import { bones, fallenLog, stump } from './wood';
 import { boulderStone, rockPile, scree, smallRocks } from './stones';
 import { barrels, cart, crates, haystack, headstone, marketStall, statue, well } from './yard';
@@ -36,7 +36,7 @@ const DRAW: Record<number, Draw> = {
   2: conifer,
   3: palm,
   4: (g, r, rnd, v) => jungleTree(g, r, rnd, [[0x163a1c, 0x245a26, 0x3e7a30], [0x14361f, 0x225234, 0x3a7444], [0x1a3c18, 0x2a5e22, 0x467e2e], [0x12321a, 0x204c26, 0x386a34]][v]),
-  5: (g, r, rnd, v) => acacia(g, r, rnd, [[0x4e5428, 0x768440, 0xa0a866], [0x545428, 0x7e8642, 0xa6aa6a], [0x4a5830, 0x708a48, 0x98ae6c], [0x5a5628, 0x868444, 0xaca868]][v]),
+  5: (g, r, rnd, v) => acacia(g, r, rnd, [[0x4e5428, 0x768440, 0xa0a866], [0x545428, 0x7e8642, 0xa6aa6a], [0x4a5830, 0x708a48, 0x98ae6c], [0x5a5628, 0x868444, 0xaca868]][v], v),
   6: deadTree,
   7: (g, r, rnd) => {
     canopy(g, r, rnd, [0x3e5e44, 0x5f8058, 0x8aaa78], 8);
@@ -165,8 +165,6 @@ const DRAW: Record<number, Draw> = {
   917: corpseFlower,
   918: warren,
   919: ancientOak,
-  920: stoneBaba,
-  921: horseSkull,
   922: termiteMound,
   923: wateringHole,
   924: beastSkeleton,

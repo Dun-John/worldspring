@@ -51,9 +51,12 @@ const jobs = [
   { family: 'plaza', n: 2, query: '&panels=plaza&set=2' },
   { family: 'plaza', n: 3, query: '&panels=plaza&set=3' },
   // Biome finds batch 2a (proposed): a biome or two a sheet, then on the grounds they would lie on.
-  ...['0', '1,2', '3,4', '5'].map((b, i) => ({ family: 'finds2a', n: i + 1, query: `&items=finds2a&biomes=${b}${b === '3,4' ? '&sq=36' : ''}` })),
-  { family: 'finds2a', n: 5, query: '&items=finds2a&finds=913,917,920,921,922&sq=120' },
-  ...[['0,1', '5a7a3a'], ['2,3', '6a7e3e'], ['4,5', 'b0a468']].map(([b, gr], i) => ({ family: 'finds2a-grounds', n: i + 1, query: `&items=finds2a&biomes=${b}&grounds=${gr}&sq=24` })),
+  ...['0', '1,2', '3', '4'].map((b, i) => ({ family: 'finds2a', n: i + 1, query: `&items=finds2a&biomes=${b}${b === '3' ? '&sq=36' : ''}` })),
+  { family: 'finds2a', n: 5, query: '&items=finds2a&finds=913,917,918,922&sq=96' },
+  // The four redrawn on the user's word (hollow oak, hide, warren, termite mound); the acacia beside the leafy tree and baobab.
+  { family: 'finds2a-fixed', n: 1, query: '&items=finds2a&finds=912,913,918,922&sq=44' },
+  { family: 'acacia', n: 1, query: '&kinds=1,5,163&sq=40' },
+  ...[['0,1', '5a7a3a'], ['2,3', '6a7e3e'], ['4', 'b0a468']].map(([b, gr], i) => ({ family: 'finds2a-grounds', n: i + 1, query: `&items=finds2a&biomes=${b}&grounds=${gr}&sq=24` })),
 ].filter((j) => !only || only.includes(j.family));
 if (inkSheet) jobs.length = 0;
 

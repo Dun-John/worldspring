@@ -1,7 +1,7 @@
 import { Graphics } from 'pixi.js';
 import { INK, blob, oval, shade } from './common';
 
-import { OUT } from '../pen';
+import { LINE, OUT } from '../pen';
 import { grassLook } from './dressing';
 /** Leafy canopy: cluster of lobes, dark base → light top-left highlights, ink rim. */
 export function canopy(g: Graphics, r: number, rnd: () => number, colors: readonly number[], lobes: number) {
@@ -24,54 +24,95 @@ export function canopy(g: Graphics, r: number, rnd: () => number, colors: readon
   }
 }
 
-/** Acacia from above: a flat, wide umbrella broken into separate leafy pads with gaps between them, the
- * forked limbs (dark wood, a lit edge) showing through the gaps and through a few holes in the pads. Each
- * pad has a shadowed SE underside, a mid tone and sunlit NW tops; a soft shadow lies under the crown. */
-export function acacia(g: Graphics, r: number, rnd: () => number, colors: readonly number[]) {
+/** Acacia from above: the savanna umbrella, a flat, wide crown in a few broad flat pads of small soft rounds
+ * (thin, scalloped edges), parted by gaps where the dark limbs fanning out from the trunk show against the
+ * ground; one or two smaller pads ride higher, as an upper tier, and shade the ones under them. Each pad is
+ * lit as one flat top: mid tone over most of it, a dark crescent on its SE edge, a light wash to the NW. */
+export function acacia(g: Graphics, r: number, rnd: () => number, colors: readonly number[], v: number) {
   const [dark, mid, light] = colors;
-  const n = 5 + Math.floor(rnd() * 2);
-  const ph = rnd() * Math.PI * 2;
-  const pads: [number, number, number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    const a = ph + ((i + (rnd() - 0.5) * 0.4) / n) * Math.PI * 2;
-    const d = r * (0.5 + 0.14 * rnd());
-    pads.push([Math.cos(a) * d, Math.sin(a) * d * 0.82, r * (0.27 + 0.08 * rnd()), lit(a)]);
-  }
-  pads.push([(rnd() - 0.5) * r * 0.2, (rnd() - 0.5) * r * 0.2, r * 0.22, 0.4]);
-  // Each pad a few flat lobes, outlined together.
-  const lobes: [number, number, number, number][] = [];
-  for (const [x, y, rr, l] of pads) {
-    for (let j = 0; j < 3; j++) {
-      const a = rnd() * Math.PI * 2;
-      lobes.push([x + Math.cos(a) * rr * 0.45, y + Math.sin(a) * rr * 0.35, rr * (0.6 + 0.15 * rnd()), l]);
+  const TAU = Math.PI * 2;
+  const [nLow, nHigh] = [[4, 1], [3, 2], [5, 1], [4, 2]][v];
+  const ph = rnd() * TAU;
+  type Pad = { x: number; y: number; sz: number; a: number; parts: number[][]; fringe: number[][] };
+  /** A pad: a broad, flat fan-shaped patch, centred `d` out along angle `a`, `ru` deep and `hw` radians wide
+   * each side: a few big soft rounds (a gently scalloped edge) and a fringe of small leaf sprays past it. */
+  const pad = (a: number, d: number, ru: number, hw: number): Pad => {
+    const parts: number[][] = [];
+    const fringe: number[][] = [];
+    const big = ru * 0.55;
+    const across = Math.max(2, Math.round((d * hw * 2) / (big * 1.1)));
+    for (const [rho, n] of [[d - ru * 0.42, Math.max(2, across - 1)], [d + ru * 0.38, across + 1]]) {
+      for (let i = 0; i < n; i++) {
+        const t = a + ((i + 0.5) / n - 0.5) * 2 * hw * (rho > d ? 0.92 : 0.8) + (rnd() - 0.5) * 0.08;
+        parts.push([Math.cos(t) * rho, Math.sin(t) * rho, big * (rho > d ? 0.72 : 0.9) * (0.9 + 0.2 * rnd())]);
+      }
     }
+    // Leaf sprays round the outer edge: small rounds, thinning out.
+    const m = Math.round(hw * 30);
+    for (let i = 0; i < m; i++) {
+      const t = a + (rnd() - 0.5) * 2 * hw * 1.05;
+      const da = Math.abs(t - a) / hw;
+      const rho = d + ru * (1 - 0.35 * da * da) * (0.96 + 0.12 * rnd());
+      fringe.push([Math.cos(t) * rho, Math.sin(t) * rho, r * (0.018 + 0.016 * rnd())]);
+    }
+    return { x: Math.cos(a) * d, y: Math.sin(a) * d, sz: ru, a, parts, fringe };
+  };
+  const low: Pad[] = [];
+  for (let i = 0; i < nLow; i++) {
+    const a = ph + ((i + (rnd() - 0.5) * 0.25) / nLow) * TAU;
+    low.push(pad(a, r * (0.52 + 0.04 * rnd()), r * (0.38 + 0.04 * rnd()), (Math.PI / nLow) * (0.58 + 0.1 * rnd())));
+  }
+  const high: Pad[] = [];
+  for (let i = 0; i < nHigh; i++) {
+    const a = ph + ((i * Math.floor(nLow / 2) + 0.5 + (rnd() - 0.5) * 0.3) / nLow) * TAU;
+    high.push(pad(a, r * (0.34 + 0.05 * rnd()), r * (0.22 + 0.03 * rnd()), 0.5 + 0.1 * rnd()));
   }
   // The crown's soft shadow on the ground, off to the SE.
-  for (const [x, y, rr] of lobes) g.circle(x + r * 0.08, y + r * 0.1, rr);
+  for (const p of low) for (const [x, y, rr] of p.parts) g.circle(x + r * 0.08, y + r * 0.1, rr);
   g.fill({ color: 0x3a3018, alpha: 0.14 });
-  // Limbs from the trunk out to each pad, in two wood tones.
-  const limb = (x0: number, y0: number, x: number, y: number, w: number) => {
-    const cx = x0 + (x - x0) * 0.4 + (y - y0) * 0.15;
-    const cy = y0 + (y - y0) * 0.4 - (x - x0) * 0.15;
-    g.moveTo(x0, y0).quadraticCurveTo(cx, cy, x, y).stroke({ width: w + 2.5, color: INK, cap: 'round' });
-    g.moveTo(x0, y0).quadraticCurveTo(cx, cy, x, y).stroke({ width: w, color: 0x5e3e26, cap: 'round' });
-    g.moveTo(x0 - 0.8, y0 - 0.8).quadraticCurveTo(cx - 0.8, cy - 0.8, x - 0.8, y - 0.8).stroke({ width: w * 0.4, color: 0x9c7446, cap: 'round' });
-  };
-  for (const [x, y] of pads) limb(0, 0, x, y, 4);
-  g.circle(0, 0, r * 0.07).fill(0x5a3e28).stroke({ width: 2, color: INK });
-  for (const [x, y, rr] of lobes) g.circle(x, y, rr + OUT).fill(INK);
-  for (const [x, y, rr] of lobes) g.circle(x, y, rr).fill(dark);
-  for (const [x, y, rr, l] of lobes) g.circle(x - rr * 0.16, y - rr * 0.18, rr * 0.78).fill(shade(mid, 1 + 0.06 * l));
-  // A few holes through the leaves with a limb across them.
-  for (let i = 0; i < 3; i++) {
-    const [x, y, rr] = pads[Math.floor(rnd() * n)];
-    const hx = x + (rnd() - 0.5) * rr * 0.6;
-    const hy = y + (rnd() - 0.5) * rr * 0.5;
-    g.poly(blob(hx, hy, rr * 0.2, 7, 0.4, rnd)).fill(shade(dark, 0.62));
-    const t = rnd() * Math.PI;
-    g.moveTo(hx - Math.cos(t) * rr * 0.17, hy - Math.sin(t) * rr * 0.17).lineTo(hx + Math.cos(t) * rr * 0.17, hy + Math.sin(t) * rr * 0.17).stroke({ width: 2.2, color: 0x5e3e26, cap: 'round' });
+  // The limbs: a few main ones fanning from the trunk, each forking, under the pads and out across the gaps.
+  const segs: number[][] = [];
+  const W = Math.max(3, r * 0.045);
+  const fan = nLow * 2;
+  for (let i = 0; i < fan; i++) {
+    const a = ph + ((i + 0.5 + (rnd() - 0.5) * 0.4) / fan) * TAU;
+    const L = r * (0.36 + 0.1 * rnd());
+    const [x1, y1] = [Math.cos(a) * L, Math.sin(a) * L];
+    segs.push([0, 0, x1, y1, W]);
+    for (const k of [-1, 1]) {
+      const b = a + k * (0.25 + 0.15 * rnd());
+      const L2 = r * (0.3 + 0.12 * rnd());
+      const [x2, y2] = [x1 + Math.cos(b) * L2, y1 + Math.sin(b) * L2];
+      segs.push([x1, y1, x2, y2, W * 0.6]);
+      segs.push([x2, y2, x2 + Math.cos(b + k * 0.3) * r * 0.1, y2 + Math.sin(b + k * 0.3) * r * 0.1, W * 0.35]);
+    }
   }
-  for (const [x, y, rr, l] of lobes) g.circle(x - rr * 0.32, y - rr * 0.34, rr * 0.44).fill(shade(light, 1 + 0.07 * l));
+  drawLimbs(g, segs, [0x3a2618, 0x5e3e26, 0x8c6a42], 2.5);
+  g.circle(0, 0, W * 1.3).fill(0x5a3e28).stroke({ width: 2, color: INK });
+  /** One tier of pads: ink rim, dark base, one flat mid top shifted NW (a dark crescent left on each pad's SE
+   * edge), one light wash toward the NW, the leaf sprays round the edge in the pad's tones. */
+  const tier = (pads: Pad[]) => {
+    const sh = r * 0.035;
+    for (const p of pads) for (const [x, y, rr] of p.parts) g.circle(x, y, rr + OUT * 0.8).fill(INK);
+    for (const p of pads) for (const [x, y, rr] of p.parts) g.circle(x, y, rr).fill(dark);
+    // Wisps: fine leaf sprays breaking the outer edge, in the shade tone, no ink.
+    for (const p of pads) for (const [x, y, rr] of p.fringe) g.circle(x, y, rr).fill(shade(dark, 0.85));
+    for (const p of pads) {
+      g.beginPath();
+      for (const [x, y, rr] of p.parts) g.circle(x - sh, y - sh * 1.2, Math.max(1, rr - sh * 0.6));
+      g.fill(shade(mid, 1 + 0.06 * lit(p.a)));
+    }
+    for (const p of pads) {
+      g.beginPath();
+      for (const [x, y, rr] of p.parts) g.circle(p.x + (x - p.x) * 0.6 - sh * 2.5, p.y + (y - p.y) * 0.6 - sh * 3, rr * 0.62);
+      g.fill({ color: light, alpha: 0.45 });
+    }
+  };
+  tier(low);
+  // The upper tier's shadow on the pads under it, then the upper tier.
+  for (const p of high) for (const [x, y, rr] of p.parts) g.circle(x + r * 0.06, y + r * 0.075, rr);
+  g.fill({ color: shade(dark, 0.55), alpha: 0.45 });
+  tier(high);
 }
 
 /** A broad jungle leaf from (x, y) along `a`: widest a little before its middle, a bold outline in `line`
