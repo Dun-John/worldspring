@@ -7,7 +7,7 @@ import { PX, MIP_LEVELS, PAD } from '../scale';
 import { Texture, Graphics, type Renderer, Container, Rectangle } from 'pixi.js';
 import { ballista, shotStones } from '../fortProps';
 import type { KindInfo } from '../../gen/client';
-import { acacia, brambles, cactus, canopy, jungleTree, conifer, deadTree, mushroomRing, palm, reeds, strokes, tallGrass, wildflowers } from './plants';
+import { acacia, brambles, cactus, canopy, jungleTree, conifer, deadTree, mushroomRing, palm, reeds, strokes, tallGrass, trunkOnly, wildflowers } from './plants';
 import { bones, fallenLog, stump } from './wood';
 import { boulderStone, rockPile, scree, smallRocks } from './stones';
 import { barrels, cart, crates, haystack, headstone, marketStall, statue, well } from './yard';
@@ -22,7 +22,7 @@ import { beehive, gate, ironRailing, picketFence, stockade, vegRow, wattleFence 
 import { anvil, cairn, kurgan, lychgate, standingStone, tombSlab, yew } from './graves';
 import { hitchingRail, horse } from './stable';
 import { bollard, buoy, dockCrane, fishingBoat, netRack, rowboat } from './harbour';
-import { DRAWN_R, looks, type Atlas } from '../atlas';
+import { DRAWN_R, TREE_KINDS, looks, type Atlas } from '../atlas';
 
 /** Atlas width: wide enough that the height stays within 4096 too (many phones' largest texture). */
 const ATLAS_W = 4096;
@@ -201,6 +201,20 @@ export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
       placements.push({ id: info.id, v, x: at.x, y: at.y, size });
     }
   }
+  // Each tree with its crown hidden (the canopy toggle): a frame the size of its others, the ring where its
+  // first look's crown spreads.
+  const trunkAt: { id: number; x: number; y: number; size: number }[] = [];
+  for (const info of catalog) {
+    if (!TREE_KINDS.has(info.id)) continue;
+    const rpx = frameRadiusPx(info);
+    const at = place(rpx * 2);
+    const g = new Graphics();
+    g.position.set(at.x + rpx, at.y + rpx);
+    const ring = Math.min(rpx - 4, DRAWN_R[info.id]?.[0] ?? info.radius * PX);
+    trunkOnly(g, (DRAW_R[info.id] ?? info.radius) * PX, ring, rng(info.id * 131 + 977), info.id);
+    root.addChild(g);
+    trunkAt.push({ id: info.id, x: at.x, y: at.y, size: rpx * 2 });
+  }
   // Shadow blob: stacked translucent discs approximate a soft falloff.
   const shadowAt = place(128);
   const sg = new Graphics();
@@ -221,5 +235,8 @@ export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
     (frames[p.id] ??= [])[p.v] = new Texture({ source: rt.source, frame: new Rectangle(p.x, p.y, p.size, p.size) });
   }
   const shadow = new Texture({ source: rt.source, frame: new Rectangle(shadowAt.x, shadowAt.y, 128, 128) });
-  return { frames, shadow };
+  const trunks: Texture[] = [];
+  for (const p of trunkAt) trunks[p.id] = new Texture({ source: rt.source, frame: new Rectangle(p.x, p.y, p.size, p.size) });
+  if (import.meta.env.DEV && height > 4096) console.warn(`[atlas] ${height} px tall: past 4096`);
+  return { frames, shadow, trunks };
 }

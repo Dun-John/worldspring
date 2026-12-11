@@ -38,7 +38,7 @@ import type { KindInfo } from '../gen/client';
 import type { Interior, InteriorItem, UnderCatalog } from '../gen/protocol';
 import type { DoorState } from '../play/state';
 import { BATTLE_GROUPS, ITEM_GROUPS, looks as insideLooks } from '../editor/itemGroups';
-import { looks, PX, UPRIGHT_FOOT, VARIANTS } from '../render/atlas';
+import { looks, PX, TREE_KINDS, UPRIGHT_FOOT, VARIANTS } from '../render/atlas';
 import { buildAtlas } from '../render/atlas/build';
 import { loadSprites } from '../render/spriteCode';
 import { drawnTurned, dropShadowOf, isStanding, LONG_SHADOW, OWN_SHADOW, SPARSE, TURNABLE } from '../render/BattlemapLayer';
@@ -373,9 +373,19 @@ export async function runGallery(target: HTMLElement) {
           rowH = 0;
         }
         const x0 = 16 + (k % per) * cellW;
-        const rows = Math.ceil(looks(info.id) / VARIANTS);
-        for (let v = 0; v < looks(info.id); v++) {
-          const s = new Sprite(atlas.frames[info.id][v]);
+        // (A tree's trunk-only frame, the canopy toggle's, in a row of its own under its looks.)
+        const trunk = TREE_KINDS.has(info.id) ? atlas.trunks[info.id] : undefined;
+        const rows = Math.ceil(looks(info.id) / VARIANTS) + (trunk ? 1 : 0);
+        for (let v = 0; v < looks(info.id) + (trunk ? 1 : 0); v++) {
+          const isTrunk = v === looks(info.id);
+          const s = new Sprite(isTrunk ? trunk : atlas.frames[info.id][v]);
+          if (isTrunk) {
+            if (!query.has('nolabels')) {
+              const t = new Text({ text: 'canopy off: trunk', style: LABEL });
+              t.position.set(x0 + cell + 8, y + Math.floor(v / VARIANTS) * cell + cell / 2 - 6);
+              root.addChild(t);
+            }
+          }
           const fit = trueScale ? scale : Math.min(scale, (cell - 4) / s.texture.width);
           const [cx, cy] = trueScale
             ? [x0 + (cell - Math.ceil(0.4 * sq) - 12) / 2 + (v % VARIANTS) * cell, y + cell / 2 + Math.floor(v / VARIANTS) * cell]
@@ -388,7 +398,7 @@ export async function runGallery(target: HTMLElement) {
             fiveFootGrid(g, cx, cy, half, cell / 2 - 2, sq);
             bodyDisc(g, cx + half + 6 + 0.2 * sq, cy, sq);
             root.addChild(g);
-            if (ground !== null && isStanding(info)) root.addChild(dropShadow(atlas, info, cx, cy, fit));
+            if (ground !== null && isStanding(info) && !isTrunk) root.addChild(dropShadow(atlas, info, cx, cy, fit));
             s.scale.set(fit);
             s.anchor.set(0.5);
             s.position.set(cx, cy);
@@ -397,7 +407,7 @@ export async function runGallery(target: HTMLElement) {
           }
           if (ground !== null) {
             root.addChild(new Graphics().rect(cx - cell / 2 + 2, cy - cell / 2 + 2, cell - 4, cell - 4).fill(ground));
-            if (isStanding(info)) root.addChild(dropShadow(atlas, info, cx, cy, fit));
+            if (isStanding(info) && !isTrunk) root.addChild(dropShadow(atlas, info, cx, cy, fit));
           }
           s.scale.set(fit);
           s.anchor.set(0.5);

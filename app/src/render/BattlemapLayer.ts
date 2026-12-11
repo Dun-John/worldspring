@@ -23,7 +23,7 @@ import type { Geom, Placed, Rect, SpriteMeta, WantTile } from '../gen/protocol';
 import { dmOnlyHazard, UNKNOWN, type TacticalGrid } from '../play/vision';
 import { hazardKey } from '../play/state';
 import { Edited } from './TileLayer';
-import { DRAWN_R, looks, PX, UPRIGHT_FOOT, type Atlas } from './atlas';
+import { DRAWN_R, looks, PX, TREE_KINDS, UPRIGHT_FOOT, type Atlas } from './atlas';
 import { sprites } from './spriteCode';
 import { type BridgeGround, deckGrid, drawDeck, drawFerry, drawFord, drawRoadBridge } from './bridges';
 import { boundAt, boundPieces, isBound, SAILS } from './countryside';
@@ -101,6 +101,9 @@ interface ChunkView {
   cavesThrough: Container | null;
   /** The DM's marks round the caves (shown with `showSecretCaves` only). */
   caveMarks: Container | null;
+  /** Its trees (the canopy toggle, `setCanopy`): each one's particle with its crown and trunk-only frames, their
+   * drop shadows with their alpha, and the containers holding them (re-uploaded once a toggle). */
+  trees: { tall: ParticleContainer; shadows: ParticleContainer; crowns: [Particle, Texture, Texture][]; shade: [Particle, number][] } | null;
   lastUsed: number;
   /** Tactical data kept for inspection (HUD, play mode). */
   objects: number;
@@ -862,6 +865,19 @@ export class BattlemapLayer {
     return this.frame.uniforms.uGrid > 0;
   }
 
+  /** Tree crowns shown, or only each tree's trunk and a faint ring where its crown spreads (the canopy toggle:
+   * display only). A toggle swaps the trees' frames and hides their drop shadows in the chunks there are,
+   * re-uploading their two static particle buffers once; nothing is rebuilt, and nothing runs per frame. */
+  private canopyOn = true;
+  get canopy(): boolean {
+    return this.canopyOn;
+  }
+  setCanopy(on: boolean) {
+    if (on === this.canopyOn) return;
+    this.canopyOn = on;
+    for (const ch of this.chunks.values()) if (ch.trees) swapCanopy(ch.trees, on);
+  }
+
   /** Show the 5-ft grid (over the ground and bridge and pier decks) or not. */
   /** Roofs shown (hidden under the city, where only the streets and ground should read). */
   private roofsOn = true;
@@ -1091,6 +1107,10 @@ export class BattlemapLayer {
     const lowProps: Particle[] = [];
     const shadows = new ParticleContainer({ texture: atlas.shadow, dynamicProperties: fixed });
     const tall = new ParticleContainer({ texture: atlas.shadow, dynamicProperties: fixed });
+    // (The trees among them: the canopy toggle swaps their frames.)
+    const crowns: [Particle, Texture, Texture][] = [];
+    const shade: [Particle, number][] = [];
+    const canopy = this.canopyOn;
     let since = performance.now();
     for (let i = 0; i < nObj; i++) {
       // (A chunk thick with props is laid out over a few frames, not in one.)
@@ -1122,6 +1142,7 @@ export class BattlemapLayer {
       const rotation = custom ? o.rot : drawnRotation(inf as KindInfo, turned, o.rot);
       const standing = custom ? inf.height_ft > 0 : !hazard && isStanding(inf as KindInfo);
       const sh = standing ? dropShadowOf(inf, custom ? 0 : o.kind, !custom, o.scale, rotation, variant % looks(o.kind)) : null;
+      const tree = !custom && TREE_KINDS.has(o.kind) ? atlas.trunks[o.kind] : undefined;
       if (sh) {
         // (A short prop's shadow lies under it and the props beside it, over the ground marks; a tall
         // one's falls over the short props and walls about it.)
@@ -1134,8 +1155,9 @@ export class BattlemapLayer {
           scaleX: sh.sx,
           scaleY: sh.sy,
           rotation: sh.rot,
-          alpha: sh.alpha,
+          alpha: tree && !canopy ? 0 : sh.alpha,
         });
+        if (tree) shade.push([p, sh.alpha]);
         if (isTall) shadows.addParticle(p);
         else lowShadows.push(p);
       }
@@ -1149,7 +1171,8 @@ export class BattlemapLayer {
         pc.addParticle(new Particle({ texture: tex, x: o.x * PX, y: o.y * PX, anchorX: 0.5, anchorY: 0.5, scaleX: k, scaleY: k, rotation: o.rot }));
         continue;
       }
-      const p = new Particle({ texture: tex, x: o.x * PX, y: o.y * PX, anchorX: 0.5, anchorY: 0.5, scaleX: o.scale, scaleY: o.scale, rotation });
+      const p = new Particle({ texture: tree && !canopy ? tree : tex, x: o.x * PX, y: o.y * PX, anchorX: 0.5, anchorY: 0.5, scaleX: o.scale, scaleY: o.scale, rotation });
+      if (tree) crowns.push([p, tex, tree]);
       if (isTall) tall.addParticle(p);
       else (standing ? lowProps : flat).push(p);
     }
@@ -1430,6 +1453,7 @@ export class BattlemapLayer {
       caves: caveG,
       cavesThrough: throughG,
       caveMarks: markG,
+      trees: crowns.length ? { tall, shadows, crowns, shade } : null,
       lastUsed: now,
       objects: nObj,
       data,
@@ -1448,6 +1472,8 @@ export class BattlemapLayer {
     });
     this.dropPreview(id, epoch);
     const view = this.chunks.get(id)!;
+    // (The canopy toggled while it was being laid out.)
+    if (view.trees && canopy !== this.canopyOn) swapCanopy(view.trees, this.canopyOn);
     // (A picture that arrived while this chunk was being laid out told no one: it is built again.)
     // (Unless a newer chunk is already waiting to replace it.)
     if (waiting && (this.received.get(id)?.epoch ?? -1) <= view.epoch && c.sprites.some((s) => customReady(s.asset))) this.received.set(id, { x: view.x, y: view.y, chunk: c, epoch: view.epoch });
@@ -1727,4 +1753,13 @@ function drawArmour(g: Graphics, s: Shape) {
   const pts: [number, number][] = [];
   for (let i = 0; i + 1 < s.pts.length; i += 2) pts.push([s.pts[i], s.pts[i + 1]]);
   drawBreakwaterArmour(g, pts, PX, (s.size / PX) * 5, Math.floor(Math.abs(s.pts[0] * 7 + s.pts[1] * 13)) % 997);
+}
+
+/** A chunk's trees with their crowns (`on`) or as trunks, their drop shadows shown or not; then their static
+ * buffers are uploaded again, once (`BattlemapLayer.setCanopy`). */
+function swapCanopy(t: NonNullable<ChunkView['trees']>, on: boolean) {
+  for (const [p, crown, trunk] of t.crowns) p.texture = on ? crown : trunk;
+  for (const [p, alpha] of t.shade) p.alpha = on ? alpha : 0;
+  t.tall.update();
+  if (t.shade.length) t.shadows.update();
 }

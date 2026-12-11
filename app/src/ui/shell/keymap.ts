@@ -31,6 +31,7 @@ export interface KeyContext {
   stats(): void;
   wholeMap(): void;
   grid(): void;
+  canopy(): void;
   places(): void;
   seaLanes(): void;
   hexes(): void;
@@ -141,6 +142,7 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
     },
     { keys: ['Home'], label: 'Whole map', group: 'Map', run: () => k.wholeMap() },
     { keys: ['G'], label: 'Battlemap grid', group: 'Map', run: () => k.grid() },
+    { keys: ['Shift+C'], label: 'Tree canopy (off: trunks only)', group: 'Map', run: () => k.canopy() },
     { keys: ['P'], label: 'Place names (inns, shops, temples)', group: 'Map', run: () => k.places() },
     { keys: ['Shift+L'], label: 'Sea lanes', group: 'Map', run: () => k.seaLanes() },
     { keys: ['Shift+H'], label: 'Hex grid', group: 'Map', run: () => k.hexes() },

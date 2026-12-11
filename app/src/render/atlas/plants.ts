@@ -706,3 +706,39 @@ export function brambles(g: Graphics, r: number, rnd: () => number, v: number) {
     }
   }
 }
+
+/** Each tree's look with its crown hidden (the canopy toggle, `BattlemapLayer.setCanopy`), by kind id: its
+ * bark [dark, mid, light], its trunk's radius (fraction of the crown's drawing radius) and its crown's colour. */
+export const TRUNKS: Record<number, { bark: readonly number[]; trunk: number; crown: number }> = {
+  1: { bark: [0x4e3424, 0x7d5a3c, 0xa8825a], trunk: 0.15, crown: 0x4d6e2d },
+  2: { bark: [0x4a2a1c, 0x7a4630, 0xa66a48], trunk: 0.14, crown: 0x2f4a2a },
+  3: { bark: [0x5a4a36, 0x8a7658, 0xb8a27e], trunk: 0.11, crown: 0x5a7a30 },
+  4: { bark: [0x4a3e2e, 0x7a6a50, 0xa8967a], trunk: 0.16, crown: 0x245a26 },
+  5: { bark: [0x4a3626, 0x7a5a3c, 0xa48460], trunk: 0.12, crown: 0x8c9a3a },
+  6: { bark: [0x4a3a2c, 0x76604a, 0xa08a6c], trunk: 0.2, crown: 0x76604a },
+  7: { bark: [0x463a2a, 0x6e5e46, 0x9a8a6c], trunk: 0.15, crown: 0x5f8058 },
+  62: { bark: [0x523628, 0x84603e, 0xb08a5e], trunk: 0.13, crown: 0x557a32 },
+  102: { bark: [0x5a2e22, 0x8a4a36, 0xb4705a], trunk: 0.2, crown: 0x2a4026 },
+};
+
+/** A tree with its crown hidden: a soft shadow under the trunk, the trunk's foot and its root flare seen from
+ * above (as the dead tree's), and a faint dashed ring where the crown spreads (`ring`, px). */
+export function trunkOnly(g: Graphics, r: number, ring: number, rnd: () => number, id: number) {
+  const t = TRUNKS[id];
+  const size = r * t.trunk;
+  // The crown's spread: a faint wash of its colour, a soft ring of it and ink dashes over that.
+  g.circle(0, 0, ring).fill({ color: t.crown, alpha: 0.1 });
+  g.circle(0, 0, ring).stroke({ width: 3, color: t.crown, alpha: 0.3 });
+  const n = Math.max(12, Math.round((Math.PI * 2 * ring) / 13));
+  const ph = rnd() * Math.PI * 2;
+  for (let i = 0; i < n; i++) {
+    const a0 = ph + (i / n) * Math.PI * 2;
+    const a1 = a0 + (0.55 / n) * Math.PI * 2;
+    g.moveTo(Math.cos(a0) * ring, Math.sin(a0) * ring).arc(0, 0, ring, a0, a1).stroke({ width: 1.4, color: INK, alpha: 0.6, cap: 'round' });
+  }
+  // The trunk's own shadow, falling to the SE (light from the NW).
+  for (let i = 0; i < 5; i++) g.circle(size * 0.45, size * 0.55, size * (2 - i * 0.25)).fill({ color: 0x000000, alpha: 0.06 });
+  rootsAndTrunk(g, rnd, size, t.bark);
+  // Bark lit along the NW side.
+  g.moveTo(Math.cos(3.6) * size * 0.75, Math.sin(3.6) * size * 0.75).arc(0, 0, size * 0.75, 3.6, 4.9).stroke({ width: 1.5, color: t.bark[2], alpha: 0.8, cap: 'round' });
+}

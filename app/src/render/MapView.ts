@@ -450,6 +450,8 @@ export class MapView {
   private readonly ownKeys: boolean;
   /** The battlemap grid shown (kept across worlds). */
   private gridOn = true;
+  /** Tree crowns shown on battlemaps (the canopy toggle: else trunks and a faint ring; display only). */
+  private canopyOn = true;
 
   /** `player`: the players' window at a local table (DM-only things are left out). */
   constructor(
@@ -508,6 +510,16 @@ export class MapView {
     this.gridOn = on;
     setUndergroundGrid(on);
     this.battle?.setGrid(on);
+  }
+
+  get canopy(): boolean {
+    return this.canopyOn;
+  }
+
+  /** Tree crowns on the battlemap, or only their trunks (kept by the map across worlds). */
+  setCanopy(on: boolean) {
+    this.canopyOn = on;
+    this.battle?.setCanopy(on);
   }
 
   /** Where interiors go in the stage: above the map and battlemap, under tokens and labels. */
@@ -622,6 +634,7 @@ export class MapView {
     this.catalog = catalog;
     this.battle = new BattlemapLayer(geom, this.app.renderer, catalog, this.role === 'player');
     this.battle.setGrid(this.gridOn);
+    this.battle.setCanopy(this.canopyOn);
     this.battle.craters = this.tiles?.craters ?? [];
     this.battle.raisedOf = (key) => !!this.bridgeRaised?.(key);
     this.battle.foundOf = (key) => !!this.hazardFound?.(key);

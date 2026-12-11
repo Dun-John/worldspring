@@ -3,7 +3,7 @@
   // tokens, fog, rulers and pings of play mode. Drag and zoom freely unless the DM holds the
   // view. One bar in the top-right corner, shown while the pointer moves: My character (an online
   // seat: claim a PC the GM flagged, or give one back), Find my token (an online seat with a token), Ping (the next tap or click; right-click or Alt-click ping too),
-  // the GM's extensions with a panel, and full screen (F). Inside a building or site, the turn
+  // the GM's extensions with a panel, the tree canopy (C: off shows trunks only), and full screen (F). Inside a building or site, the turn
   // of this window's view only (Shift+N north up, Shift+←/→ a quarter; nothing is sent).
   import { flushSync, onDestroy, onMount, untrack } from 'svelte';
   import type { WorldFile } from '../gen/protocol';
@@ -170,6 +170,12 @@
   const canFull = typeof document !== 'undefined' && !!document.fullscreenEnabled;
   /** The window is in full screen. */
   let isFull = $state(false);
+  /** Tree crowns on battlemaps, or only their trunks (this window's view only; C). */
+  let canopy = $state(true);
+  function setCanopy(on: boolean) {
+    canopy = on;
+    view.setCanopy(on);
+  }
   /** Keyboard focus is in the bar (it stays shown; a click's focus doesn't count). */
   let focusIn = $state(false);
   let barEl: HTMLDivElement;
@@ -274,6 +280,7 @@
         e.preventDefault();
         e.stopImmediatePropagation();
       } else if (e.key === 'f' || e.key === 'F') fullscreen();
+      else if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey) setCanopy(!canopy);
       else if (e.key === 'Escape' && (play.pingArmed || play.measureArmed)) {
         play.armPing(false);
         play.armMeasure(false);
@@ -389,6 +396,9 @@
         {#if e.icon}<img src={e.icon} alt="" width="22" height="22" />{:else}<Icon name="puzzle" size={22} />{/if}
       </button>
     {/each}
+    <button aria-pressed={!canopy} onclick={() => setCanopy(!canopy)} aria-label="Hide tree canopy" title={`${canopy ? 'Hide the tree canopy: trunks only, to see under the trees' : 'Show the tree canopy'}${keyHint(' (C)')}`}>
+      <Icon name="tree" size={22} />
+    </button>
     {#if canFull}
       <button aria-pressed={isFull} onclick={fullscreen} aria-label="Full screen" title={`${isFull ? 'Leave full screen' : 'Full screen'}${keyHint(' (F)')}`}><Icon name="expand" size={22} /></button>
     {/if}

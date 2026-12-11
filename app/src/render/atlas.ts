@@ -19,7 +19,12 @@ export interface Atlas {
   frames: Texture[][];
   /** Soft round shadow blob (unit radius = half the frame). */
   shadow: Texture;
+  /** trunks[kindId]: a tree with its crown hidden (the canopy toggle), the same size as its frames. */
+  trunks: Texture[];
 }
+
+/** The trees, by kind id: what the canopy toggle strips to their trunks (`trunkOnly`). */
+export const TREE_KINDS: ReadonlySet<number> = new Set([1, 2, 3, 4, 5, 6, 7, 62, 102]);
 
 /** Where the standing part of a thing stands in its frame when it is off the middle: px below the centre (above
  * when negative), by kind id, before the frame is turned (its drop shadow falls from there: `BattlemapLayer`).

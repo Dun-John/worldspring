@@ -13,6 +13,9 @@
 
   interface Props {
     grid: boolean;
+    /** Tree crowns on battlemaps (off: trunks only). */
+    canopy: boolean;
+    onCanopy: (on: boolean) => void;
     places: boolean;
     seaLanes: boolean;
     /** Zoomed in far enough for the grid to show. */
@@ -41,7 +44,7 @@
     /** Inside: the markers of notes put down at points (the DM's). */
     roomNotes?: { on: boolean; set: (on: boolean) => void };
   }
-  let { grid, places, seaLanes, hexes, battlemap, canUndo, undoLabel, canRedo = false, redoLabel = null, onRedo, onGrid, onPlaces, onSeaLanes, onHexes, onHexGrid, onZoom, onWhole, onUndo, floors, north, roomNotes }: Props = $props();
+  let { grid, canopy, onCanopy, places, seaLanes, hexes, battlemap, canUndo, undoLabel, canRedo = false, redoLabel = null, onRedo, onGrid, onPlaces, onSeaLanes, onHexes, onHexGrid, onZoom, onWhole, onUndo, floors, north, roomNotes }: Props = $props();
 
   const ctrl = mac ? '⌘' : 'Ctrl+';
   const layers = $derived(shell.menu === 'layers');
@@ -79,6 +82,12 @@
           <input type="checkbox" class="ws-switch" checked={grid} onchange={(e) => onGrid(e.currentTarget.checked)} />
         </label>
         <label class="row">
+          <Icon name="tree" />
+          <span class="text">Tree canopy<span class="ws-muted">Off: trunks only, to see under the trees</span></span>
+          <kbd class="ws-kbd">Shift+C</kbd>
+          <input type="checkbox" class="ws-switch" checked={canopy} onchange={(e) => onCanopy(e.currentTarget.checked)} />
+        </label>
+        <label class="row">
           <Icon name="pin" />
           <span class="text">Place names<span class="ws-muted">Inns, shops, temples in town</span></span>
           <kbd class="ws-kbd">P</kbd>
@@ -111,7 +120,7 @@
         {/if}
       </div>
     {/if}
-    <button class="ctl" class:on={layers} onclick={() => (shell.menu = layers ? null : 'layers')} aria-label="Layers" aria-expanded={layers} title="Layers: grid, place names, sea lanes, hexes"><Icon name="layers" /></button>
+    <button class="ctl" class:on={layers} onclick={() => (shell.menu = layers ? null : 'layers')} aria-label="Layers" aria-expanded={layers} title="Layers: grid, tree canopy, place names, sea lanes, hexes"><Icon name="layers" /></button>
   </div>
   {#if !shell.phone}
     <div class="stack">

@@ -2881,6 +2881,13 @@
     view.setGrid(on);
   }
 
+  /** Tree crowns on battlemaps, or only their trunks (display only, kept across worlds). */
+  let canopyOn = $state(true);
+  function setCanopy(on: boolean) {
+    canopyOn = on;
+    view.setCanopy(on);
+  }
+
   /** A zoom button: a step in or out, about the middle of the view. */
   function zoomStep(d: number) {
     view.flyTo({ cx: view.cam.cx, cy: view.cam.cy, zoom: clampZoom(view.cam.zoom + d) }, 2);
@@ -2921,6 +2928,7 @@
     stats: () => shell.setStats(!shell.stats),
     wholeMap,
     grid: () => setGrid(!gridOn),
+    canopy: () => setCanopy(!canopyOn),
     places: () => view.setPlaces(!view.places),
     seaLanes: () => view.setSeaLanes(!view.seaLanes),
     hexes: () => view.setHexes(!view.hexesOn),
@@ -3714,6 +3722,8 @@
 
   <MapControls
     grid={gridOn}
+    canopy={canopyOn}
+    onCanopy={setCanopy}
     {places}
     battlemap={battlemapTier}
     {canUndo}
