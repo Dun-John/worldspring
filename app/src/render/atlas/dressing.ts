@@ -391,7 +391,8 @@ export function fir(g: Graphics, r: number, rnd: Rnd, v: number) {
 }
 
 /** T4 baobab: a broad, flat-topped, sparse crown: small leaf clusters at the ends of stubby, thick limbs that
- * fan out from the huge trunk, which shows in the middle; the dry-season look (v3) sparser still. */
+ * fan out from the huge trunk, which the crown hides from above (a darker central mass, lighter clusters toward the
+ * rim); the dry-season look (v3) sparser, with bare limbs showing. */
 export function baobab(g: Graphics, r: number, rnd: Rnd, v: number) {
   const colors = [
     [0x4a5e28, 0x6e8034, 0x98a64e],
@@ -402,12 +403,22 @@ export function baobab(g: Graphics, r: number, rnd: Rnd, v: number) {
   const bark = [0x5e524a, 0x948476, 0xbcae9e];
   const tr = r * 0.27;
   const limbs = bareLimbs(rnd, 6 + Math.floor(rnd() * 2), r * 0.4, r * 0.13, 1, 0.45, 1, 0.3, 0.2);
-  // The limbs first, then the trunk's top over their roots, softly shaded and rimmed light on its NW side.
+  // From above the crown hides the trunk: the limbs show only toward the rim, over them a darker central mass.
   drawLimbs(g, limbs, bark, 3);
-  g.poly(blob(0, 0, tr, 12, 0.18, rnd)).fill(bark[1]).stroke({ width: OUT, color: INK, join: 'round' });
-  g.poly(blob(tr * 0.12, tr * 0.12, tr * 0.8, 10, 0.18, rnd)).fill({ color: bark[0], alpha: 0.3 });
-  g.poly(blob(-tr * 0.1, -tr * 0.1, tr * 0.6, 9, 0.25, rnd)).fill(bark[1]);
-  g.moveTo(Math.cos(3.3) * tr * 0.86, Math.sin(3.3) * tr * 0.86).arc(0, 0, tr * 0.86, 3.3, 5.0).stroke({ width: 3.2, color: shade(bark[2], 1.12), alpha: 0.95, cap: 'round' });
+  const dark = colors.map((c) => shade(c, 0.82));
+  const hub = v === 3 ? 0.2 : 0.3;
+  if (v === 3) {
+    // Dry season: the trunk's top is a small mass under the limb hub, mostly covered by a few bare-ish clusters.
+    g.poly(blob(0, 0, tr * 0.6, 10, 0.18, rnd)).fill(bark[1]).stroke({ width: OUT, color: INK, join: 'round' });
+    g.poly(blob(-tr * 0.08, -tr * 0.08, tr * 0.4, 9, 0.25, rnd)).fill(bark[2]);
+  }
+  const a0 = rnd() * Math.PI * 2;
+  const core = v === 3 ? 3 : 5;
+  for (let i = 0; i < core; i++) {
+    const a = a0 + (i / core) * Math.PI * 2;
+    cluster(g, Math.cos(a) * r * hub, Math.sin(a) * r * hub, r * (v === 3 ? 0.17 : 0.24), rnd, dark, 5);
+  }
+  if (v !== 3) cluster(g, 0, 0, r * 0.3, rnd, dark, 5);
   // Leaf clusters at the limbs' ends (the ends no other limb starts from), kept inside the crown's flat round.
   const starts = new Set(limbs.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`));
   const ends = limbs.filter(([, , x2, y2]) => !starts.has(`${x2.toFixed(2)},${y2.toFixed(2)}`));
