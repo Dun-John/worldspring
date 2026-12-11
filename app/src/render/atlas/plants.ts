@@ -755,8 +755,9 @@ export function brambles(g: Graphics, r: number, rnd: () => number, v: number) {
 
 /** Each tree's look with its crown hidden (the canopy toggle, `BattlemapLayer.setCanopy`), by kind id: its
  * bark [dark, mid, light], its trunk's radius (fraction of the crown's drawing radius) and its crown's colour;
- * `roots` how far its roots reach (trunk radii, default 2.5), `marks` dark bark marks (the birch's). */
-export const TRUNKS: Record<number, { bark: readonly number[]; trunk: number; crown: number; roots?: number; marks?: boolean }> = {
+ * `roots` how far its roots reach (trunk radii, default 2.5), `marks` dark bark marks (the birch's), `hollow` a
+ * hollow's dark mouth in the trunk's top (the hollow giant oak's). */
+export const TRUNKS: Record<number, { bark: readonly number[]; trunk: number; crown: number; roots?: number; marks?: boolean; hollow?: boolean }> = {
   1: { bark: [0x4e3424, 0x7d5a3c, 0xa8825a], trunk: 0.15, crown: 0x4d6e2d },
   2: { bark: [0x4a2a1c, 0x7a4630, 0xa66a48], trunk: 0.14, crown: 0x2f4a2a },
   3: { bark: [0x5a4a36, 0x8a7658, 0xb8a27e], trunk: 0.11, crown: 0x5a7a30 },
@@ -773,7 +774,7 @@ export const TRUNKS: Record<number, { bark: readonly number[]; trunk: number; cr
   163: { bark: [0x5e524a, 0x948476, 0xbcae9e], trunk: 0.27, crown: 0x6e8034, roots: 1.5 },
   // Its finds' ancient oak; the hollow giant oak, still proposed (gallery id).
   171: { bark: [0x4e3424, 0x7d5a3c, 0xa8825a], trunk: 0.16, crown: 0x4d6e2d, roots: 2.6 },
-  912: { bark: [0x4a3a2a, 0x76604a, 0xa08a6c], trunk: 0.19, crown: 0x46602a, roots: 2.2 },
+  912: { bark: [0x4a3a2a, 0x76604a, 0xa08a6c], trunk: 0.19, crown: 0x46602a, roots: 2.2, hollow: true },
 };
 
 /** A tree with its crown hidden: a soft shadow under the trunk, the trunk's foot and its root flare seen from
@@ -808,4 +809,11 @@ export function trunkOnly(g: Graphics, r: number, ring: number, rnd: () => numbe
   }
   // Bark lit along the NW side.
   g.moveTo(Math.cos(3.6) * size * 0.75, Math.sin(3.6) * size * 0.75).arc(0, 0, size * 0.75, 3.6, 4.9).stroke({ width: fat ? 3 : 1.5, color: t.bark[2], alpha: fat ? 0.95 : 0.8, cap: 'round' });
+  // A hollow trunk's mouth: a pale rim of bark round a dark oval, a little off the middle, away from the light.
+  if (t.hollow) {
+    const rot = rnd() * Math.PI;
+    g.poly(oval(size * 0.1, size * 0.12, size * 0.56, size * 0.42, rot, 16)).fill(t.bark[2]).stroke({ width: 2, color: INK, join: 'round' });
+    g.poly(oval(size * 0.14, size * 0.17, size * 0.4, size * 0.28, rot, 14)).fill(0x1a120c);
+    g.poly(oval(size * 0.22, size * 0.25, size * 0.2, size * 0.13, rot, 10)).fill({ color: 0x3a2a1a, alpha: 0.9 });
+  }
 }

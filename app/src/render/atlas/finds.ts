@@ -38,17 +38,22 @@ function soft(g: Graphics, pts: number[], alpha = 0.2, color = SHADE) {
 }
 
 /** Leafy lobes in the round `canopy()` manner (ink rim, dark base, a mid tone toward the light, a light spot
- * and flecks); lobes facing away from the light a little darker, so the crown reads as a dome. */
-function crown(g: Graphics, parts: number[][], colors: readonly number[], rnd: Rnd, flecks: number, R: number) {
-  const [dark, mid, light] = colors;
+ * and flecks); lobes facing away from the light a little darker, so the crown reads as a dome. A lobe
+ * [x, y, size, 1] takes its tones from `alt` instead (the hollow oak's ailing side). */
+function crown(g: Graphics, parts: number[][], colors: readonly number[], rnd: Rnd, flecks: number, R: number, alt = colors) {
+  const tones = (p: number[]) => (p[3] === 1 ? alt : colors);
   for (const [x, y, rr] of parts) g.circle(x, y, rr + OUT).fill(INK);
-  for (const [x, y, rr] of parts) g.circle(x, y, rr).fill(dark);
-  for (const [x, y, rr] of parts) g.circle(x - rr * 0.18, y - rr * 0.18, rr * 0.78).fill(shade(mid, 1 + 0.1 * lit(Math.atan2(y, x)) * Math.min(1, Math.hypot(x, y) / R)));
-  for (const [x, y, rr] of parts) g.circle(x - rr * 0.34, y - rr * 0.34, rr * 0.42).fill({ color: light, alpha: 0.9 });
+  for (const p of parts) g.circle(p[0], p[1], p[2]).fill(tones(p)[0]);
+  for (const p of parts) {
+    const [x, y, rr] = p;
+    g.circle(x - rr * 0.18, y - rr * 0.18, rr * 0.78).fill(shade(tones(p)[1], 1 + 0.1 * lit(Math.atan2(y, x)) * Math.min(1, Math.hypot(x, y) / R)));
+  }
+  for (const p of parts) g.circle(p[0] - p[2] * 0.34, p[1] - p[2] * 0.34, p[2] * 0.42).fill({ color: tones(p)[2], alpha: 0.9 });
   for (let i = 0; i < flecks; i++) {
-    const [x, y, rr] = parts[Math.floor(rnd() * parts.length)];
+    const p = parts[Math.floor(rnd() * parts.length)];
+    const [x, y, rr] = p;
     const [a, d] = [rnd() * TAU, rr * 0.6 * rnd()];
-    g.circle(x + Math.cos(a) * d - rr * 0.15, y + Math.sin(a) * d - rr * 0.15, rr * 0.11).fill({ color: shade(light, 1.2), alpha: 0.7 });
+    g.circle(x + Math.cos(a) * d - rr * 0.15, y + Math.sin(a) * d - rr * 0.15, rr * 0.11).fill({ color: shade(tones(p)[2], 1.2), alpha: 0.7 });
   }
 }
 
@@ -92,9 +97,10 @@ export function fairyRing(g: Graphics, r: number, rnd: Rnd, v: number) {
   }
 }
 
-/** Hollow giant oak: an old broadleaf 37 ft across, its crown split by a V from the middle out to one side,
- * the V floored with pale dead wood and litter; at its point the big broken trunk top, splintered round a dark
- * hollow, and bare dead limbs, grey with age, reaching out along the V; the crown in old, dark oak greens. */
+/** Hollow giant oak: an old, partly dying broadleaf 37 ft across, a round crown of uneven lobes in old, dark
+ * oak greens; on one side (wider or narrower by look) the leaves thin, sparse and yellowing, with gaps to the
+ * ground, and bare grey limbs reach out past them; in a notch at the edge off to one side the great bough
+ * below shows the hollow's dark mouth in a pale rim of bark. */
 export function hollowOak(g: Graphics, r: number, rnd: Rnd, v: number) {
   const colors = [
     [0x2c4220, 0x46602a, 0x6e8a3a],
@@ -102,88 +108,79 @@ export function hollowOak(g: Graphics, r: number, rnd: Rnd, v: number) {
     [0x384420, 0x5a6a2a, 0x8a9644],
     [0x2a4026, 0x425e34, 0x68884a],
   ][v];
-  const gap = rnd() * TAU;
-  const gw = 0.42 + 0.08 * (v % 2) + 0.06 * rnd();
-  const [gc, gs] = [Math.cos(gap), Math.sin(gap)];
-  // The V's point, a little behind the middle; the split opens from it out to the rim.
-  const tc = [-gc * r * 0.06, -gs * r * 0.06];
-  /** The angle of (x, y) seen from the V's point, from the split's line. */
-  const off = (x: number, y: number) => adiff(Math.atan2(y - tc[1], x - tc[0]), gap);
-  soft(g, blob(r * 0.06, r * 0.08, r * 0.9, 18, 0.1, rnd), 0.22);
-  const parts: number[][] = [];
-  const outer = 12;
-  for (let i = 0; i < outer; i++) {
-    const a = gap + ((i + 0.5 + (rnd() - 0.5) * 0.4) / outer) * TAU;
-    const [x, y, rr] = [Math.cos(a) * r * (0.55 + 0.05 * rnd()), Math.sin(a) * r * (0.55 + 0.05 * rnd()), r * (0.3 + 0.06 * rnd())];
-    if (off(x, y) < gw + rr / (r * 0.6)) continue;
-    parts.push([x, y, rr]);
-  }
-  for (let i = 0; i < 6; i++) {
-    const a = gap + ((i + 0.5) / 6) * TAU + (rnd() - 0.5) * 0.3;
-    const [x, y, rr] = [Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3, r * (0.26 + 0.04 * rnd())];
-    if (off(x, y) < gw + rr / (r * 0.3)) continue;
-    parts.push([x, y, rr]);
-  }
-  // The V's floor: pale, dead wood and litter under the crown's edges and the limbs, its far end rounded off.
-  const vee = [tc[0], tc[1]];
-  for (let k = -4; k <= 4; k++) {
-    const a = gap + (k / 4) * (gw + 0.16);
-    const d = r * (0.8 - 0.1 * (k / 4) ** 2 + 0.04 * rnd());
-    vee.push(Math.cos(a) * d, Math.sin(a) * d);
-  }
-  const deadWood = [0x6a6254, 0x9e9480, 0xc8bea6];
-  smooth(g, vee);
-  g.fill(deadWood[1]).stroke({ width: LINE, color: deadWood[0], join: 'round' });
-  smooth(g, vee.map((p, i) => (i % 2 ? tc[1] + (p - tc[1]) * 0.8 : tc[0] + (p - tc[0]) * 0.8) - r * 0.025));
-  g.fill({ color: deadWood[2], alpha: 0.75 });
-  for (let i = 0; i < 14; i++) {
-    const a = gap + (rnd() - 0.5) * 1.6 * gw;
-    const d = r * (0.25 + 0.55 * rnd());
-    const t = rnd() * TAU;
-    const [x, y] = [tc[0] + Math.cos(a) * d, tc[1] + Math.sin(a) * d];
-    g.moveTo(x, y).lineTo(x + Math.cos(t) * r * 0.06, y + Math.sin(t) * r * 0.06);
-  }
-  g.stroke({ width: LINE * 0.75, color: deadWood[0], cap: 'round' });
-  crown(g, parts, colors, rnd, 22, r);
-  // The dead limbs: grey, forked, out along the V from the trunk top.
+  // The ailing side's leaves: olive, yellowing, browner.
+  const ailing = [
+    [0x3c4222, 0x626a32, 0x8e9050],
+    [0x40421f, 0x6a6a30, 0x9a944e],
+    [0x444420, 0x706c30, 0xa09a52],
+    [0x3a4026, 0x5e6438, 0x8a8c56],
+  ][v];
   const bark = [0x4a3a2a, 0x76604a, 0xa08a6c];
   const dead = [0x5e564c, 0x928878, 0xc4baa8];
+  // The dying side (`ds`, `dw` either way of it): its leaves thin and patchy, bare grey limbs out past them.
+  const ds = rnd() * TAU;
+  const dw = [0.75, 1.05, 0.55, 1.3][v] + 0.1 * rnd();
+  // The hollow's mouth: seen through a gap in the leaves toward the edge, off to one side of the dying part.
+  const ha = ds + (rnd() < 0.5 ? -1 : 1) * (dw + 0.55 + 0.3 * rnd());
+  const hd = r * 0.5;
+  const hs = r * 0.06;
+  const [hx, hy] = [Math.cos(ha) * hd, Math.sin(ha) * hd];
+  soft(g, blob(r * 0.06, r * 0.08, r * 0.88, 18, 0.14, rnd), 0.22);
+  // The dead limbs, under the leaves, from deep in the crown out past its thinned edge, forked at their ends.
   const segs: number[][] = [];
-  const limbs = 2 + (v === 3 ? 1 : 0);
+  const limbs = [3, 4, 2, 5][v];
   for (let i = 0; i < limbs; i++) {
-    let a = gap + (i - (limbs - 1) / 2) * gw * 0.7 + (rnd() - 0.5) * 0.15;
-    let [x, y] = [tc[0] + Math.cos(a) * r * 0.2, tc[1] + Math.sin(a) * r * 0.2];
-    let [len, w] = [r * 0.22, r * 0.05];
-    for (let k = 0; k < 3; k++) {
+    let a = ds + ((i + 0.5) / limbs - 0.5) * 2 * dw * 0.85 + (rnd() - 0.5) * 0.2;
+    let [x, y] = [Math.cos(a) * r * 0.22, Math.sin(a) * r * 0.22];
+    let [len, w] = [r * (0.27 + 0.04 * rnd()), r * 0.075];
+    for (let k = 0; k < 2; k++) {
       const [x2, y2] = [x + Math.cos(a) * len, y + Math.sin(a) * len];
       segs.push([x, y, x2, y2, w]);
-      if (k > 0) segs.push([x2, y2, x2 + Math.cos(a + 0.7) * len * 0.5, y2 + Math.sin(a + 0.7) * len * 0.5, w * 0.5]);
       [x, y] = [x2, y2];
-      a += (rnd() - 0.5) * 0.4;
-      [len, w] = [len * 0.72, w * 0.65];
+      a += (rnd() - 0.5) * 0.5;
+      [len, w] = [len * 0.8, w * 0.75];
+    }
+    for (const s of [-1, 1]) {
+      const b = a + s * (0.4 + 0.3 * rnd());
+      const l = len * (0.6 + 0.25 * rnd());
+      const [x2, y2] = [x + Math.cos(b) * l, y + Math.sin(b) * l];
+      segs.push([x, y, x2, y2, w * 0.6]);
+      if (rnd() < 0.6) segs.push([x2, y2, x2 + Math.cos(b - s * 0.5) * l * 0.5, y2 + Math.sin(b - s * 0.5) * l * 0.5, w * 0.35]);
     }
   }
   drawLimbs(g, segs, dead, 2.5);
-  // The trunk's broken top: a big ring of bark, splintered all round, round the dark hollow.
-  const ts = r * 0.25;
-  const rim: number[] = [];
-  const nr = 22;
+  // The crown: big, uneven lobes, smaller, sparser and pulled in on the dying side.
+  const parts: number[][] = [];
+  const outer = 13;
   const ph = rnd() * TAU;
-  for (let i = 0; i < nr; i++) {
-    const a = ph + (i / nr) * TAU;
-    const d = ts * (i % 2 ? 0.86 + 0.1 * rnd() : 1 + 0.18 * rnd());
-    rim.push(tc[0] + Math.cos(a) * d, tc[1] + Math.sin(a) * d);
+  for (let i = 0; i < outer; i++) {
+    const a = ph + ((i + (rnd() - 0.5) * 0.45) / outer) * TAU;
+    const sick = adiff(a, ds) < dw;
+    if (sick && rnd() < 0.4) continue;
+    const d = sick ? r * (0.37 + 0.06 * rnd()) : r * (0.54 + 0.08 * rnd());
+    const rr = sick ? r * (0.14 + 0.06 * rnd()) : r * (0.24 + 0.08 * rnd());
+    const [x, y] = [Math.cos(a) * d, Math.sin(a) * d];
+    parts.push([x, y, rr, sick ? 1 : 0]);
   }
-  g.poly(rim).fill(bark[1]).stroke({ width: OUT, color: INK, join: 'round' });
-  g.poly(blob(tc[0] - ts * 0.12, tc[1] - ts * 0.12, ts * 0.74, 12, 0.2, rnd)).fill(bark[2]);
-  const hole = blob(tc[0] + ts * 0.06, tc[1] + ts * 0.06, ts * 0.58, 11, 0.3, rnd);
-  g.poly(hole).fill(0x1a120c).stroke({ width: LINE, color: INK, join: 'round' });
-  g.poly(blob(tc[0] + ts * 0.16, tc[1] + ts * 0.16, ts * 0.32, 8, 0.3, rnd)).fill({ color: 0x3a2a1a, alpha: 0.9 });
   for (let i = 0; i < 7; i++) {
-    const a = ph + (i / 7) * TAU + rnd() * 0.4;
-    g.moveTo(tc[0] + Math.cos(a) * ts * 0.62, tc[1] + Math.sin(a) * ts * 0.62).lineTo(tc[0] + Math.cos(a) * ts * 0.95, tc[1] + Math.sin(a) * ts * 0.95);
+    const a = ph + ((i + 0.5 + (rnd() - 0.5) * 0.4) / 7) * TAU;
+    const sick = adiff(a, ds) < dw * 0.8;
+    if (sick && rnd() < 0.35) continue;
+    const d = r * (0.28 + 0.06 * rnd());
+    const rr = r * (sick ? 0.19 + 0.04 * rnd() : 0.24 + 0.06 * rnd());
+    const [x, y] = [Math.cos(a) * d, Math.sin(a) * d];
+    parts.push([x, y, rr, sick ? 1 : 0]);
   }
-  g.stroke({ width: LINE * 0.75, color: bark[0], cap: 'round' });
+  parts.push([-r * 0.05 - Math.cos(ds) * r * 0.06, -r * 0.05 - Math.sin(ds) * r * 0.06, r * 0.24, 0]);
+  crown(g, parts, colors, rnd, 26, r, ailing);
+  // The gap: deep shade down through the leaves, the trunk's bark in it, the hollow's mouth a dark oval in a
+  // pale rim of bark.
+  smooth(g, blob(hx, hy, hs * 2.2, 11, 0.35, rnd));
+  g.fill(shade(colors[0], 0.6)).stroke({ width: LINE, color: INK, join: 'round' });
+  g.poly(oval(hx + hs * 0.15, hy + hs * 0.15, hs * 1.75, hs * 1.4, ha, 16)).fill(bark[1]);
+  g.poly(oval(hx - hs * 0.05, hy - hs * 0.05, hs * 1.35, hs * 1.0, ha, 16)).fill(bark[2]);
+  g.poly(oval(hx + hs * 0.1, hy + hs * 0.12, hs * 1.0, hs * 0.66, ha, 14)).fill(0x1a120c).stroke({ width: LINE * 0.75, color: INK, join: 'round' });
+  g.poly(oval(hx + hs * 0.3, hy + hs * 0.3, hs * 0.48, hs * 0.3, ha, 10)).fill({ color: 0x3a2a1a, alpha: 0.9 });
 }
 
 /** A brush clump: a few twigs and leaves, green and brown. */
