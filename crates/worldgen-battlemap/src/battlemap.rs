@@ -2115,6 +2115,22 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 chunk.field[k] = SWAMP_WATER;
             }
         }
+        // (And the open natural ground round it, from the halo, so a pool by a chunk edge is
+        // murky to its shore on both sides: not a river's or lake's water, a road, a building or a field.)
+        let wet: Vec<bool> = (0..HS * HS).map(|h| swamp_m[h] && chunk.halo_water[h] > chunk.halo_height[h]).collect();
+        for k in 0..n {
+            let s = chunk.surface[k];
+            if s as u8 > Surface::Dirt as u8 || chunk.building[k] != 0 || chunk.field.get(k).is_some_and(|&f| f != 0) {
+                continue;
+            }
+            let h0 = (k / SQ + 1) * HS + k % SQ + 1;
+            if [h0 - HS - 1, h0 - HS, h0 - HS + 1, h0 - 1, h0 + 1, h0 + HS - 1, h0 + HS, h0 + HS + 1].into_iter().any(|h| wet[h]) {
+                if chunk.field.is_empty() {
+                    chunk.field = vec![0; n];
+                }
+                chunk.field[k] = SWAMP_WATER;
+            }
+        }
     }
 
     // An active volcano's crater: a lava lake on its floor, scorched rock round it (dry open

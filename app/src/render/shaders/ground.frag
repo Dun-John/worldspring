@@ -986,7 +986,10 @@ void main() {
 
     // Water.
     if (depth > 0.0) {
-        float t = clamp(depth / 8.0, 0.0, 1.0);
+        // (Past a swamp pool's mouth, where its murk fades out, the river reads deeper, so its pale
+        // shallow margin doesn't draw a bright strip against the pool: `murkRaw` is 0 elsewhere.)
+        float dRiv = depth + 8.0 * murkRaw * (1.0 - murk);
+        float t = clamp(dRiv / 8.0, 0.0, 1.0);
         vec3 water = mix(vec3(0.33, 0.56, 0.58), vec3(0.13, 0.27, 0.36), sqrt(t));
         float rip = vnoise(w * 1.3 + vec2(uTime * 0.25, uTime * 0.15)) * vnoise(w * 2.1 - vec2(uTime * 0.2, 0.0));
         // A swamp's own water (`murk`): murky teal, darker where deeper, its ripples x0.7, a paler
@@ -1011,7 +1014,7 @@ void main() {
             rip *= 1.0 - 0.3 * murk;
         }
         water += vec3(0.10, 0.12, 0.12) * smoothstep(0.35, 0.55, rip);
-        col = mix(col, water, smoothstep(0.0, 0.6, depth) * 0.92 + 0.08);
+        col = mix(col, water, smoothstep(0.0, 0.6, dRiv) * 0.92 + 0.08);
     }
     float fwh = max(fwidth(h), 1e-3);
     float shore = 1.0 - smoothstep(0.0, 1.5, abs(depth) / fwh);

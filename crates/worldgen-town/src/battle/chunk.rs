@@ -92,7 +92,7 @@ pub struct Chunk {
     pub stone: u32,
     /// v63 countryside: each field square's furrows (`town::fields::square_byte`; 0 elsewhere; empty: no
     /// field here). On a water square (`Surface::Shallow`, `Deep`), `SWAMP_WATER` marks a swamp's own
-    /// pools and channels (v67).
+    /// pools and channels (v67); on open natural ground (`Grass`..=`Dirt`), the shore round them.
     pub field: Vec<u8>,
     /// (Roadmap 7, 199) Lava drawn by hand near the chunk: per square of the `LS`² grid (the chunk
     /// and a `LAVA_HALO`-square ring round it), the two bytes of `waters::lava_field_at` at its

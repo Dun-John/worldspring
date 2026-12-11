@@ -48,9 +48,11 @@ void main() {
     int k = int(uKind + 0.5);
     vec4 c = vec4(0.0);
     if (k == 1 || k == 2) {
-        float dens = k == 2 ? 0.55 : 0.32;
+        // (Fog a little thinner and greyer-green than mist, so dark swamp pools under it stay
+        // teal rather than washing to a pale grey-blue.)
+        float dens = k == 2 ? 0.45 : 0.32;
         float n = 0.6 * vnoise(w * 0.0703125 + vec2(uTime * 0.02, uTime * 0.01)) + 0.4 * vnoise(w * 0.1875 - vec2(uTime * 0.03, 0.0));
-        c = vec4(vec3(0.88, 0.9, 0.9), smoothstep(0.35, 0.85, n) * dens);
+        c = vec4(k == 2 ? vec3(0.8, 0.84, 0.81) : vec3(0.88, 0.9, 0.9), smoothstep(0.35, 0.85, n) * dens);
     } else if (k == 3) {
         float blink = 0.5 + 0.5 * sin(uTime * 2.0 + hash21(floor(w / 7.0)) * 20.0);
         c = vec4(vec3(1.0, 0.95, 0.5), motes(w, vec2(0.3, -0.2), 7.0, 0.35, 0.25) * blink);
