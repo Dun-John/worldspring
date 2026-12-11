@@ -969,8 +969,20 @@ void main() {
     vec3 L = normalize(vec3(-1.0, -1.0, 1.4));
     // v63 underground: small closed relief (data bit 8, the edges' 128: `battlemap::soft_relief`,
     // `battlePrep`) is shaded soft: a narrower range, which gentle ground stays inside.
-    bool softRelief = (int(d.g + 0.5) & 8) != 0;
-    col *= clamp(0.35 + 0.65 * dot(n, L) / L.z, softRelief ? 0.8 : 0.45, softRelief ? 1.12 : 1.25);
+    // (The bit blended between square centres where it changes the look, past the soft range or on
+    // steep ground: a per-square switch there drew hard-edged dark blocks on ridges.)
+    float softW = float((int(d.g + 0.5) & 8) != 0);
+    float hs = 0.35 + 0.65 * dot(n, L) / L.z;
+    if (hs < 0.8 || hs > 1.12 || length(vec2(hx, hy)) > 2.0) {
+        vec2 sg = q - 0.5;
+        ivec2 si = ivec2(floor(sg));
+        vec2 sf = smoothstep(0.0, 1.0, sg - floor(sg));
+        vec4 sb = vec4(float((int(dataAt(si).g + 0.5) & 8) != 0), float((int(dataAt(si + ivec2(1, 0)).g + 0.5) & 8) != 0),
+                       float((int(dataAt(si + ivec2(0, 1)).g + 0.5) & 8) != 0), float((int(dataAt(si + ivec2(1, 1)).g + 0.5) & 8) != 0));
+        softW = mix(mix(sb.x, sb.y, sf.x), mix(sb.z, sb.w, sf.x), sf.y);
+    }
+    bool softRelief = softW > 0.5;
+    col *= mix(clamp(hs, 0.45, 1.25), clamp(hs, 0.8, 1.12), softW);
     // Gentle rises (a grassland's 4-8 ft swells): their faces painted in two soft tones, the side
     // turned to the light a shade brighter, the far side a shade darker, meeting along the crest,
     // so the high ground reads at a glance. Only on gentle grades (cliffs and steep ground have
@@ -1039,13 +1051,13 @@ void main() {
     float distSq = min(fr, 1.0 - fr) * 5.0 * stride / max(slope, 0.02) / 5.0;
     // Steps climb steeper ground before it is a cliff.
     float steep = onStair ? smoothstep(1.0, 1.4, slope) : smoothstep(0.45, 0.8, slope);
-    // (Soft relief: a faint face, and the gentle slopes' dashed contour.)
-    float face = softRelief ? 0.25 * steep : steep;
-    if (softRelief) steep = 0.0;
+    // (Soft relief: no face, and the gentle slopes' dashed contour; blended by `softW`.)
+    float face = steep * (1.0 - softW);
+    steep = face;
     if (depth <= 0.0) {
         vec2 up = grad / max(slope, 1e-4);
         bool shaped = onStair || fanned || onRoad || softRelief;
-        if (face > 0.0) col = cliffFace(col, w, h, up, slope, shaped ? 0.0 : face, aa);
+        if (face > 0.0 && !(onStair || fanned || onRoad)) col = cliffFace(col, w, h, up, slope, face, aa);
         // The face's top and foot: the line where the grade crosses CLIFF_T, from how fast the grade
         // changes there (convex: the top, inked; concave: the foot, its lower face and a square below
         // it shaded). No extra height taps: the grade's own change per square (`dslope`).
