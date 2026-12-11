@@ -317,14 +317,43 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
   // line), so the murky tint reaches the shore the heights draw: marked 1 in the 4th byte, which
   // there holds no building or furrows (`builtSquare`).
   const swamp = new Uint8Array(n);
-  if (field) {
+  let anySwamp = false;
+  if (field) for (let k = 0; k < n && !anySwamp; k++) anySwamp = field[k] === 1 && (surface[k] === 10 || surface[k] === 11);
+  if (field && anySwamp) {
+    // In a chunk with swamp water, a small pool of other water lying wholly inside it (not touching
+    // the chunk's edge, so both sides agree) is the swamp's too: drawn murky, not a lake's blue.
+    const pool = new Uint8Array(n);
+    const seen = new Uint8Array(n);
+    const stack: number[] = [];
+    const comp: number[] = [];
+    for (let k0 = 0; k0 < n; k0++) {
+      if (seen[k0] || field[k0] === 1 || (surface[k0] !== 10 && surface[k0] !== 11)) continue;
+      seen[k0] = 1;
+      stack.push(k0);
+      comp.length = 0;
+      let open = true;
+      while (stack.length) {
+        const k = stack.pop()!;
+        comp.push(k);
+        const [x, y] = [k % SQ, Math.floor(k / SQ)];
+        if (x === 0 || y === 0 || x === SQ - 1 || y === SQ - 1) open = false;
+        for (const m of [k - 1, k + 1, k - SQ, k + SQ]) {
+          if (m < 0 || m >= n || (m === k - 1 && x === 0) || (m === k + 1 && x === SQ - 1)) continue;
+          if (seen[m] || field[m] === 1 || (surface[m] !== 10 && surface[m] !== 11)) continue;
+          seen[m] = 1;
+          stack.push(m);
+        }
+      }
+      if (open && comp.length <= 400) for (const k of comp) pool[k] = 1;
+    }
+    const swampWater = (k: number) => (field[k] === 1 || pool[k] === 1) && (surface[k] === 10 || surface[k] === 11);
     for (let k = 0; k < n; k++) {
-      if (field[k] !== 1 || (surface[k] !== 10 && surface[k] !== 11)) continue;
+      if (!swampWater(k)) continue;
       const [x, y] = [k % SQ, Math.floor(k / SQ)];
       for (let j = Math.max(0, y - 1); j <= Math.min(SQ - 1, y + 1); j++) {
         for (let i = Math.max(0, x - 1); i <= Math.min(SQ - 1, x + 1); i++) {
           const m = j * SQ + i;
-          if (surface[m] <= 11 && !building[m] && (field[m] === 1 || (surface[m] !== 10 && surface[m] !== 11))) swamp[m] = 1;
+          if (surface[m] <= 11 && !building[m] && (swampWater(m) || (surface[m] !== 10 && surface[m] !== 11))) swamp[m] = 1;
         }
       }
     }

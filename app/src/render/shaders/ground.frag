@@ -213,20 +213,24 @@ vec4 dataAt(ivec2 s) {
     return texelFetch(uData, clamp(s, ivec2(0), ivec2(int(N) - 1)), 0) * 255.0;
 }
 
-// A swamp's water mark at square s (4th data byte 1 on natural ground and water, `battlePrep`).
-float swampAt(ivec2 s) {
+// A swamp's water mark at square s (4th data byte 1 on natural ground and water, `battlePrep`), and
+// the same only on its water squares.
+vec2 swampAt(ivec2 s) {
     vec4 v = dataAt(s);
-    return int(v.r + 0.5) <= 11 && v.a > 0.5 ? 1.0 : 0.0;
+    int r = int(v.r + 0.5);
+    float m = r <= 11 && v.a > 0.5 ? 1.0 : 0.0;
+    return vec2(m, r >= 10 ? m : 0.0);
 }
 
 // The swamp mark at p (squares), bilinear between the four nearest square centres (raw: the caller
-// sharpens it, so swamp water meets a river's along a wavering line, not a square-sized smudge).
-float swampMurk(vec2 p) {
+// sharpens it, so swamp water meets a river's along a wavering line, not a square-sized smudge);
+// y: the mark of its water squares alone, which fades into a river's at a pool's mouth.
+vec2 swampMurk(vec2 p) {
     vec2 c = p - 0.5;
     ivec2 i = ivec2(floor(c));
     vec2 f = c - floor(c);
-    float a = mix(swampAt(i), swampAt(i + ivec2(1, 0)), f.x);
-    float b = mix(swampAt(i + ivec2(0, 1)), swampAt(i + ivec2(1, 1)), f.x);
+    vec2 a = mix(swampAt(i), swampAt(i + ivec2(1, 0)), f.x);
+    vec2 b = mix(swampAt(i + ivec2(0, 1)), swampAt(i + ivec2(1, 1)), f.x);
     return mix(a, b, f.y);
 }
 
@@ -845,8 +849,11 @@ void main() {
     // (below), its bed at the very edge a paler teal-olive rim, not a lake's blue; the natural
     // ground just outside its line dark wet mud.
     // (Sharpened to about a foot; `murkRaw` crossing 0.5 in water is where it meets a river's.)
-    float murkRaw = depth > -2.0 ? swampMurk(q + warp * 0.5) : 0.0;
+    // (At a pool's mouth the murk fades out over half a square past that line, into the river.)
+    vec2 murkR = depth > -2.0 ? swampMurk(q + warp * 0.5) : vec2(0.0);
+    float murkRaw = murkR.x;
     float murk = smoothstep(0.4, 0.6, murkRaw);
+    if (depth > 0.0 || surf == 10 || surf == 11) murk = max(murk, smoothstep(0.0, 0.5, murkR.y));
     float murkW = max(fwidth(murkRaw), 1e-4);
     if (murk > 0.0) {
         if (surf == 10 || surf == 11) col = mix(col, BOG * vec3(1.3, 1.34, 1.24), murk);
@@ -988,9 +995,16 @@ void main() {
         if (murk > 0.0) {
             vec3 bog = mix(BOG, BOG_DEEP, sqrt(t));
             bog += vec3(0.05, 0.065, 0.045) * (1.0 - smoothstep(0.15, 1.0, depth));
+            // (Duckweed: rafts clustered in the 3 ft by the shore, each with a darker core and a thin
+            // soft ink rim so it floats; the small ones drop out when zoomed out, so no confetti.)
             float weed = 0.4 * vnoise(w * 0.33 + vec2(uTime * 0.01, 0.0)) + 0.6 * vnoise(w * 0.6 + 5.0);
-            float scum = smoothstep(0.80, 0.86, weed + 0.2 * (1.0 - smoothstep(0.3, 3.0, depth)) - 0.1) * smoothstep(0.25, 0.5, vnoise(w * 1.1 + 3.0));
-            bog = mix(bog, SCUM, scum * 0.6);
+            float ws = weed + 0.3 * (1.0 - smoothstep(0.3, 3.0, depth)) - 0.22 - 0.3 * (1.0 - smoothstep(0.25, 0.5, vnoise(w * 1.1 + 3.0)));
+            float wfs = 0.6 * aa;
+            float wth = 0.85 + 0.05 * (1.0 - smoothstep(10.0, 20.0, uPxPerSq));
+            float scum = smoothstep(-0.7, 0.7, (ws - wth) / wfs) * smoothstep(0.2, 0.5, depth);
+            float wrim = (1.0 - smoothstep(0.5, 1.8, abs(ws - wth) / wfs)) * smoothstep(0.2, 0.5, depth);
+            bog = mix(bog, SCUM * mix(1.0, 0.8, smoothstep(wth + 0.03, wth + 0.12, ws)), scum * 0.65);
+            bog = mix(bog, INK, wrim * 0.3 * smoothstep(12.0, 20.0, uPxPerSq));
             vec2 sd = vec2(dot(w, vec2(0.7071, -0.7071)) * 0.2, dot(w, vec2(0.7071)) * 0.45);
             bog += vec3(0.04, 0.05, 0.045) * smoothstep(0.82, 0.9, vnoise(sd + vec2(uTime * 0.02, 0.0))) * (1.0 - scum);
             water = mix(water, bog, murk);
