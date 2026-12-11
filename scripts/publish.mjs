@@ -88,4 +88,4 @@ git(['add', '-A'], site);
 git(['-c', `user.name=${name}`, '-c', `user.email=${email}`, 'commit', '-q', '-m', `Site from ${head}${dirty ? ' (dirty)' : ''}`], site);
 execFileSync('git', ['push', '--force', remote, `HEAD:${BRANCH}`], { cwd: site, stdio: 'inherit' });
 
-console.log(`Published generator v${gen} (kept: ${versions.join(', ')}), ${(bytes / 1048576).toFixed(1)} MB: ${url}`);
+console.log(`Published generator 0.${gen} (kept: ${versions.map((v) => `0.${v}`).join(', ')}), ${(bytes / 1048576).toFixed(1)} MB: ${url}`);

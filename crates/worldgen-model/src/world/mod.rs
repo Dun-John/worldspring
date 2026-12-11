@@ -572,7 +572,7 @@ impl World {
     pub fn new(file: WorldFile) -> Result<Self, String> {
         if file.gen_version != GEN_VERSION {
             return Err(format!(
-                "world file is for generator v{}, this is v{GEN_VERSION}",
+                "world file is for generator 0.{}, this is 0.{GEN_VERSION}",
                 file.gen_version
             ));
         }

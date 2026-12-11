@@ -8,6 +8,9 @@ import { PINNED } from './versions';
 /** Must match `worldgen::world::GEN_VERSION`. */
 export const GEN_VERSION = 67;
 
+/** A generator version as people see it (0.NN); files, keys and site paths keep the integer. */
+export const versionLabel = (gen: number): string => `0.${gen}`;
+
 export const DEFAULT_PARAMS: WorldParams = {
   width_mi: 1200,
   height_mi: 900,
@@ -306,7 +309,7 @@ export function validate(v: unknown): WorldFile {
   // that generator's build) or upgrade them. Newer files cannot be read, except by an older
   // generator's build, which sends them on to the newest.
   if (typeof w.gen_version !== 'number' || !Number.isInteger(w.gen_version) || w.gen_version < 1 || (w.gen_version > GEN_VERSION && !PINNED)) {
-    throw new Error(`World file is for generator v${w.gen_version}; this app is v${GEN_VERSION}`);
+    throw new Error(`World file is for generator ${versionLabel(w.gen_version)}; this app is ${versionLabel(GEN_VERSION)}`);
   }
   const e = w.edits && typeof w.edits === 'object' ? (w.edits as Record<string, unknown>) : undefined;
   // Only the known fields, each the shape it should be.

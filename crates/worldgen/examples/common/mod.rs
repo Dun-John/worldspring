@@ -44,7 +44,7 @@ pub fn world_file(arg: &str) -> WorldFile {
     let text = std::fs::read_to_string(arg).unwrap_or_else(|e| panic!("{arg}: {e}"));
     let mut file: WorldFile = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{arg}: not a world file ({e})"));
     if file.gen_version != GEN_VERSION {
-        eprintln!("{arg}: made for generator v{}, generated here with v{GEN_VERSION}", file.gen_version);
+        eprintln!("{arg}: made for generator 0.{}, generated here with 0.{GEN_VERSION}", file.gen_version);
         file.gen_version = GEN_VERSION;
     }
     file

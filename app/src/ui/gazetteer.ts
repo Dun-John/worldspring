@@ -1,4 +1,5 @@
 // Gazetteer helpers for the UI: feature search, framing zooms, breadcrumbs, names with edits.
+import { versionLabel } from '../world/world';
 import { PARKED_LAYOUT } from '../sync/ops';
 import type { Feature, Hit, Overlay } from '../gen/protocol';
 import type { IconName } from './icons';
@@ -41,7 +42,7 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
  * world was remade, or a feature the map no longer has), else its id. */
 export function unnamed(id: string): string {
   const w = WAS_ID.exec(id);
-  if (w) return `${cap(a(kindLabel(w[3])))} of version ${w[1]}`;
+  if (w) return `${cap(a(kindLabel(w[3])))} of version ${versionLabel(Number(w[1]))}`;
   const k = removedKind(id);
   if (k) return `Deleted: ${a(kindLabel(k))}`;
   if (setAside(id)) return 'Set aside when the world was remade or upgraded';
@@ -53,7 +54,7 @@ export function unnamed(id: string): string {
  * its rename, else `fallback()`. */
 export const listedName = (id: string, renames: Record<string, string>, fallback: () => string): string => {
   const w = WAS_ID.exec(id);
-  if (w) return renames[id] ? `${renames[id]} (version ${w[1]})` : unnamed(id);
+  if (w) return renames[id] ? `${renames[id]} (version ${versionLabel(Number(w[1]))})` : unnamed(id);
   return removedKind(id) ? (renames[id] ? `Deleted: ${renames[id]}` : unnamed(id)) : (renames[id] ?? fallback());
 };
 /** Kinds of sites (`worldgen::agent::SITE_KINDS`): those not created by hand are the points of

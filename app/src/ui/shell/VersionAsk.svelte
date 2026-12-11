@@ -7,6 +7,7 @@
   // generator's build, which the site keeps), or upgrade it to this one, where features may have
   // moved from under its edits.
   import Icon from '../Icon.svelte';
+  import { versionLabel } from '../../world/world';
 
   interface Props {
     /** The generator the world was made with, and this one. */
@@ -36,7 +37,7 @@
   </header>
   {#if anew}
     <p>
-      This world was made with version {from} of the world generator; this is version {to}. Since version {anew}, every
+      This world was made with version {versionLabel(from)} of the world generator; this is version {versionLabel(to)}. Since version {versionLabel(anew)}, every
       town and site comes out anew: new names, streets, buildings and dungeons, some a few miles from where they
       were{#if edited}. What you made on them (their names and notes, designed rooms and dungeons, changed streets and
       buildings, where NPCs and plot points are) is set aside; names and notes on coasts, rivers, ranges and forests are
@@ -44,27 +45,27 @@
     </p>
   {:else}
     <p>
-      This world was made with version {from} of the world generator; this is version {to}. The newer generator may put
+      This world was made with version {versionLabel(from)} of the world generator; this is version {versionLabel(to)}. The newer generator may put
       coasts, rivers, roads, towns and sites in other places{#if edited}, so your changes (names, notes, objects, people,
       designed sites) may no longer line up with them{/if}.
     </p>
   {/if}
   {#if played}
-    <p>Your play session stays with version {from}: upgraded, play starts afresh.</p>
+    <p>Your play session stays with version {versionLabel(from)}: upgraded, play starts afresh.</p>
   {/if}
   {#if kept}
     <p class="ws-muted">Opened as it was made, it looks exactly as before, and you can upgrade it from there later.</p>
   {:else}
-    <p class="ws-muted">This site no longer keeps version {from}. Download the world file first to keep it as it is.</p>
+    <p class="ws-muted">This site no longer keeps version {versionLabel(from)}. Download the world file first to keep it as it is.</p>
   {/if}
   <div class="ws-row buttons">
     {#if canCancel}<button class="ws-btn quiet" onclick={() => onChoose('cancel')}>Cancel</button>{/if}
     {#if kept}
-      <button class="ws-btn" onclick={() => onChoose('upgrade')}>Upgrade to version {to}</button>
+      <button class="ws-btn" onclick={() => onChoose('upgrade')}>Upgrade to version {versionLabel(to)}</button>
       <button class="ws-btn primary" onclick={() => onChoose('made')}>Open as it was made</button>
     {:else}
       <button class="ws-btn" onclick={() => onChoose('download')}><Icon name="download" size={16} /> Download the world file</button>
-      <button class="ws-btn primary" onclick={() => onChoose('upgrade')}>Upgrade to version {to}</button>
+      <button class="ws-btn primary" onclick={() => onChoose('upgrade')}>Upgrade to version {versionLabel(to)}</button>
     {/if}
   </div>
 </div>

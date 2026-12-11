@@ -188,7 +188,7 @@ where it is served from (`WS_BASE`, and `VITE_SITE_ROOT=/` so each finds the roo
 
 ```
 app/                      the newest build (WS_BASE=/), with versions.json {"latest": 66, "kept": [65, 66]}
-app/v65/                  generator 65's build (from that version's source, WS_BASE=/v65/)
+app/v65/                  generator 0.65's build (from that version's source, WS_BASE=/v65/)
 app/v66/                  optional: the newest again under its version
 ```
 

@@ -78,7 +78,7 @@
   import { describe, tidy, type Step } from './sync/history';
   import { applyOps, changedKeys, diffEdits, EDIT_FIELDS, keepPlaces, type EditOp } from './sync/ops';
   import { breadcrumbs, frameSize, hitName, kindLabel, listedName, removedKind, setAside, settlementAt, SETTLEMENT_KINDS, SITE_KINDS, unnamed, zoomFor, type BuildingHit, type Crumb, type CrumbSites, type Selection } from './ui/gazetteer';
-  import { DEFAULT_PARAMS, download, editsKey, editsStamp, GEN_VERSION, linkFor, newWorld, readLink, sameSketch, sameWorld, shareHash, UNVERSIONED_EDITS_GEN, worldKey } from './world/world';
+  import { DEFAULT_PARAMS, download, editsKey, editsStamp, GEN_VERSION, linkFor, newWorld, readLink, sameSketch, sameWorld, shareHash, UNVERSIONED_EDITS_GEN, versionLabel, worldKey } from './world/world';
   import { online, probeOnline } from './online/online.svelte';
   import { hooks as serverHooks, openRoom, pageLeaving } from './online/worlds.svelte';
   import { recall, syncHosted } from './online/rooms.svelte';
@@ -963,7 +963,7 @@
     const mine = w.edits ? settle(w.edits) : (already ?? (edits && settle(edits)));
     if (already) {
       upgrading = null;
-      toast(`Opened the changes already made to this world on version ${GEN_VERSION} (version ${w.gen_version} keeps its own)`);
+      toast(`Opened the changes already made to this world on version ${versionLabel(GEN_VERSION)} (version ${versionLabel(w.gen_version)} keeps its own)`);
     }
     return mine && Object.keys(mine).length ? { ...up, edits: mine } : up;
   }
@@ -982,12 +982,12 @@
 
   /** What an upgrade did, said in a line (`aside`: changes kept on places no longer on the map). */
   function upgradeSaid(u: Upgrade, aside: number): string {
-    const play = u.played ? ` Play starts afresh: version ${u.from} keeps its session.` : '';
-    if (!u.anew) return `Upgraded from version ${u.from}: check that your changes still sit where they should.${play}`;
+    const play = u.played ? ` Play starts afresh: version ${versionLabel(u.from)} keeps its session.` : '';
+    if (!u.anew) return `Upgraded from version ${versionLabel(u.from)}: check that your changes still sit where they should.${play}`;
     const changes = aside
       ? ` ${aside} ${aside === 1 ? 'change' : 'changes'} made on them ${aside === 1 ? 'is' : 'are'} set aside (Notes › Gazetteer › Set aside); names and notes on coasts, rivers, ranges and forests, and objects, ground and crossings, stay where they were.`
       : '';
-    return `Upgraded to version ${GEN_VERSION}: every town and site came out anew.${changes}${play}`;
+    return `Upgraded to version ${versionLabel(GEN_VERSION)}: every town and site came out anew.${changes}${play}`;
   }
 
   /** In an older generator's build: open this world in the newest, upgraded. */
@@ -1310,7 +1310,7 @@
     // notice goes.)
     if (upgradeToast !== null) dismiss(upgradeToast);
     upgradeToast = null;
-    if (upgrade && (Object.keys(kept).length || upgrade.played)) upgradeToast = toast(upgradeSaid(upgrade, asideCount(edits)), undefined, { sticky: true, ...(upgrade.made ? { action: { label: `Open as version ${upgrade.from} made it`, run: upgrade.made } } : {}) });
+    if (upgrade && (Object.keys(kept).length || upgrade.played)) upgradeToast = toast(upgradeSaid(upgrade, asideCount(edits)), undefined, { sticky: true, ...(upgrade.made ? { action: { label: `Open as version ${versionLabel(upgrade.from)} made it`, run: upgrade.made } } : {}) });
     const said = playSaid(lastCarried);
     if (said && !quiet) toast(said, undefined, { ms: 12_000 });
     const n = overlay?.conflicts?.length ?? 0;
@@ -3888,7 +3888,7 @@
   {/if}
   {#if PINNED && !pinnedClosed}
     <div class="pinned ws-panel" role="status">
-      <span>Worldspring as it was at generator version {GEN_VERSION}, kept for the worlds made with it.</span>
+      <span>Worldspring as it was at generator version {versionLabel(GEN_VERSION)}, kept for the worlds made with it.</span>
       <button class="ws-btn primary" onclick={() => void upgradeToNewest()}>Open in the newest</button>
       <button class="ws-icon-btn" onclick={() => (pinnedClosed = true)} aria-label="Hide" title="Hide"><Icon name="x" size={16} /></button>
     </div>
