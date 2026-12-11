@@ -6,7 +6,7 @@ use super::*;
 pub(super) const RN: usize = SQ + 4;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], yard: &Yard, keep: &Keep, seed: u64, gsx: i64, gsy: i64) {
+pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], yard: &Yard, keep: &Keep, seed: u64, gsx: i64, gsy: i64, hedges: &mut Vec<([f64; 2], [f64; 2])>) {
     let grove_seed = hash2(seed, 0x6007, 2);
     // Each (biome, kind) pair has its own jittered global lattice; objects belong to the
     // chunk that contains them, so placement is identical whichever chunk is asked.
@@ -38,7 +38,7 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
         let ang = unit(hash3(seed, b as i64, 0xa15, 0xc5)) * std::f64::consts::PI;
         let (ca, sa) = (libm::cos(ang), libm::sin(ang));
         if b == Biome::Grassland && kind == Kind::Bush {
-            hedgerows(c, biome, slope, road_near, keep, seed, gsx, gsy, (ca, sa));
+            hedgerows(c, biome, slope, road_near, keep, seed, gsx, gsy, (ca, sa), hedges);
         }
         let (lx0, ly0) = (crate::core::floor(gsx as f64 / cell) as i64 - 1, crate::core::floor(gsy as f64 / cell) as i64 - 1);
         let (lx1, ly1) = (crate::core::floor((gsx + SQ as i64) as f64 / cell) as i64 + 1, crate::core::floor((gsy + SQ as i64) as f64 / cell) as i64 + 1);
@@ -300,13 +300,15 @@ fn lay_field(lay: Lay, px: f64, py: f64, grove_seed: u64, clump_seed: u64, speci
     }
 }
 
-/// Grassland hedgerows: chained `Hedge` pieces along the zero lines of two stretched fields, one with the
-/// biome's axis and one across it (so they meet now and then at a corner), broken by gates and longer
-/// gaps where a slow field says the land is open, with a bush, a bramble patch or a hedgerow tree along
-/// them now and then. Each square a line crosses (the fields at its corners, global lattice points) gets
-/// one piece, from where the line enters it to where it leaves, so neighbouring chunks agree.
+/// Grassland hedgerows: field hedgerows (as the countryside's, `rural::RunKind::HedgeRow`) along the zero
+/// lines of two stretched fields, one with the biome's axis and one across it (so they meet now and then
+/// at a corner), broken by gates and longer gaps where a slow field says the land is open, with a bush, a
+/// bramble patch or a hedgerow tree along them now and then. Each square a line crosses (the fields at
+/// its corners, global lattice points) gets one piece, from where the line crosses one of its edges to
+/// where it crosses another (worked out the same way from either side of the edge, so neighbouring chunks
+/// agree); the pieces chain into lines, straightened a little, pushed to `runs` (chunk squares).
 #[allow(clippy::too_many_arguments)]
-fn hedgerows(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], keep: &Keep, seed: u64, gsx: i64, gsy: i64, (ca, sa): (f64, f64)) {
+fn hedgerows(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], keep: &Keep, seed: u64, gsx: i64, gsy: i64, (ca, sa): (f64, f64), runs: &mut Vec<([f64; 2], [f64; 2])>) {
     let b = Biome::Grassland;
     let hs = hash3(seed, b as i64, 0x4ed9, 0xc6);
     let (s1, s2, sm, sg) = (hash2(hs, 1, 0), hash2(hs, 2, 0), hash2(hs, 3, 0), hash2(hs, 4, 0));
@@ -342,22 +344,30 @@ fn hedgerows(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], 
     };
     let mut out: Vec<Object> = Vec::new();
     for (fi, f) in f.iter().enumerate() {
+        // A square's piece: the ids of the two lattice edges it runs between (2 (corner index) + 0 along
+        // x, + 1 along y), and its ends.
+        let mut pieces: Vec<([usize; 2], [[f64; 2]; 2])> = Vec::new();
         for iy in 0..SQ {
             for ix in 0..SQ {
                 let k = iy * SQ + ix;
                 if biome[k] != b {
                     continue;
                 }
-                let v = [f[iy * n + ix], f[iy * n + ix + 1], f[(iy + 1) * n + ix + 1], f[(iy + 1) * n + ix]];
-                let corner = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
-                let mut pts = [(0.0, 0.0); 4];
+                // Its edges, each from its lower corner (so either square beside it finds the same point).
+                let edges = [((ix, iy), 0), ((ix + 1, iy), 1), ((ix, iy + 1), 0), ((ix, iy), 1)];
+                let mut pts = [[0.0; 2]; 2];
+                let mut ids = [0; 2];
                 let mut m = 0;
-                for e in 0..4 {
-                    let (a, bb) = (v[e], v[(e + 1) % 4]);
+                for &((x, y), ax) in &edges {
+                    let (a, bb) = (f[y * n + x], if ax == 0 { f[y * n + x + 1] } else { f[(y + 1) * n + x] });
                     if (a < 0.0) != (bb < 0.0) {
+                        if m == 2 {
+                            m = 3;
+                            break;
+                        }
                         let t = a / (a - bb);
-                        let (p, q) = (corner[e], corner[(e + 1) % 4]);
-                        pts[m] = (p.0 + t * (q.0 - p.0), p.1 + t * (q.1 - p.1));
+                        pts[m] = if ax == 0 { [x as f64 + t, y as f64] } else { [x as f64, y as f64 + t] };
+                        ids[m] = 2 * (y * n + x) + ax;
                         m += 1;
                     }
                 }
@@ -366,7 +376,8 @@ fn hedgerows(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], 
                     continue;
                 }
                 let (gx, gy) = (gsx + ix as i64, gsy + iy as i64);
-                let (px, py) = (gx as f64 + 0.5 * (pts[0].0 + pts[1].0), gy as f64 + 0.5 * (pts[0].1 + pts[1].1));
+                let (ox, oy) = (0.5 * (pts[0][0] + pts[1][0]), 0.5 * (pts[0][1] + pts[1][1]));
+                let (px, py) = (gsx as f64 + ox, gsy as f64 + oy);
                 // Long gaps where the land is open, and gates a few squares wide.
                 if fbm(sm, px / 90.0, py / 90.0, 2, 2.0, 0.5) < HEDGE_OPEN || fbm(sg, px / 6.0, py / 6.0, 1, 2.0, 0.5) > HEDGE_GATE {
                     continue;
@@ -374,13 +385,10 @@ fn hedgerows(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], 
                 if !clear(ix as i64, iy as i64, 1) || beach_sand(c, k, b) || slope[k] > 1.0 {
                     continue;
                 }
-                let (dx, dy) = (pts[1].0 - pts[0].0, pts[1].1 - pts[0].1);
-                let h = hash3(hs, gx, gy, fi as i64);
-                let (ox, oy) = ((px - gsx as f64) as f32, (py - gsy as f64) as f32);
-                // (A field hedge about 5 ft thick, each piece long enough to overlap its neighbours'.)
-                let scale = HEDGE_SCALE;
-                out.push(Object { kind: Kind::Hedge, variant: 0, x: ox, y: oy, rot: libm::atan2(dy, dx) as f32, scale: scale as f32, sprite: 0, turned: false });
+                pieces.push((ids, pts));
                 // Now and then a bush or a bramble patch in the hedge, or a tree grown out of it.
+                let h = hash3(hs, gx, gy, fi as i64);
+                let (ox, oy) = (ox as f32, oy as f32);
                 let r = h % 997;
                 let jit = unit(hash2(h, 7, 0));
                 if r < 50 {
@@ -393,17 +401,88 @@ fn hedgerows(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], 
                 }
             }
         }
+        chain(&pieces, runs);
     }
     c.objects.extend(out);
 }
 
+/// Chains squares' hedge pieces (`hedgerows`) that share an edge's point into lines, each straightened
+/// to within `HEDGE_TOL` squares (its ends kept: a chunk's edge or a gap), and pushes their stretches.
+fn chain(pieces: &[([usize; 2], [[f64; 2]; 2])], runs: &mut Vec<([f64; 2], [f64; 2])>) {
+    let mut at: crate::core::hash::FastMap<usize, [usize; 2]> = Default::default();
+    for (i, p) in pieces.iter().enumerate() {
+        for id in p.0 {
+            at.entry(id).and_modify(|e| e[1] = i).or_insert([i, usize::MAX]);
+        }
+    }
+    let mut used = vec![false; pieces.len()];
+    for i in 0..pieces.len() {
+        if used[i] {
+            continue;
+        }
+        used[i] = true;
+        let mut line = vec![pieces[i].1[0], pieces[i].1[1]];
+        // Out from its second end, then (turned round) from its first.
+        let mut end = pieces[i].0[1];
+        for side in 0..2 {
+            if side == 1 {
+                line.reverse();
+                end = pieces[i].0[0];
+            }
+            loop {
+                let Some(&[a, b2]) = at.get(&end) else { break };
+                let j = if a != usize::MAX && !used[a] { a } else if b2 != usize::MAX && !used[b2] { b2 } else { break };
+                used[j] = true;
+                let (ids, pts) = pieces[j];
+                let k = if ids[0] == end { 1 } else { 0 };
+                line.push(pts[k]);
+                end = ids[k];
+            }
+        }
+        let mut keep = vec![false; line.len()];
+        keep[0] = true;
+        keep[line.len() - 1] = true;
+        straighten(&line, 0, line.len() - 1, &mut keep);
+        let mut last = line[0];
+        for (q, _) in line.iter().zip(&keep).skip(1).filter(|(_, k)| **k) {
+            runs.push((last, *q));
+            last = *q;
+        }
+    }
+}
+
+/// Douglas-Peucker between kept points `i` and `j` of `line`.
+fn straighten(line: &[[f64; 2]], i: usize, j: usize, keep: &mut [bool]) {
+    if j <= i + 1 {
+        return;
+    }
+    let (a, e) = (line[i], line[j]);
+    let (dx, dy) = (e[0] - a[0], e[1] - a[1]);
+    let l2 = dx * dx + dy * dy;
+    let (mut far, mut fd) = (i, 0.0);
+    for (k, p) in line.iter().enumerate().take(j).skip(i + 1) {
+        let t = if l2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        let (ex, ey) = (p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+        let d = ex * ex + ey * ey;
+        if d > fd {
+            (far, fd) = (k, d);
+        }
+    }
+    if fd > HEDGE_TOL * HEDGE_TOL {
+        keep[far] = true;
+        straighten(line, i, far, keep);
+        straighten(line, far, j, keep);
+    }
+}
+
 /// Grassland hedgerows: the line fields' scales along and across their lines (squares), the slow
-/// field below which the land is open, and the gate field above which a hedge has a gap.
+/// field below which the land is open, the gate field above which a hedge has a gap, and how far a
+/// straightened line may stray from its squares' pieces (squares).
 const HEDGE_ALONG: f64 = 120.0;
 const HEDGE_ACROSS: f64 = 120.0;
 const HEDGE_OPEN: f64 = 0.0;
 const HEDGE_GATE: f64 = 0.25;
-const HEDGE_SCALE: f64 = 1.4;
+const HEDGE_TOL: f64 = 0.12;
 
 /// Desert ridges: the line field's scales along and across the biome's axis (squares), the band's
 /// half-width in the field.

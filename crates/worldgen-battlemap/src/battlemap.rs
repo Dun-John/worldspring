@@ -2227,7 +2227,18 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             (-2..=2i64).any(|dy| (-2..=2i64).any(|dx| (i + dx) >= 0 && (j + dy) >= 0 && (i + dx) < RN as i64 && (j + dy) < RN as i64 && road_near[(j + dy) as usize * RN + (i + dx) as usize]))
         })
         .collect();
-    place_objects(&mut chunk, &biome, &slope, &road_near, &yard, &Keep { farm: &farm_h, verge: &verge }, seed, gsx, gsy);
+    let mut hedges = Vec::new();
+    place_objects(&mut chunk, &biome, &slope, &road_near, &yard, &Keep { farm: &farm_h, verge: &verge }, seed, gsx, gsy, &mut hedges);
+    // The plains' hedgerows as the fields' (drawn, cover and hard going as theirs; the eraser's gaps
+    // through them).
+    if !hedges.is_empty() {
+        let w = |p: [f64; 2]| [ox + p[0] * SQUARE_FT, oy + p[1] * SQUARE_FT];
+        let mut plain = crate::town::rural::Battle::default();
+        plain.runs = hedges.into_iter().map(|(a, e)| (w(a), w(e), crate::town::rural::RunKind::HedgeRow)).collect();
+        crate::town::fence::cut_gaps(&fence_gaps, &mut plain);
+        crate::town::rural::shapes(&plain, ox, oy, &mut chunk.structures);
+        rural.runs.extend(plain.runs);
+    }
     if !floor_h.is_empty() {
         let sq = |o: &Object| (o.y.max(0.0) as usize).min(SQ - 1) * SQ + (o.x.max(0.0) as usize).min(SQ - 1);
         chunk.objects.retain(|o| !(TREES_AND_COVER.contains(&o.kind) && on_floor(sq(o))));
