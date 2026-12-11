@@ -57,19 +57,21 @@ fn reach(f: Find) -> f64 {
     use Find::*;
     match f {
         FairyRing => 3.4,
-        HunterHide => 1.3,
+        // (And a small glade round it.)
+        HunterHide => 2.9,
         Camp => 3.0,
-        Stone => 1.6,
+        Stone => 2.4,
         NurseLog => 3.3,
         MossBoulder => 1.6,
-        Idol => 4.3,
+        Idol => 4.7,
         CorpseFlower => 2.2,
         Warren => 2.0,
         // (Its crown and a ring of open grass round it.)
         AncientOak => 6.0,
-        StoneRing => 4.2,
+        StoneRing => 5.3,
         Cart => 1.9,
-        Cairn => 1.2,
+        // (Kept clear of the scatter's rock piles, so it reads as made.)
+        Cairn => 2.6,
         Kurgan => 4.6,
         Termites => 4.0,
         WateringHole => 3.8,
@@ -77,8 +79,8 @@ fn reach(f: Find) -> f64 {
     }
 }
 
-/// A piece of a find: its kind, place from the middle (squares), scale and look.
-type Piece = (Kind, f64, f64, f64, u8);
+/// A piece of a find: its kind, place from the middle (squares), scale, look and turn (NaN: any).
+type Piece = (Kind, f64, f64, f64, u8, f64);
 
 /// A find's pieces round its middle.
 fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
@@ -86,30 +88,45 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
     let mut v: Vec<Piece> = Vec::new();
     let polar = |a: f64, d: f64| (libm::cos(a) * d, libm::sin(a) * d);
     match f {
-        Find::FairyRing => v.push((Kind::FairyRing, 0.0, 0.0, 1.0, look)),
-        Find::HunterHide => v.push((Kind::HunterHide, 0.0, 0.0, 1.0, look)),
+        Find::FairyRing => v.push((Kind::FairyRing, 0.0, 0.0, 1.2, look, f64::NAN)),
+        Find::HunterHide => v.push((Kind::HunterHide, 0.0, 0.0, 1.3, look, f64::NAN)),
         Find::Camp => {
-            v.push((Kind::Campfire, 0.0, 0.0, 1.0, look8(rng)));
+            v.push((Kind::Campfire, 0.0, 0.0, 1.0, look8(rng), f64::NAN));
             let a0 = rng.range(0.0, TAU);
             let beds = 1 + rng.below(2) as usize;
             for i in 0..beds {
                 let (x, y) = polar(a0 + i as f64 * rng.range(0.9, 1.5), rng.range(1.5, 1.9));
-                v.push((Kind::Bedroll, x, y, 1.0, look8(rng)));
+                v.push((Kind::Bedroll, x, y, 1.0, look8(rng), f64::NAN));
             }
             let (x, y) = polar(a0 + std::f64::consts::PI + rng.range(-0.5, 0.5), 2.0);
-            v.push((Kind::Firewood, x, y, 1.0, look8(rng)));
+            v.push((Kind::Firewood, x, y, 1.0, look8(rng), f64::NAN));
         }
-        Find::Stone => v.push((Kind::StandingStone, 0.0, 0.0, rng.range(1.0, 1.3), look8(rng))),
-        Find::NurseLog => v.push((Kind::NurseLog, 0.0, 0.0, 1.0, look)),
-        Find::MossBoulder => v.push((Kind::MossBoulder, 0.0, 0.0, rng.range(0.95, 1.15), look)),
+        Find::Stone => v.push((Kind::StandingStone, 0.0, 0.0, rng.range(2.0, 2.4), look8(rng), f64::NAN)),
+        Find::NurseLog => v.push((Kind::NurseLog, 0.0, 0.0, 1.0, look, f64::NAN)),
+        Find::MossBoulder => v.push((Kind::MossBoulder, 0.0, 0.0, rng.range(0.95, 1.15), look, f64::NAN)),
         Find::Idol => {
-            v.push((Kind::IdolHead, 0.0, 0.0, 1.0, look));
-            // A few broken walls of what stood round it.
-            let walls = 2 + rng.below(3) as usize;
-            let a0 = rng.range(0.0, TAU);
-            for i in 0..walls {
-                let (x, y) = polar(a0 + i as f64 * TAU / walls as f64 + rng.range(-0.4, 0.4), rng.range(2.6, 3.5));
-                v.push((Kind::RuinWall, x, y, rng.range(0.85, 1.15), look8(rng)));
+            v.push((Kind::IdolHead, 0.0, 0.0, 1.0, look, f64::NAN));
+            // The broken walls of what stood round it: two or three sides of a square, a square's segment
+            // at a time along each side (as a ruin's), with breaches, the open end crumbled.
+            let half = rng.range(2.7, 3.1);
+            let turn = rng.range(0.0, TAU);
+            let (cs, sn) = (libm::cos(turn), libm::sin(turn));
+            let corner = |i: usize| [[-half, -half], [half, -half], [half, half], [-half, half]][i % 4];
+            let (s0, sides) = (rng.below(4) as usize, 2 + rng.below(2) as usize);
+            let steps = crate::core::round(2.0 * half) as usize;
+            for side in s0..s0 + sides {
+                let (a, e) = (corner(side), corner(side + 1));
+                let along = libm::atan2(e[1] - a[1], e[0] - a[0]) + turn;
+                for st in 0..steps {
+                    // (The last side's far end and a breach here and there gone.)
+                    let worn = side + 1 == s0 + sides && st + 1 + rng.below(3) as usize > steps;
+                    if worn || rng.next_f64() < 0.25 {
+                        continue;
+                    }
+                    let t = (st as f64 + 0.5) / steps as f64;
+                    let (x, y) = (a[0] + (e[0] - a[0]) * t, a[1] + (e[1] - a[1]) * t);
+                    v.push((Kind::RuinWall, x * cs - y * sn, x * sn + y * cs, 1.0, look8(rng), along));
+                }
             }
         }
         Find::CorpseFlower => {
@@ -117,23 +134,24 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
             let a0 = rng.range(0.0, TAU);
             for i in 0..n {
                 let (x, y) = if i == 0 { (0.0, 0.0) } else { polar(a0 + i as f64 * 2.4, rng.range(1.1, 1.6)) };
-                v.push((Kind::CorpseFlower, x, y, rng.range(0.85, 1.1), (look + i as u8) & 3));
+                v.push((Kind::CorpseFlower, x, y, rng.range(0.85, 1.1), (look + i as u8) & 3, f64::NAN));
             }
         }
-        Find::Warren => v.push((Kind::Warren, 0.0, 0.0, 1.0, look)),
-        Find::AncientOak => v.push((Kind::AncientOak, 0.0, 0.0, 1.0, look)),
+        Find::Warren => v.push((Kind::Warren, 0.0, 0.0, 1.0, look, f64::NAN)),
+        Find::AncientOak => v.push((Kind::AncientOak, 0.0, 0.0, 1.0, look, f64::NAN)),
         Find::StoneRing => {
+            // (A ring's and a lone stone's are megaliths, some 6 ft long: the churchyard's kind drawn bigger.)
             let n = 5 + rng.below(5) as usize;
-            let rad = rng.range(2.6, 3.6);
+            let rad = rng.range(3.2, 4.0);
             let a0 = rng.range(0.0, TAU);
             for i in 0..n {
                 let (x, y) = polar(a0 + (i as f64 + rng.range(-0.15, 0.15)) * TAU / n as f64, rad);
-                v.push((Kind::StandingStone, x, y, rng.range(0.85, 1.15), look8(rng)));
+                v.push((Kind::StandingStone, x, y, rng.range(1.9, 2.3), look8(rng), f64::NAN));
             }
         }
-        Find::Cart => v.push((Kind::Cart, 0.0, 0.0, 1.0, look8(rng))),
-        Find::Cairn => v.push((Kind::Cairn, 0.0, 0.0, rng.range(1.0, 1.4), look8(rng))),
-        Find::Kurgan => v.push((Kind::Kurgan, 0.0, 0.0, rng.range(0.85, 1.15), look8(rng))),
+        Find::Cart => v.push((Kind::Cart, 0.0, 0.0, 1.0, look8(rng), f64::NAN)),
+        Find::Cairn => v.push((Kind::Cairn, 0.0, 0.0, rng.range(1.7, 2.1), look8(rng), f64::NAN)),
+        Find::Kurgan => v.push((Kind::Kurgan, 0.0, 0.0, rng.range(0.85, 1.15), look8(rng), f64::NAN)),
         Find::Termites => {
             // Often two to four together, a mound's width or two apart.
             let n = if rng.below(3) == 0 { 1 } else { 2 + rng.below(3) as usize };
@@ -149,30 +167,30 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
             }
             for (i, (x, y)) in at.into_iter().enumerate() {
                 let s = if i == 0 { rng.range(1.0, 1.15) } else { rng.range(0.7, 1.0) };
-                v.push((Kind::TermiteMound, x, y, s, (look + i as u8) & 3));
+                v.push((Kind::TermiteMound, x, y, s, (look + i as u8) & 3, f64::NAN));
             }
         }
         Find::WateringHole => {
-            v.push((Kind::WateringHole, 0.0, 0.0, 1.0, look));
+            v.push((Kind::WateringHole, 0.0, 0.0, 1.0, look, f64::NAN));
             // Reeds round a part of its rim.
             let a0 = rng.range(0.0, TAU);
             let n = 3 + rng.below(4) as usize;
             for i in 0..n {
                 let (x, y) = polar(a0 + (i as f64 - n as f64 / 2.0) * 0.38 + rng.range(-0.1, 0.1), rng.range(2.4, 2.9));
-                v.push((Kind::Reeds, x, y, rng.range(0.8, 1.1), look8(rng)));
+                v.push((Kind::Reeds, x, y, rng.range(0.8, 1.1), look8(rng), f64::NAN));
             }
         }
         Find::Skeleton => {
-            v.push((Kind::BeastSkeleton, 0.0, 0.0, 1.0, look));
+            v.push((Kind::BeastSkeleton, 0.0, 0.0, 1.0, look, f64::NAN));
             let a0 = rng.range(0.0, TAU);
             for i in 0..1 + rng.below(3) as usize {
                 let (x, y) = polar(a0 + i as f64 * 1.3, rng.range(2.3, 3.0));
-                v.push((Kind::Bones, x, y, rng.range(0.8, 1.1), look8(rng)));
+                v.push((Kind::Bones, x, y, rng.range(0.8, 1.1), look8(rng), f64::NAN));
             }
             let a1 = rng.range(0.0, TAU);
             for i in 0..2 + rng.below(3) as usize {
                 let (x, y) = polar(a1 + i as f64 * 1.1, rng.range(1.6, 3.0));
-                v.push((Kind::TallGrass, x, y, rng.range(0.8, 1.05), look8(rng)));
+                v.push((Kind::TallGrass, x, y, rng.range(0.8, 1.05), look8(rng), f64::NAN));
             }
         }
     }
@@ -267,21 +285,9 @@ pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &
             let parts = pieces(f, &mut rng, look);
             // The land's scatter gives way to it.
             c.objects.retain(|o| dist(o.x as f64 - px, o.y as f64 - py) >= r + spread(o));
-            for (kind, dx, dy, scale, variant) in parts {
-                c.objects.push(Object { kind, variant, x: (px + dx) as f32, y: (py + dy) as f32, rot: rng.range(0.0, std::f64::consts::TAU) as f32, scale: scale as f32, sprite: 0, turned: false });
-            }
-            // A watering hole's rim trodden bare.
-            if f == Find::WateringHole {
-                for dy in -4..=4i64 {
-                    for dx in -4..=4i64 {
-                        let (x, y) = (cx + dx, cy + dy);
-                        let q = y as usize * SQ + x as usize;
-                        let d = dist(x as f64 + 0.5 - px, y as f64 + 0.5 - py);
-                        if d < 2.7 + 0.9 * unit(hash2(h, x, y)) && matches!(c.surface[q], Surface::Grass | Surface::DryGrass) {
-                            c.surface[q] = Surface::Dirt;
-                        }
-                    }
-                }
+            for (kind, dx, dy, scale, variant, turn) in parts {
+                let rot = if turn.is_nan() { rng.range(0.0, std::f64::consts::TAU) } else { turn };
+                c.objects.push(Object { kind, variant, x: (px + dx) as f32, y: (py + dy) as f32, rot: rot as f32, scale: scale as f32, sprite: 0, turned: false });
             }
             laid.push((px, py, r));
         }
