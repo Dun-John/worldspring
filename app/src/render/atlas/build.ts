@@ -180,8 +180,7 @@ const DRAW: Record<number, Draw> = {
   184: warpedStones,
   185: petrifiedTree,
   186: frozenChest,
-  // Biome finds batch 2b, still proposed (gallery id: `PROPOSED_FINDS_2B` in atlas/finds2b.ts).
-  925: oasis,
+  187: oasis,
 };
 
 /** Room in the frame beyond the footprint (squares, by kind id) for things drawn bigger than their catalog radius

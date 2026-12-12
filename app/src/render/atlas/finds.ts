@@ -7,7 +7,7 @@ import { drawLimbs, leaf, lit, tuft } from './plants';
 import { featherFrond } from './dressing';
 import { STONE, stone } from './stones';
 import { footGrass } from './street';
-import { around, smooth, water } from './water';
+import { around, smooth } from './water';
 
 type Rnd = () => number;
 const TAU = Math.PI * 2;
@@ -725,40 +725,40 @@ export function termiteMound(g: Graphics, r: number, rnd: Rnd, v: number) {
   }
 }
 
-/** Watering hole, about 25 ft: brown-green water in a basin of wet mud, a broad trodden rim pocked with hoof
- * prints (look 1 the round pads of something huge too), game trails leading off; look 2 shrunk in the dry
- * season, cracked mud where the water was. */
+/** Watering hole, about 30 ft, drawn round the pond `battlemap::finds` carves under it (real water, its edge at
+ * 0.56 of the radius): a basin rim of wet mud reaching a little in over the water's edge, a broad trodden ring
+ * pocked with hoof prints (look 1 the round pads of something huge too), game trails leading off; look 2 the
+ * dry season's cracked mud. No water of its own. */
 export function wateringHole(g: Graphics, r: number, rnd: Rnd, v: number) {
   const [p1, p2] = [rnd() * TAU, rnd() * TAU];
-  const R0 = r * (v === 2 ? 0.42 : 0.56);
-  const R = (a: number) => R0 * (1 + 0.1 * Math.sin(2 * a + p1) + 0.06 * Math.sin(3 * a + p2));
+  const R0 = r * 0.56;
+  const R = (a: number) => R0 * (0.93 + 0.04 * Math.sin(2 * a + p1) + 0.03 * Math.sin(3 * a + p2));
   const Rm = (a: number) => r * 0.7 * (1 + 0.08 * Math.sin(2 * a + p1) + 0.05 * Math.sin(3 * a + p2 + 1));
+  /** A ring between two outlines, the inner one cut out (the pond shows through). */
+  const ring = (outer: (a: number) => number, inner: (a: number) => number, fill: { color: number; alpha?: number }) =>
+    g.poly(around(64, outer)).fill(fill).poly(around(64, inner)).cut();
   // Game trails off toward the edge.
   for (let i = 0; i < 3; i++) {
     const a = p1 + (i / 3) * TAU + (rnd() - 0.5);
     g.moveTo(Math.cos(a) * Rm(a), Math.sin(a) * Rm(a)).quadraticCurveTo(Math.cos(a + 0.15) * r * 0.82, Math.sin(a + 0.15) * r * 0.82, Math.cos(a + 0.1) * r * 0.96, Math.sin(a + 0.1) * r * 0.96);
     g.stroke({ width: r * 0.12, color: 0x6a5636, alpha: 0.2, cap: 'round' });
   }
-  soft(g, around(40, (a) => Rm(a) * 1.12), 0.3, 0x5a4a2c);
-  smooth(g, around(40, Rm));
-  g.fill(0x8a7450);
-  smooth(g, around(40, Rm));
-  g.stroke({ width: 1.4, color: 0x4a3e26, alpha: 0.6 });
-  smooth(g, around(40, (a) => (v === 2 ? R0 * 1.55 : R(a) * 1.12)));
-  g.fill(0x6a5636);
+  for (const k of [1.12, 1.08, 1.04]) ring((a) => Rm(a) * k, R, { color: 0x5a4a2c, alpha: 0.1 });
+  ring(Rm, R, { color: 0x8a7450 });
+  g.poly(around(64, Rm)).stroke({ width: 1.4, color: 0x4a3e26, alpha: 0.6, join: 'round' });
+  // Wet mud by the water.
+  ring((a) => R(a) * 1.16, R, { color: 0x6a5636 });
   if (v === 2) {
-    // The dry bed: cracked mud plates.
-    for (let i = 0; i < 14; i++) {
+    // The dry season: cracked mud plates across the rim.
+    for (let i = 0; i < 16; i++) {
       const a = rnd() * TAU;
-      const d = R0 * (1.05 + 0.45 * rnd());
+      const d = R(a) * 1.1 + (Rm(a) - R(a) * 1.2) * rnd();
       const [x, y] = [Math.cos(a) * d, Math.sin(a) * d];
       g.moveTo(x, y).lineTo(x + (rnd() - 0.5) * r * 0.14, y + (rnd() - 0.5) * r * 0.14).lineTo(x + (rnd() - 0.5) * r * 0.2, y + (rnd() - 0.5) * r * 0.2);
     }
     g.stroke({ width: 1.2, color: 0x3e3020, cap: 'round', join: 'round' });
   }
-  water(g, R, rnd, true);
-  g.poly(around(64, R)).fill({ color: 0x6a5a34, alpha: 0.3 });
-  g.poly(around(64, R)).stroke({ width: 2, color: 0x2e3a26, join: 'round' });
+  g.poly(around(64, R)).stroke({ width: 2, color: 0x2e3a26, alpha: 0.7, join: 'round' });
   // Hoof prints in the mud, heading in to drink: cloven pairs, and the great round pads on look 1.
   const print = (x: number, y: number, a: number, s: number) => {
     const [c, sn] = [Math.cos(a), Math.sin(a)];
@@ -766,14 +766,13 @@ export function wateringHole(g: Graphics, r: number, rnd: Rnd, v: number) {
   };
   for (let i = 0; i < 40; i++) {
     const a = rnd() * TAU;
-    const d = R(a) * 1.08 + (Rm(a) - R(a) * 1.08) * rnd();
-    if (v === 2 && d < R0 * 1.6) continue;
+    const d = R(a) * 1.1 + (Rm(a) - R(a) * 1.1) * rnd();
     print(Math.cos(a) * d, Math.sin(a) * d, a + Math.PI + (rnd() - 0.5) * 0.8, FT * (0.3 + 0.15 * rnd()));
   }
   if (v === 1) {
     for (let i = 0; i < 7; i++) {
       const a = p2 + i * 0.25;
-      const d = R(a) * 1.15 + (i % 2) * r * 0.06;
+      const d = R(a) * 1.2 + (i % 2) * r * 0.05;
       const [x, y] = [Math.cos(a) * d, Math.sin(a) * d];
       g.circle(x, y, FT * 0.8).fill({ color: 0x3a2c1a, alpha: 0.5 });
       g.circle(x - FT * 0.12, y - FT * 0.12, FT * 0.62).fill({ color: 0x5a4830, alpha: 0.6 });

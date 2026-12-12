@@ -133,6 +133,7 @@ pub enum Kind {
     WarpedStones = 184,
     PetrifiedTree = 185,
     FrozenChest = 186,
+    Oasis = 187,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -282,7 +283,7 @@ static MORE: [&[(Kind, KindInfo)]; 7] = [
 ];
 
 /// The biome dressing's trees and rare finds (`battlemap::objects`, `battlemap::finds`): ids 160-189.
-const DRESSING: [(Kind, KindInfo); 27] = [
+const DRESSING: [(Kind, KindInfo); 28] = [
     (Kind::Birch, k(Kind::Birch, "birch", 1.6, true, true, 2, false, 40.0, false)),
     (Kind::TreeFern, k(Kind::TreeFern, "tree fern", 1.2, true, false, 1, false, 15.0, false)),
     (Kind::Fir, k(Kind::Fir, "fir", 1.1, true, true, 2, false, 50.0, false)),
@@ -314,6 +315,8 @@ const DRESSING: [(Kind, KindInfo); 27] = [
     (Kind::WarpedStones, k(Kind::WarpedStones, "warped stones", 1.7, true, true, 2, false, 0.0, true)),
     (Kind::PetrifiedTree, k(Kind::PetrifiedTree, "petrified tree", 2.5, false, false, 2, true, 0.0, true)),
     (Kind::FrozenChest, k(Kind::FrozenChest, "chest in the ice", 0.8, false, false, 0, false, 0.0, true)),
+    // (Its grass ring round the pond carved under it: `battlemap::finds`.)
+    (Kind::Oasis, k(Kind::Oasis, "oasis", 2.5, false, false, 0, false, 0.0, true)),
 ];
 
 #[inline]

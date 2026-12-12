@@ -1,6 +1,5 @@
 // Biome dressing, art batch 2b (2026-12-11): the rare finds of the hot and cold deserts, tundra, alpine, swamp,
-// blight, volcanic and ice biomes (kinds 176-186, `battlemap::finds`); the oasis still proposed, a gallery id in
-// `PROPOSED_FINDS_2B` (`?gallery=1&items=finds2b`).
+// blight, volcanic and ice biomes (kinds 176-187, `battlemap::finds`).
 import { Graphics } from 'pixi.js';
 import { INK, blob, oval, shade } from './common';
 import { FT, LINE, OUT } from '../pen';
@@ -19,10 +18,8 @@ const THIN = 0.018 * 64;
 
 /** Batch 2b's drawings still awaiting placement, as gallery-only kinds: `like` is the catalog kind whose info the
  * gallery copies (the boulder; height 0 casts no drop shadow), `biome` its row. (The placed finds are kinds
- * 176-186.) */
-export const PROPOSED_FINDS_2B: readonly { id: number; name: string; like: number; radius: number; height: number; biome: string }[] = [
-  { id: 925, name: 'oasis', like: 12, radius: 2.5, height: 0, biome: 'hot desert' },
-];
+ * 176-187.) */
+export const PROPOSED_FINDS_2B: readonly { id: number; name: string; like: number; radius: number; height: number; biome: string }[] = [];
 
 /** A soft shadow on the ground under `pts`: the shape six times, shrinking about its middle, each faint. */
 function soft(g: Graphics, pts: number[], alpha = 0.2, color = SHADE) {
@@ -58,51 +55,46 @@ function limb(g: Graphics, pts: number[], w: number, tones: readonly number[], i
 const GRASS = [0x4e7a32, 0x6a9640, 0x8cb456];
 const REED = [0x5e7e3a, 0x7a9a48, 0x9cb85e];
 
-/** Oasis, about 24 ft: a clear spring pool 15 ft across in a ring of damp grass, reeds standing in its edge and
- * a few cattails; look 1 long, look 2 with rocks at the spring, look 3 with the spring bubbling up. */
+/** Oasis, about 32 ft, drawn round the pond `battlemap::finds` carves under it (real water, its edge at 0.58 of
+ * the radius): damp sand, a ring of grass lusher toward the water, wet sand at the waterline, reeds standing in
+ * its edge with cattails; look 1 a lusher ring, look 2 rocks at the spring's side, look 3 more reeds. No water
+ * of its own. */
 export function oasis(g: Graphics, r: number, rnd: Rnd, v: number) {
   const [p1, p2] = [rnd() * TAU, rnd() * TAU];
-  const el = v === 1 ? 0.16 : 0.06;
-  const R0 = r * (v === 3 ? 0.52 : 0.58);
-  const R = (a: number) => R0 * (1 + el * Math.cos(2 * (a - p1)) + 0.07 * Math.sin(3 * a + p2));
-  const Rg = (a: number) => Math.min(r * 0.95, (R(a) + r * 0.26) * (1 + 0.05 * Math.sin(7 * a + p2) + 0.04 * Math.sin(11 * a + p1)));
+  const R0 = r * 0.58;
+  const R = (a: number) => R0 * (0.93 + 0.04 * Math.cos(2 * (a - p1)) + 0.03 * Math.sin(3 * a + p2));
+  const Rg = (a: number) => Math.min(r * 0.95, (R0 + r * (v === 1 ? 0.3 : 0.25)) * (1 + 0.05 * Math.sin(7 * a + p2) + 0.04 * Math.sin(11 * a + p1)));
+  /** A ring between two outlines, the inner one cut out (the pond shows through). */
+  const ring = (outer: (a: number) => number, inner: (a: number) => number, fill: { color: number; alpha?: number }) =>
+    g.poly(around(64, outer)).fill(fill).poly(around(64, inner)).cut();
   // Damp sand darkening toward the grass, then the grass ring, lusher at the water.
-  soft(g, around(48, (a) => Math.min(r, Rg(a) * 1.06)), 0.24, 0x6a5a30);
-  smooth(g, around(48, Rg));
-  g.fill(GRASS[1]).stroke({ width: LINE, color: 0x34461e, join: 'round' });
-  smooth(g, around(48, (a) => Rg(a) * 0.9));
-  g.fill({ color: GRASS[0], alpha: 0.55 });
+  for (const k of [1.08, 1.05, 1.02]) ring((a) => Math.min(r, Rg(a) * k), R, { color: 0x6a5a30, alpha: 0.1 });
+  ring(Rg, R, { color: GRASS[1] });
+  g.poly(around(64, Rg)).stroke({ width: LINE, color: 0x34461e, join: 'round' });
+  ring((a) => Rg(a) * 0.9, R, { color: GRASS[0], alpha: 0.55 });
   // The grass lit toward the NW: a lighter band on that side.
   for (let i = 0; i < 18; i++) {
     const a = p1 + (i / 18) * TAU;
     const k = lit(a);
     if (k < 0.1) continue;
-    const d = (Rg(a) + R(a)) / 2;
+    const d = (Rg(a) + R(a) * 1.1) / 2;
     g.poly(oval(Math.cos(a) * d, Math.sin(a) * d, r * 0.1, r * 0.05, a + Math.PI / 2, 10)).fill({ color: GRASS[2], alpha: 0.35 * k });
   }
-  // Wet sand at the waterline, then the water.
-  smooth(g, around(48, (a) => R(a) * 1.07));
-  g.fill(0x8e7a4e);
-  water(g, R, rnd);
-  g.poly(around(64, R)).stroke({ width: 2, color: 0x24465a, join: 'round' });
-  if (v === 3) {
-    // The spring: rings welling up off the middle.
-    const [sx, sy] = [Math.cos(p2) * R0 * 0.3, Math.sin(p2) * R0 * 0.3];
-    for (const k of [0.07, 0.13, 0.2]) g.poly(oval(sx, sy, r * k, r * k * 0.9, 0, 18)).stroke({ width: 1.4, color: 0xa8d8d0, alpha: 0.8 - k * 2 });
-    g.circle(sx, sy, r * 0.03).fill({ color: 0xd8f0ec, alpha: 0.8 });
-  }
+  // Wet sand at the waterline.
+  ring((a) => R(a) * 1.08, R, { color: 0x8e7a4e });
+  g.poly(around(64, R)).stroke({ width: 2, color: 0x24465a, alpha: 0.7, join: 'round' });
   if (v === 2) {
     for (let i = 0; i < 4; i++) {
       const a = p2 + i * 0.42;
-      stone(g, Math.cos(a) * R(a) * 1.02, Math.sin(a) * R(a) * 1.02, r * (0.06 + 0.04 * rnd()), STONE[2], rnd);
+      stone(g, Math.cos(a) * R(a) * 1.04, Math.sin(a) * R(a) * 1.04, r * (0.06 + 0.04 * rnd()), STONE[2], rnd);
     }
   }
   // Reeds standing in the edge, in clumps, with cattail heads; grass tufts in the ring.
-  const clumps = 4 + (v % 2);
+  const clumps = v === 3 ? 7 : 4 + (v % 2);
   for (let i = 0; i < clumps; i++) {
     const a = p1 + ((i + 0.3 * rnd()) / clumps) * TAU + 0.6;
     if (v === 2 && adiff(a, p2 + 0.6) < 0.7) continue;
-    const d = R(a) * 0.97;
+    const d = R(a) * 1.02;
     const [x, y] = [Math.cos(a) * d, Math.sin(a) * d];
     tuft(g, x, y, 9, r * 0.17, r * 0.022, REED, rnd);
     for (let j = 0; j < 2; j++) {
@@ -115,7 +107,7 @@ export function oasis(g: Graphics, r: number, rnd: Rnd, v: number) {
   }
   for (let i = 0; i < 9; i++) {
     const a = rnd() * TAU;
-    const d = R(a) + (Rg(a) - R(a)) * (0.4 + 0.4 * rnd());
+    const d = R(a) * 1.1 + (Rg(a) - R(a) * 1.1) * (0.3 + 0.5 * rnd());
     tuft(g, Math.cos(a) * d, Math.sin(a) * d, 6, r * 0.08, r * 0.016, GRASS, rnd);
   }
 }

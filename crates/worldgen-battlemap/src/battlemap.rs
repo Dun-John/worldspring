@@ -2230,7 +2230,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         .collect();
     let mut hedges = Vec::new();
     place_objects(&mut chunk, &biome, &slope, &road_near, &yard, &Keep { farm: &farm_h, verge: &verge }, seed, gsx, gsy, &mut hedges);
-    finds::place_finds(&mut chunk, &biome, &slope, &Keep { farm: &farm_h, verge: &verge }, &hedges, seed, gsx, gsy);
+    for h in finds::place_finds(&mut chunk, &biome, &slope, &Keep { farm: &farm_h, verge: &verge }, &hedges, seed, gsx, gsy, sea) {
+        park_wet[h] = true;
+    }
     // The plains' hedgerows as the fields' (drawn, cover and hard going as theirs; the eraser's gaps
     // through them).
     if !hedges.is_empty() {

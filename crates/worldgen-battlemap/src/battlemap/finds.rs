@@ -1,7 +1,8 @@
 //! The wild's rare finds (biome dressing, 0.67): a fairy ring in a forest glade, a hunter's hide at a grove's
 //! edge, a mossy nurse log, an idol head among broken walls, a lone ancient oak, a savanna's termite mounds or
 //! watering hole, a desert's hoodoos or giant ribcage, a lily-pad raft or drowned statue on a swamp's water, a
-//! chest frozen in the ice, and the like, about one a screen or two.
+//! chest frozen in the ice, and the like, about one a screen or two. A watering hole or an oasis carves a small
+//! round pond of real water (`carve_pond`); a hag's hut stands on a dry hummock in a swamp.
 //!
 //! One candidate per `CELL` x `CELL` squares of a global lattice (keyed by seed and cell, jittered), kept by
 //! its biome's chance. A find stands wholly in the chunk holding its middle, its clearing well in from the
@@ -51,6 +52,8 @@ enum Find {
     WarpedStones,
     PetrifiedTree,
     FrozenChest,
+    Oasis,
+    HagHut,
 }
 
 impl Find {
@@ -58,6 +61,16 @@ impl Find {
     #[inline]
     fn wet(self) -> bool {
         matches!(self, Find::LilyRaft | Find::DrownedStatue)
+    }
+
+    /// The pond it carves (radius, squares), if any.
+    #[inline]
+    fn pond(self) -> Option<f64> {
+        match self {
+            Find::WateringHole => Some(1.9),
+            Find::Oasis => Some(2.0),
+            _ => None,
+        }
     }
 }
 
@@ -71,11 +84,11 @@ fn finds(b: Biome) -> (f64, &'static [(Find, u32)]) {
         Biome::Grassland => (0.25, &[(Warren, 3), (AncientOak, 2), (StoneRing, 2), (Cart, 2), (Cairn, 2)]),
         Biome::Steppe => (0.15, &[(Kurgan, 2), (Cairn, 3)]),
         Biome::Savanna => (0.25, &[(Termites, 3), (WateringHole, 2), (Skeleton, 2)]),
-        Biome::HotDesert => (0.25, &[(Ribcage, 2), (Hoodoos, 3), (Shrubs, 3)]),
+        Biome::HotDesert => (0.25, &[(Ribcage, 2), (Hoodoos, 3), (Shrubs, 3), (Oasis, 2)]),
         Biome::ColdDesert | Biome::Tundra => (0.25, &[(Antlers, 1)]),
         Biome::Alpine => (0.25, &[(PrayerCairn, 3), (Avalanche, 2)]),
         // (Most candidates miss its water, so a higher chance.)
-        Biome::Swamp => (0.7, &[(LilyRaft, 3), (DrownedStatue, 2)]),
+        Biome::Swamp => (0.7, &[(LilyRaft, 3), (DrownedStatue, 2), (HagHut, 2)]),
         Biome::Blight => (0.25, &[(WarpedStones, 1)]),
         Biome::Volcanic | Biome::Ashland => (0.25, &[(PetrifiedTree, 1)]),
         Biome::Ice => (0.2, &[(FrozenChest, 1)]),
@@ -105,7 +118,8 @@ fn reach(f: Find) -> f64 {
         Cairn => 2.6,
         Kurgan => 4.6,
         Termites => 4.0,
-        WateringHole => 3.8,
+        // (Its pond, the rim drawn round it and reeds.)
+        WateringHole => 4.0,
         Skeleton => 3.6,
         // (Its crown and a small glade round it.)
         HollowOak => 5.6,
@@ -122,6 +136,10 @@ fn reach(f: Find) -> f64 {
         WarpedStones => 2.4,
         PetrifiedTree => 3.0,
         FrozenChest => 1.4,
+        // (Its pond, the grass ring and palms round it.)
+        Oasis => 5.0,
+        // (The hut, its fire, rack and bones.)
+        HagHut => 4.0,
     }
 }
 
@@ -220,12 +238,13 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
             }
         }
         Find::WateringHole => {
-            v.push((Kind::WateringHole, 0.0, 0.0, 1.0, look, f64::NAN));
+            // (Its rim drawn round the carved pond: the drawing's water's edge at 0.56 of its radius.)
+            v.push((Kind::WateringHole, 0.0, 0.0, 1.25, look, f64::NAN));
             // Reeds round a part of its rim.
             let a0 = rng.range(0.0, TAU);
             let n = 3 + rng.below(4) as usize;
             for i in 0..n {
-                let (x, y) = polar(a0 + (i as f64 - n as f64 / 2.0) * 0.38 + rng.range(-0.1, 0.1), rng.range(2.4, 2.9));
+                let (x, y) = polar(a0 + (i as f64 - n as f64 / 2.0) * 0.38 + rng.range(-0.1, 0.1), rng.range(2.0, 2.5));
                 v.push((Kind::Reeds, x, y, rng.range(0.8, 1.1), look8(rng), f64::NAN));
             }
         }
@@ -288,6 +307,35 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
         Find::WarpedStones => v.push((Kind::WarpedStones, 0.0, 0.0, rng.range(0.95, 1.1), look, f64::NAN)),
         Find::PetrifiedTree => v.push((Kind::PetrifiedTree, 0.0, 0.0, rng.range(0.9, 1.05), look, f64::NAN)),
         Find::FrozenChest => v.push((Kind::FrozenChest, 0.0, 0.0, 1.0, look, f64::NAN)),
+        Find::Oasis => {
+            // (Its grass ring round the carved pond: the drawing's water's edge at 0.58 of its radius.)
+            v.push((Kind::Oasis, 0.0, 0.0, 1.3, look, f64::NAN));
+            // Palms round it, two to four, bunched on a side.
+            let a0 = rng.range(0.0, TAU);
+            let n = 2 + rng.below(3) as usize;
+            for i in 0..n {
+                let (x, y) = polar(a0 + i as f64 * rng.range(0.7, 1.2), rng.range(3.3, 3.8));
+                v.push((Kind::TreePalm, x, y, rng.range(0.85, 1.05), look8(rng), f64::NAN));
+            }
+        }
+        Find::HagHut => {
+            // A hut of bent poles thatched over with brush, a fire before its door, a drying rack,
+            // firewood, old bones and toadstools.
+            v.push((Kind::HunterHide, 0.0, 0.0, rng.range(2.1, 2.4), 2, f64::NAN));
+            let a0 = rng.range(0.0, TAU);
+            let (x, y) = polar(a0, 2.6);
+            v.push((Kind::Campfire, x, y, 1.0, look8(rng), f64::NAN));
+            let (x, y) = polar(a0 + rng.range(1.7, 2.3), 2.8);
+            v.push((Kind::NetRack, x, y, 0.8, look8(rng), f64::NAN));
+            let (x, y) = polar(a0 - rng.range(1.6, 2.1), 2.6);
+            v.push((Kind::Firewood, x, y, 0.9, look8(rng), f64::NAN));
+            for i in 0..1 + rng.below(2) as usize {
+                let (x, y) = polar(a0 + 0.6 + i as f64 * 0.7, rng.range(3.0, 3.4));
+                v.push((Kind::Bones, x, y, rng.range(0.8, 1.0), look8(rng), f64::NAN));
+            }
+            let (x, y) = polar(a0 + std::f64::consts::PI + rng.range(-0.4, 0.4), rng.range(2.9, 3.3));
+            v.push((Kind::Mushrooms, x, y, rng.range(0.8, 1.0), look8(rng), f64::NAN));
+        }
     }
     v
 }
@@ -308,9 +356,53 @@ fn spread(o: &Object) -> f64 {
     i.radius as f64 * o.scale as f64 * if i.height_ft >= 5.0 { 1.28 } else { 1.0 }
 }
 
-/// Lays the finds whose middles are in this chunk, after the land's scatter (`place_objects`).
+/// Carves a find's pond of radius `rp` (squares) round (px, py): a still pool at the lowest ground of its
+/// footprint, shelving 1.5 ft a square to 2.5 ft deep, its banks rising as much a square from the rim and
+/// eased out to the ground over `BAND` squares (as a park's pond: the water's level held a square past
+/// the rim, so the water drawn between squares meets the ground along a round rim, not in steps). Touches
+/// only its footprint; pushes its water and the two squares round it (on the `HS`² grid) to `wet`.
+fn carve_pond(c: &mut Chunk, px: f64, py: f64, rp: f64, sea: f64, wet: &mut Vec<usize>) {
+    const BAND: f64 = 2.0;
+    const SHELF: f64 = 1.5;
+    let ro = rp + BAND;
+    let ri = crate::core::ceil(ro) as i64;
+    let (cx, cy) = (crate::core::floor(px) as i64, crate::core::floor(py) as i64);
+    let mut sq: Vec<(usize, f64)> = Vec::new();
+    for y in cy - ri..=cy + ri {
+        for x in cx - ri..=cx + ri {
+            let d = dist(x as f64 + 0.5 - px, y as f64 + 0.5 - py);
+            if d <= ro {
+                sq.push((y as usize * SQ + x as usize, d));
+            }
+        }
+    }
+    let level = sq.iter().map(|&(q, _)| c.height[q] as f64).fold(f64::MAX, f64::min);
+    for (q, d) in sq {
+        let ground = if d < rp {
+            level - (SHELF * (rp - d)).min(2.5)
+        } else {
+            let t = (d - rp) / BAND;
+            let s = t * t * (3.0 - 2.0 * t);
+            (level + SHELF * (d - rp)) * (1.0 - s) + c.height[q] as f64 * s
+        };
+        let w = if d <= rp + 1.0 { level } else { (c.water_level[q] as f64).min(ground - 4.0) };
+        let h = (q / SQ + 1) * HS + q % SQ + 1;
+        (c.height[q], c.water_level[q], c.halo_height[h], c.halo_water[h]) = (ground as f32, w as f32, ground as f32, w as f32);
+        c.tier[q] = crate::core::floor((ground - sea) / TIER_FT) as i16;
+        if w > ground {
+            c.surface[q] = Surface::Shallow;
+        }
+        if d <= rp + 2.0 {
+            wet.push(h);
+        }
+    }
+}
+
+/// Lays the finds whose middles are in this chunk, after the land's scatter (`place_objects`); returns the
+/// squares of their ponds and the ground by them (`HS`² grid, `carve_pond`).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &Keep, hedges: &[([f64; 2], [f64; 2])], seed: u64, gsx: i64, gsy: i64) {
+pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &Keep, hedges: &[([f64; 2], [f64; 2])], seed: u64, gsx: i64, gsy: i64, sea: f64) -> Vec<usize> {
+    let mut wet_h: Vec<usize> = Vec::new();
     let fseed = hash2(seed, 0xf1d5, 67);
     let (lx0, ly0) = (crate::core::floor(gsx as f64 / CELL) as i64, crate::core::floor(gsy as f64 / CELL) as i64);
     let (lx1, ly1) = (crate::core::floor((gsx + SQ as i64) as f64 / CELL) as i64, crate::core::floor((gsy + SQ as i64) as f64 / CELL) as i64);
@@ -383,6 +475,22 @@ pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &
                     continue;
                 }
             }
+            // A hag's hut stands on a dry hummock in the swamp: its water in sight round it.
+            if f == Find::HagHut {
+                let ro = r + 8.0;
+                let roi = crate::core::ceil(ro) as i64;
+                let pools = (-roi..=roi)
+                    .flat_map(|dy| (-roi..=roi).map(move |dx| (dx, dy)))
+                    .filter(|&(dx, dy)| {
+                        let (x, y) = (cx + dx, cy + dy);
+                        let d2 = (dx * dx + dy * dy) as f64;
+                        d2 > r * r && d2 <= ro * ro && x >= 0 && y >= 0 && x < SQ as i64 && y < SQ as i64 && c.water_level[y as usize * SQ + x as usize] > c.height[y as usize * SQ + x as usize]
+                    })
+                    .count();
+                if pools < 4 {
+                    continue;
+                }
+            }
             // Avalanche debris lies below rising ground: a sloping square some 4 ft higher near its edge.
             if f == Find::Avalanche {
                 let (h0, ro) = (c.height[cy as usize * SQ + cx as usize], r + EDGE);
@@ -409,7 +517,11 @@ pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &
                 let rot = if turn.is_nan() { rng.range(0.0, std::f64::consts::TAU) } else { turn };
                 c.objects.push(Object { kind, variant, x: (px + dx) as f32, y: (py + dy) as f32, rot: rot as f32, scale: scale as f32, sprite: 0, turned: false });
             }
+            if let Some(rp) = f.pond() {
+                carve_pond(c, px, py, rp, sea, &mut wet_h);
+            }
             laid.push((px, py, r));
         }
     }
+    wet_h
 }
