@@ -166,7 +166,7 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                     let t = fbm(tone_seed, px / 20.0, py / 20.0, 2, 2.0, 0.5);
                     if t < -TONE_Q { 0 } else if t < 0.0 { 1 } else if t < TONE_Q { 2 } else { 3 }
                 } else if kind == Kind::TallGrass {
-                    grass_variant(b, c.surface[k], c.height[k] as f64, clump_seed, px, py, h)
+                    grass_variant(b, c.surface[k], clump_seed, px, py, h)
                 } else {
                     (h >> 40) as u8 & 7
                 };
@@ -202,7 +202,7 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
 /// A tall grass tuft's variant: its clump's look (the clump's nearest point of a jittered 8-square lattice,
 /// so a clump reads as one grass) by biome. Variants 0-7 are the old four looks, 8 on the biome dressing's six,
 /// four each: G1 seed-head, G2 fern clump, G3 sedge, G4 heather, G5 dry bunchgrass, G6 snow-tipped.
-fn grass_variant(b: Biome, surface: Surface, height: f64, clump_seed: u64, px: f64, py: f64, h: u64) -> u8 {
+fn grass_variant(b: Biome, surface: Surface, clump_seed: u64, px: f64, py: f64, h: u64) -> u8 {
     const CELL: f64 = 8.0;
     let (cx, cy) = (crate::core::floor(px / CELL) as i64, crate::core::floor(py / CELL) as i64);
     let mut best = (f64::MAX, 0u64);
@@ -219,7 +219,6 @@ fn grass_variant(b: Biome, surface: Surface, height: f64, clump_seed: u64, px: f
     let u = unit(hash2(best.1, 2, 0));
     // (None: an old look.)
     let look = match b {
-        Biome::Grassland if height > GRASS_HEATHER_FT => Some(3),
         Biome::Grassland => (u < 0.12).then_some(0),
         Biome::Steppe | Biome::Savanna => (u < 0.5).then_some(0),
         Biome::TemperateForest | Biome::TemperateRainforest => (u < 0.9).then_some(1),
@@ -236,9 +235,6 @@ fn grass_variant(b: Biome, surface: Surface, height: f64, clump_seed: u64, px: f
         None => (h >> 40) as u8 & 7,
     }
 }
-
-/// Grassland's high ground (`grass_variant`): heather above this height (ft).
-const GRASS_HEATHER_FT: f64 = 550.0;
 
 /// A grove's tone (`place_objects`) splits a two-octave `fbm` into four looks: the middle two are common (about
 /// 38% each), the extreme two rare (about 12%), so a grove's patches differ softly.
