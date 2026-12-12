@@ -30,7 +30,7 @@ export interface Atlas {
 export const HALF_RES_R = 2.4;
 
 /** The trees, by kind id: what the canopy toggle strips to their trunks (`trunkOnly`). */
-export const TREE_KINDS: ReadonlySet<number> = new Set([1, 2, 3, 4, 5, 6, 7, 62, 102, 160, 161, 162, 163, 912, 171]);
+export const TREE_KINDS: ReadonlySet<number> = new Set([1, 2, 3, 4, 5, 6, 7, 62, 102, 160, 161, 162, 163, 171, 175]);
 
 /** Where the standing part of a thing stands in its frame when it is off the middle: px below the centre (above
  * when negative), by kind id, before the frame is turned (its drop shadow falls from there: `BattlemapLayer`).

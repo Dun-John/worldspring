@@ -772,9 +772,9 @@ export const TRUNKS: Record<number, { bark: readonly number[]; trunk: number; cr
   161: { bark: [0x3a2a1c, 0x5e4430, 0x86664a], trunk: 0.11, crown: 0x4e8a3a, roots: 1.8 },
   162: { bark: [0x3e2a20, 0x664434, 0x8e6a50], trunk: 0.12, crown: 0x1e3a2e },
   163: { bark: [0x5e524a, 0x948476, 0xbcae9e], trunk: 0.27, crown: 0x6e8034, roots: 1.5 },
-  // Its finds' ancient oak; the hollow giant oak, still proposed (gallery id).
+  // Its finds' ancient oak and hollow giant oak.
   171: { bark: [0x4e3424, 0x7d5a3c, 0xa8825a], trunk: 0.16, crown: 0x4d6e2d, roots: 2.6 },
-  912: { bark: [0x4a3a2a, 0x76604a, 0xa08a6c], trunk: 0.19, crown: 0x46602a, roots: 2.2, hollow: true },
+  175: { bark: [0x4a3a2a, 0x76604a, 0xa08a6c], trunk: 0.19, crown: 0x46602a, roots: 2.2, hollow: true },
 };
 
 /** A tree with its crown hidden: a soft shadow under the trunk, the trunk's foot and its root flare seen from

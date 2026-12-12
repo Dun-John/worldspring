@@ -1,6 +1,5 @@
 // Biome dressing, art batch 2a (2026-12-11): the rare finds of the forests, rainforest, jungle, grassland and
-// savanna (kinds 164-174, `battlemap::finds`); the hollow oak still proposed, a gallery id in `PROPOSED_FINDS`
-// (`?gallery=1&items=finds2a`).
+// savanna (kinds 164-174, `battlemap::finds`), and the temperate forest's hollow oak (kind 175).
 import { Graphics } from 'pixi.js';
 import { INK, blob, oval, shade } from './common';
 import { FT, LINE, OUT } from '../pen';
@@ -17,10 +16,10 @@ const SHADE = 0x2a2416;
 /** Bleached bone: dark, mid, light. */
 const BONE = [0xb4a888, 0xdcd3ba, 0xf4efe0];
 
-/** Batch 2a's drawings still awaiting approval, as gallery-only kinds: `like` is the catalog kind whose info the
- * gallery copies, `biome` its row. (The approved finds are kinds 164-174, placed by `battlemap::finds`.) */
+/** Batch 2a's drawings still awaiting approval, as gallery-only kinds (`?gallery=1&items=finds2a`): `like` is the
+ * catalog kind whose info the gallery copies, `biome` its row. (None now: the finds are kinds 164-175, placed by
+ * `battlemap::finds`.) */
 export const PROPOSED_FINDS: readonly { id: number; name: string; like: number; radius: number; height: number; biome: string }[] = [
-  { id: 912, name: 'hollow giant oak', like: 1, radius: 3.7, height: 60, biome: 'temperate forest' },
 ];
 
 /** How far apart two angles are (0 to pi). */

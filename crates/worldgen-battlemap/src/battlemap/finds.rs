@@ -1,6 +1,7 @@
 //! The wild's rare finds (biome dressing, 0.67): a fairy ring in a forest glade, a hunter's hide at a grove's
 //! edge, a mossy nurse log, an idol head among broken walls, a lone ancient oak, a savanna's termite mounds or
-//! watering hole, and the like, about one a screen or two.
+//! watering hole, a desert's hoodoos or giant ribcage, a lily-pad raft or drowned statue on a swamp's water, a
+//! chest frozen in the ice, and the like, about one a screen or two.
 //!
 //! One candidate per `CELL` x `CELL` squares of a global lattice (keyed by seed and cell, jittered), kept by
 //! its biome's chance. A find stands wholly in the chunk holding its middle, its clearing well in from the
@@ -16,6 +17,8 @@ const CELL: f64 = 40.0;
 const EDGE: f64 = 5.0;
 /// Steepest ground a find takes (`slope`).
 const STEEP: f64 = 0.6;
+/// Slope of the rising ground above avalanche debris (a mountain's battlemap relief is gentle).
+const RISE: f64 = 0.3;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Find {
@@ -36,18 +39,46 @@ enum Find {
     Termites,
     WateringHole,
     Skeleton,
+    HollowOak,
+    Ribcage,
+    Hoodoos,
+    Shrubs,
+    Antlers,
+    PrayerCairn,
+    Avalanche,
+    LilyRaft,
+    DrownedStatue,
+    WarpedStones,
+    PetrifiedTree,
+    FrozenChest,
+}
+
+impl Find {
+    /// Whether it lies on a swamp's water, not on dry ground.
+    #[inline]
+    fn wet(self) -> bool {
+        matches!(self, Find::LilyRaft | Find::DrownedStatue)
+    }
 }
 
 /// A biome's chance of keeping a candidate, and its finds with their weights.
 fn finds(b: Biome) -> (f64, &'static [(Find, u32)]) {
     use Find::*;
     match b {
-        Biome::TemperateForest => (0.25, &[(FairyRing, 3), (HunterHide, 3), (Camp, 2), (Stone, 2)]),
+        Biome::TemperateForest => (0.25, &[(FairyRing, 3), (HunterHide, 3), (Camp, 2), (Stone, 2), (HollowOak, 2)]),
         Biome::TemperateRainforest => (0.25, &[(NurseLog, 3), (MossBoulder, 2)]),
         Biome::Jungle => (0.25, &[(Idol, 2), (CorpseFlower, 3)]),
         Biome::Grassland => (0.25, &[(Warren, 3), (AncientOak, 2), (StoneRing, 2), (Cart, 2), (Cairn, 2)]),
         Biome::Steppe => (0.15, &[(Kurgan, 2), (Cairn, 3)]),
         Biome::Savanna => (0.25, &[(Termites, 3), (WateringHole, 2), (Skeleton, 2)]),
+        Biome::HotDesert => (0.25, &[(Ribcage, 2), (Hoodoos, 3), (Shrubs, 3)]),
+        Biome::ColdDesert | Biome::Tundra => (0.25, &[(Antlers, 1)]),
+        Biome::Alpine => (0.25, &[(PrayerCairn, 3), (Avalanche, 2)]),
+        // (Most candidates miss its water, so a higher chance.)
+        Biome::Swamp => (0.7, &[(LilyRaft, 3), (DrownedStatue, 2)]),
+        Biome::Blight => (0.25, &[(WarpedStones, 1)]),
+        Biome::Volcanic | Biome::Ashland => (0.25, &[(PetrifiedTree, 1)]),
+        Biome::Ice => (0.2, &[(FrozenChest, 1)]),
         _ => (0.0, &[]),
     }
 }
@@ -76,6 +107,21 @@ fn reach(f: Find) -> f64 {
         Termites => 4.0,
         WateringHole => 3.8,
         Skeleton => 3.6,
+        // (Its crown and a small glade round it.)
+        HollowOak => 5.6,
+        Ribcage => 3.2,
+        Hoodoos => 4.0,
+        Shrubs => 3.2,
+        // (And a cairn beside it, sometimes.)
+        Antlers => 3.4,
+        PrayerCairn => 2.0,
+        Avalanche => 3.2,
+        // (Its water: every square of it a swamp's.)
+        LilyRaft => 1.3,
+        DrownedStatue => 1.5,
+        WarpedStones => 2.4,
+        PetrifiedTree => 3.0,
+        FrozenChest => 1.4,
     }
 }
 
@@ -196,6 +242,52 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
                 v.push((Kind::TallGrass, x, y, rng.range(0.8, 1.05), look8(rng), f64::NAN));
             }
         }
+        Find::HollowOak => v.push((Kind::HollowOak, 0.0, 0.0, 1.0, look, f64::NAN)),
+        Find::Ribcage => v.push((Kind::GiantRibcage, 0.0, 0.0, rng.range(0.9, 1.1), look, f64::NAN)),
+        Find::Hoodoos | Find::Shrubs => {
+            // Hoodoos often two or three together; shrubs two to four in a clump.
+            let (kind, n, gap, far) = if f == Find::Hoodoos {
+                (Kind::Hoodoo, if rng.below(4) == 0 { 1 } else { 2 + rng.below(2) as usize }, 2.0, 2.8)
+            } else {
+                (Kind::DesertShrub, 2 + rng.below(3) as usize, 1.5, 2.2)
+            };
+            let mut at = [(0.0, 0.0); 4];
+            let mut m = 1;
+            for _ in 0..24 {
+                if m >= n {
+                    break;
+                }
+                let (x, y) = polar(rng.range(0.0, TAU), rng.range(gap, far));
+                if at[..m].iter().all(|&(px, py)| (px - x) * (px - x) + (py - y) * (py - y) > gap * gap) {
+                    at[m] = (x, y);
+                    m += 1;
+                }
+            }
+            for (i, &(x, y)) in at[..m].iter().enumerate() {
+                let s = if i == 0 { rng.range(1.0, 1.1) } else { rng.range(0.75, 1.0) };
+                v.push((kind, x, y, s, (look + i as u8) & 3, f64::NAN));
+            }
+        }
+        Find::Antlers => {
+            v.push((Kind::AntlerPile, 0.0, 0.0, rng.range(0.95, 1.15), look, f64::NAN));
+            if rng.below(5) < 2 {
+                let (x, y) = polar(rng.range(0.0, TAU), rng.range(1.9, 2.4));
+                v.push((Kind::Cairn, x, y, rng.range(1.5, 1.9), look8(rng), f64::NAN));
+            }
+        }
+        Find::PrayerCairn => v.push((Kind::PrayerCairn, 0.0, 0.0, rng.range(1.0, 1.15), look, f64::NAN)),
+        Find::Avalanche => v.push((Kind::AvalancheDebris, 0.0, 0.0, rng.range(0.95, 1.15), look, f64::NAN)),
+        Find::LilyRaft => {
+            v.push((Kind::LilyRaft, 0.0, 0.0, rng.range(0.9, 1.1), look, f64::NAN));
+            if rng.below(2) == 0 {
+                let (x, y) = polar(rng.range(0.0, TAU), 0.9);
+                v.push((Kind::LilyRaft, x, y, rng.range(0.55, 0.75), (look + 1) & 3, f64::NAN));
+            }
+        }
+        Find::DrownedStatue => v.push((Kind::DrownedStatue, 0.0, 0.0, 1.0, look, f64::NAN)),
+        Find::WarpedStones => v.push((Kind::WarpedStones, 0.0, 0.0, rng.range(0.95, 1.1), look, f64::NAN)),
+        Find::PetrifiedTree => v.push((Kind::PetrifiedTree, 0.0, 0.0, rng.range(0.9, 1.05), look, f64::NAN)),
+        Find::FrozenChest => v.push((Kind::FrozenChest, 0.0, 0.0, 1.0, look, f64::NAN)),
     }
     v
 }
@@ -255,6 +347,9 @@ pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &
             // crofts and fields, beaches and steep ground; off the hedgerows.
             let ri = crate::core::ceil(r) as i64;
             let (cx, cy) = (crate::core::floor(px) as i64, crate::core::floor(py) as i64);
+            let wet = f.wet();
+            // (Avalanche debris lies on a slope.)
+            let steep = if f == Find::Avalanche { STEEP * 1.5 } else { STEEP };
             let open = (-ri..=ri).all(|dy| {
                 (-ri..=ri).all(|dx| {
                     let (x, y) = (cx + dx, cy + dy);
@@ -263,13 +358,17 @@ pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &
                         return true;
                     }
                     let q = y as usize * SQ + x as usize;
+                    // (A wet find's squares: a swamp's own water, shallow under a statue.)
+                    let ground = if wet {
+                        c.field.get(q) == Some(&SWAMP_WATER) && (c.surface[q] == Surface::Shallow || (c.surface[q] == Surface::Deep && f == Find::LilyRaft))
+                    } else {
+                        c.surface[q] != Surface::Lava && (c.surface[q] != Surface::Sand || b == Biome::HotDesert) && c.water_level[q] <= c.height[q] && slope[q] <= steep
+                    };
                     biome[q] == b
+                        && ground
                         && !c.surface[q].is_road()
-                        && !matches!(c.surface[q], Surface::Lava | Surface::Sand)
                         && c.building[q] == 0
                         && c.urban[q] == 0
-                        && c.water_level[q] <= c.height[q]
-                        && slope[q] <= STEEP
                         && !keep.verge[(y + 2) as usize * RN + (x + 2) as usize]
                         && !keep.farm.get((y + 1) as usize * HS + (x + 1) as usize).is_some_and(|&f| f)
                 })
@@ -281,6 +380,24 @@ pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &
             if f == Find::HunterHide {
                 let trees = c.objects.iter().filter(|o| info(o.kind as u16).height_ft >= 15.0 && dist(o.x as f64 - px, o.y as f64 - py) < 6.0).count();
                 if !(3..=9).contains(&trees) {
+                    continue;
+                }
+            }
+            // Avalanche debris lies below rising ground: a sloping square some 4 ft higher near its edge.
+            if f == Find::Avalanche {
+                let (h0, ro) = (c.height[cy as usize * SQ + cx as usize], r + EDGE);
+                let roi = crate::core::ceil(ro) as i64;
+                let below = (-roi..=roi).any(|dy| {
+                    (-roi..=roi).any(|dx| {
+                        let (d2, x, y) = ((dx * dx + dy * dy) as f64, cx + dx, cy + dy);
+                        if d2 <= r * r || d2 > ro * ro || x < 0 || y < 0 || x >= SQ as i64 || y >= SQ as i64 {
+                            return false;
+                        }
+                        let q = y as usize * SQ + x as usize;
+                        slope[q] > RISE && c.height[q] > h0 + 4.0
+                    })
+                });
+                if !below {
                     continue;
                 }
             }

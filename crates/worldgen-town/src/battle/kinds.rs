@@ -121,6 +121,18 @@ pub enum Kind {
     TermiteMound = 172,
     WateringHole = 173,
     BeastSkeleton = 174,
+    HollowOak = 175,
+    GiantRibcage = 176,
+    Hoodoo = 177,
+    DesertShrub = 178,
+    AntlerPile = 179,
+    PrayerCairn = 180,
+    AvalancheDebris = 181,
+    LilyRaft = 182,
+    DrownedStatue = 183,
+    WarpedStones = 184,
+    PetrifiedTree = 185,
+    FrozenChest = 186,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -234,10 +246,10 @@ pub const CATALOG: [KindInfo; 63] = [
 ];
 
 /// What a rock floor keeps off: every tree and the ground's plants.
-pub const TREES_AND_COVER: [Kind; 21] = [
+pub const TREES_AND_COVER: [Kind; 23] = [
     Kind::TreeDeciduous, Kind::TreeConifer, Kind::TreePalm, Kind::TreeJungle, Kind::TreeAcacia, Kind::TreeDead, Kind::TreeWillow, Kind::Bush,
     Kind::Thicket, Kind::FallenLog, Kind::Stump, Kind::Reeds, Kind::Cactus, Kind::TallGrass, Kind::Flowers, Kind::Brambles,
-    Kind::Birch, Kind::TreeFern, Kind::Fir, Kind::Baobab, Kind::AncientOak,
+    Kind::Birch, Kind::TreeFern, Kind::Fir, Kind::Baobab, Kind::AncientOak, Kind::HollowOak, Kind::DesertShrub,
 ];
 
 /// Every kind, by id - 1.
@@ -270,7 +282,7 @@ static MORE: [&[(Kind, KindInfo)]; 7] = [
 ];
 
 /// The biome dressing's trees and rare finds (`battlemap::objects`, `battlemap::finds`): ids 160-189.
-const DRESSING: [(Kind, KindInfo); 15] = [
+const DRESSING: [(Kind, KindInfo); 27] = [
     (Kind::Birch, k(Kind::Birch, "birch", 1.6, true, true, 2, false, 40.0, false)),
     (Kind::TreeFern, k(Kind::TreeFern, "tree fern", 1.2, true, false, 1, false, 15.0, false)),
     (Kind::Fir, k(Kind::Fir, "fir", 1.1, true, true, 2, false, 50.0, false)),
@@ -288,6 +300,20 @@ const DRESSING: [(Kind, KindInfo); 15] = [
     // (As a pond: wading, hard going.)
     (Kind::WateringHole, k(Kind::WateringHole, "watering hole", 2.5, false, false, 0, true, 0.0, true)),
     (Kind::BeastSkeleton, k(Kind::BeastSkeleton, "beast skeleton", 1.8, false, false, 1, false, 0.0, true)),
+    (Kind::HollowOak, k(Kind::HollowOak, "hollow oak", 3.7, true, true, 2, false, 60.0, false)),
+    (Kind::GiantRibcage, k(Kind::GiantRibcage, "giant ribcage", 2.6, false, false, 1, false, 0.0, true)),
+    (Kind::Hoodoo, k(Kind::Hoodoo, "sandstone hoodoo", 0.95, true, true, 3, false, 12.0, true)),
+    (Kind::DesertShrub, k(Kind::DesertShrub, "desert shrub", 0.8, false, false, 1, true, 0.0, false)),
+    (Kind::AntlerPile, k(Kind::AntlerPile, "antler pile", 0.7, false, false, 0, true, 0.0, true)),
+    // (Its flags' strings over the ground round it: picked through, not a wall.)
+    (Kind::PrayerCairn, k(Kind::PrayerCairn, "prayer-flag cairn", 1.35, false, false, 1, true, 0.0, true)),
+    (Kind::AvalancheDebris, k(Kind::AvalancheDebris, "avalanche debris", 2.6, false, false, 1, true, 0.0, true)),
+    // (On a swamp's water: in no one's way.)
+    (Kind::LilyRaft, k(Kind::LilyRaft, "lily-pad raft", 0.8, false, false, 0, false, 0.0, true)),
+    (Kind::DrownedStatue, k(Kind::DrownedStatue, "drowned statue", 1.05, false, false, 1, false, 0.0, true)),
+    (Kind::WarpedStones, k(Kind::WarpedStones, "warped stones", 1.7, true, true, 2, false, 0.0, true)),
+    (Kind::PetrifiedTree, k(Kind::PetrifiedTree, "petrified tree", 2.5, false, false, 2, true, 0.0, true)),
+    (Kind::FrozenChest, k(Kind::FrozenChest, "chest in the ice", 0.8, false, false, 0, false, 0.0, true)),
 ];
 
 #[inline]
