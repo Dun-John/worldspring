@@ -124,18 +124,18 @@ fn reach(f: Find) -> f64 {
         // (Its crown and a small glade round it.)
         HollowOak => 5.6,
         Ribcage => 3.2,
-        Hoodoos => 4.0,
+        Hoodoos => 5.4,
         Shrubs => 3.2,
         // (And a cairn beside it, sometimes.)
-        Antlers => 3.4,
-        PrayerCairn => 2.0,
+        Antlers => 4.4,
+        PrayerCairn => 3.6,
         Avalanche => 3.2,
         // (Its water: every square of it a swamp's.)
         LilyRaft => 1.3,
-        DrownedStatue => 1.5,
+        DrownedStatue => 2.0,
         WarpedStones => 2.4,
         PetrifiedTree => 3.0,
-        FrozenChest => 1.4,
+        FrozenChest => 3.0,
         // (Its pond, the grass ring and palms round it.)
         Oasis => 5.0,
         // (The hut, its fire, rack and bones.)
@@ -266,7 +266,7 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
         Find::Hoodoos | Find::Shrubs => {
             // Hoodoos often two or three together; shrubs two to four in a clump.
             let (kind, n, gap, far) = if f == Find::Hoodoos {
-                (Kind::Hoodoo, if rng.below(4) == 0 { 1 } else { 2 + rng.below(2) as usize }, 2.0, 2.8)
+                (Kind::Hoodoo, if rng.below(4) == 0 { 1 } else { 2 + rng.below(2) as usize }, 2.6, 3.4)
             } else {
                 (Kind::DesertShrub, 2 + rng.below(3) as usize, 1.5, 2.2)
             };
@@ -283,18 +283,18 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
                 }
             }
             for (i, &(x, y)) in at[..m].iter().enumerate() {
-                let s = if i == 0 { rng.range(1.0, 1.1) } else { rng.range(0.75, 1.0) };
+                let s = if f == Find::Hoodoos { if i == 0 { rng.range(1.45, 1.6) } else { rng.range(1.3, 1.5) } } else if i == 0 { rng.range(1.0, 1.1) } else { rng.range(0.75, 1.0) };
                 v.push((kind, x, y, s, (look + i as u8) & 3, f64::NAN));
             }
         }
         Find::Antlers => {
-            v.push((Kind::AntlerPile, 0.0, 0.0, rng.range(0.95, 1.15), look, f64::NAN));
+            v.push((Kind::AntlerPile, 0.0, 0.0, rng.range(1.6, 1.8), look, f64::NAN));
             if rng.below(5) < 2 {
-                let (x, y) = polar(rng.range(0.0, TAU), rng.range(1.9, 2.4));
-                v.push((Kind::Cairn, x, y, rng.range(1.5, 1.9), look8(rng), f64::NAN));
+                let (x, y) = polar(rng.range(0.0, TAU), rng.range(2.8, 3.2));
+                v.push((Kind::Cairn, x, y, rng.range(1.5, 1.7), look8(rng), f64::NAN));
             }
         }
-        Find::PrayerCairn => v.push((Kind::PrayerCairn, 0.0, 0.0, rng.range(1.0, 1.15), look, f64::NAN)),
+        Find::PrayerCairn => v.push((Kind::PrayerCairn, 0.0, 0.0, rng.range(1.55, 1.7), look, f64::NAN)),
         Find::Avalanche => v.push((Kind::AvalancheDebris, 0.0, 0.0, rng.range(0.95, 1.15), look, f64::NAN)),
         Find::LilyRaft => {
             v.push((Kind::LilyRaft, 0.0, 0.0, rng.range(0.9, 1.1), look, f64::NAN));
@@ -303,10 +303,10 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
                 v.push((Kind::LilyRaft, x, y, rng.range(0.55, 0.75), (look + 1) & 3, f64::NAN));
             }
         }
-        Find::DrownedStatue => v.push((Kind::DrownedStatue, 0.0, 0.0, 1.0, look, f64::NAN)),
+        Find::DrownedStatue => v.push((Kind::DrownedStatue, 0.0, 0.0, rng.range(1.45, 1.6), look, f64::NAN)),
         Find::WarpedStones => v.push((Kind::WarpedStones, 0.0, 0.0, rng.range(0.95, 1.1), look, f64::NAN)),
         Find::PetrifiedTree => v.push((Kind::PetrifiedTree, 0.0, 0.0, rng.range(0.9, 1.05), look, f64::NAN)),
-        Find::FrozenChest => v.push((Kind::FrozenChest, 0.0, 0.0, 1.0, look, f64::NAN)),
+        Find::FrozenChest => v.push((Kind::FrozenChest, 0.0, 0.0, rng.range(1.35, 1.45), look, f64::NAN)),
         Find::Oasis => {
             // (Its grass ring round the carved pond: the drawing's water's edge at 0.58 of its radius.)
             v.push((Kind::Oasis, 0.0, 0.0, 1.3, look, f64::NAN));
