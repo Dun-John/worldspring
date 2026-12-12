@@ -67,6 +67,7 @@ mod hand;
 mod walls;
 mod objects;
 mod finds;
+mod trails;
 mod shore;
 mod plaza;
 mod cover;
@@ -1931,6 +1932,11 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         .collect();
 
     crate::town::rural::shapes(&rural, ox, oy, &mut shapes);
+    // The wild's game trails (biome dressing): drawn in the road coverage on dry open ground, off roads,
+    // buildings, settlements and fields.
+    let trails = trails::trails(t0, seed, gsx, gsy);
+    let trail_at = |h: usize| if trails.dist[h] < 2.0 && road_h[h] == 0 && bld_h[h] == 0 && urb_h[h] == 0 && hw[h] <= hh[h] { trails::cover(trails.dist[h]) } else { 0.0 };
+    let road_cov = road_cover(&road_h, tile_roads.iter().chain(&made_roads), [ox - SQUARE_FT, oy - SQUARE_FT], trail_at);
     let mut chunk = Chunk {
         key: *key,
         tier: vec![0; n],
@@ -1942,7 +1948,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         water_level,
         halo_height: hh,
         halo_water: hw,
-        road_cover: road_cover(&road_h, tile_roads.iter().chain(&made_roads), [ox - SQUARE_FT, oy - SQUARE_FT]),
+        road_cover: road_cov,
         road_halo: road_h,
         building: (0..n).map(|k| bld_h[(k / SQ + 1) * HS + k % SQ + 1]).collect(),
         buildings: refs,
@@ -2230,8 +2236,14 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         .collect();
     let mut hedges = Vec::new();
     place_objects(&mut chunk, &biome, &slope, &road_near, &yard, &Keep { farm: &farm_h, verge: &verge }, seed, gsx, gsy, &mut hedges);
+    trails::clear(&mut chunk, &trails, gsx, gsy);
+    trails::deadfall(&mut chunk, &biome, &slope, &trails, seed, gsx, gsy);
     for h in finds::place_finds(&mut chunk, t0, &mut road_bed, &biome, &slope, &Keep { farm: &farm_h, verge: &verge }, &hedges, seed, gsx, gsy, sea) {
         park_wet[h] = true;
+        // (A trail stops at a pond's edge.)
+        if trails.dist[h] < 2.0 && chunk.road_halo[h] == 0 {
+            chunk.road_cover[h] = 0;
+        }
     }
     // The plains' hedgerows as the fields' (drawn, cover and hard going as theirs; the eraser's gaps
     // through them).
@@ -2978,7 +2990,7 @@ struct ParkMeta {
 /// puts the 0.5 contour where the edge runs), held on the marks' side of a half: a road square at
 /// least half, a square beside one under half. Squares no line comes near keep the marks (255 on
 /// a road, 0 off it); a bridge's deck is 0.
-fn road_cover<'a>(road_h: &[u8], roads: impl Iterator<Item = &'a crate::lod::roads::RoadPiece>, origin: [f64; 2]) -> Vec<u8> {
+fn road_cover<'a>(road_h: &[u8], roads: impl Iterator<Item = &'a crate::lod::roads::RoadPiece>, origin: [f64; 2], trail: impl Fn(usize) -> f64) -> Vec<u8> {
     const RAMP: f64 = 2.0 * SQUARE_FT;
     // Per square: the largest (half width - distance) of any road near it (ft), MIN where none.
     let mut sd = vec![f64::MIN; HS * HS];
@@ -3007,7 +3019,8 @@ fn road_cover<'a>(road_h: &[u8], roads: impl Iterator<Item = &'a crate::lod::roa
                 return 0;
             }
             if sd[h] < -RAMP {
-                return if on { 255 } else { 0 };
+                // (Away from the roads, a game trail's own coverage, `trails::cover`.)
+                return if on { 255 } else { crate::core::round(trail(h) * 255.0) as u8 };
             }
             let v = (0.5 + sd[h] / RAMP).clamp(0.0, 1.0);
             let v = if on { v.max(0.52) } else { v.min(0.48) };

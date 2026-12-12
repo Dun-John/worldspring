@@ -13,7 +13,7 @@
 use super::*;
 
 /// Side of a find's lattice cell (squares).
-const CELL: f64 = crate::interior::hut::FIND_CELL;
+pub(super) const CELL: f64 = crate::interior::hut::FIND_CELL;
 /// Room kept between a find's footprint and its chunk's edges (squares): more than the widest crown of the
 /// scatter leaning in from the next chunk.
 const EDGE: f64 = 5.0;
@@ -433,6 +433,14 @@ fn carve_pond(c: &mut Chunk, px: f64, py: f64, rp: f64, sea: f64, wet: &mut Vec<
             wet.push(h);
         }
     }
+}
+
+/// A lattice cell's candidate site (global squares), as `place_finds` draws it: where the game trails meet
+/// (`trails`), so a find stands at a trail's end.
+pub(super) fn site(seed: u64, lx: i64, ly: i64) -> [f64; 2] {
+    let mut rng = Pcg32::new(hash2(hash2(seed, 0xf1d5, 67), lx, ly), 11);
+    let px = (lx as f64 + 0.1 + 0.8 * rng.next_f64()) * CELL;
+    [px, (ly as f64 + 0.1 + 0.8 * rng.next_f64()) * CELL]
 }
 
 /// Lays the finds whose middles are in this chunk, after the land's scatter (`place_objects`); returns the
