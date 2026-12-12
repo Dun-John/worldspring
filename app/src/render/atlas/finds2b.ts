@@ -22,15 +22,15 @@ export const PROPOSED_FINDS_2B: readonly { id: number; name: string; like: numbe
   { id: 925, name: 'oasis', like: 12, radius: 2.5, height: 0, biome: 'hot desert' },
   { id: 926, name: 'giant ribcage', like: 12, radius: 2.6, height: 0, biome: 'hot desert' },
   { id: 927, name: 'sandstone hoodoo', like: 12, radius: 0.95, height: 12, biome: 'hot desert' },
-  { id: 928, name: 'desert shrub', like: 12, radius: 0.4, height: 0, biome: 'hot desert' },
-  { id: 929, name: 'antler pile', like: 12, radius: 0.55, height: 0, biome: 'cold desert, tundra' },
+  { id: 928, name: 'desert shrub', like: 12, radius: 0.8, height: 0, biome: 'hot desert' },
+  { id: 929, name: 'antler pile', like: 12, radius: 0.7, height: 0, biome: 'cold desert, tundra' },
   { id: 930, name: 'frozen pool', like: 12, radius: 1.8, height: 0, biome: 'cold desert, tundra' },
   { id: 931, name: 'prayer-flag cairn', like: 12, radius: 1.35, height: 0, biome: 'alpine' },
   { id: 932, name: 'avalanche debris', like: 12, radius: 2.6, height: 0, biome: 'alpine' },
   { id: 933, name: 'lily-pad raft', like: 12, radius: 0.8, height: 0, biome: 'swamp' },
   { id: 934, name: 'drowned statue', like: 12, radius: 1.05, height: 0, biome: 'swamp' },
   { id: 935, name: "hag's stilt hut", like: 12, radius: 1.8, height: 0, biome: 'swamp' },
-  { id: 936, name: 'warped stones', like: 12, radius: 1.35, height: 0, biome: 'blight' },
+  { id: 936, name: 'warped stones', like: 12, radius: 1.7, height: 0, biome: 'blight' },
   { id: 937, name: 'petrified tree', like: 12, radius: 2.5, height: 0, biome: 'volcanic, ashland' },
   { id: 938, name: 'chest in the ice', like: 12, radius: 0.8, height: 0, biome: 'ice' },
 ];
@@ -272,126 +272,282 @@ export function hoodoo(g: Graphics, r: number, rnd: Rnd, v: number) {
   }
 }
 
-/** Desert shrub, 3-5 ft: a scrubby grey-green bush, bare twigs splaying from the root through sparse leafy
- * clumps; look 3 with a few yellow flowers. */
+/** A tapering curved band from (x0, y0) by (cx, cy) to (x1, y1), half as wide as `h0` at its root and `h1` at
+ * its end, as points. */
+function taper(x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, h0: number, h1: number, n = 8): number[] {
+  const left: number[] = [];
+  const right: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const u = 1 - t;
+    const x = u * u * x0 + 2 * u * t * cx + t * t * x1;
+    const y = u * u * y0 + 2 * u * t * cy + t * t * y1;
+    let [dx, dy] = [2 * u * (cx - x0) + 2 * t * (x1 - cx), 2 * u * (cy - y0) + 2 * t * (y1 - cy)];
+    const l = Math.hypot(dx, dy) || 1;
+    [dx, dy] = [dx / l, dy / l];
+    const h = h0 + (h1 - h0) * t;
+    left.push(x - dy * h, y + dx * h);
+    right.unshift(x + dy * h, y - dx * h);
+  }
+  return left.concat(right);
+}
+
+/** `pts` scaled by `k` about (x, y) and moved by (dx, dy). */
+const inset = (pts: number[], x: number, y: number, k: number, dx: number, dy: number) => pts.map((p, j) => (j % 2 ? y + (p - y) * k + dy : x + (p - x) * k + dx));
+
+/** Dead twigs: bare grey wood, dark, mid, light. */
+const DEADWOOD = [0x6a665e, 0x9c988e, 0xc8c4b8];
+
+/** Desert shrub, 7-9 ft: a sprawling find-sized desert plant on a drift of sand piled against its SE, a few
+ * dead grey twigs poking out of it. Looks 0 and 2 a creosote bush, a clump of lumpy grey-green lobes, look 2 in
+ * yellow flower; look 1 a cluster of ribbed barrel cacti, one in pink flower; look 3 a sprawl of prickly-pear
+ * pads with their purple fruit. */
 export function desertShrub(g: Graphics, r: number, rnd: Rnd, v: number) {
-  const greens = [
-    [0x6e7a5a, 0x96a07a, 0xbcc49c],
-    [0x74805e, 0x9ca682, 0xc0c8a2],
-    [0x6a7664, 0x929c88, 0xb8c0ac],
-    [0x727c58, 0x9aa47a, 0xbec69a],
-  ][v];
   const R = r * 0.84;
-  soft(g, blob(R * 0.12, R * 0.14, R * 0.8, 10, 0.3, rnd), 0.2);
-  // Twigs.
-  const n = 6 + Math.floor(rnd() * 3);
-  const tips: number[][] = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU + rnd() * 0.6;
-    const L = R * (0.7 + 0.3 * rnd());
+  const a0 = rnd() * TAU;
+  drift(g, R * 0.3, R * 0.34, R * 0.6, R * 0.36, Math.PI / 4 + (rnd() - 0.5) * 0.5, rnd);
+  soft(g, blob(R * 0.12, R * 0.14, R * 0.74, 12, 0.25, rnd), 0.35);
+  // Dead twigs, bare and grey, reaching out past the green.
+  for (let i = 0; i < 3 + (v % 2); i++) {
+    const a = a0 + (i / (3 + (v % 2))) * TAU + (rnd() - 0.5) * 0.8;
+    const L = R * (0.86 + 0.12 * rnd());
     const [x, y] = [Math.cos(a) * L, Math.sin(a) * L];
-    tips.push([x, y]);
-    g.moveTo(0, 0).quadraticCurveTo(Math.cos(a + 0.3) * L * 0.5, Math.sin(a + 0.3) * L * 0.5, x, y).stroke({ width: Math.max(1.6, R * 0.06), color: 0x5a4632, cap: 'round' });
-    g.moveTo(x * 0.6, y * 0.6).lineTo(x * 0.6 + Math.cos(a - 0.8) * L * 0.3, y * 0.6 + Math.sin(a - 0.8) * L * 0.3).stroke({ width: 1.1, color: 0x4a3a2a, cap: 'round' });
+    const [mx, my] = [Math.cos(a + 0.22) * L * 0.62, Math.sin(a + 0.22) * L * 0.62];
+    limb(g, [Math.cos(a) * R * 0.3, Math.sin(a) * R * 0.3, mx, my, x, y], 2.2, DEADWOOD, 1.3);
+    const b = a + (rnd() < 0.5 ? -1 : 1) * 0.7;
+    limb(g, [mx, my, mx + Math.cos(b) * R * 0.1, my + Math.sin(b) * R * 0.1, mx + Math.cos(b) * R * 0.2, my + Math.sin(b) * R * 0.2], 1.6, DEADWOOD, 1.2);
   }
-  // Leafy clumps, sparse: on about half the twigs and the middle.
-  // Small leaves in sparse sprigs along the twigs, the twigs showing between them.
-  const clumps: number[][] = [];
-  for (const [tx, ty] of tips) for (const t of [0.4, 0.65, 0.88]) if (rnd() < 0.8) clumps.push([tx * t + (rnd() - 0.5) * R * 0.1, ty * t + (rnd() - 0.5) * R * 0.1, R * (0.09 + 0.04 * rnd())]);
-  for (const [x, y, s] of clumps) g.poly(blob(x, y, s, 6, 0.45, rnd)).fill(shade(greens[1], 1 + 0.1 * lit(Math.atan2(y, x)))).stroke({ width: 1, color: shade(greens[0], 0.6), join: 'round' });
-  for (const [x, y, s] of clumps) g.circle(x - s * 0.25, y - s * 0.25, s * 0.4).fill({ color: greens[2], alpha: 0.8 });
-  if (v === 3) for (let i = 0; i < 5; i++) {
-    const [x, y, s] = clumps[i % clumps.length];
-    g.circle(x + (rnd() - 0.5) * s, y + (rnd() - 0.5) * s, Math.max(1.6, R * 0.06)).fill(0xd8b040).stroke({ width: 1, color: INK });
+  if (v === 0 || v === 2) {
+    // Creosote: lumpy lobes, one inked outline round them all, each lobe dark with its mid tone set NW.
+    const e = v === 0 ? [0x56644a, 0x8a9872, 0xb8c49c] : [0x5c6248, 0x929876, 0xbec2a0];
+    const lobes: number[][] = [];
+    const k = 6 + (v === 2 ? 1 : 0);
+    for (let i = 0; i < k; i++) {
+      const a = a0 + 0.4 + ((i + (rnd() - 0.5) * 0.5) / k) * TAU;
+      const d = R * (0.36 + 0.12 * rnd());
+      lobes.push([Math.cos(a) * d, Math.sin(a) * d, R * (0.24 + 0.08 * rnd())]);
+    }
+    lobes.sort((p, q) => q[0] + q[1] - (p[0] + p[1]));
+    lobes.push([-R * 0.04, -R * 0.04, R * 0.36]);
+    const polys = lobes.map(([x, y, s]) => blob(x, y, s, 10, 0.22, rnd));
+    for (const p of polys) g.poly(p).stroke({ width: OUT * 2, color: INK, join: 'round' });
+    lobes.forEach(([x, y, s], i) => {
+      g.poly(polys[i]).fill(e[0]);
+      g.poly(inset(polys[i], x, y, 0.84, -s * 0.12, -s * 0.12)).fill(e[1]);
+      g.poly(blob(x - s * 0.32, y - s * 0.32, s * 0.38, 7, 0.35, rnd)).fill(e[2]);
+      for (let j = 0; j < 3; j++) g.circle(x + (rnd() - 0.6) * s * 1.1, y + (rnd() - 0.6) * s * 1.1, Math.max(1.4, s * 0.09)).fill(e[2]);
+    });
+    if (v === 2) for (let i = 0; i < 7; i++) {
+      const [x, y, s] = lobes[i % lobes.length];
+      g.circle(x + (rnd() - 0.5) * s, y + (rnd() - 0.5) * s, Math.max(1.8, R * 0.045)).fill(0xd8b440).stroke({ width: 1, color: INK });
+    }
+    return;
   }
+  const e = [0x4a6448, 0x7a946c, 0xa8c094];
+  if (v === 1) {
+    // Barrel cacti: round heads, ribs running from the crown, spines along them.
+    const heads: number[][] = [[R * 0.06, R * 0.02, R * 0.38]];
+    for (let i = 0; i < 5; i++) {
+      const a = a0 + (i / 5) * TAU + (rnd() - 0.5) * 0.5;
+      const s = R * (0.17 + 0.1 * rnd());
+      const d = R * 0.38 + s * 0.85;
+      heads.push([Math.cos(a) * d, Math.sin(a) * d, s]);
+    }
+    heads.sort((p, q) => p[2] - q[2]);
+    for (const [x, y, s] of heads) g.circle(x, y, s).stroke({ width: OUT * 2, color: INK });
+    heads.forEach(([x, y, s], i) => {
+      g.circle(x, y, s).fill(e[0]);
+      g.circle(x - s * 0.1, y - s * 0.1, s * 0.86).fill(e[1]);
+      g.poly(blob(x - s * 0.34, y - s * 0.34, s * 0.36, 8, 0.2, rnd)).fill(e[2]);
+      const ribs = 10;
+      for (let j = 0; j < ribs; j++) {
+        const b = (j / ribs) * TAU;
+        g.moveTo(x + Math.cos(b) * s * 0.18, y + Math.sin(b) * s * 0.18).lineTo(x + Math.cos(b) * s * 0.92, y + Math.sin(b) * s * 0.92);
+      }
+      g.stroke({ width: THIN, color: shade(e[0], 0.75) });
+      for (let j = 0; j < ribs; j++) {
+        const b = (j / ribs) * TAU + 0.05;
+        g.circle(x + Math.cos(b) * s * 0.62, y + Math.sin(b) * s * 0.62, Math.max(1, s * 0.05)).fill(0xeee6c8);
+      }
+      if (i === heads.length - 1 || i === 1) {
+        // Flowers round the crown: one small pink accent.
+        for (let j = 0; j < 5; j++) {
+          const b = (j / 5) * TAU;
+          g.circle(x + Math.cos(b) * s * 0.2, y + Math.sin(b) * s * 0.2, Math.max(1.8, s * 0.13)).fill(0xc85a7a).stroke({ width: 1, color: INK });
+        }
+        g.circle(x, y, Math.max(1.4, s * 0.09)).fill(0xe8c050);
+      } else g.circle(x, y, Math.max(1.4, s * 0.1)).fill(0xd8cc9c).stroke({ width: 1, color: INK });
+    });
+    return;
+  }
+  // Prickly pear: flat oval pads lying in a sprawl, spine-dotted, purple fruit on their rims.
+  const pads: number[][] = [];
+  for (let i = 0; i < 7; i++) {
+    const a = a0 + (i / 7) * TAU * 1.1 + (rnd() - 0.5) * 0.4;
+    const d = i === 0 ? 0 : R * (0.3 + 0.24 * rnd());
+    pads.push([Math.cos(a) * d, Math.sin(a) * d, R * (0.24 + 0.05 * rnd()), a + (rnd() - 0.5) * 0.8]);
+  }
+  pads.sort((p, q) => q[0] + q[1] - (p[0] + p[1]));
+  const polys = pads.map(([x, y, s, a]) => oval(x, y, s, s * 0.66, a, 16));
+  for (const p of polys) g.poly(p).stroke({ width: OUT * 2, color: INK, join: 'round' });
+  pads.forEach(([x, y, s, a], i) => {
+    g.poly(polys[i]).fill(e[0]).stroke({ width: THIN, color: INK, join: 'round' });
+    g.poly(inset(polys[i], x, y, 0.86, -s * 0.08, -s * 0.08)).fill(e[1]);
+    g.poly(oval(x - s * 0.25, y - s * 0.22, s * 0.42, s * 0.24, a, 10)).fill(e[2]);
+    for (let j = 0; j < 6; j++) {
+      const [u, w] = [(rnd() - 0.5) * 1.3 * s, (rnd() - 0.5) * 0.8 * s];
+      g.circle(x + u * Math.cos(a) - w * Math.sin(a), y + u * Math.sin(a) + w * Math.cos(a), 1.3).fill(0xf0ead0);
+    }
+    if (i % 2 === 0) {
+      const b = a + (rnd() - 0.5) * 0.6 + (i % 4 ? 0 : Math.PI);
+      g.ellipse(x + Math.cos(b) * s * 0.95, y + Math.sin(b) * s * 0.95, s * 0.17, s * 0.14).fill(0x8a3a62).stroke({ width: LINE, color: INK });
+    }
+  });
 }
 
 // --- Cold desert and tundra -------------------------------------------------------------------------------
 
 const ANTLER = [
-  [0x8a7454, 0xc8b48e, 0xeadcbc],
-  [0x806a4e, 0xbca784, 0xe2d2b2],
-  [0x8e7856, 0xceba94, 0xeee2c4],
-  [0x84704f, 0xc2ae88, 0xe6d8b8],
+  [0x9c8e70, 0xdcd2b8, 0xf6f0e0],
+  [0x948668, 0xd6cab0, 0xf2eada],
+  [0xa09072, 0xe0d6bc, 0xf8f2e4],
+  [0x98886a, 0xd8ceb2, 0xf4ecdc],
 ];
 
-/** Antler pile, 4-6 ft: shed antlers heaped crosswise, each a curved beam with its tines (a palmate moose
- * antler among them on looks 1 and 3). */
+/** Antler pile, about 7 ft: shed antlers heaped crosswise, bleached pale, each a curved beam with its tines, every
+ * part inked; one broad moose paddle among them (two on looks 1 and 3). */
 export function antlerPile(g: Graphics, r: number, rnd: Rnd, v: number) {
   const e = ANTLER[v];
-  const R = r * 0.84;
-  soft(g, blob(R * 0.1, R * 0.12, R * 0.7, 12, 0.25, rnd), 0.2);
-  const n = 4 + (v % 2) + Math.floor(rnd() * 2);
+  const R = r * 0.86;
+  soft(g, blob(R * 0.1, R * 0.12, R * 0.62, 12, 0.25, rnd), 0.22);
+  const n = 4 + (v === 2 ? 1 : 0);
+  const paddles = new Set(v % 2 ? [0, 2] : [1]);
+  const ph = rnd() * TAU;
   for (let i = 0; i < n; i++) {
-    const a = rnd() * TAU;
-    const d = R * 0.22 * Math.sqrt(rnd());
-    const [cx, cy] = [Math.cos(a) * d, Math.sin(a) * d];
-    const rot = rnd() * TAU;
+    const a = ph + i * 2.4;
+    // Each laid across the heap's middle, its beam's bow near the centre, its tines all ways out.
+    const d = R * (0.04 + 0.12 * rnd());
+    const rot = a + (rnd() - 0.5) * 0.8;
     const { at } = turner(rot);
-    const L = R * (1.05 + 0.25 * rnd());
-    const w = R * 0.1;
-    const pt = (t: number): [number, number] => {
-      const [x, y] = at(-L * 0.5 + L * t, L * 0.28 * Math.sin(t * Math.PI));
-      return [cx + x, cy + y];
+    const L = R * (paddles.has(i) ? 1.3 : 1.36 + 0.14 * rnd());
+    const [mx, my] = at(0, L * (paddles.has(i) ? 0.12 : 0.2));
+    const [cx, cy] = [Math.cos(a) * d - mx, Math.sin(a) * d - my];
+    const w = R * 0.15;
+    const k = 0.94 + 0.1 * rnd();
+    const tn = [e[0], shade(e[1], k), shade(e[2], Math.min(1, k + 0.04))];
+    const W = (x: number, y: number): [number, number] => {
+      const [p, q] = at(x, y);
+      return [cx + p, cy + q];
     };
-    const tone = (k: number) => [e[0], shade(e[1], k), shade(e[2], k)];
-    const k = 0.92 + 0.16 * rnd();
-    if (v % 2 === 1 && i === n - 1) {
-      // A palmate antler: a broad paddle off a short beam, its edge fingered.
-      const [x0, y0] = pt(0);
-      const [x1, y1] = pt(0.75);
-      limb(g, [x0, y0, ...pt(0.3), ...pt(0.45)], w * 1.2, tone(k));
-      const pad: number[] = [];
-      const m = 9;
-      for (let j = 0; j < m; j++) {
-        const b = rot + (j / m) * TAU;
-        const rr = L * (j % 2 ? 0.22 : 0.3) * (j < m / 2 ? 1 : 0.7);
-        pad.push(x1 + Math.cos(b) * rr * 0.9, y1 + Math.sin(b) * rr * 0.6);
+    const shapes: number[][] = [];
+    const lights: number[][] = [];
+    if (paddles.has(i)) {
+      // A moose antler: a short beam into a broad palm, its outer edge fingered into blunt points.
+      shapes.push(taper(...W(-L * 0.5, 0), ...W(-L * 0.32, L * 0.08), ...W(-L * 0.14, L * 0.06), w * 0.62, w * 0.5));
+      const palm: number[] = [];
+      const [px, py, rx, ry] = [L * 0.06, L * 0.08, L * 0.42, L * 0.36];
+      palm.push(...W(-L * 0.18, -L * 0.02));
+      const m = 13;
+      for (let j = 0; j <= m; j++) {
+        const t = Math.PI * (1.05 - (j / m) * 1.1);
+        const kk = j % 2 ? 0.74 : 1 + 0.08 * rnd();
+        palm.push(...W(px + Math.cos(t) * rx * kk, py + Math.sin(t) * ry * kk));
       }
-      smooth(g, pad);
-      g.fill(tone(k)[1]).stroke({ width: LINE, color: INK, join: 'round' });
-      g.circle(x1 - L * 0.06, y1 - L * 0.06, L * 0.1).fill({ color: tone(k)[2], alpha: 0.8 });
-      continue;
+      palm.push(...W(px + rx * 0.7, py - ry * 0.25), ...W(px, py - ry * 0.3));
+      shapes.push(palm);
+      lights.push(inset(palm, ...W(px, py), 0.6, -L * 0.05, -L * 0.05));
+      g.poly(palm.map((p) => p + R * 0.05)).fill({ color: SHADE, alpha: 0.25 });
+    } else {
+      // A beam, its burr at the root, and three or four tines off its outer side, bowed forward.
+      const bez = (t: number): [number, number] => {
+        const u = 1 - t;
+        return W(-L * 0.5 * u * u + L * 0.5 * t * t, 2 * u * t * L * 0.5);
+      };
+      shapes.push(taper(...W(-L * 0.5, 0), ...W(0, L * 0.5), ...W(L * 0.5, 0), w * 0.55, w * 0.32));
+      for (const t of v === 2 ? [0.18, 0.42, 0.66, 0.86] : [0.22, 0.5, 0.78]) {
+        if (t > 0.3 && rnd() < 0.15) continue;
+        const [x, y] = bez(t);
+        const tl = L * (0.26 + 0.14 * rnd()) * (t > 0.8 ? 0.8 : 1);
+        const [nx, ny] = at(0.25 + (rnd() - 0.5) * 0.3, 1);
+        const [fx, fy] = at(1, 0);
+        const tip: [number, number] = [x + nx * tl + fx * tl * 0.3, y + ny * tl + fy * tl * 0.3];
+        shapes.push(taper(x, y, x + nx * tl * 0.6, y + ny * tl * 0.6, ...tip, w * 0.36, w * 0.06, 6));
+        lights.push([x + nx * tl * 0.3 - 1, y + ny * tl * 0.3 - 1, tip[0] - 1, tip[1] - 1]);
+      }
+      const [sx, sy] = bez(0.04);
+      shapes.push(oval(sx, sy, w * 0.7, w * 0.6, rot, 10));
+      lights.unshift([...bez(0.12), ...bez(0.5), ...bez(0.88)].map((p) => p - w * 0.18));
     }
-    // The beam, then tines off its outer side.
-    limb(g, [...pt(0), ...pt(0.5), ...pt(1)], w, tone(k));
-    g.circle(...pt(0), w * 0.9).fill(e[0]).stroke({ width: LINE, color: INK });
-    for (const t of [0.25, 0.5, 0.75]) {
-      if (rnd() < 0.15) continue;
-      const [x, y] = pt(t);
-      const [nx, ny] = at(0.2 + (rnd() - 0.5) * 0.4, 1);
-      const tl = L * (0.26 + 0.12 * rnd());
-      // A tine: tapering to a point, bowed forward along the beam.
-      const [fx, fy] = at(1, 0);
-      const [tx, ty] = [x + nx * tl + fx * tl * 0.25, y + ny * tl + fy * tl * 0.25];
-      const [mx, my] = [x + nx * tl * 0.55, y + ny * tl * 0.55];
-      const hw = w * 0.42;
-      g.moveTo(x - fx * hw, y - fy * hw).quadraticCurveTo(mx - fx * hw * 0.8, my - fy * hw * 0.8, tx, ty).quadraticCurveTo(mx + fx * hw * 0.8, my + fy * hw * 0.8, x + fx * hw, y + fy * hw).closePath();
-      g.fill(tone(k)[1]).stroke({ width: LINE * 0.8, color: INK, join: 'round' });
-      g.moveTo(mx - fx * hw * 0.3, my - fy * hw * 0.3).lineTo(tx, ty).stroke({ width: 1.2, color: tone(k)[2], cap: 'round' });
+    for (const s of shapes) g.poly(s).stroke({ width: LINE * 2, color: INK, join: 'round' });
+    for (const s of shapes) g.poly(s).fill(tn[1]);
+    for (const l of lights) {
+      if (l.length === 4) g.moveTo(l[0], l[1]).lineTo(l[2], l[3]).stroke({ width: 1.4, color: tn[2], cap: 'round' });
+      else if (l.length === 6) g.moveTo(l[0], l[1]).quadraticCurveTo(l[2], l[3], l[4], l[5]).stroke({ width: Math.max(1.4, w * 0.3), color: tn[2], cap: 'round' });
+      else g.poly(l).fill(tn[2]);
+    }
+    // The burr: a darker knobbed ring at the beam's root.
+    if (!paddles.has(i)) {
+      const [sx, sy] = W(-L * 0.47, L * 0.02);
+      g.circle(sx, sy, w * 0.32).fill(tn[0]);
     }
   }
 }
 
-/** Frozen pool, 15-20 ft: pale blue ice deeper toward the middle under a snowy rim, white cracks running from a
- * break with their shadowed sides; look 1 with a hole broken through, look 2 snow blown over the ice, look 3
- * frozen reeds standing in the edge. */
+/** Tundra tussocks: brown-olive sedge, dark, mid, light. */
+const TUSSOCK = [
+  [0x4e4628, 0x766a3c, 0x9e9258],
+  [0x4a4a2a, 0x6e703e, 0x949658],
+  [0x544428, 0x7c663c, 0xa28c58],
+  [0x4c4828, 0x726c3c, 0x9a9256],
+];
+
+/** A tussock of sedge at (x, y): an inked hummock, its mid tone set NW, blades splaying from its crown. */
+function tussock(g: Graphics, x: number, y: number, s: number, e: readonly number[], rnd: Rnd, cotton: boolean) {
+  const pts = blob(x, y, s, 9, 0.3, rnd);
+  g.poly(pts.map((p) => p + s * 0.35)).fill({ color: SHADE, alpha: 0.3 });
+  g.poly(pts).fill(e[0]).stroke({ width: LINE, color: INK, join: 'round' });
+  g.poly(inset(pts, x, y, 0.78, -s * 0.12, -s * 0.12)).fill(e[1]);
+  for (let i = 0; i < 6; i++) {
+    const a = rnd() * TAU;
+    const l = s * (0.5 + 0.5 * rnd());
+    g.moveTo(x - s * 0.1, y - s * 0.1).quadraticCurveTo(x + Math.cos(a + 0.4) * l * 0.5, y + Math.sin(a + 0.4) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l);
+  }
+  g.stroke({ width: 1.3, color: e[2], cap: 'round' });
+  if (cotton) for (let i = 0; i < 2; i++) g.circle(x + (rnd() - 0.5) * s, y + (rnd() - 0.5) * s, 1.8).fill(0xf2f0e4).stroke({ width: 1, color: INK });
+}
+
+/** Frozen pool, about 15 ft: a tundra meltwater pond frozen over in a dark peaty bank heaved into brown-olive
+ * tussocks, bold cracks running from a darker patch of thin ice; looks 2 and 3 with the thin ice broken through
+ * to black water. Look 1 with a fish frozen in the ice, look 3 a lost spear stuck in the hole. */
 export function frozenPool(g: Graphics, r: number, rnd: Rnd, v: number) {
   const [p1, p2] = [rnd() * TAU, rnd() * TAU];
-  const R = (a: number) => r * 0.66 * (1 + 0.12 * Math.cos(2 * (a - p1)) + 0.06 * Math.sin(3 * a + p2));
-  const Rs = (a: number) => (R(a) + r * 0.2) * (1 + 0.06 * Math.sin(5 * a + p2) + 0.04 * Math.sin(9 * a + p1));
-  // The snowy rim: drifted snow, blue-grey on its SE (away from the light), soft-edged.
-  soft(g, around(48, (a) => Rs(a) * 1.06), 0.12, 0x46586a);
-  smooth(g, around(48, Rs));
-  g.fill(0xdde6ec).stroke({ width: LINE, color: 0x6a7e8e, join: 'round' });
-  smooth(g, around(48, (a) => Rs(a) * 0.95).map((p) => p - r * 0.03));
-  g.fill(0xf2f6f8);
-  // The ice.
+  const R = (a: number) => r * 0.56 * (1 + 0.12 * Math.cos(2 * (a - p1)) + 0.06 * Math.sin(3 * a + p2));
+  const e = TUSSOCK[v];
+  // The wet peat bank round the ice, inked.
+  const bank = around(48, (a) => R(a) * 1.14 + r * 0.025 * Math.sin(7 * a + p1));
+  smooth(g, bank);
+  g.fill(0x4e4a30).stroke({ width: LINE, color: INK, join: 'round' });
+  smooth(g, inset(bank, 0, 0, 0.96, -r * 0.012, -r * 0.012));
+  g.fill(0x625c38);
+  // The ice: pale blue, deeper toward the middle.
   const ice = around(64, R);
-  g.poly(ice).fill(0x9ac8da);
-  g.poly(around(48, (a) => R(a) * 0.7).map((p) => p + r * 0.03)).fill({ color: 0x6aa4c0, alpha: 0.5 });
-  g.poly(around(36, (a) => R(a) * 0.38).map((p) => p + r * 0.05)).fill({ color: 0x4e88a8, alpha: 0.4 });
-  // The rim's shadow on the ice along its NW, and a pale sheen streak.
+  g.poly(ice).fill(0xa6d0e0);
+  if (v === 1) {
+    // A fish frozen in the ice, its outline blurred by the ice over it.
+    const fa = p1 + 0.9;
+    const { at } = turner(fa);
+    const [fx, fy] = [Math.cos(p2 + 2.2) * r * 0.26, Math.sin(p2 + 2.2) * r * 0.26];
+    const F = (pts: number[]) => pts.map((p, j) => (j % 2 ? fy + at(pts[j - 1], p)[1] : fx + at(p, pts[j + 1])[0]));
+    const body = oval(0, 0, r * 0.13, r * 0.045, 0, 14);
+    g.poly(F([r * 0.11, 0, r * 0.2, -r * 0.06, r * 0.18, 0, r * 0.2, r * 0.06])).fill(0x4e5e54).stroke({ width: THIN, color: INK, join: 'round' });
+    g.poly(F(body)).fill(0x6e7e6a).stroke({ width: THIN, color: INK, join: 'round' });
+    g.poly(F(oval(-r * 0.01, -r * 0.015, r * 0.1, r * 0.016, 0, 10))).fill(0x4a5a4e);
+    g.circle(...(F([-r * 0.09, -r * 0.005]) as [number, number]), 1.6).fill(INK);
+    g.poly(F(oval(0, 0, r * 0.2, r * 0.1, 0, 14))).fill({ color: 0xb8dcea, alpha: 0.4 });
+  }
+  g.poly(around(48, (a) => R(a) * 0.72).map((p) => p + r * 0.03)).fill({ color: 0x6aa4c0, alpha: 0.4 });
+  g.poly(around(36, (a) => R(a) * 0.4).map((p) => p + r * 0.05)).fill({ color: 0x4e88a8, alpha: 0.35 });
+  // The bank's shadow on the ice along its NW, and a pale sheen streak.
   const cres: number[] = [];
   const [a0, a1] = [Math.PI * 0.62, Math.PI * 1.88];
   for (let i = 0; i <= 20; i++) {
@@ -400,43 +556,41 @@ export function frozenPool(g: Graphics, r: number, rnd: Rnd, v: number) {
   }
   for (let i = 20; i >= 0; i--) {
     const a = a0 + ((a1 - a0) * i) / 20;
-    const k = R(a) - r * 0.09 * Math.sin(((a - a0) / (a1 - a0)) * Math.PI);
+    const k = R(a) - r * 0.08 * Math.sin(((a - a0) / (a1 - a0)) * Math.PI);
     cres.push(Math.cos(a) * k, Math.sin(a) * k);
   }
-  g.poly(cres).fill({ color: 0x5a8aa8, alpha: 0.35 });
-  g.moveTo(-r * 0.3, r * 0.05).quadraticCurveTo(-r * 0.05, -r * 0.18, r * 0.25, -r * 0.2).stroke({ width: r * 0.05, color: 0xe6f4fa, alpha: 0.5, cap: 'round' });
-  // Cracks from a break: branching lines, a dark shadow side under a white line.
-  const [bx, by] = [Math.cos(p2) * r * 0.18, Math.sin(p2) * r * 0.18];
+  g.poly(cres).fill({ color: 0x4e7a96, alpha: 0.4 });
+  g.moveTo(-r * 0.3, r * 0.08).quadraticCurveTo(-r * 0.05, -r * 0.14, r * 0.22, -r * 0.16).stroke({ width: r * 0.04, color: 0xe6f4fa, alpha: 0.6, cap: 'round' });
+  // The thin ice: a darker patch where the cracks start (broken through on looks 2 and 3).
+  const [bx, by] = [Math.cos(p2) * r * 0.16, Math.sin(p2) * r * 0.16];
+  const hole = blob(bx, by, r * 0.11, 10, 0.3, rnd);
+  g.poly(inset(hole, bx, by, 1.5, 0, 0)).fill({ color: 0x5a92b0, alpha: 0.7 });
+  g.poly(hole).fill(0x3a6e8e);
+  // Cracks from the thin ice: branching, a dark shadow side under a white line.
   const cracks: number[][] = [];
   const arms = 5 + Math.floor(rnd() * 3);
   for (let i = 0; i < arms; i++) {
     const a = (i / arms) * TAU + rnd() * 0.6;
-    let [x, y] = [bx, by];
+    let [x, y] = [bx + Math.cos(a) * r * 0.1, by + Math.sin(a) * r * 0.1];
     const line = [x, y];
     const steps = 3 + Math.floor(rnd() * 2);
     for (let s = 0; s < steps; s++) {
       const b = a + (rnd() - 0.5) * 0.7;
-      x += Math.cos(b) * r * 0.14;
-      y += Math.sin(b) * r * 0.14;
+      x += Math.cos(b) * r * 0.13;
+      y += Math.sin(b) * r * 0.13;
       if (Math.hypot(x, y) > R(Math.atan2(y, x)) * 0.97) break;
       line.push(x, y);
       if (rnd() < 0.4) {
         const c = b + (rnd() < 0.5 ? 1 : -1) * (0.6 + 0.5 * rnd());
-        cracks.push([x, y, x + Math.cos(c) * r * 0.1, y + Math.sin(c) * r * 0.1]);
+        cracks.push([x, y, x + Math.cos(c) * r * 0.09, y + Math.sin(c) * r * 0.09]);
       }
     }
     cracks.push(line);
   }
-  // A ring crack round the break.
-  const ring: number[] = [];
-  for (let i = 0; i <= 10; i++) {
-    const a = p1 + (i / 10) * TAU * 0.8;
-    ring.push(bx + Math.cos(a) * r * 0.12 * (0.9 + 0.2 * rnd()), by + Math.sin(a) * r * 0.12 * (0.9 + 0.2 * rnd()));
-  }
-  cracks.push(ring);
+  cracks.push(inset(hole, bx, by, 1.45, 0, 0).concat(inset(hole, bx, by, 1.45, 0, 0).slice(0, 2)));
   for (const [w, color, o, alpha] of [
-    [2.4, 0x3e6e8a, 1, 0.6],
-    [1.6, 0xf6fbff, 0, 0.95],
+    [3.4, 0x24506c, 1, 0.9],
+    [1.8, 0xf6fbff, 0, 1],
   ]) {
     for (const c of cracks) {
       g.moveTo(c[0] + o, c[1] + o);
@@ -444,40 +598,36 @@ export function frozenPool(g: Graphics, r: number, rnd: Rnd, v: number) {
     }
     g.stroke({ width: w, color, alpha, cap: 'round', join: 'round' });
   }
-  if (v === 1) {
-    // A hole through to dark water at the break, floes tilted round it.
-    const hole = blob(bx, by, r * 0.1, 9, 0.3, rnd);
-    g.poly(hole).fill(0x1e3e52).stroke({ width: LINE, color: 0x2e4e62, join: 'round' });
+  if (v >= 2) {
+    // Broken through: black water, floes tilted round it.
+    g.poly(inset(hole, bx, by, 0.85, 0, 0)).fill(0x142c3c).stroke({ width: LINE, color: 0x1e3e52, join: 'round' });
     for (let i = 0; i < 4; i++) {
       const a = rnd() * TAU;
-      const fl = blob(bx + Math.cos(a) * r * 0.15, by + Math.sin(a) * r * 0.15, r * 0.05, 6, 0.3, rnd);
-      g.poly(fl).fill(0xc4e2ee).stroke({ width: 1.4, color: 0x4e7e98, join: 'round' });
+      const fl = blob(bx + Math.cos(a) * r * 0.11, by + Math.sin(a) * r * 0.11, r * 0.035, 6, 0.3, rnd);
+      g.poly(fl).fill(0xc4e2ee).stroke({ width: 1.4, color: 0x2e5a74, join: 'round' });
     }
   }
-  if (v === 2) {
-    for (let i = 0; i < 4; i++) {
-      const a = p1 + Math.PI + (rnd() - 0.5) * 1.6;
-      const d = R(a) * (0.55 + 0.3 * rnd());
-      smooth(g, oval(Math.cos(a) * d, Math.sin(a) * d, r * (0.12 + 0.06 * rnd()), r * 0.05, a + Math.PI / 2 + 0.3, 10));
-      g.fill({ color: 0xf2f6f8, alpha: 0.9 });
-    }
-  }
-  g.poly(ice).stroke({ width: 2, color: 0x4e7e98, join: 'round' });
   if (v === 3) {
-    for (let i = 0; i < 3; i++) {
-      const a = p2 + 1.2 + i * 0.9;
-      const [x, y] = [Math.cos(a) * R(a) * 0.95, Math.sin(a) * R(a) * 0.95];
-      // Frozen reed stems: short straw strokes splaying from the clump, rimed.
-      for (let j = 0; j < 7; j++) {
-        const b = rnd() * TAU;
-        const l = r * (0.06 + 0.08 * rnd());
-        g.moveTo(x, y).lineTo(x + Math.cos(b) * l, y + Math.sin(b) * l);
-      }
-      g.stroke({ width: 1.8, color: 0x8a7a4a, cap: 'round' });
-      g.circle(x, y, r * 0.025).fill(0x6a5a36);
-      for (let j = 0; j < 4; j++) g.circle(x + (rnd() - 0.5) * r * 0.16, y + (rnd() - 0.5) * r * 0.16, r * 0.015).fill(0xf6fbff);
-    }
+    // A lost spear stuck in the hole, its shaft lying out across the ice.
+    const a = p2 + 2.4;
+    const [x0, y0] = [bx + Math.cos(a) * r * 0.02, by + Math.sin(a) * r * 0.02];
+    const [x1, y1] = [bx + Math.cos(a) * r * 0.5, by + Math.sin(a) * r * 0.5];
+    g.moveTo(x0 + 3, y0 + 4).lineTo(x1 + 3, y1 + 4).stroke({ width: 3, color: 0x2e5a74, alpha: 0.4, cap: 'round' });
+    limb(g, [x0, y0, (x0 + x1) / 2, (y0 + y1) / 2, x1, y1], 3, [0x5a4026, 0x8a6a42, 0xb08e60]);
+    for (const t of [0.35, 0.42]) g.circle(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 2.2).fill(0x5a3a2a).stroke({ width: 1, color: INK });
   }
+  g.poly(ice).stroke({ width: 2, color: 0x2e5a74, join: 'round' });
+  // Frost-heaved tussocks round the bank, some leaning out over the ice.
+  const m = 15 + Math.floor(rnd() * 4);
+  const tus: number[][] = [];
+  for (let i = 0; i < m; i++) {
+    const a = p1 + (i / m) * TAU + (rnd() - 0.5) * 0.3;
+    const d = R(a) * (1.04 + 0.1 * rnd()) + r * 0.03;
+    tus.push([Math.cos(a) * d, Math.sin(a) * d, r * (0.05 + 0.05 * rnd())]);
+    if (rnd() < 0.3) tus.push([Math.cos(a + 0.12) * (d + r * 0.07), Math.sin(a + 0.12) * (d + r * 0.07), r * (0.04 + 0.03 * rnd())]);
+  }
+  tus.sort((p, q) => p[1] - q[1]);
+  tus.forEach(([x, y, s], i) => tussock(g, x, y, s, e, rnd, i % 5 === 2));
 }
 
 // --- Alpine -----------------------------------------------------------------------------------------------
@@ -803,176 +953,293 @@ const THATCH = [
   [0x56442a, 0x7a603a, 0x9e8252],
 ];
 const PLANK = [0x4a3422, 0x6a4c32, 0x8a6a48];
+/** Herb bundles hung to dry: dark, mid, light. */
+const HERB = [0x4a5428, 0x6c7838, 0x909c50];
 
-/** Hag's stilt hut, 12-16 ft: from straight above, a shaggy round thatched roof with a smoking hole over a ring
- * of plank deck, the stilts' tops at the deck's edge, a plank walk going off one side; look 1 with skulls on
- * the stilt tops, look 2 a cauldron on the deck, look 3 a crooked patched roof. */
+/** A skull from above at (x, y), its face toward `a`: the inked dome, lit NW, the brows and sockets at the
+ * front. */
+function skull(g: Graphics, x: number, y: number, s: number, a: number) {
+  const [c, sn] = [Math.cos(a), Math.sin(a)];
+  g.poly(oval(x, y, s, s * 0.82, a, 12)).fill(BONE[0]).stroke({ width: LINE, color: INK, join: 'round' });
+  g.circle(x - s * 0.15, y - s * 0.15, s * 0.6).fill(BONE[1]);
+  g.circle(x - s * 0.3, y - s * 0.3, s * 0.24).fill(BONE[2]);
+  for (const k of [-1, 1]) g.circle(x + c * s * 0.72 - sn * k * s * 0.36, y + sn * s * 0.72 + c * k * s * 0.36, s * 0.22).fill(0x2a241c);
+}
+
+/** Hag's stilt hut, about 15 ft: from straight above, a lumpy, shaggy reed-thatch roof, its straggly strands
+ * hanging past the eaves and its smoke hole off to one side with a wisp drifting SE, over a plank deck that
+ * runs out to one side, ragged, a plank missing and one broken short over the water, stilt tops standing
+ * through it, a rickety plank walk going off its far edge. Look 0 with herb bundles hung from the eaves and a
+ * skull on a stilt, look 1 skulls on the stilts and heaped on the deck, look 2 a cauldron on the deck, look 3 a
+ * patched roof, a bundle and a skull. */
 export function stiltHut(g: Graphics, r: number, rnd: Rnd, v: number) {
   const e = THATCH[v];
   const a0 = rnd() * TAU;
-  const Rd = r * 0.62;
-  const Rr = r * 0.47;
-  // The plank walk, off toward `a0` to the frame's edge, then the deck's shadow on the water.
   const { at, P } = turner(a0);
-  soft(g, blob(r * 0.12, r * 0.14, Rd * 1.08, 16, 0.08, rnd), 0.3, 0x14201a);
-  const walk = P([Rd * 0.8, -FT * 0.9, r * 0.98, -FT * 0.75, r * 0.98, FT * 0.85, Rd * 0.8, FT * 0.9]);
-  g.poly(walk.map((p) => p + r * 0.05)).fill({ color: 0x14201a, alpha: 0.25 });
-  g.poly(walk).fill(PLANK[1]).stroke({ width: LINE, color: INK, join: 'round' });
-  for (let x = Rd * 0.85; x < r * 0.97; x += FT * 0.75) {
-    const q = P([x, -FT * 0.9, x, FT * 0.9]);
-    g.moveTo(q[0], q[1]).lineTo(q[2], q[3]);
+  // The deck in the turned frame: planks across the x axis from x0 to x1, the hut at (hx, 0), the walk off x1.
+  const pw = FT * 0.85;
+  const [x0, x1, hy] = [-r * 0.55, r * 0.62, r * 0.46];
+  const n = Math.floor((x1 - x0) / pw);
+  const gap = n - 3 - (v % 2);
+  const yw = hy * 0.42 * (v % 2 ? -1 : 1);
+  g.poly(P([x0, -hy, x1, -hy, x1, hy, x0, hy]).map((p) => p + r * 0.07)).fill({ color: 0x101a14, alpha: 0.32 });
+  // The walk: two stringers and crosswise boards, crooked, one gone.
+  for (const k of [-1, 1]) {
+    const q = P([x1 - pw, yw + k * FT * 0.55, r * 0.92, yw + k * FT * 0.6 + FT * 0.3]);
+    g.moveTo(q[0], q[1]).lineTo(q[2], q[3]).stroke({ width: 2.6 + THIN * 2, color: INK, cap: 'round' });
+    g.moveTo(q[0], q[1]).lineTo(q[2], q[3]).stroke({ width: 2.6, color: PLANK[0], cap: 'round' });
   }
-  g.stroke({ width: THIN, color: INK, alpha: 0.8 });
-  for (const k of [-1, 1]) g.circle(...at(r * 0.92, k * FT * 1.05), FT * 0.28).fill(PLANK[0]).stroke({ width: THIN, color: INK });
-  // The deck ring: planks laid radially, alternate tones, lit on the NW.
-  g.circle(0, 0, Rd + OUT).fill(INK);
-  const planks = 28;
-  for (let i = 0; i < planks; i++) {
-    const [b0, b1] = [(i / planks) * TAU, ((i + 1) / planks) * TAU];
-    const L = Rd * (0.97 + 0.03 * rnd());
-    const tone = shade(PLANK[1 + (i % 2)], 0.86 + 0.08 * lit((b0 + b1) / 2) + 0.06 * rnd());
-    g.poly([Math.cos(b0) * Rr * 0.9, Math.sin(b0) * Rr * 0.9, Math.cos(b0) * L, Math.sin(b0) * L, Math.cos(b1) * L, Math.sin(b1) * L, Math.cos(b1) * Rr * 0.9, Math.sin(b1) * Rr * 0.9]).fill(tone);
-    g.moveTo(Math.cos(b0) * Rr, Math.sin(b0) * Rr).lineTo(Math.cos(b0) * L, Math.sin(b0) * L);
+  const skip = 2 + Math.floor(rnd() * 3);
+  for (let x = x1 + FT * 0.3, i = 0; x < r * 0.9; x += FT * 0.72, i++) {
+    if (i === skip) continue;
+    const tilt = (rnd() - 0.5) * 0.35;
+    const y = yw + ((x - x1) / (r * 0.92 - x1)) * FT * 0.3 + (rnd() - 0.5) * FT * 0.2;
+    const [c, s] = [Math.cos(tilt), Math.sin(tilt)];
+    const [hw, hl] = [FT * 0.26, FT * 0.8];
+    const pts = P([x - hw * c + hl * s, y - hw * s - hl * c, x + hw * c + hl * s, y + hw * s - hl * c, x + hw * c - hl * s, y + hw * s + hl * c, x - hw * c - hl * s, y - hw * s + hl * c]);
+    g.poly(pts.map((p) => p + 2.5)).fill({ color: 0x101a14, alpha: 0.3 });
+    g.poly(pts).fill(PLANK[1 + (i % 2)]).stroke({ width: LINE, color: INK, join: 'round' });
   }
-  g.stroke({ width: THIN, color: PLANK[0], alpha: 0.9 });
-  // The stilts' tops at the deck's edge.
-  const stilts = 8;
-  for (let i = 0; i < stilts; i++) {
-    const b = a0 + ((i + 0.5) / stilts) * TAU;
-    const [x, y] = [Math.cos(b) * Rd * 1.02, Math.sin(b) * Rd * 1.02];
-    g.circle(x, y, FT * 0.32).fill(0x5a4430).stroke({ width: LINE * 0.8, color: INK });
-    g.circle(x - FT * 0.08, y - FT * 0.08, FT * 0.14).fill(0x8a6e4e);
-    if (v === 1 && i % 3 === 0) {
-      g.circle(x, y, FT * 0.3).fill(BONE[1]).stroke({ width: THIN, color: INK });
-      for (const k of [-1, 1]) g.circle(x + k * FT * 0.1, y + FT * 0.04, FT * 0.07).fill(0x3a3226);
+  for (const k of [-1, 1]) g.circle(...at(r * 0.9, yw + k * FT * 0.75 + FT * 0.3), FT * 0.26).fill(PLANK[0]).stroke({ width: LINE, color: INK });
+  // Joists under the deck, showing through its gaps.
+  for (const y of [-hy * 0.6, hy * 0.6]) {
+    const q = P([x0 + pw * 0.3, y, x1 - pw * 0.2, y]);
+    g.moveTo(q[0], q[1]).lineTo(q[2], q[3]).stroke({ width: FT * 0.45 + THIN * 2, color: INK, cap: 'butt' });
+    g.moveTo(q[0], q[1]).lineTo(q[2], q[3]).stroke({ width: FT * 0.45, color: PLANK[0], cap: 'butt' });
+  }
+  // The planks: ragged ends, one missing, the last broken off short.
+  const planks: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    if (i === gap) continue;
+    const x = x0 + i * pw;
+    const t = -hy * (0.84 + 0.16 * rnd());
+    const pts = [x + 0.6, t, x + pw - 0.6, t + (rnd() - 0.5) * 4];
+    if (i === n - 1) {
+      const b = hy * (0.05 + 0.2 * rnd());
+      pts.push(x + pw - 0.6, b, x + pw * 0.62, b + FT * 0.4, x + pw * 0.38, b - FT * 0.05, x + 0.6, b + FT * 0.55);
+    } else {
+      const b = hy * (0.84 + 0.16 * rnd());
+      pts.push(x + pw - 0.6, b, x + 0.6, b + (rnd() - 0.5) * 4);
+    }
+    planks.push(P(pts));
+  }
+  for (const p of planks) g.poly(p).stroke({ width: OUT * 2, color: INK, join: 'round' });
+  planks.forEach((p, i) => g.poly(p).fill(shade(PLANK[1 + (i % 2)], 0.94 + 0.12 * rnd())).stroke({ width: THIN, color: INK, join: 'round' }));
+  // Stilt tops standing through the deck, one out in the water past the broken plank.
+  const posts = [[x0 + pw * 0.5, -hy * 0.9], [x0 + pw * 0.5, hy * 0.9], [x1 - pw * 0.5, -hy * 0.9], [x1 - pw * 0.5, hy * 0.85], [x0 + (gap + 0.5) * pw, hy * 0.6]];
+  posts.forEach(([x, y], i) => {
+    const [px, py] = at(x, y);
+    g.circle(px, py, FT * 0.36).fill(PLANK[0]).stroke({ width: LINE, color: INK });
+    g.circle(px - FT * 0.09, py - FT * 0.09, FT * 0.17).fill(PLANK[2]);
+    if ((v === 1 && i % 2 === 1) || (v === 0 && i === 3)) skull(g, px, py, FT * 0.42, a0 + (rnd() - 0.5));
+  });
+  // The roof's footprint: lumpy, not round, centred off the deck's middle.
+  const H = r * 0.42;
+  const [cx, cy] = at(-r * 0.2, 0);
+  const [q1, q2] = [rnd() * TAU, rnd() * TAU];
+  const lop = v === 3 ? 0.1 : 0;
+  const Rr = (b: number) => H * (1 + 0.09 * Math.cos(2 * (b - q1)) + 0.06 * Math.sin(3 * b + q2) + lop * Math.cos(b - a0 - 2));
+  // Props on the open deck: bundles hung from the eaves, a cauldron, skulls.
+  const deck = (x: number, y: number) => at(r * 0.38 + x * r * 0.17, y * r * 0.3);
+  if (v === 0 || v === 3) {
+    for (let i = 0; i < (v === 0 ? 3 : 1); i++) {
+      const b = a0 + (i - 1) * 0.35 + (v === 3 ? 0.4 : 0);
+      const [ex, ey] = [cx + Math.cos(b) * Rr(b) * 0.92, cy + Math.sin(b) * Rr(b) * 0.92];
+      const bun = taper(ex, ey, ex + Math.cos(b + 0.2) * FT * 0.8, ey + Math.sin(b + 0.2) * FT * 0.8, ex + Math.cos(b) * FT * 1.6, ey + Math.sin(b) * FT * 1.6, FT * 0.42, FT * 0.16, 6);
+      g.poly(bun.map((p) => p + 3)).fill({ color: SHADE, alpha: 0.3 });
+      g.poly(bun).fill(HERB[1]).stroke({ width: LINE, color: INK, join: 'round' });
+      g.poly(inset(bun, ex, ey, 0.6, -1.2, -1.2)).fill(HERB[2]);
+      g.moveTo(ex + Math.cos(b) * FT * 0.5 - Math.sin(b) * FT * 0.38, ey + Math.sin(b) * FT * 0.5 + Math.cos(b) * FT * 0.38).lineTo(ex + Math.cos(b) * FT * 0.5 + Math.sin(b) * FT * 0.38, ey + Math.sin(b) * FT * 0.5 - Math.cos(b) * FT * 0.38).stroke({ width: 2, color: 0x8a3a2a });
     }
   }
+  if (v === 1) for (const [x, y] of [[0.1, 0.5], [0.45, 0.35], [0.25, 0.75]]) skull(g, ...deck(x, y), FT * 0.42, a0 + rnd() * 2);
+  if (v === 3) skull(g, ...deck(0.6, -0.4), FT * 0.42, a0 + 0.5);
   if (v === 2) {
-    // A cauldron on the deck by the door.
-    const [x, y] = at(Rd * 0.6, -Rd * 0.42);
-    g.circle(x, y, FT * 0.75).fill(0x2a2a2a).stroke({ width: LINE, color: INK });
-    g.circle(x, y, FT * 0.55).fill(0x4e6a2a);
-    g.circle(x - FT * 0.15, y - FT * 0.15, FT * 0.18).fill({ color: 0x8aa84a, alpha: 0.8 });
+    const [x, y] = deck(0.4, -0.35);
+    for (const b of [0.5, 2.3, 4.2]) {
+      const [lx, ly] = [x + Math.cos(b) * FT * 0.95, y + Math.sin(b) * FT * 0.95];
+      limb(g, [lx, ly, (x + lx) / 2, (y + ly) / 2 + 1, x + Math.cos(b) * FT * 0.3, y + Math.sin(b) * FT * 0.3], 2.4, PLANK);
+    }
+    g.circle(x + 3, y + 3, FT * 0.8).fill({ color: SHADE, alpha: 0.35 });
+    g.circle(x, y, FT * 0.8).fill(0x2e2c2a).stroke({ width: LINE, color: INK });
+    g.circle(x - 1, y - 1, FT * 0.66).fill(0x4a4846);
+    g.circle(x, y, FT * 0.56).fill(0x4e6a2a).stroke({ width: THIN, color: INK });
+    for (const [dx, dy, s] of [[-0.2, -0.15, 0.16], [0.18, 0.12, 0.11]]) g.circle(x + dx * FT, y + dy * FT, s * FT).fill(0x8aa84a).stroke({ width: 1, color: 0x2e4a1a });
   }
-  // The roof: shaggy thatch, its edge ragged, strokes running in toward the smoke hole, lit on the NW.
-  const ragged: number[] = [];
-  const m = 44;
-  const lop = v === 3 ? 0.08 : 0;
+  // Long straggly strands hanging past the eaves, under the roof's edge.
+  for (let i = 0; i < 16; i++) {
+    const b = (i / 16) * TAU + rnd() * 0.3;
+    const [ex, ey] = [cx + Math.cos(b) * Rr(b) * 0.9, cy + Math.sin(b) * Rr(b) * 0.9];
+    const l = H * (0.2 + 0.14 * rnd());
+    const c = b + (rnd() - 0.5) * 0.5;
+    g.moveTo(ex, ey).lineTo(ex + Math.cos(c) * l, ey + Math.sin(c) * l).stroke({ width: 1.6 + THIN * 2, color: INK, cap: 'round' });
+    g.moveTo(ex, ey).lineTo(ex + Math.cos(c) * l, ey + Math.sin(c) * l).stroke({ width: 1.6, color: e[1], cap: 'round' });
+  }
+  // The roof: a jagged fringe of thatch strands, its peak and smoke hole off the middle.
+  const edge: number[] = [];
+  const m = 64;
   for (let i = 0; i < m; i++) {
     const b = (i / m) * TAU;
-    const k = (i % 2 ? 1.04 : 0.95) * (1 + (rnd() - 0.5) * 0.06) * (1 + lop * Math.cos(b - a0 - 2));
-    ragged.push(Math.cos(b) * Rr * k, Math.sin(b) * Rr * k);
+    const k = i % 2 ? 0.9 + 0.06 * rnd() : 1.02 + 0.14 * rnd() + (rnd() < 0.15 ? 0.1 : 0);
+    edge.push(cx + Math.cos(b) * Rr(b) * k, cy + Math.sin(b) * Rr(b) * k);
   }
-  g.poly(ragged.map((p) => p + r * 0.06)).fill({ color: SHADE, alpha: 0.35 });
-  g.poly(ragged).fill(e[0]).stroke({ width: OUT, color: INK, join: 'round' });
-  g.poly(ragged.map((p) => p * 0.88 - Rr * 0.05)).fill(e[1]);
-  g.circle(-Rr * 0.3, -Rr * 0.3, Rr * 0.38).fill({ color: e[2], alpha: 0.55 });
-  const [hx, hy] = [Rr * 0.12, -Rr * 0.08];
-  for (let i = 0; i < 60; i++) {
+  g.poly(edge.map((p) => p + r * 0.07)).fill({ color: SHADE, alpha: 0.4 });
+  g.poly(edge).fill(e[0]).stroke({ width: OUT, color: INK, join: 'round' });
+  const q3 = rnd() * TAU;
+  const [px, py] = [cx + Math.cos(q3) * H * 0.3, cy + Math.sin(q3) * H * 0.3];
+  g.poly(inset(edge, px, py, 0.86, -H * 0.06, -H * 0.06)).fill(e[1]);
+  // Thatch strands from the peak down to the eaves; lit ones on the NW half.
+  const E = (b: number, k: number): [number, number] => [cx + Math.cos(b) * Rr(b) * k, cy + Math.sin(b) * Rr(b) * k];
+  for (let i = 0; i < 70; i++) {
     const b = rnd() * TAU;
-    const d0 = Rr * (0.3 + 0.6 * rnd());
-    const d1 = d0 + Rr * (0.12 + 0.1 * rnd());
-    g.moveTo(hx + Math.cos(b) * d0, hy + Math.sin(b) * d0).lineTo(Math.cos(b) * Math.min(d1, Rr * 0.95), Math.sin(b) * Math.min(d1, Rr * 0.95));
+    const [ex, ey] = E(b, 0.86 + 0.14 * rnd());
+    const [f0, f1] = [0.2 + 0.5 * rnd(), 0.75 + 0.25 * rnd()];
+    g.moveTo(px + (ex - px) * f0, py + (ey - py) * f0).lineTo(px + (ex - px) * f1, py + (ey - py) * f1);
   }
-  g.stroke({ width: 1.2, color: e[0], alpha: 0.7, cap: 'round' });
-  for (let i = 0; i < 30; i++) {
+  g.stroke({ width: 1.3, color: e[0], alpha: 0.85, cap: 'round' });
+  g.poly(blob(cx - H * 0.36, cy - H * 0.36, H * 0.3, 12, 0.35, rnd)).fill({ color: e[2], alpha: 0.55 });
+  for (let i = 0; i < 34; i++) {
+    const b = Math.PI * 1.25 + (rnd() - 0.5) * 2.2;
+    const [ex, ey] = E(b, 0.8 + 0.15 * rnd());
+    const [f0, f1] = [0.3 + 0.4 * rnd(), 0.85];
+    g.moveTo(px + (ex - px) * f0, py + (ey - py) * f0).lineTo(px + (ex - px) * f1, py + (ey - py) * f1);
+  }
+  g.stroke({ width: 1.2, color: e[2], alpha: 0.9, cap: 'round' });
+  if (v === 3) {
+    // A patch of newer, paler reed, inked.
+    const b = q3 + Math.PI * 0.8;
+    const pt = blob(cx + Math.cos(b) * H * 0.5, cy + Math.sin(b) * H * 0.5, H * 0.2, 8, 0.3, rnd);
+    g.poly(pt).fill(0xa49458).stroke({ width: THIN, color: INK, join: 'round' });
+  }
+  for (let i = 0; i < 3; i++) {
     const b = rnd() * TAU;
-    const d0 = Rr * (0.3 + 0.55 * rnd());
-    g.moveTo(Math.cos(b) * d0, Math.sin(b) * d0).lineTo(Math.cos(b) * (d0 + Rr * 0.1), Math.sin(b) * (d0 + Rr * 0.1));
+    g.poly(blob(...E(b, 0.6), H * 0.08, 7, 0.4, rnd)).fill(MOSS[i % 3]).stroke({ width: THIN, color: INK, join: 'round' });
   }
-  g.stroke({ width: 1.1, color: e[2], alpha: 0.6, cap: 'round' });
-  if (v === 3) for (let i = 0; i < 3; i++) {
-    const b = rnd() * TAU;
-    const d = Rr * (0.4 + 0.3 * rnd());
-    g.poly(blob(Math.cos(b) * d, Math.sin(b) * d, Rr * 0.14, 7, 0.3, rnd)).fill(MOSS[1]).stroke({ width: THIN, color: INK });
-  }
-  // Moss tufts on the roof; the smoke hole and a curl of smoke drifting SE.
-  for (let i = 0; i < 4; i++) {
-    const b = rnd() * TAU;
-    g.circle(Math.cos(b) * Rr * 0.7, Math.sin(b) * Rr * 0.7, Rr * 0.07).fill({ color: MOSS[i % 3], alpha: 0.8 });
-  }
-  g.circle(hx, hy, Rr * 0.22).fill(e[0]).stroke({ width: LINE, color: INK });
-  g.circle(hx, hy, Rr * 0.14).fill(0x1a1410);
-  for (let i = 0; i < 4; i++) g.circle(hx + Rr * (0.1 + i * 0.16), hy + Rr * (0.06 + i * 0.14), Rr * (0.1 + i * 0.05)).fill({ color: 0xb8b4a8, alpha: 0.4 - i * 0.08 });
+  // The smoke hole and a wisp of smoke curling off SE.
+  g.poly(blob(px, py, H * 0.17, 9, 0.3, rnd)).fill(e[0]).stroke({ width: LINE, color: INK, join: 'round' });
+  g.poly(blob(px, py, H * 0.1, 8, 0.3, rnd)).fill(0x1a1410);
+  const wisp = taper(px + H * 0.04, py + H * 0.04, px + H * 0.38, py + H * 0.02, px + H * 0.36, py + H * 0.3, H * 0.07, H * 0.045, 10);
+  g.poly(wisp).fill({ color: 0xb8b4aa, alpha: 0.6 }).stroke({ width: THIN, color: INK, alpha: 0.35, join: 'round' });
+  for (const [dx, dy, s] of [[0.42, 0.46, 0.08], [0.6, 0.6, 0.06]]) g.poly(oval(px + H * dx, py + H * dy, H * s, H * s * 0.7, 0.8, 10)).fill({ color: 0xb8b4aa, alpha: 0.5 }).stroke({ width: THIN, color: INK, alpha: 0.3 });
 }
 
 // --- Blight -----------------------------------------------------------------------------------------------
 
 const WARP = [
-  [0x4a4252, 0x6e6478, 0x948aa0],
-  [0x4a4a44, 0x706e64, 0x969286],
-  [0x464850, 0x6a6c74, 0x90929a],
-  [0x504444, 0x766666, 0x9a8a88],
+  [0x3a3640, 0x6a6672, 0xaaa6b0],
+  [0x3a3a36, 0x6a685e, 0xaaa89a],
+  [0x363840, 0x66687a, 0xa6a8b6],
+  [0x403636, 0x706464, 0xaea29e],
 ];
+/** Pale lichen on the stones' tops: mid, light, and a yellow-green blotch. */
+const LICHEN = [0xa4a694, 0xcacbb6, 0x9ea468];
 
-/** Warped stones, 10-15 ft: standing stones bent and leaning unnaturally, seen from above as their crooked
- * lengths ending in their tops, each with a long dark shadow, a sickly tint on the ground between them; look 3
- * with one fallen. */
+/** Warped stones, 14-17 ft: three to five tall standing stones twisted and leaning outward, seen from above as
+ * their pale lichened tops at the ends of their bent, faceted lengths (the faces turned NW lit), each with a
+ * long curved shadow to the SE, a sigil cracked into the ground between them glowing a sickly green-violet. */
 export function warpedStones(g: Graphics, r: number, rnd: Rnd, v: number) {
   const e = WARP[v];
   const ph = rnd() * TAU;
-  // The sickly ground.
-  g.poly(blob(0, 0, r * 0.7, 14, 0.3, rnd)).fill({ color: 0x8a9a3a, alpha: 0.22 });
-  g.poly(blob(r * 0.05, 0, r * 0.42, 12, 0.35, rnd)).fill({ color: 0x6a4a6a, alpha: 0.2 });
-  for (let i = 0; i < 6; i++) {
-    const a = rnd() * TAU;
-    const d = r * 0.55 * rnd();
-    g.poly(blob(Math.cos(a) * d, Math.sin(a) * d, r * 0.06, 7, 0.4, rnd)).fill({ color: 0x9aa848, alpha: 0.3 });
-  }
-  const n = 4 + (v % 2);
-  // Each stone a slab, its top a bowed hook, leaning off its foot and twisted as it rises: seen from above, the
-  // slab swept from its foot to its top, the top lit.
-  const stones: { x: number; y: number; rot: number; lean: number; len: number; th: number; bend: number; twist: number }[] = [];
+  const n = [4, 3, 5, 4][v];
+  const stones: { x: number; y: number; w: number; rings: number[][] }[] = [];
   for (let i = 0; i < n; i++) {
-    const a = ph + ((i + (rnd() - 0.5) * 0.5) / n) * TAU;
-    const d = r * (0.46 + 0.1 * rnd());
-    stones.push({ x: Math.cos(a) * d, y: Math.sin(a) * d, rot: a + Math.PI / 2 + (rnd() - 0.5) * 0.8, lean: a + Math.PI + (rnd() - 0.5) * 2, len: r * (0.4 + 0.1 * rnd()), th: r * (0.13 + 0.03 * rnd()), bend: (rnd() < 0.5 ? -1 : 1) * (0.25 + 0.2 * rnd()), twist: (rnd() - 0.5) * 1.2 });
-  }
-  /** The slab's outline at (x, y) turned `rot`: a bowed, tapering hook, `k` its size. */
-  const slab = (st: (typeof stones)[0], x: number, y: number, rot: number, k: number) => {
-    const [c, sn] = [Math.cos(rot), Math.sin(rot)];
-    const top: number[] = [];
-    const bot: number[] = [];
-    for (let j = 0; j <= 8; j++) {
-      const t = j / 8 - 0.5;
-      const along = t * st.len * k;
-      const bow = st.bend * st.len * k * (0.25 - t * t) * 2 + st.bend * st.len * k * t * t * t * 2;
-      const hw = (st.th * k * (1 - 0.55 * Math.abs(t * 2) ** 1.5)) / 2;
-      top.push(x + c * along - sn * (bow - hw), y + sn * along + c * (bow - hw));
-      bot.unshift(x + c * along - sn * (bow + hw), y + sn * along + c * (bow + hw));
+    const a = ph + ((i + (rnd() - 0.5) * 0.4) / n) * TAU;
+    const d = r * (n === 3 ? 0.27 : n === 5 ? 0.36 : 0.32) * (0.94 + 0.12 * rnd());
+    const [x, y] = [Math.cos(a) * d, Math.sin(a) * d];
+    const [w, t] = [r * (n === 5 ? 0.34 : 0.4) * (0.92 + 0.16 * rnd()), r * (0.18 + 0.03 * rnd())];
+    const rot = a + Math.PI / 2 + (rnd() - 0.5) * 0.6;
+    const la = a + (rnd() - 0.5) * 1.4;
+    const lean = r * (0.24 + 0.08 * rnd());
+    const bend = (rnd() < 0.5 ? -1 : 1) * r * (0.04 + 0.04 * rnd());
+    const twist = (rnd() < 0.5 ? -1 : 1) * (0.4 + 0.4 * rnd());
+    // The slab's section: a rough six-sided outline.
+    const sec = [-0.5, -0.25, -0.34, -0.5, 0.4, -0.5, 0.5, -0.08, 0.38, 0.5, -0.42, 0.5].map((q, j) => q * (j % 2 ? t : w) * (0.92 + 0.16 * rnd()));
+    const rings: number[][] = [];
+    for (const [f, s, k] of [[0, 0, 1], [0.5, 1, 0.88], [1, 0.35, 0.72]]) {
+      const [ox, oy] = [x + Math.cos(la) * lean * f - Math.sin(la) * bend * s, y + Math.sin(la) * lean * f + Math.cos(la) * bend * s];
+      const [c, sn] = [Math.cos(rot + twist * f), Math.sin(rot + twist * f)];
+      rings.push(sec.map((_, j) => (j % 2 ? oy + (sec[j - 1] * sn + sec[j] * c) * k : ox + (sec[j] * c - sec[j + 1] * sn) * k)));
     }
-    return top.concat(bot);
-  };
-  const STEPS = 5;
-  const sweep = (st: (typeof stones)[0]) => {
-    const out: number[][] = [];
-    const lean = r * 0.2;
-    for (let j = 0; j <= STEPS; j++) {
-      const t = j / STEPS;
-      out.push(slab(st, st.x + Math.cos(st.lean) * lean * t, st.y + Math.sin(st.lean) * lean * t, st.rot + st.twist * t, 1 - 0.2 * t));
-    }
-    return out;
-  };
-  // Shadows: long, curving, to the SE, off the foot.
-  for (const st of stones) {
-    const [ex, ey] = [st.x + r * 0.42, st.y + r * 0.42];
-    const bow = st.bend * r * 0.3;
-    g.moveTo(st.x, st.y).quadraticCurveTo(st.x + r * 0.21 + bow, st.y + r * 0.21 - bow, ex, ey).stroke({ width: st.len * 0.45, color: 0x1a1420, alpha: 0.32, cap: 'round' });
-    g.moveTo(st.x, st.y).quadraticCurveTo(st.x + r * 0.21 + bow, st.y + r * 0.21 - bow, ex - r * 0.06, ey - r * 0.06).stroke({ width: st.len * 0.7, color: 0x1a1420, alpha: 0.12, cap: 'round' });
+    stones.push({ x, y, w, rings });
   }
-  stones.sort((p, q) => p.y - q.y);
+  const area = (p: number[]) => {
+    let A = 0;
+    for (let j = 0; j < p.length; j += 2) {
+      const k = (j + 2) % p.length;
+      A += p[j] * p[k + 1] - p[k] * p[j + 1];
+    }
+    return A;
+  };
+  // Long curved shadows to the SE off each stone.
   for (const st of stones) {
-    const sw = sweep(st);
-    for (const q of sw) g.poly(q).stroke({ width: OUT * 1.6, color: INK, join: 'round' });
-    for (const q of sw) g.poly(q).fill(e[0]);
-    const top = sw[STEPS];
-    g.poly(top).fill(e[1]).stroke({ width: LINE, color: INK, join: 'round' });
+    const top = st.rings[2];
+    let [tx, ty] = [0, 0];
+    for (let j = 0; j < top.length; j += 2) [tx, ty] = [tx + top[j] / 6, ty + top[j + 1] / 6];
+    const [ex, ey] = [tx + r * 0.2, ty + r * 0.24];
+    const sh = taper(st.x, st.y, (st.x + ex) / 2 + r * 0.08, (st.y + ey) / 2 - r * 0.05, ex, ey, st.w * 0.42, st.w * 0.24, 10);
+    g.poly(sh).fill({ color: 0x0e0a12, alpha: 0.5 });
+  }
+  // The sigil between them: a ragged ring crack with a rune in it and cracks running out to the stones' feet.
+  const lines: number[][] = [];
+  const ring: number[] = [];
+  const sr = r * 0.17;
+  for (let i = 0; i < 14; i++) {
+    const a = ph + (i / 14) * TAU;
+    const k = sr * (0.88 + 0.24 * rnd());
+    ring.push(Math.cos(a) * k, Math.sin(a) * k);
+  }
+  ring.push(ring[0], ring[1]);
+  lines.push(ring);
+  const rune: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = ph + 0.5 + (i * 3 * TAU) / 7;
+    rune.push(Math.cos(a) * sr * 0.7, Math.sin(a) * sr * 0.7);
+  }
+  lines.push(rune, [0, -sr * 0.25, 0, sr * 0.35]);
+  for (const st of stones) {
+    const a = Math.atan2(st.y, st.x);
+    const [mx, my] = [Math.cos(a + 0.2) * sr * 1.6, Math.sin(a + 0.2) * sr * 1.6];
+    lines.push([Math.cos(a) * sr, Math.sin(a) * sr, mx, my, st.x * 0.82, st.y * 0.82]);
+  }
+  g.poly(ring).fill({ color: 0x4a2e5a, alpha: 0.45 });
+  for (const [w, color] of [
+    [4.4, INK],
+    [2.8, 0x8a4ab4],
+    [1.2, 0xb8e45a],
+  ] as const) {
+    for (const c of lines) {
+      g.moveTo(c[0], c[1]);
+      for (let i = 2; i < c.length; i += 2) g.lineTo(c[i], c[i + 1]);
+    }
+    g.stroke({ width: w, color, cap: 'round', join: 'round' });
+  }
+  // The stones, back to front: the faces their lean turns up, then the lichened top.
+  stones.sort((p, q) => p.x + p.y - (q.x + q.y));
+  for (const st of stones) {
+    const faces: { pts: number[]; tone: number }[] = [];
+    const A = area(st.rings[0]);
+    for (let k = 0; k < 2; k++) {
+      const [lo, hi] = [st.rings[k], st.rings[k + 1]];
+      for (let j = 0; j < lo.length; j += 2) {
+        const i2 = (j + 2) % lo.length;
+        const q = [lo[j], lo[j + 1], lo[i2], lo[i2 + 1], hi[i2], hi[i2 + 1], hi[j], hi[j + 1]];
+        if (area(q) * A >= 0) continue;
+        // The face's outward normal, from the foot's edge: lit when it faces NW.
+        const nrm = Math.atan2(-(lo[i2] - lo[j]) * Math.sign(A), (lo[i2 + 1] - lo[j + 1]) * Math.sign(A));
+        const l = lit(nrm);
+        faces.push({ pts: q, tone: l > 0.35 ? e[2] : l < -0.35 ? e[0] : e[1] });
+      }
+    }
+    const top = st.rings[2];
+    for (const f of faces) g.poly(f.pts).stroke({ width: OUT * 2, color: INK, join: 'round' });
+    g.poly(top).stroke({ width: OUT * 2, color: INK, join: 'round' });
+    for (const f of faces) g.poly(f.pts).fill(f.tone).stroke({ width: THIN, color: INK, join: 'round' });
     let [cx, cy] = [0, 0];
-    for (let j = 0; j < top.length; j += 2) [cx, cy] = [cx + top[j], cy + top[j + 1]];
-    [cx, cy] = [cx / (top.length / 2), cy / (top.length / 2)];
-    g.poly(top.map((p, j) => (j % 2 ? cy : cx) + (p - (j % 2 ? cy : cx)) * 0.62 - st.th * 0.12)).fill(e[2]);
-    // A sickly lichen blotch on the top.
-    g.poly(blob(cx + st.th * 0.2, cy + st.th * 0.1, st.th * 0.22, 6, 0.4, rnd)).fill({ color: 0x8a9a44, alpha: 0.8 });
+    for (let j = 0; j < top.length; j += 2) [cx, cy] = [cx + top[j] / 6, cy + top[j + 1] / 6];
+    g.poly(top).fill(LICHEN[0]).stroke({ width: LINE, color: INK, join: 'round' });
+    g.poly(inset(top, cx, cy, 0.72, -r * 0.012, -r * 0.012)).fill(LICHEN[1]);
+    g.poly(blob(cx + r * 0.03, cy + r * 0.01, r * 0.045, 7, 0.4, rnd)).fill(LICHEN[2]);
+    g.circle(cx - r * 0.05, cy + r * 0.02, r * 0.02).fill(LICHEN[2]);
   }
 }
 
