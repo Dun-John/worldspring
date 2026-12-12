@@ -93,6 +93,12 @@ export class GenClient {
     });
   }
 
+  /** The id of the swamp hag's hut whose walls would hold a world position (`interior::hut`): ask
+   * only where the battlemap shows a roof no settlement's building has. */
+  hutAt(x: number, y: number): Promise<string | null> {
+    return this.ask({ op: 'hut', x, y }).then((j) => JSON.parse(j) as string | null);
+  }
+
   /** The building or settlement at a world position, if any. */
   query(x: number, y: number): Promise<Hit | null> {
     return this.ask({ op: 'query', x, y }).then((j) => JSON.parse(j) as Hit | null);

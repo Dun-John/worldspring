@@ -175,6 +175,12 @@ impl Ctx {
         self.with_t0("null", |t0| worldgen::gazetteer::query_json(&self.world, t0, x, y))
     }
 
+    /// The id of the swamp hag's hut whose walls would hold a world position (`interior::hut::hut_at`;
+    /// JSON string or `null`): asked where the battlemap shows a roof no layout's building has.
+    pub fn hut_at_json(&self, x: f64, y: f64) -> String {
+        serde_json::to_string(&worldgen::interior::hut::hut_at(&self.world, x, y)).expect("serializable")
+    }
+
     /// Everything within `radius_ft` of a world position, topmost first (`pick::Thing`s as a JSON
     /// array; empty before T0).
     pub fn pick_json(&self, x: f64, y: f64, radius_ft: f64) -> String {

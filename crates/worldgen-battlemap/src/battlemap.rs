@@ -1343,7 +1343,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         owns,
         local,
     );
-    let road_bed = hh.clone();
+    let mut road_bed = hh.clone();
     let mut biome = vec![Biome::Grassland; n];
     let mut slope = vec![0f64; n];
     // (The warp as `T0::biome_warp` gives it, its noise cells kept along the scan.)
@@ -2230,7 +2230,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         .collect();
     let mut hedges = Vec::new();
     place_objects(&mut chunk, &biome, &slope, &road_near, &yard, &Keep { farm: &farm_h, verge: &verge }, seed, gsx, gsy, &mut hedges);
-    for h in finds::place_finds(&mut chunk, &biome, &slope, &Keep { farm: &farm_h, verge: &verge }, &hedges, seed, gsx, gsy, sea) {
+    for h in finds::place_finds(&mut chunk, t0, &mut road_bed, &biome, &slope, &Keep { farm: &farm_h, verge: &verge }, &hedges, seed, gsx, gsy, sea) {
         park_wet[h] = true;
     }
     // The plains' hedgerows as the fields' (drawn, cover and hard going as theirs; the eraser's gaps

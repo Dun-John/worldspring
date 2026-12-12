@@ -2452,9 +2452,11 @@ export class MapView {
     }
     if (!this.interior && this.battle && this.battle.stats.alpha > 0.5) {
       const hit = await this.gen.query(x, y);
-      if (hit?.kind === 'building') {
+      // (A roof no settlement's building has: a swamp hag's hut, a find of the battlemap's own.)
+      const id = hit?.kind === 'building' ? hit.id : this.battle.roofAt(x, y) ? await this.gen.hutAt(x, y) : null;
+      if (id) {
         this.lastWay = { at: [x, y], kind: 'enter', t: performance.now() };
-        if (await this.enterBuilding(hit.id)) return;
+        if (await this.enterBuilding(id)) return;
       }
     }
     this.flyTo({ cx: x, cy: y, zoom: Math.min(this.cam.maxZoom, this.cam.zoom + (shift ? -1.5 : 1.5)) }, 1.5);

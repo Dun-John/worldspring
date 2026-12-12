@@ -2,7 +2,8 @@
 //! edge, a mossy nurse log, an idol head among broken walls, a lone ancient oak, a savanna's termite mounds or
 //! watering hole, a desert's hoodoos or giant ribcage, a lily-pad raft or drowned statue on a swamp's water, a
 //! chest frozen in the ice, and the like, about one a screen or two. A watering hole or an oasis carves a small
-//! round pond of real water (`carve_pond`); a hag's hut stands on a dry hummock in a swamp.
+//! round pond of real water (`carve_pond`); a hag's hut stands on a dry hummock in a swamp, a real
+//! building (`interior::hut`: its place and footprint the cell's alone, so its interior agrees).
 //!
 //! One candidate per `CELL` x `CELL` squares of a global lattice (keyed by seed and cell, jittered), kept by
 //! its biome's chance. A find stands wholly in the chunk holding its middle, its clearing well in from the
@@ -12,7 +13,7 @@
 use super::*;
 
 /// Side of a find's lattice cell (squares).
-const CELL: f64 = 40.0;
+const CELL: f64 = crate::interior::hut::FIND_CELL;
 /// Room kept between a find's footprint and its chunk's edges (squares): more than the widest crown of the
 /// scatter leaning in from the next chunk.
 const EDGE: f64 = 5.0;
@@ -139,7 +140,7 @@ fn reach(f: Find) -> f64 {
         // (Its pond, the grass ring and palms round it.)
         Oasis => 5.0,
         // (The hut, its fire, rack and bones.)
-        HagHut => 4.0,
+        HagHut => 4.6,
     }
 }
 
@@ -318,26 +319,62 @@ fn pieces(f: Find, rng: &mut Pcg32, look: u8) -> Vec<Piece> {
                 v.push((Kind::TreePalm, x, y, rng.range(0.85, 1.05), look8(rng), f64::NAN));
             }
         }
-        Find::HagHut => {
-            // A hut of bent poles thatched over with brush, a fire before its door, a drying rack,
-            // firewood, old bones and toadstools.
-            v.push((Kind::HunterHide, 0.0, 0.0, rng.range(2.1, 2.4), 2, f64::NAN));
-            let a0 = rng.range(0.0, TAU);
-            let (x, y) = polar(a0, 2.6);
-            v.push((Kind::Campfire, x, y, 1.0, look8(rng), f64::NAN));
-            let (x, y) = polar(a0 + rng.range(1.7, 2.3), 2.8);
-            v.push((Kind::NetRack, x, y, 0.8, look8(rng), f64::NAN));
-            let (x, y) = polar(a0 - rng.range(1.6, 2.1), 2.6);
-            v.push((Kind::Firewood, x, y, 0.9, look8(rng), f64::NAN));
-            for i in 0..1 + rng.below(2) as usize {
-                let (x, y) = polar(a0 + 0.6 + i as f64 * 0.7, rng.range(3.0, 3.4));
-                v.push((Kind::Bones, x, y, rng.range(0.8, 1.0), look8(rng), f64::NAN));
-            }
-            let (x, y) = polar(a0 + std::f64::consts::PI + rng.range(-0.4, 0.4), rng.range(2.9, 3.3));
-            v.push((Kind::Mushrooms, x, y, rng.range(0.8, 1.0), look8(rng), f64::NAN));
-        }
+        // (The hut is a building, its things round it by its door: `hag_props`.)
+        Find::HagHut => {}
     }
     v
+}
+
+/// What stands round a hag's hut (squares from its middle): a fire before its door, a drying rack,
+/// firewood, old bones and toadstools.
+fn hag_props(hut: &crate::interior::hut::Hut, rng: &mut Pcg32) -> Vec<Piece> {
+    let mut v: Vec<Piece> = Vec::new();
+    let a0 = libm::atan2(hut.door[1], hut.door[0]);
+    // (Out from its walls the way of `a` by `d` squares.)
+    let polar = |a: f64, d: f64| {
+        let r = hut.wall_at(a) / SQUARE_FT + d;
+        (r * libm::cos(a), r * libm::sin(a))
+    };
+    let (x, y) = polar(a0, 1.4);
+    v.push((Kind::Campfire, x, y, 1.0, look8(rng), f64::NAN));
+    let (x, y) = polar(a0 + rng.range(1.7, 2.3), 1.0);
+    v.push((Kind::NetRack, x, y, 0.8, look8(rng), f64::NAN));
+    let (x, y) = polar(a0 - rng.range(1.6, 2.1), 0.8);
+    v.push((Kind::Firewood, x, y, 0.9, look8(rng), f64::NAN));
+    for i in 0..1 + rng.below(2) as usize {
+        let (x, y) = polar(a0 + 0.6 + i as f64 * 0.7, rng.range(1.0, 1.4));
+        v.push((Kind::Bones, x, y, rng.range(0.8, 1.0), look8(rng), f64::NAN));
+    }
+    let (x, y) = polar(a0 + std::f64::consts::PI + rng.range(-0.4, 0.4), rng.range(0.9, 1.3));
+    v.push((Kind::Mushrooms, x, y, rng.range(0.8, 1.0), look8(rng), f64::NAN));
+    v
+}
+
+/// Raises a hag's hut on its squares (those whose middles its walls hold), as a layout's building is
+/// raised: its roof's outline and look, the roof's height over the ground (`roof_lift`), its squares'
+/// level kept at the roof's as a building's are (`bed`: the halo's heights enforcement restores).
+fn raise_hut(c: &mut Chunk, t0: &T0, bed: &mut [f32], hut: &crate::interior::hut::Hut, ox: f64, oy: f64, sea: f64) {
+    let (l, b) = hut.layout(t0);
+    let id = (c.building_polys.len() + 1).min(u16::MAX as usize) as u16;
+    let local: Vec<[f32; 2]> = b.poly.iter().map(|p| [((p[0] - ox) / SQUARE_FT) as f32, ((p[1] - oy) / SQUARE_FT) as f32]).collect();
+    c.buildings.push((l.index, b.id));
+    c.building_polys.push((local, b.floors, roof_byte(&b, false), 0, look_bytes(&l, &b)));
+    c.building_parts.push(Vec::new());
+    let top = b.pad_ft + STOREY_FT * b.floors as f32;
+    let r = crate::core::ceil(crate::interior::hut::HUT_R_FT / SQUARE_FT) as i64 + 1;
+    let (cx, cy) = (crate::core::floor((hut.center[0] - ox) / SQUARE_FT) as i64, crate::core::floor((hut.center[1] - oy) / SQUARE_FT) as i64);
+    for y in cy - r..=cy + r {
+        for x in cx - r..=cx + r {
+            if x < 0 || y < 0 || x >= SQ as i64 || y >= SQ as i64 || !crate::town::geom::contains(&b.poly, [ox + (x as f64 + 0.5) * SQUARE_FT, oy + (y as f64 + 0.5) * SQUARE_FT]) {
+                continue;
+            }
+            let (k, h) = (y as usize * SQ + x as usize, (y as usize + 1) * HS + x as usize + 1);
+            (c.building[k], c.surface[k]) = (id, Surface::Roof);
+            c.roof_lift[h] = top - c.halo_height[h];
+            (c.halo_height[h], c.height[k], bed[h]) = (top, top, top);
+            c.tier[k] = crate::core::floor((top as f64 - sea) / TIER_FT) as i16;
+        }
+    }
 }
 
 /// A random look of an older kind (its variant byte, as the scatter's).
@@ -401,7 +438,7 @@ fn carve_pond(c: &mut Chunk, px: f64, py: f64, rp: f64, sea: f64, wet: &mut Vec<
 /// Lays the finds whose middles are in this chunk, after the land's scatter (`place_objects`); returns the
 /// squares of their ponds and the ground by them (`HS`² grid, `carve_pond`).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &Keep, hedges: &[([f64; 2], [f64; 2])], seed: u64, gsx: i64, gsy: i64, sea: f64) -> Vec<usize> {
+pub(super) fn place_finds(c: &mut Chunk, t0: &T0, bed: &mut [f32], biome: &[Biome], slope: &[f64], keep: &Keep, hedges: &[([f64; 2], [f64; 2])], seed: u64, gsx: i64, gsy: i64, sea: f64) -> Vec<usize> {
     let mut wet_h: Vec<usize> = Vec::new();
     let fseed = hash2(seed, 0xf1d5, 67);
     let (lx0, ly0) = (crate::core::floor(gsx as f64 / CELL) as i64, crate::core::floor(gsy as f64 / CELL) as i64);
@@ -510,7 +547,12 @@ pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &
                 }
             }
             let look = (h >> 40) as u8 & 3;
-            let parts = pieces(f, &mut rng, look);
+            // (A hag's hut: from its cell alone, as its interior has it.)
+            let hut = (f == Find::HagHut).then(|| crate::interior::hut::hut(fseed, lx, ly));
+            let parts = match &hut {
+                Some(hut) => hag_props(hut, &mut rng),
+                None => pieces(f, &mut rng, look),
+            };
             // The land's scatter gives way to it.
             c.objects.retain(|o| dist(o.x as f64 - px, o.y as f64 - py) >= r + spread(o));
             for (kind, dx, dy, scale, variant, turn) in parts {
@@ -519,6 +561,9 @@ pub(super) fn place_finds(c: &mut Chunk, biome: &[Biome], slope: &[f64], keep: &
             }
             if let Some(rp) = f.pond() {
                 carve_pond(c, px, py, rp, sea, &mut wet_h);
+            }
+            if let Some(hut) = &hut {
+                raise_hut(c, t0, bed, hut, gsx as f64 * SQUARE_FT, gsy as f64 * SQUARE_FT, sea);
             }
             laid.push((px, py, r));
         }

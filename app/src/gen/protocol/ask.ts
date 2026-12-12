@@ -7,6 +7,7 @@ import type { Rect } from './messages';
 /** Gazetteer questions answered by a generator worker (see `worldgen::gazetteer`). */
 export type Ask =
   | { op: 'query'; x: number; y: number }
+  | { op: 'hut'; x: number; y: number }
   /** Everything within `radius` ft of (x, y), topmost first (`pick::pick`). */
   | { op: 'pick'; x: number; y: number; radius: number }
   /** `rect` (x0, y0, x1, y1 ft) limits the search to that area. */

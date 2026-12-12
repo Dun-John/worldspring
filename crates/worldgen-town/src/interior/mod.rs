@@ -19,6 +19,7 @@ mod felt;
 pub mod hall;
 pub mod height;
 pub mod hub;
+pub mod hut;
 pub mod shape;
 mod towerplan;
 mod levels;
@@ -448,6 +449,8 @@ pub fn generated_id(world: &World, t0: &T0, id: &str) -> Option<Interior> {
         "k" => crate::under::keep_dungeon(world, t0, s, k),
         // Sewer sections: `w:<layout>:<sx>:<sy>`.
         "w" => crate::under::sewer_site(world, t0, s, k as i64, parts.next()?.parse().ok()?),
+        // The swamp hag's hut of a find cell: `h:<cx>:<cy>` (`hut`).
+        "h" => Some(hut::interior(world, t0, s, k)),
         _ => None,
     }
 }
