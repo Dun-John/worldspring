@@ -94,6 +94,8 @@ pub(super) struct Room<'a> {
     /// (ft; below 0 inside one).
     grid: Vec<([f64; 2], f64, std::cell::Cell<f64>, std::cell::Cell<f64>)>,
     seed: u64,
+    /// How much was taken when it was made (what is taken after: set out on it since).
+    base: usize,
 }
 
 impl<'a> Room<'a> {
@@ -108,7 +110,8 @@ impl<'a> Room<'a> {
             let mc = centroid(m);
             taken.push((mc, m.iter().map(|q| dist(*q, mc)).fold(0.0, f64::max) + 3.0));
         }
-        let mut room = Room { poly, c: centroid(poly), lanes, blds, taken, grid: Vec::new(), seed };
+        let base = taken.len();
+        let mut room = Room { poly, c: centroid(poly), lanes, blds, taken, grid: Vec::new(), seed, base };
         // Square centres (by their global index on the world's 5-ft grid, as every chunk lays its
         // squares).
         let cell = |v: f64| crate::core::floor(v / SQUARE_FT) as i64;
@@ -262,14 +265,16 @@ pub(super) fn main_cross(pl: &crate::town::Plaza, room: &mut Room, seed: u64) ->
 
 /// A main square's edge, once its market and features are laid out (taken in `room`): a notice
 /// board (a civic square two), a trough or two along the edge, a city's lamp posts spread round it
-/// (one look for all), and a civic square's stocks or pillory (a market day's now and then). Pure
-/// in the plaza.
+/// (one look for all), and a civic square's stocks or pillory (a market day's now and then); then
+/// its `clutter`. Pure in the plaza.
 pub(super) fn dress_main(pl: &crate::town::Plaza, l: &crate::town::Layout, room: &mut Room, seed: u64, out: &mut Vec<([f64; 2], f32, Kind, u8)>) {
     use crate::town::PlazaKind as K;
     let c = room.c;
     let mut rng = Pcg32::new(hash2(seed ^ 0xd3a1, crate::core::round(c[0]) as i64, crate::core::round(c[1]) as i64), 29);
     let civic = pl.kind == K::Civic;
     let city = l.tier >= crate::t0::settle::Tier::City;
+    // (What stands on it already: all taken since `room` was made but its heart's well.)
+    let (set, first) = (room.taken.len() - room.base - 1, out.len());
     // Just inside the edge (`want` ft in), here or there.
     let edge = |want: f64, salt: i64| move |r: &Room, p: [f64; 2]| -(r.depth(p) - want).abs() + 3.0 * r.jit(p, salt);
     for k in 0..1 + civic as i64 {
@@ -293,6 +298,149 @@ pub(super) fn dress_main(pl: &crate::town::Plaza, l: &crate::town::Layout, room:
             out.push((p, 0.0, Kind::Stocks, look));
         }
     }
+    let dressed = out.len() - first;
+    clutter(pl, l, room, set + dressed, seed, out);
+}
+
+/// The most props a main square of each tier (town, city, metropolis) carries, stalls, features
+/// and dressing together, so that none draws more than the busiest did before its clutter came
+/// (seeds 1-6): then 186, 199 and 139 of these, 196, 186 and 161 objects drawn on it with the
+/// guarantee's cover (up to 8, 70 and 11 more on a square with its clutter).
+const MAIN_PROPS: [usize; 3] = [186, 112, 139];
+
+/// The most benches clutter puts round a square's heart, and in all.
+const BENCHES_ROUND: usize = 8;
+const BENCHES: usize = 14;
+
+/// The open ground per group of clutter (sq ft).
+const CLUTTER_FT2: f64 = 1000.0;
+
+/// What else stands about a main square once its edge is dressed (`dress_main`), a group per
+/// `CLUTTER_FT2` of its free ground, kinds in turn: crates and barrels stacked by the stalls,
+/// carts and haystacks at the ends of their rows and by the streets' mouths, benches round its
+/// cross (else its well or fountain) and against its edge, hitching rails along its edge and a
+/// market day's tents. Off the lanes, with a walk kept clear from each street's mouth to the
+/// middle, and no more props than `MAIN_PROPS` with the `set` already on it. Pure in the plaza.
+fn clutter(pl: &crate::town::Plaza, l: &crate::town::Layout, room: &mut Room, set: usize, seed: u64, out: &mut Vec<([f64; 2], f32, Kind, u8)>) {
+    use crate::town::PlazaKind as K;
+    use crate::town::geom::{dist, lerp, sub};
+    let cap = MAIN_PROPS[(l.tier as usize).clamp(1, 3) - 1];
+    if set >= cap {
+        return;
+    }
+    let mut left = cap - set;
+    let (c, from) = (room.c, out.len());
+    let mut rng = Pcg32::new(hash2(seed ^ 0x6c57, crate::core::round(c[0]) as i64, crate::core::round(c[1]) as i64), 31);
+    // The streets' mouths: runs of the outline (every 5 ft) on a lane, each by its middle.
+    let m = room.poly.len();
+    let mut rim: Vec<([f64; 2], bool)> = Vec::new();
+    for e in 0..m {
+        let (a, b) = (room.poly[e], room.poly[(e + 1) % m]);
+        let n = crate::core::ceil(dist(a, b) / 5.0).max(1.0) as usize;
+        for k in 0..n {
+            let p = lerp(a, b, k as f64 / n as f64);
+            rim.push((p, room.lane_gap(p) <= 1.0));
+        }
+    }
+    let mut mouths: Vec<[f64; 2]> = Vec::new();
+    if let Some(off) = rim.iter().position(|r| !r.1) {
+        let mut run: Vec<[f64; 2]> = Vec::new();
+        for k in 1..=rim.len() {
+            let (p, on) = rim[(off + k) % rim.len()];
+            if on {
+                run.push(p);
+            } else if !run.is_empty() {
+                mouths.push(run[run.len() / 2]);
+                run.clear();
+            }
+        }
+    }
+    // A walk 8 ft wide from each to the middle, kept as a lane (the spots' lane gaps worked out
+    // anew).
+    let lanes = room.lanes.len();
+    room.lanes.extend(mouths.iter().map(|&q| (q, c, 4.0)));
+    let reset = |room: &Room| room.grid.iter().for_each(|s| s.2.set(f64::NAN));
+    reset(room);
+    let open = room.grid.iter().filter(|s| room.fits(s, 1.5, true)).count() as f64 * SQUARE_FT * SQUARE_FT;
+    let mut groups = crate::core::round(open / CLUTTER_FT2) as i64;
+    // What it has to stand by: the stalls (row ends: those with one neighbour or none), its cross
+    // or else the biggest thing at its heart.
+    let stall_r = foot(Kind::MarketStall) + 3.0;
+    let taken = &room.taken[room.base..];
+    let stalls: Vec<[f64; 2]> = taken.iter().filter(|t| (t.1 - stall_r).abs() < 1e-6).map(|t| t.0).collect();
+    let ends: Vec<[f64; 2]> = stalls.iter().copied().filter(|&p| stalls.iter().filter(|&&q| dist(p, q) < 13.0).count() <= 2).collect();
+    let heart = taken.iter().find(|t| (t.1 - cross_ft()).abs() < 1e-6).or_else(|| taken.iter().filter(|t| dist(t.0, c) < 30.0).max_by(|a, b| a.1.total_cmp(&b.1))).map_or((c, 6.0), |t| *t);
+    let near = |set: &[[f64; 2]], p: [f64; 2]| set.iter().map(|q| dist(*q, p)).fold(f64::MAX, f64::min);
+    // The kinds in turn (the stall-side ones only on a market), from a turn of the list on.
+    let mut turn: Vec<u8> = if stalls.is_empty() { vec![2, 3, 1, 2, 4] } else { vec![0, 1, 2, 0, 3, 4, 0, 2] };
+    if pl.kind == K::MarketDay {
+        turn.extend([5, 5]);
+    }
+    let mut k = rng.below(turn.len() as u32) as usize;
+    let mut misses = 0;
+    while groups > 0 && left > 0 && misses < turn.len() {
+        let what = turn[k % turn.len()];
+        k += 1;
+        let salt = 200 + k as i64;
+        let benches: Vec<[f64; 2]> = if what == 2 || what == 4 { out[from..].iter().filter(|o| o.2 == Kind::Bench).map(|o| o.0).collect() } else { Vec::new() };
+        let placed = match what {
+            // Benches enough (round the heart, then in all): the turn goes on to the rest.
+            2 if benches.iter().filter(|&&p| dist(p, heart.0) < heart.1 + 12.0).count() >= BENCHES_ROUND => None,
+            2 | 4 if benches.len() >= BENCHES => None,
+            // Crates and barrels, two or three, beside a stall.
+            0 => room.best(4.0, true, |r, p| -(near(&stalls, p) - stall_r - 3.0).abs() + 3.0 * r.jit(p, salt)).map(|p| {
+                let n = (2 + (rng.next_f64() < 0.5) as usize).min(left);
+                for _ in 0..n {
+                    let (a, b) = (rng.next_f64(), rng.next_f64());
+                    let q = [p[0] + (a - 0.5) * 4.0, p[1] + (b - 0.5) * 4.0];
+                    let kind = if rng.next_f64() < 0.5 { Kind::Crate } else { Kind::Barrel };
+                    out.push((q, (a * std::f64::consts::TAU) as f32, kind, 0));
+                }
+                n
+            }),
+            // A cart (along the way round the middle) or a haystack at a row's end or by a
+            // street's mouth.
+            1 => {
+                let hay = rng.next_f64() < 0.35;
+                let r = if hay { foot(Kind::Haystack) + 1.0 } else { 6.5 };
+                room.best(r, true, |rm, p| -(near(&ends, p) - stall_r - r).abs().min((near(&mouths, p) - 14.0).abs()) + 4.0 * rm.jit(p, salt)).map(|p| {
+                    let d = sub(c, p);
+                    out.push((p, if hay { 0.0 } else { crate::park::facing([-d[1], d[0]]) }, if hay { Kind::Haystack } else { Kind::Cart }, 0));
+                    1
+                })
+            }
+            // A bench round the heart, facing it, away from the others.
+            2 => room.best(foot(Kind::Bench) + 1.0, true, |r, p| -(dist(p, heart.0) - heart.1 - 6.0).abs() + 0.05 * near(&benches, p).min(40.0) + 2.0 * r.jit(p, salt)).map(|p| {
+                out.push((p, crate::park::facing(sub(heart.0, p)), Kind::Bench, 0));
+                1
+            }),
+            // A hitching rail just in from the edge, along it.
+            3 => room.best(5.5, true, |r, p| -(r.depth(p) - 5.0).abs() + 3.0 * r.jit(p, salt)).map(|p| {
+                out.push((p, room.along(p), Kind::HitchingRail, rng.below(4) as u8));
+                1
+            }),
+            // A bench against the edge, facing in.
+            4 => room.best(foot(Kind::Bench) + 1.0, true, |r, p| -(r.depth(p) - 4.0).abs() + 3.0 * r.jit(p, salt)).map(|p| {
+                out.push((p, crate::park::facing(sub(c, p)), Kind::Bench, 0));
+                1
+            }),
+            // A market day's tent among the stalls.
+            _ => room.best(foot(Kind::Tent) + 1.5, true, |r, p| -(near(&stalls, p) - stall_r - 6.0).abs() + 3.0 * r.jit(p, salt)).map(|p| {
+                out.push((p, (rng.next_f64() * std::f64::consts::TAU) as f32, Kind::Tent, 0));
+                1
+            }),
+        };
+        match placed {
+            Some(n) => {
+                left -= n;
+                groups -= 1;
+                misses = 0;
+            }
+            None => misses += 1,
+        }
+    }
+    room.lanes.truncate(lanes);
+    reset(room);
 }
 
 /// How much larger than its place a square's market cross is drawn (its steps and cross read from
