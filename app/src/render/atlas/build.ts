@@ -25,6 +25,7 @@ import { beehive, gate, ironRailing, picketFence, stockade, vegRow, wattleFence 
 import { anvil, cairn, kurgan, lychgate, standingStone, tombSlab, yew } from './graves';
 import { hitchingRail, horse } from './stable';
 import { bollard, buoy, dockCrane, fishingBoat, netRack, rowboat } from './harbour';
+import { clothTable, cow, fishNets, flagpole, gallows, guttingTable, sheep, wellHouse } from './square';
 import { DRAWN_R, HALF_RES_R, TREE_KINDS, looks, type Atlas } from '../atlas';
 
 /** Atlas width: wide enough that the height stays within 4096 too (many phones' largest texture). */
@@ -139,6 +140,15 @@ const DRAW: Record<number, Draw> = {
   // Roadmap 5 star walls' bastions (`fortProps.ts`).
   108: ballista,
   109: shotStones,
+  // 0.67 main squares: landmarks, and the cattle, fish, cloth and parade squares' props (`square.ts`).
+  110: gallows,
+  111: wellHouse,
+  112: cow,
+  113: sheep,
+  114: guttingTable,
+  115: fishNets,
+  116: flagpole,
+  117: clothTable,
   // Roadmap 5 harbours (M20).
   140: rowboat,
   141: fishingBoat,
@@ -185,8 +195,9 @@ const DRAW: Record<number, Draw> = {
 
 /** Room in the frame beyond the footprint (squares, by kind id) for things drawn bigger than their catalog radius
  * (tall things drawn from a high angle; the standing stone, whose top is longer than its footprint is wide; the
- * deciduous tree's and thicket's lobes, a little past their radius). */
-const ROOM: Record<number, number> = { 1: 1.44, 171: 4.5, 9: 1.24, 106: 1.1, 155: 0.85, 142: 0.4, 107: 1.06, 100: 1.9, 101: 0.45, 103: 1.45, 105: 0.84, 62: 1.16, 56: 0.68 };
+ * deciduous tree's and thicket's lobes, a little past their radius; the cow's horns and tail; the flagpole's
+ * flag in the wind). */
+const ROOM: Record<number, number> = { 112: 1.0, 116: 0.9, 1: 1.44, 171: 4.5, 9: 1.24, 106: 1.1, 155: 0.85, 142: 0.4, 107: 1.06, 100: 1.9, 101: 0.45, 103: 1.45, 105: 0.84, 62: 1.16, 56: 0.68 };
 
 /** Kinds whose footprint radius was cut to fit the top-down drawing (v66): the drawing keeps its old reference
  * radius (squares), so it is still the same size on screen. */

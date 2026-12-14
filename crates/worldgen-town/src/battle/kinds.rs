@@ -91,6 +91,15 @@ pub enum Kind {
     // R5 towns: a star wall's bastion (`town::wallside::bastion_props`).
     Ballista = 108,
     ShotStones = 109,
+    // 0.67 main squares: their landmarks and the new square kinds' props (`SQUARE`).
+    Gallows = 110,
+    WellHouse = 111,
+    Cow = 112,
+    Sheep = 113,
+    GuttingTable = 114,
+    FishNets = 115,
+    Flagpole = 116,
+    ClothTable = 117,
     // R5 M20: a harbour's (`town::harbour`).
     Rowboat = 140,
     FishingBoat = 141,
@@ -267,19 +276,37 @@ const KINDS: [Kind; 63] = [
 ];
 
 /// Kinds past `CATALOG`, with explicit ids (each lane's range, `docs/lane-common.md`).
-static MORE: [&[(Kind, KindInfo)]; 7] = [
+static MORE: [&[(Kind, KindInfo)]; 8] = [
     // v63 castles
     &kitchen::KINDS,
     // R5 towns
     &crate::town::cemetery::KINDS,
     &crate::town::horses::KINDS,
     &crate::town::wallside::KINDS,
+    &SQUARE,
     // R5 M20
     &crate::town::harbour::KINDS,
     // Roadmap 6 R6
     &crate::town::fence::KINDS,
     // Biome dressing
     &DRESSING,
+];
+
+/// The main squares' landmarks and the props of their kinds (cattle, fish and cloth markets, parade grounds):
+/// ids 110-117, the towns lane's range. Not placed yet.
+const SQUARE: [(Kind, KindInfo); 8] = [
+    // (A raised timber platform about 10 ft square, its beam 14 ft up.)
+    (Kind::Gallows, k(Kind::Gallows, "gallows", 1.1, true, false, 1, false, 14.0, true)),
+    // (A well under a roof on four posts, about 8 ft across.)
+    (Kind::WellHouse, k(Kind::WellHouse, "well-house", 0.85, true, false, 2, false, 11.0, true)),
+    // (About 8 ft nose to tail, as the horse.)
+    (Kind::Cow, k(Kind::Cow, "cow", 0.75, true, false, 1, false, 5.0, true)),
+    (Kind::Sheep, k(Kind::Sheep, "sheep", 0.4, false, false, 0, true, 3.0, true)),
+    (Kind::GuttingTable, k(Kind::GuttingTable, "gutting table", 0.6, true, false, 1, false, 3.0, true)),
+    // (Nets hung over a low frame and heaped by it: picked through, not a wall.)
+    (Kind::FishNets, k(Kind::FishNets, "fish nets", 0.8, false, false, 1, true, 5.0, true)),
+    (Kind::Flagpole, k(Kind::Flagpole, "flagpole", 0.25, false, false, 0, false, 30.0, true)),
+    (Kind::ClothTable, k(Kind::ClothTable, "cloth bolt table", 0.6, true, false, 1, false, 3.0, true)),
 ];
 
 /// The biome dressing's trees and rare finds (`battlemap::objects`, `battlemap::finds`): ids 160-189.

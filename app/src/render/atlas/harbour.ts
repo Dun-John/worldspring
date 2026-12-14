@@ -87,7 +87,7 @@ function ropeCoil(g: Graphics, x: number, y: number, R: number) {
 }
 
 /** A round wicker basket from above, its weave in ticks round the rim, holding fish or cork floats. */
-function basketOf(g: Graphics, x: number, y: number, R: number, what: 'fish' | 'floats', rnd: () => number) {
+export function basketOf(g: Graphics, x: number, y: number, R: number, what: 'fish' | 'floats', rnd: () => number) {
   g.circle(x, y, R).fill(WICKER).stroke({ width: LINE, color: INK });
   for (let k = 0; k < 14; k++) {
     const a = (k / 14) * Math.PI * 2;
@@ -116,7 +116,7 @@ function basketOf(g: Graphics, x: number, y: number, R: number, what: 'fish' | '
 
 /** A heap of net from above: a lumpy pile lit on the north-west, its folds and a few mesh lines, cork
  * floats caught along its edge. */
-function netHeap(g: Graphics, x: number, y: number, s: number, color: number, rnd: () => number) {
+export function netHeap(g: Graphics, x: number, y: number, s: number, color: number, rnd: () => number) {
   const pts = blob(x, y, s, 11, 0.3, rnd);
   g.poly(pts).fill(color).stroke({ width: LINE, color: INK, join: 'round' });
   g.poly(blob(x - s * 0.18, y - s * 0.2, s * 0.55, 9, 0.3, rnd)).fill(shade(color, 1.16));
