@@ -69,7 +69,7 @@ impl Market {
             // A market day's huddle, its gutting tables among it.
             K::FishMarket => Some(Market { hu: (55.0, 80.0), hv: (40.0, 60.0), open: 0.15, spacing: 9.2, drop: 0.08 }),
             // Tight rows over the most of it.
-            K::ClothMarket => Some(Market { hu: (110.0, 150.0), hv: (80.0, 110.0), open: 0.06, spacing: 8.4, drop: 0.02 }),
+            K::ClothMarket => Some(Market { hu: (110.0, 150.0), hv: (80.0, 110.0), open: 0.06, spacing: 9.2, drop: 0.02 }),
             _ => None,
         }
     }
