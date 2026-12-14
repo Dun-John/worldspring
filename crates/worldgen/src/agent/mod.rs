@@ -36,7 +36,7 @@ type P = [f64; 2];
 
 const MI: f64 = 5280.0;
 const SETTLEMENT_KINDS: [&str; 4] = ["metropolis", "city", "town", "village"];
-const SITE_KINDS: [&str; 13] = ["ruin", "tower", "camp", "waystation", "cave", "mine", "lava_tube", "entrance", "building", "castle", "wall", "plot", "hag_hut"];
+const SITE_KINDS: [&str; 18] = ["ruin", "tower", "camp", "waystation", "cave", "mine", "lava_tube", "entrance", "building", "castle", "wall", "plot", "hag_hut", "druid_grove", "hideout", "mausoleum", "monastery", "hermitage"];
 
 thread_local! {
     /// The settlements and sites of the overlay as `(id, kind, name)` in its order, for a T0 read

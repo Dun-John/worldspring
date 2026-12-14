@@ -107,7 +107,7 @@ function onFloor(it: Interior, level: number, gx: number, gy: number): boolean {
 }
 
 /** Feature kinds that are places of interest (their labels are pins like businesses'). */
-const POI_KINDS = new Set(['waystation', 'ruin', 'tower', 'cave', 'mine', 'lava_tube', 'camp', 'entrance', 'building', 'place', 'hag_hut']);
+const POI_KINDS = new Set(['waystation', 'ruin', 'tower', 'cave', 'mine', 'lava_tube', 'camp', 'entrance', 'building', 'place', 'hag_hut', 'druid_grove', 'hideout', 'mausoleum', 'monastery', 'hermitage']);
 
 /** DM: each token's place and owner as the room had them (see `roomMerge`). */
 type RoomBase = Map<string, { x: number; y: number; loc: string; owner: string }>;

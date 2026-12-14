@@ -25,6 +25,7 @@ pub use rows::{QaRow, QaRowOut, qa_bands, qa_rows};
 pub mod mesh;
 pub mod moat;
 pub mod sites;
+pub mod lone;
 pub mod palace;
 pub mod roof;
 pub mod squares;

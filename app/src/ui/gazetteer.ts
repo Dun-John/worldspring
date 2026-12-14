@@ -59,8 +59,9 @@ export const listedName = (id: string, renames: Record<string, string>, fallback
 };
 /** Kinds of sites (`worldgen::agent::SITE_KINDS`): those not created by hand are the points of
  * interest, whose order gives their layout indices after the settlements'. `building`, `castle`
- * and `wall` are only ever created; `hag_hut` only ever generated. */
-export const SITE_KINDS = ['ruin', 'tower', 'camp', 'waystation', 'cave', 'mine', 'lava_tube', 'entrance', 'building', 'castle', 'wall', 'hag_hut'];
+ * and `wall` are only ever created; `hag_hut` and 0.67's lone sites (from `druid_grove` on) only ever
+ * generated. */
+export const SITE_KINDS = ['ruin', 'tower', 'camp', 'waystation', 'cave', 'mine', 'lava_tube', 'entrance', 'building', 'castle', 'wall', 'hag_hut', 'druid_grove', 'hideout', 'mausoleum', 'monastery', 'hermitage'];
 const REGION_KINDS = ['range', 'forest', 'jungle', 'taiga', 'desert', 'swamp', 'plains', 'tundra', 'glacier', 'blight', 'ashlands', 'region', 'volcano'];
 
 const KIND_LABEL: Record<string, string> = {
@@ -70,6 +71,11 @@ const KIND_LABEL: Record<string, string> = {
   waystation: 'roadside inn',
   tower: "wizard's tower",
   hag_hut: "hag's hut",
+  druid_grove: "druid's grove",
+  hideout: 'bandit hideout',
+  mausoleum: 'mausoleum',
+  monastery: 'monastery',
+  hermitage: "hermit's house",
   entrance: 'way underground',
   blight: 'blighted woods',
 };
@@ -87,6 +93,11 @@ const KIND_ICON: Record<string, IconName> = {
   mine: 'pick',
   lava_tube: 'flame',
   hag_hut: 'home',
+  druid_grove: 'tree',
+  hideout: 'tent',
+  mausoleum: 'tomb',
+  monastery: 'building',
+  hermitage: 'home',
   entrance: 'stairs',
   building: 'building',
   castle: 'castle',
@@ -110,7 +121,7 @@ export function urbanRadius(f: Feature): number {
 /** Size (ft) to frame when flying to a feature. */
 export function frameSize(f: Feature): number {
   if (SETTLEMENT_KINDS.includes(f.kind)) return urbanRadius(f) * 3.2;
-  if (['ruin', 'tower', 'waystation', 'cave', 'mine', 'lava_tube', 'entrance', 'hag_hut'].includes(f.kind)) return 1500;
+  if (['ruin', 'tower', 'waystation', 'cave', 'mine', 'lava_tube', 'entrance', 'hag_hut', 'druid_grove', 'hideout', 'mausoleum', 'monastery', 'hermitage'].includes(f.kind)) return 1500;
   if (f.kind === 'building') return 300;
   return f.extent_ft * 1.4;
 }

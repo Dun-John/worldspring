@@ -41,7 +41,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
     // placed on (which way a mouth opens, which buildings are dry), so none moves.
     let r = SITE_REACH_FT;
     let drawn_ground = super::Shore::new(world, t0, [center[0] - r, center[1] - r, center[0] + r, center[1] + r]);
-    let shore = (poi >= t0.base_pois || p.kind == PoiKind::HagHut).then_some(&drawn_ground);
+    let shore = (poi >= t0.base_pois || matches!(p.kind, PoiKind::HagHut | PoiKind::DruidGrove | PoiKind::Hideout | PoiKind::Mausoleum | PoiKind::Monastery | PoiKind::Hermitage)).then_some(&drawn_ground);
     let ground = |q: P| match &shore {
         Some(s) => s.ground(add(q, center)),
         None => t0.sample(center[0] + q[0], center[1] + q[1], 20.0),
@@ -247,6 +247,40 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
             }
             prop(by(-2.0 * HUT_HALF_D_FT - rng.range(3.0, 5.0), rng.range(-6.0, 6.0)), rng.range(0.0, TAU), Kind::Mushrooms, rng.below(8) as u8, rng.range(0.8, 1.0));
         }
+        PoiKind::DruidGrove | PoiKind::Hideout | PoiKind::Mausoleum | PoiKind::Monastery | PoiKind::Hermitage => {
+            // 0.67's lone sites, each in one of its looks (`lone`): from the seed alone, by a
+            // hash of its own, so the look is known without laying the site out.
+            let look = super::lone::look(p.seed);
+            let plan = super::lone::plan(p.kind, look, &mut rng, uphill([0.0, 0.0]));
+            let level = plan.clearing.as_ref().map(|c| {
+                let wet = c.iter().map(|q| t0.sample_water(center[0] + q[0], center[1] + q[1]) as f64).sum::<f64>() / c.len() as f64;
+                (pad(c) as f64).max(wet + 0.5) as f32
+            });
+            for s in plan.buildings {
+                let n = buildings.len();
+                push(s.poly, s.structure, s.func, s.residential, s.floors, &mut buildings);
+                if let Some(b) = buildings.get_mut(n) {
+                    b.name = s.name.map(String::from);
+                    if let Some((m, sh)) = s.roof {
+                        b.material = Some(m as u8);
+                        b.shape = Some(sh as u8);
+                    }
+                    if let (Some(c), Some(l)) = (&plan.clearing, level)
+                        && contains(c, centroid(&b.poly))
+                    {
+                        b.pad_ft = l;
+                    }
+                }
+            }
+            if let (Some(c), Some(l)) = (plan.clearing, level) {
+                yards.push((c, l));
+            }
+            plazas.extend(plan.plazas);
+            props.extend(plan.props);
+            for (at, dir, kind) in plan.entrances {
+                entrances.push(super::Entrance { at, dir, kind, id: 0 });
+            }
+        }
         PoiKind::Camp => {
             // A clearing trodden bare round a stone-ringed fire; tents round it with their
             // doors to the fire (the leader's pavilion a little farther out); bedrolls and the
@@ -358,6 +392,22 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
             push(rect(at(0.0, 40.0), dir, 56.0, 34.0), Structure::Roofed, Some("inn"), 0, 2, &mut buildings);
             push(rect(at(48.0, 44.0), dir, 34.0, 26.0), Structure::Roofed, Some("stables"), 0, 1, &mut buildings);
             plazas.push(rect(at(20.0, 88.0), dir, 70.0, 40.0));
+        }
+    }
+    // (0.67) The older sites' looks: the same layout, dressed one of three ways (`lone::look`), from a
+    // stream of their own so nothing laid out above moves. Each extra keeps off the buildings and
+    // the props already there; look 0 is the site as it was.
+    if matches!(p.kind, PoiKind::Ruin | PoiKind::Tower | PoiKind::Camp | PoiKind::Waystation | PoiKind::Cave | PoiKind::Mine | PoiKind::LavaTube | PoiKind::HagHut) {
+        let look = super::lone::look(p.seed);
+        let mut xr = Pcg32::new(hash2(world.stream("site.look"), key, p.seed as i64), 43);
+        let mut extra: Vec<super::Prop> = Vec::new();
+        dress(p.kind, look, &mut xr, &buildings, &plazas, &entrances, &mut extra);
+        for e in extra {
+            let clear = |q: &super::Prop| dist(q.at, e.at) < 3.5;
+            if buildings.iter().any(|b| contains(&b.poly, e.at)) || props.iter().any(clear) || entrances.iter().any(|n| dist(n.at, e.at) < 8.0) || !dry(&[e.at]) {
+                continue;
+            }
+            props.push(e);
         }
     }
     super::wallstyle::shape_rest(&mut works, [0.0, 0.0]);
@@ -970,4 +1020,160 @@ pub fn tower_building(world: &crate::world::World, t0: &T0, i: &Islet) -> Option
         let w = crate::core::geom::centroid(&b.poly);
         (b.func == Some(want) && dist(w, i.at) <= i.r).then(|| (format!("b:{}:{}", l.index, b.id), w))
     })
+}
+
+/// The extra props of an older site's look `look` (1-2; 0 adds none), local ft, from its laid-out
+/// buildings, open ground and ways underground (`generate` keeps those that fit).
+/// - A ruin: overgrown (brambles, a fallen statue, dead trees, a nurse log) or haunted (a ring of
+///   standing stones, bones and old graves among the shells).
+/// - A wizard's tower: a ring of standing stones round it, or its herb garden in a wattle fence with
+///   a statue and a sundial's stone.
+/// - A camp: hunters' (racks of hides, antlers, a carcass) or soldiers' (a picket line of horses, a
+///   ballista and its shot, crates of stores).
+/// - An inn: a well and a market stall in its yard, or a trough, a hitching rail and a wagon.
+/// - A cave: a beast's lair (bones, a carcass) or a shrine at its mouth (cairns, an idol, flowers).
+/// - A mine: spoil heaps and a cart of ore, or the miners' forge (an anvil, a woodpile, barrels).
+/// - A lava tube: steam vents and obsidian, or a shrine of the fire (an idol and cairns).
+/// - A hag's hut: idols and bones on poles round it, or her toadstool ring and a fenced bed of herbs.
+fn dress(kind: PoiKind, look: u32, rng: &mut Pcg32, buildings: &[Building], plazas: &[Vec<P>], entrances: &[super::Entrance], out: &mut Vec<super::Prop>) {
+    use super::lone::{fence, ring, rows, strew};
+    use crate::battle::Kind;
+    use std::f64::consts::TAU;
+    if look == 0 {
+        return;
+    }
+    let polar = |a: f64, d: f64| [d * libm::cos(a), d * libm::sin(a)];
+    let a = rng.range(0.0, TAU);
+    let u = [libm::cos(a), libm::sin(a)];
+    let mid = buildings.first().map(|b| centroid(&b.poly)).unwrap_or([0.0, 0.0]);
+    // (How far out the buildings reach from the middle.)
+    let reach = buildings.iter().flat_map(|b| b.poly.iter()).map(|q| len(*q)).fold(10.0f64, f64::max);
+    let mouth = entrances.first().map(|e| (e.at, e.dir));
+    // (Before a way underground, away from the hill: where things stand at its mouth.)
+    let before = |d: f64, s: f64| match mouth {
+        Some((at, dir)) => add(add(at, mul(dir, -d)), mul([-dir[1], dir[0]], s)),
+        None => add(mul(u, -d), mul([-u[1], u[0]], s)),
+    };
+    let mut one = |at: P, rot: f64, kind: Kind, scale: f64, rng: &mut Pcg32| out.push(super::Prop { at, rot: rot as f32, kind, variant: rng.below(4) as u8, scale: scale as f32 });
+    match (kind, look) {
+        (PoiKind::Ruin, 1) => {
+            let mut o = Vec::new();
+            strew(&mut o, [0.0, 0.0], 8.0, reach + 10.0, 8 + rng.below(6) as usize, Kind::Brambles, rng);
+            strew(&mut o, [0.0, 0.0], reach * 0.6, reach + 16.0, 2 + rng.below(3) as usize, Kind::TreeDead, rng);
+            strew(&mut o, [0.0, 0.0], 6.0, reach, 1, Kind::NurseLog, rng);
+            strew(&mut o, [0.0, 0.0], 6.0, reach * 0.8, 1, Kind::Statue, rng);
+            strew(&mut o, [0.0, 0.0], 6.0, reach, 3, Kind::MossBoulder, rng);
+            out.extend(o);
+        }
+        (PoiKind::Ruin, _) => {
+            let mut o = Vec::new();
+            ring(&mut o, [0.0, 0.0], reach + 12.0, 6 + rng.below(4) as usize, a, TAU, Kind::StandingStone, rng, 0.9);
+            strew(&mut o, [0.0, 0.0], 6.0, reach, 4 + rng.below(3) as usize, Kind::Bones, rng);
+            strew(&mut o, [0.0, 0.0], reach * 0.5, reach + 6.0, 5 + rng.below(4) as usize, Kind::Headstone, rng);
+            strew(&mut o, [0.0, 0.0], 4.0, 12.0, 1, Kind::TombSlab, rng);
+            out.extend(o);
+        }
+        (PoiKind::Tower, 1) => {
+            let mut o = Vec::new();
+            ring(&mut o, mid, reach + 8.0, 7 + rng.below(4) as usize, a, TAU, Kind::StandingStone, rng, 1.0);
+            strew(&mut o, mid, reach * 0.8, reach + 4.0, 1, Kind::FairyRing, rng);
+            out.extend(o);
+        }
+        (PoiKind::Tower, _) => {
+            let g = add(mid, mul(u, 34.0));
+            let mut o = Vec::new();
+            rows(&mut o, g, [-u[1], u[0]], 18.0, 14.0, 4, 1, Kind::VegRow, rng);
+            fence(&mut o, &rect(g, [-u[1], u[0]], 24.0, 20.0), true, Kind::WattleFence, Some(0));
+            one(add(g, mul(u, 14.0)), a, Kind::GardenStatue, 1.0, rng);
+            strew(&mut o, g, 13.0, 18.0, 3, Kind::Flowers, rng);
+            out.extend(o);
+        }
+        (PoiKind::Camp, 1) => {
+            for k in 0..3 {
+                let t = a + TAU * k as f64 / 3.0;
+                one(polar(t, 12.0), t, [Kind::NetRack, Kind::AntlerPile, Kind::BeastSkeleton][k], 0.9, rng);
+            }
+            one(polar(a + 1.0, 9.0), a, Kind::Firewood, 0.9, rng);
+        }
+        (PoiKind::Camp, _) => {
+            let line = polar(a, 14.0);
+            one(line, a + 0.5 * TAU / 2.0, Kind::HitchingRail, 1.0, rng);
+            for s in [-1.0, 1.0] {
+                one(add(line, mul([-u[1], u[0]], 3.0 * s)), a, Kind::Horse, 1.0, rng);
+            }
+            one(polar(a + 2.1, 12.0), a + 2.1, Kind::Ballista, 1.0, rng);
+            one(polar(a + 2.5, 10.0), 0.0, Kind::ShotStones, 0.9, rng);
+            one(polar(a + 4.0, 11.0), a, Kind::Crate, 1.0, rng);
+            one(polar(a + 4.3, 11.0), a, Kind::Crate, 1.0, rng);
+        }
+        (PoiKind::Waystation, _) => {
+            let Some(yard) = plazas.first() else { return };
+            let c = centroid(yard);
+            let e = sub(yard[1], yard[0]);
+            let along = mul(e, 1.0 / len(e).max(1e-9));
+            let at = |s: f64| add(c, mul(along, s));
+            if look == 1 {
+                one(at(-18.0), 0.0, Kind::Well, 1.0, rng);
+                one(at(6.0), libm::atan2(along[1], along[0]), Kind::MarketStall, 1.0, rng);
+                one(at(20.0), 0.0, Kind::Barrel, 1.0, rng);
+            } else {
+                one(at(-16.0), libm::atan2(along[1], along[0]), Kind::WaterTrough, 1.0, rng);
+                one(at(-4.0), libm::atan2(along[1], along[0]), Kind::HitchingRail, 1.0, rng);
+                one(add(at(-4.0), mul([-along[1], along[0]], 4.0)), libm::atan2(along[1], along[0]), Kind::Horse, 1.0, rng);
+                one(at(16.0), libm::atan2(along[1], along[0]), Kind::Cart, 1.0, rng);
+            }
+        }
+        (PoiKind::Cave, 1) => {
+            for k in 0..4 {
+                one(before(6.0 + 3.0 * k as f64, rng.range(-7.0, 7.0)), rng.range(0.0, TAU), Kind::Bones, 0.9, rng);
+            }
+            one(before(16.0, 9.0), a, Kind::BeastSkeleton, 1.0, rng);
+            one(before(10.0, -9.0), a, Kind::Brambles, 1.0, rng);
+        }
+        (PoiKind::Cave, _) | (PoiKind::LavaTube, 2) => {
+            one(before(10.0, 0.0), mouth.map(|m| libm::atan2(m.1[1], m.1[0])).unwrap_or(a), Kind::IdolHead, 1.0, rng);
+            for s in [-1.0, 1.0] {
+                one(before(8.0, 8.0 * s), 0.0, Kind::Cairn, 0.8, rng);
+                one(before(13.0, 5.0 * s), 0.0, Kind::Flowers, 0.9, rng);
+            }
+        }
+        (PoiKind::LavaTube, _) => {
+            for k in 0..3 {
+                one(before(8.0 + 5.0 * k as f64, rng.range(-10.0, 10.0)), 0.0, Kind::SteamVent, 1.0, rng);
+            }
+            for _ in 0..3 {
+                one(before(rng.range(6.0, 18.0), rng.range(-12.0, 12.0)), rng.range(0.0, TAU), Kind::Obsidian, 0.9, rng);
+            }
+        }
+        (PoiKind::Mine, 1) => {
+            one(before(12.0, 8.0), a, Kind::Cart, 1.0, rng);
+            for k in 0..3 {
+                one(before(10.0 + 6.0 * k as f64, -10.0), rng.range(0.0, TAU), Kind::RockPile, 1.1, rng);
+            }
+            one(before(18.0, 10.0), 0.0, Kind::Scree, 1.0, rng);
+        }
+        (PoiKind::Mine, _) => {
+            one(before(12.0, -8.0), a, Kind::Anvil, 1.0, rng);
+            one(before(16.0, -12.0), 0.0, Kind::Firewood, 1.0, rng);
+            one(before(14.0, 9.0), 0.0, Kind::Barrel, 1.0, rng);
+            one(before(17.0, 10.0), 0.0, Kind::Crate, 1.0, rng);
+            one(before(9.0, 9.0), a, Kind::Signpost, 1.0, rng);
+        }
+        (PoiKind::HagHut, 1) => {
+            let mut o = Vec::new();
+            ring(&mut o, mid, 22.0, 4 + rng.below(3) as usize, a, TAU, Kind::IdolHead, rng, 0.7);
+            strew(&mut o, mid, 10.0, 22.0, 4, Kind::Bones, rng);
+            out.extend(o);
+        }
+        (PoiKind::HagHut, _) => {
+            let g = add(mid, mul(u, 22.0));
+            one(add(mid, mul(u, -22.0)), 0.0, Kind::FairyRing, 1.0, rng);
+            let mut o = Vec::new();
+            rows(&mut o, g, [-u[1], u[0]], 10.0, 8.0, 2, 1, Kind::VegRow, rng);
+            fence(&mut o, &rect(g, [-u[1], u[0]], 14.0, 12.0), true, Kind::WattleFence, Some(2));
+            strew(&mut o, mid, 14.0, 24.0, 3, Kind::Mushrooms, rng);
+            out.extend(o);
+        }
+        _ => {}
+    }
 }

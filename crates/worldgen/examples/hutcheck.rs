@@ -2,8 +2,8 @@
 //! building's floor against the battlemap's ground round it (squares 1-3 out from its walls), and
 //! whether its interior has its cauldron.
 //! `cargo run --profile fast -p worldgen --example hutcheck -- [seeds...]` (seeds 1-6 by default)
-//! `POI=<d>` sets "Ruins & sites" (`poi_density`); `KIND=<kind>` checks another kind's first building instead
-//! (`tower`, `ruin`, `mine`, `waystation`);
+//! `POI=<d>` sets "Ruins & sites" (`poi_density`); `KIND=<kind>` checks another kind's buildings instead
+//! (`tower`, `ruin`, `mine`, `waystation`, `druid_grove`, `hideout`, `mausoleum`, `monastery`, `hermitage`);
 //! `OFFROAD=1` leaves road squares out of the ground round it; `AGENT=1` also prints what an agent reads (mapd: `search "hut"`, `get` and `position` of the first hut).
 
 use worldgen::battlemap::SQ;
@@ -30,13 +30,14 @@ fn main() {
         let names = ex.t0.extra.as_ref().unwrap().overlay.features.clone();
         let want = std::env::var("KIND").map_or(PoiKind::HagHut, |k| PoiKind::parse(&k));
         let huts: Vec<usize> = (0..ex.t0.base_pois).filter(|&k| ex.t0.pois[k].kind == want).collect();
-        println!("seed {seed}: {} settlements, {} sites, {} hag's huts", n, ex.t0.base_pois, huts.len());
+        println!("seed {seed}: {} settlements, {} sites, {} of the kind", n, ex.t0.base_pois, huts.len());
         // What an agent sees (mapd's reads): the search, and the first hut's site and building.
         if std::env::var("AGENT").is_ok() {
-            let hits = worldgen::agent::search(&ex.world, &ex.t0, "hut", None, 20, false);
-            println!("  search \"hut\": {hits}");
+            let q = std::env::var("SEARCH").unwrap_or("hut".into());
+            let hits = worldgen::agent::search(&ex.world, &ex.t0, &q, None, 20, false);
+            println!("  search {q:?}: {hits}");
             if let Some(&k) = huts.first() {
-                let f = names.iter().find(|f| f.kind == "hag_hut" && (f.x - ex.t0.pois[k].x).abs() < 1.0 && (f.y - ex.t0.pois[k].y).abs() < 1.0).unwrap();
+                let f = names.iter().find(|f| (f.x - ex.t0.pois[k].x).abs() < 1.0 && (f.y - ex.t0.pois[k].y).abs() < 1.0).unwrap();
                 for id in [f.id.clone(), format!("b:{}:0", n + k)] {
                     println!("  get {id}: {}", worldgen::agent::get(&ex.world, &ex.t0, &id).map_or("NONE".into(), |v| v.to_string()));
                     println!("  position {id}: {:?}", worldgen::agent::position(&ex.world, &ex.t0, &id));
@@ -46,11 +47,10 @@ fn main() {
         for k in huts {
             let li = n + k;
             let l = worldgen::town::layout(&ex.world, &ex.t0, li);
-            let name = names.iter().find(|f| f.kind == "hag_hut" && (f.x - ex.t0.pois[k].x).abs() < 1.0 && (f.y - ex.t0.pois[k].y).abs() < 1.0).map_or("?".to_string(), |f| f.name.clone());
-            let Some(b) = l.buildings.first() else {
-                println!("  #{li} {name}: NO BUILDING");
-                continue;
-            };
+            let name = names.iter().find(|f| (f.x - ex.t0.pois[k].x).abs() < 1.0 && (f.y - ex.t0.pois[k].y).abs() < 1.0).map_or("?".to_string(), |f| f.name.clone());
+            let look = worldgen::town::lone::look(ex.t0.pois[k].seed);
+            println!("  #{li} {name}: look {look}, {} buildings, {} props, {} ways down, {} yards", l.buildings.len(), l.props.len(), l.entrances.len(), l.yards.len());
+            for b in &l.buildings {
             let c = centroid(&b.poly);
             let size = g.tile_size_ft(g.max_level);
             let (tx, ty) = ((c[0] / size) as u32, (c[1] / size) as u32);
@@ -81,7 +81,7 @@ fn main() {
             let inside = worldgen::interior::generate(&ex.world, &ex.t0, li, b.id as usize);
             let cauldron = inside.as_ref().is_some_and(|it| it.levels.iter().any(|lv| lv.furniture.iter().any(|f| f.kind == "cauldron")));
             println!(
-                "  b:{li}:{} {name}: at fx {:.5} fy {:.5}, floor {:.1} ft, ground 1-3 sq out {mean:+.2} ({lo:+.2}..{hi:+.2}) ft, {wet}/{} wet, {} squares under its roof (at floor {:+.1}), {} props, cauldron {cauldron}",
+                "    b:{li}:{} {name}: at fx {:.5} fy {:.5}, floor {:.1} ft, ground 1-3 sq out {mean:+.2} ({lo:+.2}..{hi:+.2}) ft, {wet}/{} wet, {} squares under its roof (at floor {:+.1}), {} props, cauldron {cauldron}",
                 b.id,
                 c[0] / g.map_w_ft,
                 c[1] / g.map_h_ft,
@@ -91,6 +91,7 @@ fn main() {
                 under.iter().sum::<f32>() / under.len().max(1) as f32 - b.pad_ft,
                 l.props.len()
             );
+            }
         }
     }
 }

@@ -90,7 +90,7 @@
     plate_count: 'Plates on a 1,200 × 900 mi map: a smaller map sees a piece of them, a bigger one more',
     max_elev_ft: 'The most a peak can reach: land far from a mountain belt (often all of a small map) stays lower',
     volcanoes: 'On a small map they are spaced closer and kept smaller',
-    poi_density: "Ruins, wizard's towers, caves, mines and hag's huts in the swamps",
+    poi_density: "Ruins, wizard's towers, caves, mines, hag's huts, druids' groves, bandit hideouts, mausoleums, monasteries and hermits",
   };
   const WINDS: [WorldParams['wind'], string][] = [
     ['belts', 'Realistic'],

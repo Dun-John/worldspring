@@ -264,6 +264,17 @@ pub(super) const TUBE_NOUNS: [&str; 6] = ["Tubes", "Tunnels", "Flues", "Runs", "
 /// A hag's hut's head nouns, the names the marsh folk give her, and its looks.
 pub(super) const HUT_NOUNS: [&str; 5] = ["Hut", "Hovel", "Shack", "Hutch", "Bothy"];
 pub(super) const HAG_NAMES: [&str; 6] = ["Bog Witch", "Fen Hag", "Marsh Crone", "Mire Wife", "Reed Mother", "Bog Wife"];
+/// 0.67's lone sites' head nouns and looks.
+pub(super) const GROVE_NOUNS: [&str; 5] = ["Grove", "Circle", "Oak", "Nemeton", "Ring"];
+pub(super) const GROVE_ADJ: [&str; 6] = ["Whispering", "Hallowed", "Moonlit", "Elder", "Mistletoe", "Greenward"];
+pub(super) const HIDEOUT_NOUNS: [&str; 5] = ["Hideout", "Den", "Roost", "Hollow", "Lair"];
+pub(super) const HIDEOUT_ADJ: [&str; 6] = ["Cutthroat", "Ravens'", "Wolves'", "Hangman's", "Crooked", "Blackthorn"];
+pub(super) const TOMB_NOUNS: [&str; 5] = ["Mausoleum", "Crypt", "Tomb", "Sepulchre", "Barrow"];
+pub(super) const TOMB_ADJ: [&str; 6] = ["Silent", "Weeping", "Forgotten", "Sealed", "Hollow", "Ashen"];
+pub(super) const ABBEY_NOUNS: [&str; 5] = ["Abbey", "Priory", "Monastery", "Cloister", "Friary"];
+pub(super) const ABBEY_ADJ: [&str; 6] = ["Silent", "High", "Stone", "Misty", "Cold", "Lantern"];
+pub(super) const HERMIT_NOUNS: [&str; 5] = ["Hermitage", "Cell", "Rest", "Retreat", "Refuge"];
+pub(super) const HERMIT_ADJ: [&str; 6] = ["Lonely", "Quiet", "Mossy", "Hidden", "Last", "Patient"];
 pub(super) const HUT_ADJ: [&str; 6] = ["Crooked", "Sunken", "Mossy", "Leaning", "Smoking", "Withered"];
 /// What a volcano does ("The Smoking Crown").
 pub(super) const FUME: [&str; 8] = ["Smoking", "Fuming", "Grumbling", "Sleeping", "Burning", "Ashen", "Molten", "Brooding"];

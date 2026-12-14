@@ -163,6 +163,13 @@ pub enum PoiKind {
     /// A swamp hag's hut (0.67): one thatched hovel on a dry clearing in a swamp, its fire before
     /// its door (`town::sites`).
     HagHut,
+    /// 0.67's lone sites (`town::sites`): a druid's grove in old forest, a bandits' hideout by a
+    /// road, a mausoleum over its crypt, a monastery in the hills, a hermit's house far from people.
+    DruidGrove,
+    Hideout,
+    Mausoleum,
+    Monastery,
+    Hermitage,
 }
 
 impl PoiKind {
@@ -183,12 +190,17 @@ impl PoiKind {
             "plot" => PoiKind::Plot,
             "place" => PoiKind::Place,
             "hag_hut" => PoiKind::HagHut,
+            "druid_grove" => PoiKind::DruidGrove,
+            "hideout" => PoiKind::Hideout,
+            "mausoleum" => PoiKind::Mausoleum,
+            "monastery" => PoiKind::Monastery,
+            "hermitage" => PoiKind::Hermitage,
             _ => PoiKind::Ruin,
         }
     }
 
     pub fn from_u8(v: u8) -> PoiKind {
-        const ALL: [PoiKind; 15] = [PoiKind::Ruin, PoiKind::Tower, PoiKind::Camp, PoiKind::Waystation, PoiKind::Cave, PoiKind::Mine, PoiKind::LavaTube, PoiKind::Entrance, PoiKind::Building, PoiKind::Castle, PoiKind::Wall, PoiKind::Settlement, PoiKind::Plot, PoiKind::Place, PoiKind::HagHut];
+        const ALL: [PoiKind; 20] = [PoiKind::Ruin, PoiKind::Tower, PoiKind::Camp, PoiKind::Waystation, PoiKind::Cave, PoiKind::Mine, PoiKind::LavaTube, PoiKind::Entrance, PoiKind::Building, PoiKind::Castle, PoiKind::Wall, PoiKind::Settlement, PoiKind::Plot, PoiKind::Place, PoiKind::HagHut, PoiKind::DruidGrove, PoiKind::Hideout, PoiKind::Mausoleum, PoiKind::Monastery, PoiKind::Hermitage];
         ALL[(v as usize).min(ALL.len() - 1)]
     }
 }

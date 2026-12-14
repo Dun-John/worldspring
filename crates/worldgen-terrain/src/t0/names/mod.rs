@@ -61,6 +61,12 @@ pub enum NameKind {
     LavaTube,
     /// A swamp hag's hut (0.67).
     HagHut,
+    /// 0.67's lone sites: a druid's grove, a bandits' hideout, a mausoleum, a monastery, a hermit's house.
+    Grove,
+    Hideout,
+    Tomb,
+    Monastery,
+    Hermitage,
 }
 
 /// A culture's letter model: how often each letter (1–26; 0 the word's edge) follows each pair.
@@ -132,7 +138,7 @@ fn noun_cap(kind: NameKind, h: &str) -> Option<u32> {
     if let Some(&(_, k)) = CAPPED.iter().find(|x| x.0 == h) {
         return Some(k);
     }
-    matches!(kind, Ruin | Tower | Camp | Cave | Mine | LavaTube | HagHut).then_some(6)
+    matches!(kind, Ruin | Tower | Camp | Cave | Mine | LavaTube | HagHut | Grove | Hideout | Tomb | Monastery | Hermitage).then_some(6)
 }
 
 pub struct Namer {
@@ -308,7 +314,7 @@ impl Namer {
     /// stream there, when this namer gives them one (`with_sites`).
     pub fn name_at(&mut self, kind: NameKind, culture: usize, at: [i64; 2]) -> String {
         use NameKind::*;
-        let site = matches!(kind, Settlement | Ruin | Tower | Camp | Cave | Mine | LavaTube | HagHut);
+        let site = matches!(kind, Settlement | Ruin | Tower | Camp | Cave | Mine | LavaTube | HagHut | Grove | Hideout | Tomb | Monastery | Hermitage);
         if site && let Some(seed) = self.sites {
             let mut own = Pcg32::new(crate::core::rng::hash2(seed, at[0], at[1]), 13);
             std::mem::swap(&mut self.rng, &mut own);
@@ -752,6 +758,22 @@ impl Namer {
             (HagHut, _, 1) => format!("Old {short}'s {}", self.pick(&HUT_NOUNS)),
             (HagHut, _, 2) => format!("The {}'s {}", self.pick(&HAG_NAMES), self.pick(&HUT_NOUNS)),
             (HagHut, _, _) => format!("The {} {}", self.pick(&HUT_ADJ), self.pick(&HUT_NOUNS)),
+            // (The lone sites' own words likewise drawn only here.)
+            (Grove, _, 0) => format!("The Grove of {short}"),
+            (Grove, _, 1) => format!("{short}'s {}", self.pick(&GROVE_NOUNS)),
+            (Grove, _, _) => format!("The {} {}", self.pick(&GROVE_ADJ), self.pick(&GROVE_NOUNS)),
+            (Hideout, _, 0) => format!("{short}'s {}", self.pick(&HIDEOUT_NOUNS)),
+            (Hideout, _, 1) => format!("Robbers' {}", self.pick(&HIDEOUT_NOUNS)),
+            (Hideout, _, _) => format!("The {} {}", self.pick(&HIDEOUT_ADJ), self.pick(&HIDEOUT_NOUNS)),
+            (Tomb, _, 0) => format!("The Tomb of {short}"),
+            (Tomb, _, 1) => format!("{short} {}", self.pick(&TOMB_NOUNS)),
+            (Tomb, _, _) => format!("The {} {}", self.pick(&TOMB_ADJ), self.pick(&TOMB_NOUNS)),
+            (Monastery, _, 0) => format!("{short} {}", self.pick(&ABBEY_NOUNS)),
+            (Monastery, _, 1) => format!("The {} of {short}", self.pick(&ABBEY_NOUNS)),
+            (Monastery, _, _) => format!("The {} {}", self.pick(&ABBEY_ADJ), self.pick(&ABBEY_NOUNS)),
+            (Hermitage, _, 0) => format!("{short}'s {}", self.pick(&HERMIT_NOUNS)),
+            (Hermitage, _, 1) => format!("The Hermit's {}", self.pick(&HERMIT_NOUNS)),
+            (Hermitage, _, _) => format!("The {} {}", self.pick(&HERMIT_ADJ), self.pick(&HERMIT_NOUNS)),
         }
     }
 }

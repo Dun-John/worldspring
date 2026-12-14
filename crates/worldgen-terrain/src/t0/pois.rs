@@ -212,6 +212,60 @@ pub fn place_pois(inp: &Inputs, settlements: &[Settlement], volcanoes: &[(f64, f
             placed += 1;
         }
     }
+    // Then the lone sites of 0.67 (a druid's grove, a bandits' hideout, a mausoleum, a monastery,
+    // a hermit's house), each kind from a stream of its own, in this order, after everything
+    // above: each takes level ground (as a hut's) of the land it belongs to.
+    let biome = |k: usize| Biome::from_u8((inp.biome[k] & 0xff) as u8);
+    let steep = |k: usize| {
+        let (x, y) = (k % w, k / w);
+        [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .map(|&(dx, dy)| {
+                let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+                if nx < 0 || ny < 0 || nx as usize >= w || ny as usize >= h { 0.0 } else { (inp.height[k] - inp.height[ny as usize * w + nx as usize].max(sea)).abs() }
+            })
+            .fold(0.0f64, f64::max)
+    };
+    let dry = |k: usize| inp.land[k] && inp.hydro.lake_of[k] == NO_LAKE && inp.height[k] > sea + 10.0 && !matches!(biome(k), Biome::Ice | Biome::SaltFlat);
+    // (Within two cells of a road the world's people use: a hideout watches one.)
+    let by_road = |k: usize| {
+        let (x, y) = ((k % w) as i64, (k / w) as i64);
+        roads.is_empty() || (-2..=2).any(|dy| (-2..=2).any(|dx| {
+            let (nx, ny) = (x + dx, y + dy);
+            nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h && roads.get(ny as usize * w + nx as usize).is_some_and(|&u| u > 0)
+        }))
+    };
+    let lone: [(PoiKind, &str, f64, f64, &dyn Fn(usize) -> bool); 5] = [
+        (PoiKind::DruidGrove, "t0.poi.grove", 0.03, 5.0, &|k| matches!(biome(k), Biome::TemperateForest | Biome::TemperateRainforest | Biome::Taiga) && steep(k) < 80.0),
+        (PoiKind::Hideout, "t0.poi.hideout", 0.04, 4.0, &|k| !matches!(biome(k), Biome::HotDesert | Biome::ColdDesert | Biome::Swamp | Biome::Tundra) && steep(k) < 120.0 && by_road(k)),
+        (PoiKind::Mausoleum, "t0.poi.tomb", 0.04, 1.5, &|k| steep(k) < 60.0 && (biome(k) == Biome::Blight || own.iter().any(|s| dist(s.x, s.y, (k % w) as f64 * cell, (k / w) as f64 * cell) < 6.0 * 5280.0))),
+        (PoiKind::Monastery, "t0.poi.abbey", 0.02, 8.0, &|k| (inp.height[k] > sea + 1200.0 || steep(k) > 120.0) && steep(k) < 250.0 && !matches!(biome(k), Biome::Swamp | Biome::Volcanic | Biome::Ashland)),
+        (PoiKind::Hermitage, "t0.poi.hermit", 0.05, 6.0, &|k| steep(k) < 150.0 && !matches!(biome(k), Biome::Swamp | Biome::Volcanic | Biome::Ashland)),
+    ];
+    if p.poi_density > 0.0 {
+        for (kind, name, per, from_people_mi, fits) in lone {
+            let cells: Vec<usize> = (0..w * h).filter(|&k| dry(k) && fits(k)).collect();
+            if cells.is_empty() {
+                continue;
+            }
+            let stream = inp.world.stream(name);
+            let count = ((own.len() as f64) * per * p.poi_density).round().max(1.0) as usize;
+            // (As the huts: closer together as the slider asks for more.)
+            let apart = 12.0 * 5280.0 / crate::core::sqrt(p.poi_density.max(1.0));
+            let (mut tries, mut placed) = (0, 0);
+            while placed < count && tries < count * 60 + 100 {
+                tries += 1;
+                let mut rng = Pcg32::new(hash3(stream, kind as i64, tries as i64, 0), 24);
+                let k = cells[rng.below(cells.len() as u32) as usize];
+                let (x, y) = ((k % w) as f64 * cell, (k / w) as f64 * cell);
+                if !away(x, y, &out, from_people_mi * 5280.0, 2.0 * 5280.0) || out.iter().any(|q| q.kind == kind && dist(q.x, q.y, x, y) < apart) {
+                    continue;
+                }
+                out.push(Poi { kind, x, y, seed: rng.next_u32() as u64 | (rng.next_u32() as u64) << 32, stroke: None, fall: None });
+                placed += 1;
+            }
+        }
+    }
     out
 }
 

@@ -57,12 +57,13 @@ pub fn holds_radius(s: &Settlement) -> f64 {
 }
 
 /// The terrain's pads, (x, y, reach) ft: every settlement's (`reach`), and those of the world's own
-/// sites that have buildings (ruins, towers, mines, inns, camps, hag's huts: `SITE_REACH_FT`), so
+/// sites that have buildings (ruins, towers, mines, inns, camps, hag's huts and 0.67's lone sites:
+/// `SITE_REACH_FT`), so
 /// their buildings stand on the smooth ground their layouts are planned on, as a town's do (0.67:
 /// before, a hillside's tower stood tens of feet into the fine detail). Sites created by hand have
 /// none: the terrain is the world file's alone.
 pub fn pads(t0: &crate::t0::T0) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
     use crate::t0::settle::PoiKind::*;
-    let sites = t0.pois[..t0.base_pois.min(t0.pois.len())].iter().filter(|p| matches!(p.kind, Ruin | Tower | Mine | Waystation | Camp | HagHut)).map(|p| (p.x, p.y, crate::model::consts::SITE_REACH_FT));
+    let sites = t0.pois[..t0.base_pois.min(t0.pois.len())].iter().filter(|p| matches!(p.kind, Ruin | Tower | Mine | Waystation | Camp | HagHut | DruidGrove | Hideout | Mausoleum | Monastery | Hermitage)).map(|p| (p.x, p.y, crate::model::consts::SITE_REACH_FT));
     t0.settlements.iter().map(|s| (s.x, s.y, reach(s))).chain(sites)
 }

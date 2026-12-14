@@ -942,6 +942,11 @@ impl Builder<'_> {
             // (Listed as a village whatever its count: `town::members`.)
             PoiKind::Place => ("village", NameKind::Settlement, 3.0),
             PoiKind::HagHut => ("hag_hut", NameKind::HagHut, 2.0),
+            PoiKind::DruidGrove => ("druid_grove", NameKind::Grove, 2.0),
+            PoiKind::Hideout => ("hideout", NameKind::Hideout, 2.0),
+            PoiKind::Mausoleum => ("mausoleum", NameKind::Tomb, 2.0),
+            PoiKind::Monastery => ("monastery", NameKind::Monastery, 3.0),
+            PoiKind::Hermitage => ("hermitage", NameKind::Hermitage, 2.0),
         };
         // A way down is named for the theme it comes to (as `under::generate` will draw it).
         let theme_of = |p: &super::settle::Poi| {
