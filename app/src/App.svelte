@@ -73,6 +73,7 @@
   import { MapdSync, markSynced, syncedStamp, type Change } from './sync/mapd';
   import { carrySession, sessionLayouts, type Carried } from './play/carry';
   import { PlayController, snap as snapToken, type Tool as PlayTool } from './play/controller';
+  import { WeatherDriver, weatherStore } from './render/weather/store.svelte';
   import TokenMenu from './play/TokenMenu.svelte';
   import PicturePicker, { type PictureItem } from './play/PicturePicker.svelte';
   import { describe, tidy, type Step } from './sync/history';
@@ -195,6 +196,17 @@
 
   // Play mode (local table): tokens, fog, measuring, and a window for the players.
   const play = new PlayController(view, 'dm');
+  // The weather over the map: the GM's play session's while playing (sent to the players' windows),
+  // else as set here (Layers › Weather). The readout follows what is shown.
+  const weatherDriver = new WeatherDriver((x, y) => view.gen.climate(x, y), () => view.worldSeed);
+  weatherStore.onRoll = () => weatherDriver.roll();
+  view.weatherAt = (cx, cy) => {
+    const w = playOn ? play.weatherNow(cx, cy, weatherDriver) : weatherDriver.tick(weatherStore.settings, cx, cy);
+    const was = weatherStore.shown;
+    if (!w !== !was || (w && was && (w.kind !== was.kind || Math.abs(w.strength - was.strength) > 0.02))) weatherStore.shown = w;
+    if (weatherStore.climate !== weatherDriver.climateHere) weatherStore.climate = weatherDriver.climateHere;
+    return w;
+  };
   if (import.meta.env.DEV) (window as unknown as { __play: PlayController }).__play = play;
   let playOn = $state(false);
   // (Another window took this table over: play stops here.)

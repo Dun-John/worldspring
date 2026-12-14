@@ -33,6 +33,8 @@ import { lookOf, shore } from '../editor/water';
 import { editDirty, isMade, siteReach } from './editDirty';
 import { RIVER_Q, TileLayer, warmLeanTerrain, type LayerStats } from './TileLayer';
 import { FOREST_TINT } from './palette';
+import { WeatherLayer } from './WeatherLayer';
+import type { Weather } from './weather/model';
 
 /** What shows behind the map: the page's blue-grey, darker in the dark look. */
 const pageColour = () => (document.documentElement.dataset.theme === 'dark' ? '#2f3a3c' : '#8aa0a8');
@@ -375,6 +377,12 @@ export class MapView {
   /** Play mode: tokens and templates (under the labels), fog, rulers and pings (over all). */
   readonly playUnder = new Container();
   readonly playOver = new Container();
+  /** The weather over the surface (`WeatherLayer`), and what decides it: the weather asked for at
+   * a world point, the view's middle (set by the app: the weather store's, or the play session's). */
+  readonly weather = new WeatherLayer();
+  weatherAt: (cx: number, cy: number) => Weather | null = () => null;
+  /** The world's seed (random weather is drawn from it). */
+  worldSeed = 0;
   /** Takes pointer input before panning and picking (play mode tools). */
   tool: PointerTool | null = null;
   /** Plots drawn by hand, outlined while the Build panel is open (`setPlotOutlines`). */
@@ -1263,6 +1271,7 @@ export class MapView {
    * or null to keep them; the generators have them before any tile is asked for.
    */
   async loadWorld(world: WorldFile, adjust?: (overlay: Overlay) => Promise<Edits | null>) {
+    this.worldSeed = world.seed >>> 0;
     this.status = 'Generating continent…';
     this.progress = 0;
     this.stage = null;
@@ -1367,6 +1376,7 @@ export class MapView {
     this.app.stage.addChild(this.townTraceSprite.container);
     this.app.stage.addChild(this.playUnder);
     this.app.stage.addChild(this.labels.container);
+    this.app.stage.addChild(this.weather.container);
     this.app.stage.addChild(this.playOver);
     this.app.stage.addChild(this.plotLayer);
     this.app.stage.addChild(this.toolLayer);
@@ -2048,6 +2058,16 @@ export class MapView {
       const ev = this.driver ? `u${this.tiles.lastUploads} b${this.battle?.lastBuilt ?? 0} l${this.labels?.lastCreated ?? 0} m${this.received}` : '';
       this.received = 0;
       this.prof = { tiles: t1 - t0, labels: t2 - t1 - this.playMs, play: this.playMs, uploads: this.tiles.lastUploadMs, render: this.renderMs, gpu: this.gpuMs, frame: dt, ev };
+    }
+
+    // The weather: on the surface only, and not in a picture taken of the map.
+    if (this.geom) {
+      const out = !this.interior && !this.sewers && !this.captureSize;
+      const battle = out ? Math.min(1, Math.max(0, this.battle?.stats.alpha ?? 0)) : 0;
+      this.weather.update(dt, out ? this.weatherAt(this.cam.cx, this.cam.cy) : null, this.cam, this.cam.width, this.cam.height, battle);
+      // (The battlemap's atmosphere is the weather's: embers, fireflies, falling leaves, snow and the
+      // rest drawn on the ground, the same over every chunk.)
+      if (this.battle) this.battle.weatherAtmo = out ? this.weather.ground : { kind: 0, strength: 0 };
     }
 
     if (now - this.lastHud > 100) {

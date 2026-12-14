@@ -2,6 +2,8 @@
 // saved per world), the tools (tokens, ruler, shapes, fog brush, doors, pings), what the
 // characters can see, and the link to the player window; in the player window it follows the
 // DM (state, location, camera, place pins) and draws the players' view.
+import { cleanSettings, weatherStore, type WeatherDriver, type WeatherSettings } from '../render/weather/store.svelte';
+import type { Weather } from '../render/weather/model';
 import { layoutOfId } from '../editor/reanchor';
 import { linkSites, type Feature, type Interior, type LinkEdit, type Overlay, type WorldFile } from '../gen/protocol';
 import type { InteriorLayer } from '../render/InteriorLayer';
@@ -466,6 +468,8 @@ export class PlayController implements PointerTool {
     view.onFrame = (now) => this.frame(now);
     if (role === 'player') view.canChangeLevel = () => !this.held;
     view.interiorStyle.roomNames = () => !!this.state.roomNames;
+    // (A player's window shows the weather the GM's sends; the GM's is set by the app.)
+    if (role !== 'dm') view.weatherAt = () => this.state.weather?.now ?? null;
     if (role === 'dm') {
       // (A players' window left open while this one reloaded makes itself known.)
       this.channel.send({ t: 'dm' });
@@ -1177,7 +1181,7 @@ export class PlayController implements PointerTool {
     if (op.t === 'reset') this.selection.clear();
     if (op.t === 'hexes' || op.t === 'hexset' || op.t === 'reset') this.hexesChanged();
     if (op.t === 'untoken') this.selection.delete(op.id);
-    if (op.t !== 'fog' && op.t !== 'fogbits' && op.t !== 'fogreset' && op.t !== 'shape' && op.t !== 'unshape' && op.t !== 'grid' && op.t !== 'hexes' && op.t !== 'hexset' && op.t !== 'roomnames') this.visionDirty = this.followDirty = true;
+    if (op.t !== 'fog' && op.t !== 'fogbits' && op.t !== 'fogreset' && op.t !== 'shape' && op.t !== 'unshape' && op.t !== 'grid' && op.t !== 'hexes' && op.t !== 'hexset' && op.t !== 'roomnames' && op.t !== 'weather') this.visionDirty = this.followDirty = true;
   }
 
   setTool(t: Tool) {
@@ -1215,6 +1219,32 @@ export class PlayController implements PointerTool {
   setRoomNames(on: boolean) {
     this.dispatch({ t: 'roomnames', on });
   }
+
+  /** The session's weather settings: as changed here, else the GM's own (`weatherStore`). */
+  get weatherSettings(): WeatherSettings {
+    return this.state.weather?.settings ?? weatherStore.settings;
+  }
+
+  setWeather(change: Partial<WeatherSettings>) {
+    this.dispatch({ t: 'weather', settings: cleanSettings({ ...this.weatherSettings, ...change }) });
+  }
+
+  /**
+   * The weather to show at the view's middle: the GM's window draws it (by hand or at random,
+   * `driver`) and sends it when it changes; a player's shows what was sent.
+   */
+  weatherNow(cx: number, cy: number, driver: WeatherDriver | null): Weather | null {
+    if (this.role !== 'dm' || !driver) return this.state.weather?.now ?? null;
+    const w = driver.tick(this.weatherSettings, cx, cy);
+    const was = this.state.weather?.now ?? null;
+    const moved = !w !== !was || (w && was && (w.kind !== was.kind || Math.abs(w.strength - was.strength) > 0.04 || w.wind[0] !== was.wind[0] || w.wind[1] !== was.wind[1]));
+    if (moved && performance.now() - this.weatherSent > 500) {
+      this.weatherSent = performance.now();
+      this.dispatch({ t: 'weather', settings: this.weatherSettings, now: w });
+    }
+    return w;
+  }
+  private weatherSent = -Infinity;
 
   /** Every hex on the map explored, or none. */
   hexAll(reveal: boolean) {

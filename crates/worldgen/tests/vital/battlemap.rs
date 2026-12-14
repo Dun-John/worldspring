@@ -3,8 +3,8 @@
 use super::*;
 
 /// Battlemap guarantee: in sampled land chunks across seeds and biomes (and in town, on its squares of every
-/// kind), every 32×32-square window has ≥ 3 cover objects or buildings, ≥ 2 elevation tiers, and a hazard/prop or
-/// atmosphere; and no dry square is more than MAX_COVER_GAP squares from cover. Mostly-water windows (any depth) and
+/// kind), every 32×32-square window has ≥ 3 cover objects or buildings, ≥ 2 elevation tiers, and a hazard or prop
+/// (0.67: atmosphere no longer counts, the weather draws it); and no dry square is more than MAX_COVER_GAP squares from cover. Mostly-water windows (any depth) and
 /// bridge decks are exempt. In a castle's yard its curtains, towers and buildings are its cover: a window of it holding
 /// any of them needs no more, and its squares may be YARD_COVER_GAP from cover (`cover_gap`, `works_cover`).
 #[test]
@@ -134,11 +134,10 @@ fn battlemap_guarantee() {
                         }
                     }
                     let cover = blds.len() + c.objects.iter().filter(|o| battlemap::info(o.kind as u16).cover >= 1 && in_w(o.x, o.y)).count();
-                    let feature = c.atmosphere != battlemap::Atmosphere::None
-                        || c.objects.iter().any(|o| battlemap::info(o.kind as u16).feature && in_w(o.x, o.y));
+                    let feature = c.objects.iter().any(|o| battlemap::info(o.kind as u16).feature && in_w(o.x, o.y));
                     assert!(cover >= 3 || battlemap::works_cover(&c, wx, wy), "seed {seed} {key:?} window ({wx},{wy}): only {cover} cover objects");
                     assert!(tmax > tmin, "seed {seed} {key:?} window ({wx},{wy}): single elevation tier");
-                    assert!(feature, "seed {seed} {key:?} window ({wx},{wy}): no hazard, prop or atmosphere");
+                    assert!(feature, "seed {seed} {key:?} window ({wx},{wy}): no hazard or prop");
                 }
             }
             if parks.contains(&attempt) || middles.contains(&attempt) {

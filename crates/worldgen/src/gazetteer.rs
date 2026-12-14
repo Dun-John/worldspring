@@ -339,3 +339,45 @@ pub fn in_view_json(world: &World, t0: &T0, rect: [f64; 4]) -> String {
     // (A metropolis core holds hundreds of businesses; the map pins them all.)
     serde_json::to_string(&in_view(world, t0, rect, 1_500)).expect("serializable")
 }
+
+/// The climate at a world position, for the map's weather (`app/src/render/weather`): the biome,
+/// the mean temperature (°C) and annual rain (mm) there, the ground's height (ft), the latitude,
+/// the way the prevailing wind blows (unit, map axes: +x east, +y south), whether the sea is near
+/// and whether a volcano or ash land is. (`null` before T0's climate is made.)
+pub fn climate_json(world: &World, t0: &T0, x: f64, y: f64) -> String {
+    use crate::t0::biome::Biome;
+    use crate::world::Wind;
+    let Some(ex) = t0.extra.as_ref() else { return "null".into() };
+    let (w, h, cell) = (t0.height.w, t0.height.h, t0.cell_ft);
+    let i = ((x / cell).max(0.0) as usize).min(w - 1);
+    let j = ((y / cell).max(0.0) as usize).min(h - 1);
+    let k = j * w + i;
+    let b = t0.sample_biome(x, y, t0.biome_warp(x, y));
+    let biome = Biome::from_u8(b[0]);
+    let lat = crate::t0::climate::latitude(world, j, h);
+    let alat = lat.abs();
+    // (Westerlies between about 30° and 60°, easterlies nearer the equator and the poles.)
+    let west = match world.params().wind {
+        Wind::FromWest => true,
+        Wind::FromEast => false,
+        Wind::Belts => (30.0..60.0).contains(&alat),
+    };
+    let sea = world.params().sea_level_ft;
+    let coast = (-2i64..=2).any(|dj| (-2i64..=2).any(|di| {
+        let (ni, nj) = (i as i64 + di, j as i64 + dj);
+        ni >= 0 && nj >= 0 && (ni as usize) < w && (nj as usize) < h && (t0.height.get(ni as usize, nj as usize) as f64) < sea
+    })) && (t0.height.get(i, j) as f64) >= sea;
+    let near_mi = 6.0 * 5280.0 / cell;
+    let volcanic = matches!(biome, Biome::Volcanic | Biome::Ashland) || ex.volcanoes.iter().any(|v| (v.cx - i as f64).hypot(v.cy - j as f64) < near_mi);
+    serde_json::json!({
+        "biome": biome.name(),
+        "temp_c": ex.temp.get(k).copied().unwrap_or(10.0),
+        "precip_mm": ex.precip.get(k).copied().unwrap_or(600.0),
+        "elevation_ft": crate::core::round(t0.sample(x, y, 20.0)),
+        "lat": lat,
+        "wind": if west { [1.0, 0.0] } else { [-1.0, 0.0] },
+        "coast": coast,
+        "volcanic": volcanic,
+    })
+    .to_string()
+}

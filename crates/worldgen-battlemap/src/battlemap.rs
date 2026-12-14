@@ -9,7 +9,8 @@
 //! are local and deterministic yet hold for every window:
 //! - every aligned 8 × 8 cell has ≥ 1 cover object (≥ half cover) → any 32 × 32 window holds ≥ 9;
 //! - every aligned 16 × 16 cell spans ≥ 2 tiers → any 32 × 32 window contains one such cell;
-//! - every aligned 16 × 16 cell has a hazard or prop cluster, or the chunk has atmosphere;
+//! - every aligned 16 × 16 cell has a hazard or prop cluster (a chunk's `atmosphere`, its biome's
+//!   pick, is no longer drawn: the app's weather draws on the battlemap instead);
 //! - no dry square is more than `MAX_COVER_GAP` squares from cover (`cover_gap`: more in a castle's
 //!   yard and on a field, where walls and hedgerows are the cover).
 //! Open water far from shore is exempt (cells that are entirely deep water).

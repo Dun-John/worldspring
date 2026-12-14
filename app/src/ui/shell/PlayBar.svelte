@@ -1,8 +1,8 @@
 <script lang="ts" module>
   /** Play's menus: the players (their view, second screen), fog (this place's fog and dark, line of
-   * sight, hidden items), the grid (scale, diagonals, hexes), the table's extensions, and online
+   * sight, hidden items), the weather, the grid (scale, diagonals, hexes), the table's extensions, and online
    * (account, hosting, seats). */
-  export type PlayMenu = 'players' | 'vision' | 'grid' | 'ext' | 'online';
+  export type PlayMenu = 'players' | 'vision' | 'weather' | 'grid' | 'ext' | 'online';
 </script>
 
 <script lang="ts">
@@ -43,6 +43,7 @@
       dot: playersOpen,
     },
     { key: 'vision', icon: 'eye', label: 'Vision', short: 'Vision', title: "This place's fog and darkness, line of sight, hidden items in view" },
+    { key: 'weather', icon: 'cloud', label: 'Weather', short: 'Weather', title: 'The weather on the map: by hand, or random for the place; the players see it' },
     { key: 'grid', icon: 'grid', label: 'Grid', short: 'Grid', title: "The grid's scale and diagonals, the hexes: shown, the players' view, their settings" },
     { key: 'ext', icon: 'puzzle', label: 'Extensions', short: 'Extensions', title: "The table's extensions" },
     ...(online

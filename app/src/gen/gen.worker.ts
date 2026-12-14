@@ -24,6 +24,7 @@ type AskOf<K extends Ask['op']> = Extract<Ask, { op: K }>;
 /** One handler per question, each exactly its call into the WASM context (a missing op fails to compile). */
 const ASK: { [K in Ask['op']]: (a: AskOf<K>, c: Ctx) => string } = {
   query: (a, c) => c.query_json(a.x, a.y),
+  climate: (a, c) => c.climate_json(a.x, a.y),
   pick: (a, c) => c.pick_json(a.x, a.y, a.radius),
   search: (a, c) => c.search_json(a.q, a.rect ? new Float64Array(a.rect) : undefined),
   inview: (a, c) => c.in_view_json(...a.rect),

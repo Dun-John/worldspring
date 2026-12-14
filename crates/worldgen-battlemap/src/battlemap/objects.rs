@@ -1101,8 +1101,9 @@ pub(super) fn enforce(c: &mut Chunk, biome: &[Biome], seed: u64, gsx: i64, gsy: 
         }
     }
 
-    // Something to interact with: hazard/prop per 16x16 cell unless the chunk has atmosphere.
-    if c.atmosphere == Atmosphere::None {
+    // Something to interact with: a hazard or prop in every 16x16 cell. (0.67: the chunk's
+    // atmosphere no longer counts: the app draws the weather's, the same over every chunk.)
+    {
         for cy in 0..SQ / TIER_CELL {
             for cx in 0..SQ / TIER_CELL {
                 let (x0, y0) = ((cx * TIER_CELL) as f32, (cy * TIER_CELL) as f32);

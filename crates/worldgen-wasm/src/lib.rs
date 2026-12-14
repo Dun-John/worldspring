@@ -175,6 +175,11 @@ impl Ctx {
         self.with_t0("null", |t0| worldgen::gazetteer::query_json(&self.world, t0, x, y))
     }
 
+    /// The climate at a world position, for the map's weather (`gazetteer::climate_json`; `null` before T0).
+    pub fn climate_json(&self, x: f64, y: f64) -> String {
+        self.with_t0("null", |t0| worldgen::gazetteer::climate_json(&self.world, t0, x, y))
+    }
+
     /// Everything within `radius_ft` of a world position, topmost first (`pick::Thing`s as a JSON
     /// array; empty before T0).
     pub fn pick_json(&self, x: f64, y: f64, radius_ft: f64) -> String {

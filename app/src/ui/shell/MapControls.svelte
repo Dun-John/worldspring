@@ -10,6 +10,8 @@
   import { shell } from './layout.svelte';
   import type { Hex } from '../../render/hex';
   import HexSettings from '../HexSettings.svelte';
+  import WeatherControls from '../WeatherControls.svelte';
+  import { weatherStore } from '../../render/weather/store.svelte';
 
   interface Props {
     grid: boolean;
@@ -118,9 +120,21 @@
         {#if hexes.on && shell.section !== 'play'}
           <div class="hex-set"><HexSettings {hexes} {onHexGrid} /></div>
         {/if}
+        <div class="row weather-head">
+          <Icon name="cloud" />
+          <span class="text">Weather<span class="ws-muted">{shell.section === 'play' ? "The session's, sent to the players" : 'Set by hand, or random for the place'}</span></span>
+          {#if shell.section === 'play'}
+            <button class="ws-link" onclick={(e) => (e.preventDefault(), (shell.playMenu = 'weather'), (shell.menu = null))}>Settings…</button>
+          {/if}
+        </div>
+        {#if shell.section !== 'play'}
+          <div class="hex-set">
+            <WeatherControls settings={weatherStore.settings} onChange={(c) => weatherStore.set(c)} onRoll={() => weatherStore.onRoll()} shown={weatherStore.shown} climate={weatherStore.climate} />
+          </div>
+        {/if}
       </div>
     {/if}
-    <button class="ctl" class:on={layers} onclick={() => (shell.menu = layers ? null : 'layers')} aria-label="Layers" aria-expanded={layers} title="Layers: grid, tree canopy, place names, sea lanes, hexes"><Icon name="layers" /></button>
+    <button class="ctl" class:on={layers} onclick={() => (shell.menu = layers ? null : 'layers')} aria-label="Layers" aria-expanded={layers} title="Layers: grid, tree canopy, place names, sea lanes, hexes, weather"><Icon name="layers" /></button>
   </div>
   {#if !shell.phone}
     <div class="stack">

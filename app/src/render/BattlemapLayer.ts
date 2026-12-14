@@ -304,6 +304,10 @@ export class BattlemapLayer {
   private warmTarget: RenderTexture | null = null;
   private atlas: Atlas | null = null;
   private readonly groundProgram = plainGroundProgram;
+  /** What the atmosphere's shader draws over the battlemap, from the weather (`WeatherLayer.groundKind`;
+   * 0: nothing) and how strongly (0-1). The chunk's own `atmosphere` (the generator's pick for its biome,
+   * before the weather) is no longer drawn. */
+  weatherAtmo = { kind: 0, strength: 0 };
   private readonly atmoProgram = GlProgram.from({ vertex, fragment: atmoFragment, name: 'battle-atmo' });
   private readonly colorMeshProgram = GlProgram.from({ vertex: colorMeshVertex, fragment: colorMeshFragment, name: 'battle-roofs' });
   /** Its shader programs (compiled ahead: `precompile`). */
@@ -987,16 +991,14 @@ export class BattlemapLayer {
       const u = c.uniforms.uniforms;
       u.uAlpha = 1;
       u.uPxPerSq = pxPerSq;
-      if (c.atmoUniforms) {
+      if (c.atmoUniforms && c.atmo) {
+        // The weather's, the same over every chunk (no edges to fade: `uEdges` all 1).
         const au = c.atmoUniforms.uniforms;
-        au.uAlpha = alpha;
-        // Fade toward neighbours with a different atmosphere, so there is no chunk-shaped edge.
-        const same = (dx: number, dy: number) => this.chunks.get(`${c.x + dx}/${c.y + dy}`)?.atmosphere === c.atmosphere;
-        const e = au.uEdges as Float32Array;
-        e[0] = same(-1, 0) ? 1 : 0;
-        e[1] = same(1, 0) ? 1 : 0;
-        e[2] = same(0, -1) ? 1 : 0;
-        e[3] = same(0, 1) ? 1 : 0;
+        const w = this.weatherAtmo;
+        c.atmo.visible = w.kind > 0 && w.strength > 0.01;
+        au.uKind = w.kind;
+        au.uAlpha = alpha * Math.min(1, 0.35 + w.strength);
+        (au.uEdges as Float32Array).fill(1);
       }
     }
     // Opaque chunks over the whole view hide everything drawn beneath them.
@@ -1405,9 +1407,10 @@ export class BattlemapLayer {
     }
     let atmo: Mesh<Geometry, Shader> | null = null;
     let atmoUniforms: UniformGroup | null = null;
-    if (atmosphere > 0) {
+    // (Every chunk has the atmosphere's mesh: the weather says what it draws, `weatherAtmo`.)
+    {
       atmoUniforms = new UniformGroup({
-        uKind: { value: atmosphere, type: 'f32' },
+        uKind: { value: 0, type: 'f32' },
         uEdges: { value: new Float32Array(4), type: 'vec4<f32>' },
         uAlpha: { value: 1, type: 'f32' },
         uNoiseOff: { value: new Float32Array([((cx * SQ) % 65536 + 65536) % 65536, ((cy * SQ) % 65536 + 65536) % 65536]), type: 'vec2<f32>' },

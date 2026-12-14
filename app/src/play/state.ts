@@ -8,6 +8,8 @@
 // (x ft / 5), or a building's or site's own grid inside it (`Interior` grid units).
 
 import type { HexSeen } from '../render/hex';
+import { KINDS, type Weather, type WeatherKind } from '../render/weather/model';
+import { cleanSettings, type WeatherSettings } from '../render/weather/store.svelte';
 
 /** Token sizes (squares a side). */
 export const SIZES = [0.5, 1, 2, 3, 4];
@@ -244,6 +246,10 @@ export interface PlayState {
   hexSeen: string[];
   /** The players see the names of rooms in buildings and underground sites (missing: no). */
   roomNames?: boolean;
+  /** The weather over the surface, the GM's: as set (by hand or random), and what is shown now
+   * (random weather drawn by the GM's window, so every window shows the same). Missing: the GM's
+   * own weather setting, until changed here. Kept through a reset. */
+  weather?: { settings: WeatherSettings; now: Weather | null };
   /** Table extensions' data for the room, by extension id (every player sees it). */
   meta?: Record<string, unknown>;
   /** The table extensions the GM enabled. */
@@ -350,6 +356,8 @@ export type Op =
   | { t: 'hexset'; mode?: HexMode; ring?: boolean; all?: boolean }
   /** Whether the players see the names of rooms (the whole session). */
   | { t: 'roomnames'; on: boolean }
+  /** The weather: its settings changed, or what is shown now. */
+  | { t: 'weather'; settings?: WeatherSettings; now?: Weather | null }
   /** The table extensions enabled (the whole list; the GM's). */
   | { t: 'exts'; exts: ExtRef[] }
   /** One extension's data on a token, a shape, or (neither) the room; null takes it out. */
@@ -434,6 +442,11 @@ export function apply(s: PlayState, op: Op): string[] {
       if (op.on) s.roomNames = true;
       else delete s.roomNames;
       return [];
+    case 'weather': {
+      const was = s.weather;
+      s.weather = { settings: op.settings ? cleanSettings(op.settings) : (was?.settings ?? cleanSettings(null)), now: op.now !== undefined ? cleanWeather(op.now) : (was?.now ?? null) };
+      return [];
+    }
     case 'exts':
       s.exts = cleanExts(op.exts);
       if (!s.exts.length) delete s.exts;
@@ -518,6 +531,7 @@ export function normalize(raw: unknown): PlayState {
   s.hexRing = !!r.hexRing;
   s.hexAll = !!r.hexAll;
   if (r.roomNames === true) s.roomNames = true;
+  if (r.weather && typeof r.weather === 'object') s.weather = { settings: cleanSettings(r.weather.settings), now: cleanWeather(r.weather.now) };
   if (Array.isArray(r.hexSeen)) s.hexSeen = [...new Set(r.hexSeen.filter((k): k is string => typeof k === 'string'))];
   const meta = cleanMeta(r.meta);
   if (meta) s.meta = meta;
@@ -629,4 +643,12 @@ export function followed(s: PlayState, target: string, tie: string): { loc: stri
     if (!best || ids.length > best.ids.length || (ids.length === best.ids.length && loc === tie)) best = { loc, ids };
   }
   return best;
+}
+
+/** Weather shown, from anything stored or sent (null if it isn't one). */
+export function cleanWeather(raw: unknown): Weather | null {
+  const r = raw as Partial<Weather> | null;
+  if (!r || !KINDS.includes(r.kind as WeatherKind) || typeof r.strength !== 'number' || !Number.isFinite(r.strength)) return null;
+  const wind: [number, number] = Array.isArray(r.wind) && r.wind.length === 2 && r.wind.every(Number.isFinite) ? [Number(r.wind[0]), Number(r.wind[1])] : [1, 0];
+  return { kind: r.kind as WeatherKind, strength: Math.min(1, Math.max(0, r.strength)), wind };
 }

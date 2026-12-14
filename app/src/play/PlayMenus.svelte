@@ -13,6 +13,7 @@
   import { hasOverlay, hasPanel } from './ext/host';
   import PlayersMenu from './menus/PlayersMenu.svelte';
   import VisionMenu from './menus/VisionMenu.svelte';
+  import WeatherMenu from './menus/WeatherMenu.svelte';
   import GridMenu from './menus/GridMenu.svelte';
   import OnlineMenu from './menus/OnlineMenu.svelte';
 
@@ -69,6 +70,8 @@
     <PlayersMenu {play} {version} {onGo} />
   {:else if menu === 'vision'}
     <VisionMenu {play} {version} />
+  {:else if menu === 'weather'}
+    <WeatherMenu {play} {version} />
   {:else if menu === 'grid'}
     <GridMenu {play} {version} {grid} {onGrid} {hexes} {onHexes} {onHexGrid} />
   {:else if menu === 'online'}

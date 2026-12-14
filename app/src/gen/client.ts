@@ -1,4 +1,5 @@
 // Main-thread handle to the coordinator worker.
+import type { Climate } from '../render/weather/model';
 import type { PreparedChunk } from './battlePrep';
 import { EDIT_FIELDS } from '../sync/ops';
 import type { UnderResult } from '../ui/gazetteer';
@@ -96,6 +97,11 @@ export class GenClient {
   /** The building or settlement at a world position, if any. */
   query(x: number, y: number): Promise<Hit | null> {
     return this.ask({ op: 'query', x, y }).then((j) => JSON.parse(j) as Hit | null);
+  }
+
+  /** The climate at a world point, for the weather (null before the world is made). */
+  climate(x: number, y: number): Promise<Climate | null> {
+    return this.ask({ op: 'climate', x, y }).then((j) => JSON.parse(j) as Climate | null);
   }
 
   /** Everything within `radiusFt` of a world point, topmost first, then nearest. */
