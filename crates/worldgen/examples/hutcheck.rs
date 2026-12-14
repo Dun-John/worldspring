@@ -80,9 +80,19 @@ fn main() {
             let (lo, hi) = (ring.iter().copied().fold(f32::MAX, f32::min), ring.iter().copied().fold(f32::MIN, f32::max));
             let inside = worldgen::interior::generate(&ex.world, &ex.t0, li, b.id as usize);
             let cauldron = inside.as_ref().is_some_and(|it| it.levels.iter().any(|lv| lv.furniture.iter().any(|f| f.kind == "cauldron")));
+            if !cauldron && std::env::var("GRID").is_ok() && let Some(it) = &inside {
+                let lv = &it.levels[it.entry_level];
+                println!("    entry {} of {}, {}x{}, stairs {:?}, {} rooms, furniture {:?}", it.entry_level, it.levels.len(), it.nx, it.ny, it.stairs, lv.rooms.len(), lv.furniture.iter().map(|f| (f.kind, f.x, f.y, f.w, f.h)).collect::<Vec<_>>());
+                for y in 0..it.ny {
+                    println!("      {}", (0..it.nx).map(|x| { let c = lv.cells[y * it.nx + x]; if c < 0 { '#' } else { (b'0' + c as u8) as char } }).collect::<String>());
+                }
+            }
             println!(
-                "    b:{li}:{} {name}: at fx {:.5} fy {:.5}, floor {:.1} ft, ground 1-3 sq out {mean:+.2} ({lo:+.2}..{hi:+.2}) ft, {wet}/{} wet, {} squares under its roof (at floor {:+.1}), {} props, cauldron {cauldron}",
+                "    b:{li}:{} {name} ({} corners, roof {:?}/{:?}): at fx {:.5} fy {:.5}, floor {:.1} ft, ground 1-3 sq out {mean:+.2} ({lo:+.2}..{hi:+.2}) ft, {wet}/{} wet, {} squares under its roof (at floor {:+.1}), {} props, cauldron {cauldron}",
                 b.id,
+                b.poly.len(),
+                b.material,
+                b.shape,
                 c[0] / g.map_w_ft,
                 c[1] / g.map_h_ft,
                 b.pad_ft,

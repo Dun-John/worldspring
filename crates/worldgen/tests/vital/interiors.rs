@@ -53,11 +53,12 @@ fn interiors_guarantee() {
         }
     }
     assert!(thrones_looked > 500, "too few buildings looked at for thrones ({thrones_looked})");
-    // Every wizard's tower is round inside: its outer wall drawn round, its rooms round.
+    // Every round wizard's tower is round inside: its outer wall drawn round, its rooms round.
+    // (0.67: a tower may be square, `town::sites`; an octagon counts as round.)
     let mut round = 0;
     for p in t0.pois.iter().enumerate().filter(|(_, p)| p.kind == worldgen::t0::settle::PoiKind::Tower).map(|(p, _)| t0.settlements.len() + p) {
         let l = town::layout(&world, &t0, p);
-        for b in l.buildings.iter().filter(|b| b.structure == Structure::Roofed && b.func.is_none() && b.residential as usize == town::catalog::WIZARD_TOWER) {
+        for b in l.buildings.iter().filter(|b| b.structure == Structure::Roofed && b.func.is_none() && b.residential as usize == town::catalog::WIZARD_TOWER && b.poly.len() >= 8) {
             let it = interior::generate(&world, &t0, p, b.id as usize).unwrap();
             assert!(it.outlines.len() == 1 && it.outlines[0].len() >= 8, "{}: a wizard's tower not drawn round", it.id);
             for lv in &it.levels {

@@ -9,8 +9,8 @@ pub fn is_hut(t0: &T0, index: usize) -> bool {
 }
 
 /// Puts a cauldron on the hut's floor: on a free square (no furniture, off the stairs and the doors'
-/// squares), the one with the most open squares beside it (the stairs' among them) that leaves every
-/// open square reachable.
+/// squares), the one with the most open squares beside it (the stairs' among them) that cuts no open square
+/// off from the stairs.
 pub(super) fn cauldron(it: &mut Interior) {
     let (nx, ny, st) = (it.nx, it.ny, it.stairs);
     let lvl = &mut it.levels[it.entry_level];
@@ -38,21 +38,29 @@ pub(super) fn cauldron(it: &mut Interior) {
         if y + 1 < ny { v.push(k + nx) }
         v
     };
-    // (Every free square but `c` reached from the first of them.)
-    let whole = |c: usize| {
-        let open: Vec<bool> = (0..nx * ny).map(|k| walk[k] && k != c).collect();
-        let Some(s) = (0..nx * ny).find(|&k| open[k]) else { return false };
-        let (mut seen, mut todo) = (vec![false; nx * ny], vec![s]);
+    // (The open squares reached from the stairs, or the first open square, leaving `skip` out.)
+    let start = (0..nx * ny).find(|&k| walk[k] && !free[k]).or_else(|| (0..nx * ny).find(|&k| walk[k]));
+    let reach = |skip: usize| {
+        let mut seen = vec![false; nx * ny];
+        let Some(s) = start.filter(|&s| s != skip) else { return seen };
+        let mut todo = vec![s];
         seen[s] = true;
         while let Some(k) = todo.pop() {
             for q in near(k) {
-                if open[q] && !seen[q] {
+                if walk[q] && q != skip && !seen[q] {
                     seen[q] = true;
                     todo.push(q);
                 }
             }
         }
-        (0..nx * ny).all(|k| !open[k] || seen[k])
+        seen
+    };
+    // (Whether a cauldron on `c` cuts no square off that was reached before: a hovel whose
+    // furniture already shuts a corner off keeps it so, and still gets its cauldron.)
+    let before = reach(usize::MAX);
+    let whole = |c: usize| {
+        let now = reach(c);
+        (0..nx * ny).all(|k| k == c || !before[k] || now[k])
     };
     let mut spots: Vec<(usize, usize)> = (0..nx * ny).filter(|&k| free[k] && !by_door(k)).map(|k| (near(k).iter().filter(|&&q| walk[q]).count(), k)).collect();
     spots.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));

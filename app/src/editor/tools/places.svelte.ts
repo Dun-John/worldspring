@@ -427,7 +427,8 @@ export function placeTools(host: PlacesHost) {
           ? { onEdit: () => host.editWorks(id) }
           : {};
     const hiddenNow = host.placeHidden.includes(id);
-    const under = !['tower', 'camp', 'waystation', 'building', 'castle', 'wall', 'village', 'town'].includes(c.kind);
+    // (A hideout's cave is one look of three: found on the map, not from its card.)
+    const under = !['tower', 'camp', 'waystation', 'building', 'castle', 'wall', 'village', 'town', 'hag_hut', 'druid_grove', 'hideout', 'monastery', 'hermitage'].includes(c.kind);
     return {
       ...drawn,
       hidden: hiddenNow,

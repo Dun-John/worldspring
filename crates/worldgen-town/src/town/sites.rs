@@ -16,13 +16,14 @@ use crate::under::UnderKind;
 pub use crate::model::consts::SITE_REACH_FT;
 pub use crate::model::under::ruin_under;
 
-/// A hag's hut: half its depth (ft), front to back, and half its width (along its front).
-const HUT_HALF_D_FT: f64 = 7.5;
-const HUT_HALF_W_FT: f64 = 10.0;
+/// A hag's hut: half its depth (ft), front to back, and half its width (along its front); its
+/// shape (`HutShape`) stretches or rounds it.
+const HUT_HALF_D_FT: f64 = 9.0;
+const HUT_HALF_W_FT: f64 = 12.0;
 /// From its front wall to its fire (ft).
-const HUT_FIRE_FT: f64 = 7.0;
+const HUT_FIRE_FT: f64 = 8.0;
 /// Its clearing's radius (ft), round the middle between the hut and the fire.
-const HUT_CLEARING_FT: f64 = 38.0;
+const HUT_CLEARING_FT: f64 = 44.0;
 
 pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
     let p = &t0.pois[poi];
@@ -184,8 +185,27 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
             entrances.push(super::Entrance { at, dir, kind, id: 0 });
         }
         PoiKind::Tower => {
+            // Its form (0.67, from its seed alone; the draws as before, so its annex stays put): a
+            // slender round tower under a cone (as it was), an octagon under a slate or copper
+            // spire, a square tower under a pyramid of tiles or slate, or a broad, squat round one
+            // under a copper dome; tall as it was, the squat one a storey or two lower.
+            use super::roof::{Material, Shape};
             let r = rng.range(16.0, 22.0);
-            push(circle([0.0, 0.0], r, 14), Structure::Roofed, None, catalog::WIZARD_TOWER, 4 + rng.below(3) as u8, &mut buildings);
+            let floors = 4 + rng.below(3) as u8;
+            let form = (hash2(0x746f7772, p.seed as i64, 1) % 4) as u8;
+            let (poly, floors, roof) = match form {
+                1 => (circle([0.0, 0.0], r, 8), floors, Some((if p.seed % 2 == 0 { Material::Slate } else { Material::Copper }, Shape::Cone))),
+                2 => (rect([0.0, 0.0], [libm::cos(p.seed as f64), libm::sin(p.seed as f64)], 1.7 * r, 1.7 * r), floors, Some((if p.seed % 2 == 0 { Material::ClayTile } else { Material::Slate }, Shape::Hip))),
+                3 => (circle([0.0, 0.0], r + 5.0, 16), floors - 1 - (p.seed % 2) as u8, Some((Material::Copper, Shape::Dome))),
+                _ => (circle([0.0, 0.0], r, 14), floors, None),
+            };
+            let r = if form == 3 { r + 5.0 } else { r };
+            let n = buildings.len();
+            push(poly, Structure::Roofed, None, catalog::WIZARD_TOWER, floors, &mut buildings);
+            if let (Some(b), Some((m, s))) = (buildings.get_mut(n), roof) {
+                b.material = Some(m as u8);
+                b.shape = Some(s as u8);
+            }
             let a = rng.range(0.0, std::f64::consts::TAU);
             let c = [(r + 24.0) * libm::cos(a), (r + 24.0) * libm::sin(a)];
             push(rect(c, [-libm::sin(a), libm::cos(a)], 26.0, 18.0), Structure::Roofed, None, 1, 1, &mut buildings);
@@ -201,9 +221,34 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
             let a = rng.range(0.0, TAU);
             let u = [libm::cos(a), libm::sin(a)];
             let v = [-u[1], u[0]];
-            let hut_at = mul(u, -(HUT_HALF_D_FT + HUT_FIRE_FT));
-            let poly = rect(hut_at, v, 2.0 * HUT_HALF_W_FT, 2.0 * HUT_HALF_D_FT);
-            let mid = mul(u, -0.5 * (HUT_HALF_D_FT + HUT_FIRE_FT));
+            // Its shape (0.67, from its seed alone): a square-ish hovel (hipped thatch), a round one
+            // (a cone of thatch), a long one (gabled turf) or a crooked one, its corners pushed out
+            // of true (hipped thatch).
+            let shape = (hash2(0x68757473, p.seed as i64, 1) % 4) as u8;
+            let (hd, hw) = match shape {
+                1 => (HUT_HALF_D_FT + 1.0, HUT_HALF_D_FT + 1.0),
+                2 => (HUT_HALF_D_FT - 1.5, HUT_HALF_W_FT + 4.0),
+                _ => (HUT_HALF_D_FT, HUT_HALF_W_FT),
+            };
+            let hut_at = mul(u, -(hd + HUT_FIRE_FT));
+            let poly = match shape {
+                1 => circle(hut_at, hd, 12),
+                3 => {
+                    let mut q = rect(hut_at, v, 2.0 * hw, 2.0 * hd);
+                    for c in q.iter_mut() {
+                        let o = sub(*c, hut_at);
+                        *c = add(hut_at, mul(o, rng.range(0.9, 1.12)));
+                    }
+                    q
+                }
+                _ => rect(hut_at, v, 2.0 * hw, 2.0 * hd),
+            };
+            let (material, roof_shape) = match shape {
+                1 => (super::roof::Material::Thatch, super::roof::Shape::Cone),
+                2 => (super::roof::Material::Turf, super::roof::Shape::Gable),
+                _ => (super::roof::Material::Thatch, super::roof::Shape::Hip),
+            };
+            let mid = mul(u, -0.5 * (hd + HUT_FIRE_FT));
             let r = HUT_CLEARING_FT;
             let clearing: Vec<P> = (0..16)
                 .map(|k| {
@@ -227,8 +272,8 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
                 structure: Structure::Roofed,
                 roof: None,
                 tint: None,
-                material: Some(super::roof::Material::Thatch as u8),
-                shape: Some(super::roof::Shape::Hip as u8),
+                material: Some(material as u8),
+                shape: Some(roof_shape as u8),
                 shade: None,
                 id: 0,
                 parts: Vec::new(),
@@ -236,7 +281,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
                 deck: None,
             });
             // (Out from the hut's front by `d` ft, `s` ft to its side.)
-            let by = |d: f64, s: f64| add(add(hut_at, mul(u, HUT_HALF_D_FT + d)), mul(v, s));
+            let by = |d: f64, s: f64| add(add(hut_at, mul(u, hd + d)), mul(v, s));
             let mut prop = |at: P, rot: f64, kind: Kind, variant: u8, scale: f64| props.push(super::Prop { at, rot: rot as f32, kind, variant, scale: scale as f32 });
             prop([0.0, 0.0], rng.range(0.0, TAU), Kind::Campfire, rng.below(8) as u8, 1.0);
             let side = if rng.below(2) == 0 { 1.0 } else { -1.0 };
@@ -245,7 +290,25 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
             for k in 0..1 + rng.below(2) as usize {
                 prop(by(rng.range(2.0, 4.0), side * (4.0 + 4.0 * k as f64)), rng.range(0.0, TAU), Kind::Bones, rng.below(8) as u8, rng.range(0.8, 1.0));
             }
-            prop(by(-2.0 * HUT_HALF_D_FT - rng.range(3.0, 5.0), rng.range(-6.0, 6.0)), rng.range(0.0, TAU), Kind::Mushrooms, rng.below(8) as u8, rng.range(0.8, 1.0));
+            prop(by(-2.0 * hd - rng.range(3.0, 5.0), rng.range(-6.0, 6.0)), rng.range(0.0, TAU), Kind::Mushrooms, rng.below(8) as u8, rng.range(0.8, 1.0));
+            // (0.67) More of her things: a rain barrel and a crate by the walls, a second rack, a
+            // pile of skulls on a stake by the way in; a willow or two, dead trees and reeds at the
+            // clearing's edge, toadstools in its shade.
+            prop(by(-hd + rng.range(-2.0, 2.0), side * (hw + 2.5)), 0.0, Kind::Barrel, rng.below(8) as u8, 0.9);
+            prop(by(-hd + rng.range(-3.0, 1.0), -side * (hw + 2.5)), rng.range(0.0, TAU), Kind::Crate, rng.below(8) as u8, 0.9);
+            prop(by(HUT_FIRE_FT + 6.0, -side * 14.0), a + 0.5 * PI, Kind::NetRack, rng.below(8) as u8, 0.8);
+            prop(by(HUT_FIRE_FT + 12.0, side * rng.range(4.0, 8.0)), a, Kind::IdolHead, rng.below(8) as u8, 0.6);
+            let edge = |t: f64, f: f64| add(mid, mul([libm::cos(t), libm::sin(t)], HUT_CLEARING_FT * f));
+            for k in 0..1 + rng.below(2) as usize {
+                prop(edge(a + PI + rng.range(-1.2, 1.2) + 0.6 * k as f64, 0.95), 0.0, Kind::TreeWillow, rng.below(8) as u8, rng.range(0.9, 1.1));
+            }
+            prop(edge(a + rng.range(1.0, 2.0), 0.9), 0.0, Kind::TreeDead, rng.below(8) as u8, 1.0);
+            for _ in 0..3 + rng.below(3) as usize {
+                prop(edge(rng.range(0.0, TAU), rng.range(0.88, 1.0)), 0.0, Kind::Reeds, rng.below(8) as u8, rng.range(0.8, 1.1));
+            }
+            for _ in 0..2 {
+                prop(edge(rng.range(0.0, TAU), rng.range(0.6, 0.8)), 0.0, Kind::Mushrooms, rng.below(8) as u8, rng.range(0.7, 0.9));
+            }
         }
         PoiKind::DruidGrove | PoiKind::Hideout | PoiKind::Mausoleum | PoiKind::Monastery | PoiKind::Hermitage => {
             // 0.67's lone sites, each in one of its looks (`lone`): from the seed alone, by a

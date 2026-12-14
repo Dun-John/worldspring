@@ -77,6 +77,12 @@
     { key: 'tower', label: 'Tower', icon: 'tower', kind: 'tower', group: 'On the surface', look: 'A wizard’s tower' },
     { key: 'camp', label: 'Camp', icon: 'tent', kind: 'camp', group: 'On the surface', look: 'Tents round a fire' },
     { key: 'waystation', label: 'Roadside inn', icon: 'mug', kind: 'waystation', group: 'On the surface', look: 'An inn by the road' },
+    { key: 'hag_hut', label: 'Hag’s hut', icon: 'home', kind: 'hag_hut', group: 'On the surface', look: 'A witch’s hovel in its clearing' },
+    { key: 'druid_grove', label: 'Druid’s grove', icon: 'tree', kind: 'druid_grove', group: 'On the surface', look: 'A stone circle, a great oak or a druid’s lodge' },
+    { key: 'hideout', label: 'Bandit hideout', icon: 'tent', kind: 'hideout', group: 'On the surface', look: 'A stockade camp, a cave lair or a burnt farm' },
+    { key: 'mausoleum', label: 'Mausoleum', icon: 'tomb', kind: 'mausoleum', group: 'On the surface', look: 'A tomb over its crypt or catacombs' },
+    { key: 'monastery', label: 'Monastery', icon: 'building', kind: 'monastery', group: 'On the surface', look: 'An abbey, a mountain chapel or a priory' },
+    { key: 'hermitage', label: 'Hermit’s house', icon: 'home', kind: 'hermitage', group: 'On the surface', look: 'A lone cottage, cell or hut' },
   ];
   const RUIN_UNDER = ['dungeon', 'crypt', 'catacombs'];
 

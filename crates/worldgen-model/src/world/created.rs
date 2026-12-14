@@ -346,7 +346,7 @@ pub enum PlotStatus {
 pub const PLOT_STATUSES: [&str; 3] = ["idea", "active", "resolved"];
 
 /// The kinds of site that can be created.
-pub const CREATABLE: [&str; 12] = ["ruin", "tower", "camp", "waystation", "cave", "mine", "lava_tube", "entrance", "building", "castle", "wall", "plot"];
+pub const CREATABLE: [&str; 18] = ["ruin", "tower", "camp", "waystation", "cave", "mine", "lava_tube", "entrance", "building", "castle", "wall", "plot", "hag_hut", "druid_grove", "hideout", "mausoleum", "monastery", "hermitage"];
 /// Settlements that can be created without remaking the world (cities keep the remake).
 pub const CREATED_SETTLEMENTS: [&str; 2] = ["village", "town"];
 /// Kinds drawn by hand as a shape (a footprint, an outline, a line), not put at a point.

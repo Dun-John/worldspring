@@ -169,7 +169,7 @@ move to `gone:<n>:<id>` (its name kept under that id in `renames`), and its layo
 | Group | Kinds |
 |---|---|
 | Settlements | `metropolis`, `city`, `town`, `village` |
-| Sites | `ruin`, `tower`, `camp`, `waystation`, `cave`, `mine`, `lava_tube`, `hag_hut` (generated only: a swamp hag's hut, its one building `b:<layout>:0`), `druid_grove`, `hideout` (bandits'), `mausoleum` (over a crypt or catacombs), `monastery`, `hermitage` (generated only; each in one of three looks, some with no building); created or drawn in the sketch only: `entrance`; created only: `building`, `castle`, `wall` |
+| Sites | `ruin`, `tower`, `camp`, `waystation`, `cave`, `mine`, `lava_tube`, `hag_hut` (a swamp hag's hut, its one building `b:<layout>:0`), `druid_grove`, `hideout` (bandits'), `mausoleum` (over a crypt or catacombs), `monastery`, `hermitage` (each in one of three looks, some with no building); created or drawn in the sketch only: `entrance`; created only: `building`, `castle`, `wall` |
 | Nature | `continent`, `island`, `ocean`, `sea`, `bay`, `range`, `peak`, `pass`, `volcano`, `river`, `lake`, `waterfall` |
 | Roads | drawn and named in the sketch only: `road` (its `detail` is its class: king's road, road or track) |
 | Regions | `forest`, `jungle`, `taiga`, `desert`, `swamp`, `plains`, `tundra`, `glacier`, `salt_flat`; painted in the sketch only: `blight` (blighted woods), `ashlands`; drawn in the sketch only: `region` |
