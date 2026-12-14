@@ -59,6 +59,8 @@ pub enum NameKind {
     Cave,
     Mine,
     LavaTube,
+    /// A swamp hag's hut (0.67).
+    HagHut,
 }
 
 /// A culture's letter model: how often each letter (1–26; 0 the word's edge) follows each pair.
@@ -130,7 +132,7 @@ fn noun_cap(kind: NameKind, h: &str) -> Option<u32> {
     if let Some(&(_, k)) = CAPPED.iter().find(|x| x.0 == h) {
         return Some(k);
     }
-    matches!(kind, Ruin | Tower | Camp | Cave | Mine | LavaTube).then_some(6)
+    matches!(kind, Ruin | Tower | Camp | Cave | Mine | LavaTube | HagHut).then_some(6)
 }
 
 pub struct Namer {
@@ -306,7 +308,7 @@ impl Namer {
     /// stream there, when this namer gives them one (`with_sites`).
     pub fn name_at(&mut self, kind: NameKind, culture: usize, at: [i64; 2]) -> String {
         use NameKind::*;
-        let site = matches!(kind, Settlement | Ruin | Tower | Camp | Cave | Mine | LavaTube);
+        let site = matches!(kind, Settlement | Ruin | Tower | Camp | Cave | Mine | LavaTube | HagHut);
         if site && let Some(seed) = self.sites {
             let mut own = Pcg32::new(crate::core::rng::hash2(seed, at[0], at[1]), 13);
             std::mem::swap(&mut self.rng, &mut own);
@@ -745,6 +747,11 @@ impl Namer {
             (LavaTube, _, 0) => format!("The {short} Tubes"),
             (LavaTube, _, 1) => format!("The {short} {}", self.pick(&TUBE_NOUNS)),
             (LavaTube, _, _) => format!("The {adj} Lava Tubes"),
+            // (Its own words drawn only here, so no other name's draws move.)
+            (HagHut, _, 0) => format!("Mother {short}'s {}", self.pick(&HUT_NOUNS)),
+            (HagHut, _, 1) => format!("Old {short}'s {}", self.pick(&HUT_NOUNS)),
+            (HagHut, _, 2) => format!("The {}'s {}", self.pick(&HAG_NAMES), self.pick(&HUT_NOUNS)),
+            (HagHut, _, _) => format!("The {} {}", self.pick(&HUT_ADJ), self.pick(&HUT_NOUNS)),
         }
     }
 }

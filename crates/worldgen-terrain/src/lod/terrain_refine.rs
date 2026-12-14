@@ -311,10 +311,8 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
     // (`town::pad_weight`) the ground is reset to it, fine detail and all, so shorelines,
     // piers and buildings agree with the drawn terrain.
     let (tx0, ty0, tx1, ty1) = ((gx0 - h) as f64 * s, (gy0 - h) as f64 * s, (gx0 + n + h) as f64 * s, (gy0 + n + h) as f64 * s);
-    let pads: Vec<(f64, f64, f64)> = t0
-        .settlements
-        .iter()
-        .map(|st| (st.x, st.y, crate::t0::radii::reach(st)))
+    // (And the world's own sites with buildings: `radii::pads`.)
+    let pads: Vec<(f64, f64, f64)> = crate::t0::radii::pads(t0)
         .filter(|&(x, y, r)| {
             let e = crate::t0::radii::pad_extent(r);
             x + e >= tx0 && x - e <= tx1 && y + e >= ty0 && y - e <= ty1
@@ -341,9 +339,8 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
     // Settlements keep clear of cliffs: no stepping within their pads and a margin round them
     // (the T0 ramp stays there), so no town stands on or under a cliff edge.
     let clear: Vec<(f64, f64, f64)> = if sharpen {
-        t0.settlements
-            .iter()
-            .map(|st| (st.x, st.y, crate::t0::radii::pad_extent(crate::t0::radii::reach(st)) + CLIFF_CLEAR_FT))
+        crate::t0::radii::pads(t0)
+            .map(|(x, y, r)| (x, y, crate::t0::radii::pad_extent(r) + CLIFF_CLEAR_FT))
             .filter(|&(x, y, e)| x + e >= tx0 && x - e <= tx1 && y + e >= ty0 && y - e <= ty1)
             .collect()
     } else {

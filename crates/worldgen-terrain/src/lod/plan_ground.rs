@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use crate::core::geom::{self, P};
 use crate::core::hash::FastMap;
-use crate::t0::radii::{pad_extent, pad_weight, reach};
+use crate::t0::radii::{pad_extent, pad_weight};
 use crate::t0::T0;
 use crate::World;
 
@@ -177,10 +177,7 @@ impl<'a> Shore<'a> {
 
     /// `new` from T0 alone: no islets (`t0::islets` places the world's own with it).
     pub(crate) fn of_t0(t0: &'a T0, rect: [f64; 4], lattice_ft: f64) -> Shore<'a> {
-        let pads = t0
-            .settlements
-            .iter()
-            .map(|s| (s.x, s.y, reach(s)))
+        let pads = crate::t0::radii::pads(t0)
             .filter(|&(x, y, r)| {
                 let e = pad_extent(r);
                 x + e >= rect[0] && x - e <= rect[2] && y + e >= rect[1] && y - e <= rect[3]

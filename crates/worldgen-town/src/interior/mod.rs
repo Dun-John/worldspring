@@ -377,7 +377,12 @@ pub fn generate(world: &World, t0: &T0, settlement: usize, building: usize) -> O
     {
         return Some(it);
     }
-    Some(build(world, t0, &l, settlement, b))
+    let mut it = build(world, t0, &l, settlement, b);
+    // (A hag's hut: her cauldron on its floor.)
+    if hut::is_hut(t0, settlement) {
+        hut::cauldron(&mut it);
+    }
+    Some(it)
 }
 
 /// Where a floor laid out by zones (`hub`) wants its doors (rooms by index into the floor's rooms).
@@ -449,8 +454,6 @@ pub fn generated_id(world: &World, t0: &T0, id: &str) -> Option<Interior> {
         "k" => crate::under::keep_dungeon(world, t0, s, k),
         // Sewer sections: `w:<layout>:<sx>:<sy>`.
         "w" => crate::under::sewer_site(world, t0, s, k as i64, parts.next()?.parse().ok()?),
-        // The swamp hag's hut of a find cell: `h:<cx>:<cy>` (`hut`).
-        "h" => Some(hut::interior(world, t0, s, k)),
         _ => None,
     }
 }

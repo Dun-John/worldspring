@@ -1,5 +1,5 @@
 //! How far a settlement reaches: its built-up radius, where roads stop short of it, its
-//! layout's reach and the terrain pad round it.
+//! layout's reach and the terrain pad round it (and the pads round the world's own sites).
 
 use crate::t0::settle::{Settlement, Tier};
 
@@ -54,4 +54,15 @@ pub const OUTSKIRTS: f64 = 2.15;
 #[inline]
 pub fn holds_radius(s: &Settlement) -> f64 {
     urban_radius(s.tier, s.population) * if s.tier == Tier::Village { 1.4 } else { OUTSKIRTS }
+}
+
+/// The terrain's pads, (x, y, reach) ft: every settlement's (`reach`), and those of the world's own
+/// sites that have buildings (ruins, towers, mines, inns, camps, hag's huts: `SITE_REACH_FT`), so
+/// their buildings stand on the smooth ground their layouts are planned on, as a town's do (0.67:
+/// before, a hillside's tower stood tens of feet into the fine detail). Sites created by hand have
+/// none: the terrain is the world file's alone.
+pub fn pads(t0: &crate::t0::T0) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
+    use crate::t0::settle::PoiKind::*;
+    let sites = t0.pois[..t0.base_pois.min(t0.pois.len())].iter().filter(|p| matches!(p.kind, Ruin | Tower | Mine | Waystation | Camp | HagHut)).map(|p| (p.x, p.y, crate::model::consts::SITE_REACH_FT));
+    t0.settlements.iter().map(|s| (s.x, s.y, reach(s))).chain(sites)
 }

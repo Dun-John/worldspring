@@ -1,4 +1,5 @@
-//! Where ruins, wizard towers, caves, mines and lava tubes go: the points of interest T0 scatters.
+//! Where ruins, wizard towers, caves, mines, lava tubes and hag's huts go: the points of interest T0
+//! scatters.
 
 use super::biome::Biome;
 use super::hydro::NO_LAKE;
@@ -182,8 +183,43 @@ pub fn place_pois(inp: &Inputs, settlements: &[Settlement], volcanoes: &[(f64, f
             break;
         }
     }
+    // Hag's huts deep in the swamps, far from people and from each other: last, from a stream of
+    // their own, so every site above stays where it was (and keeps its place in the list).
+    // (Level swamp: under `HUT_RELIEF` ft to each neighbour, so its clearing meets the ground round it.)
+    let level = |k: usize| {
+        let (x, y) = (k % w, k / w);
+        [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].iter().all(|&(dx, dy)| {
+            let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+            nx < 0 || ny < 0 || nx as usize >= w || ny as usize >= h || (inp.height[k] - inp.height[ny as usize * w + nx as usize].max(sea)).abs() < HUT_RELIEF
+        })
+    };
+    let swamp: Vec<usize> = (0..w * h).filter(|&k| inp.land[k] && inp.hydro.lake_of[k] == NO_LAKE && Biome::from_u8((inp.biome[k] & 0xff) as u8) == Biome::Swamp && level(k)).collect();
+    if !swamp.is_empty() && p.poi_density > 0.0 {
+        let stream = inp.world.stream("t0.poi.hut");
+        let count = ((own.len() as f64) * HUTS_PER_SETTLEMENT * p.poi_density).round().max(1.0) as usize;
+        // (Closer together as the slider asks for more: 12 mi apart at 1, 7 at 3.)
+        let apart = 12.0 * 5280.0 / crate::core::sqrt(p.poi_density.max(1.0));
+        let (mut tries, mut placed) = (0, 0);
+        while placed < count && tries < count * 60 + 100 {
+            tries += 1;
+            let mut rng = Pcg32::new(hash3(stream, PoiKind::HagHut as i64, tries as i64, 0), 24);
+            let k = swamp[rng.below(swamp.len() as u32) as usize];
+            let (x, y) = ((k % w) as f64 * cell, (k / w) as f64 * cell);
+            if !away(x, y, &out, 4.0 * 5280.0, 2.0 * 5280.0) || out.iter().any(|q| q.kind == PoiKind::HagHut && dist(q.x, q.y, x, y) < apart) {
+                continue;
+            }
+            out.push(Poi { kind: PoiKind::HagHut, x, y, seed: rng.next_u32() as u64 | (rng.next_u32() as u64) << 32, stroke: None, fall: None });
+            placed += 1;
+        }
+    }
     out
 }
+
+/// Hag's huts a world has for each of its own settlements at "Ruins & sites" 1 (one at least where
+/// it has swamps): a few to a map.
+const HUTS_PER_SETTLEMENT: f64 = 0.04;
+/// The most a hag's hut's T0 cell may differ from a neighbour's height (ft).
+const HUT_RELIEF: f64 = 40.0;
 
 #[inline]
 fn dist(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {

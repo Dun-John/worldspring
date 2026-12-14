@@ -16,6 +16,14 @@ use crate::under::UnderKind;
 pub use crate::model::consts::SITE_REACH_FT;
 pub use crate::model::under::ruin_under;
 
+/// A hag's hut: half its depth (ft), front to back, and half its width (along its front).
+const HUT_HALF_D_FT: f64 = 7.5;
+const HUT_HALF_W_FT: f64 = 10.0;
+/// From its front wall to its fire (ft).
+const HUT_FIRE_FT: f64 = 7.0;
+/// Its clearing's radius (ft), round the middle between the hut and the fire.
+const HUT_CLEARING_FT: f64 = 38.0;
+
 pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
     let p = &t0.pois[poi];
     let center = [p.x, p.y];
@@ -26,12 +34,14 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
     // (Keyed by its seed, or a created site's by its id, not its place in the list: `rng_key`.)
     let key = super::rng_key(t0, t0.settlements.len() + poi);
     let mut rng = Pcg32::new(hash2(world.stream("site"), key, p.seed as i64), 41);
-    // A site created by hand stands on the ground the map draws (`Shore`, as it was placed:
-    // `agent::creation_spot`); the world's own on the T0 grid they were placed on.
-    let shore = (poi >= t0.base_pois).then(|| {
-        let r = SITE_REACH_FT;
-        super::Shore::new(world, t0, [center[0] - r, center[1] - r, center[0] + r, center[1] + r])
-    });
+    // The ground the map draws round it (`Shore`): every site's buildings stand on it (0.67: on the
+    // T0 grid's, a hillside's tower stood tens of feet into the hill). A site created by hand is laid
+    // out on it too (as it was placed: `agent::creation_spot`), and so is a hag's hut (its clearing
+    // level with the swamp round it); the world's other sites are laid out on the T0 grid they were
+    // placed on (which way a mouth opens, which buildings are dry), so none moves.
+    let r = SITE_REACH_FT;
+    let drawn_ground = super::Shore::new(world, t0, [center[0] - r, center[1] - r, center[0] + r, center[1] + r]);
+    let shore = (poi >= t0.base_pois || p.kind == PoiKind::HagHut).then_some(&drawn_ground);
     let ground = |q: P| match &shore {
         Some(s) => s.ground(add(q, center)),
         None => t0.sample(center[0] + q[0], center[1] + q[1], 20.0),
@@ -44,7 +54,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
     };
     let pad = |poly: &[P]| {
         let n = poly.len() as f64;
-        (poly.iter().map(|q| ground(*q)).sum::<f64>() / n) as f32
+        (poly.iter().map(|q| drawn_ground.ground(add(*q, center))).sum::<f64>() / n) as f32
     };
     let mut buildings: Vec<Building> = Vec::new();
     let mut plazas: Vec<Vec<P>> = Vec::new();
@@ -179,6 +189,63 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
             let a = rng.range(0.0, std::f64::consts::TAU);
             let c = [(r + 24.0) * libm::cos(a), (r + 24.0) * libm::sin(a)];
             push(rect(c, [-libm::sin(a), libm::cos(a)], 26.0, 18.0), Structure::Roofed, None, 1, 1, &mut buildings);
+        }
+        PoiKind::HagHut => {
+            // One thatched hovel on a dry clearing in the swamp, its door toward its fire at the
+            // site's middle (a building's front faces its layout's middle with no street near);
+            // a drying rack and firewood to either side of the fire, old bones by the door and
+            // toadstools behind. The clearing and the hut's floor are one level: the ground there,
+            // or just over the swamp's water where that is higher.
+            use crate::battle::Kind;
+            use std::f64::consts::{PI, TAU};
+            let a = rng.range(0.0, TAU);
+            let u = [libm::cos(a), libm::sin(a)];
+            let v = [-u[1], u[0]];
+            let hut_at = mul(u, -(HUT_HALF_D_FT + HUT_FIRE_FT));
+            let poly = rect(hut_at, v, 2.0 * HUT_HALF_W_FT, 2.0 * HUT_HALF_D_FT);
+            let mid = mul(u, -0.5 * (HUT_HALF_D_FT + HUT_FIRE_FT));
+            let r = HUT_CLEARING_FT;
+            let clearing: Vec<P> = (0..16)
+                .map(|k| {
+                    let t = a + TAU * k as f64 / 16.0;
+                    add(mid, mul([libm::cos(t), libm::sin(t)], r * rng.range(0.92, 1.08)))
+                })
+                .collect();
+            let n = clearing.len() as f64;
+            let wet = clearing.iter().map(|q| t0.sample_water(center[0] + q[0], center[1] + q[1]) as f64).sum::<f64>() / n;
+            let level = (pad(&clearing) as f64).max(wet + 0.5) as f32;
+            // (Its building lies in its clearing: the battlemap levels the clearing to its floor.)
+            yards.push((clearing, level));
+            buildings.push(Building {
+                poly,
+                ward: Ward::Rural,
+                func: None,
+                residential: 0,
+                name: Some("Hag's hut".into()),
+                floors: 1,
+                pad_ft: level,
+                structure: Structure::Roofed,
+                roof: None,
+                tint: None,
+                material: Some(super::roof::Material::Thatch as u8),
+                shape: Some(super::roof::Shape::Hip as u8),
+                shade: None,
+                id: 0,
+                parts: Vec::new(),
+                keep: None,
+                deck: None,
+            });
+            // (Out from the hut's front by `d` ft, `s` ft to its side.)
+            let by = |d: f64, s: f64| add(add(hut_at, mul(u, HUT_HALF_D_FT + d)), mul(v, s));
+            let mut prop = |at: P, rot: f64, kind: Kind, variant: u8, scale: f64| props.push(super::Prop { at, rot: rot as f32, kind, variant, scale: scale as f32 });
+            prop([0.0, 0.0], rng.range(0.0, TAU), Kind::Campfire, rng.below(8) as u8, 1.0);
+            let side = if rng.below(2) == 0 { 1.0 } else { -1.0 };
+            prop(by(HUT_FIRE_FT - 1.0, side * 12.0), a + 0.5 * PI, Kind::NetRack, rng.below(8) as u8, 0.8);
+            prop(by(HUT_FIRE_FT - 2.0, -side * 10.0), rng.range(0.0, TAU), Kind::Firewood, rng.below(8) as u8, 0.9);
+            for k in 0..1 + rng.below(2) as usize {
+                prop(by(rng.range(2.0, 4.0), side * (4.0 + 4.0 * k as f64)), rng.range(0.0, TAU), Kind::Bones, rng.below(8) as u8, rng.range(0.8, 1.0));
+            }
+            prop(by(-2.0 * HUT_HALF_D_FT - rng.range(3.0, 5.0), rng.range(-6.0, 6.0)), rng.range(0.0, TAU), Kind::Mushrooms, rng.below(8) as u8, rng.range(0.8, 1.0));
         }
         PoiKind::Camp => {
             // A clearing trodden bare round a stone-ringed fire; tents round it with their

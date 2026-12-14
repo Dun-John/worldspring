@@ -86,6 +86,7 @@ const STYLES: Record<string, KindStyle> = {
   cave: { size: 10, fill: '#4a4038', spacing: 0, italic: true, symbol: '◗', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
   mine: { size: 10, fill: '#4a4038', spacing: 0, italic: true, symbol: '⚒', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
   lava_tube: { size: 10, fill: '#7a3418', spacing: 0, italic: true, symbol: '◗', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  hag_hut: { size: 10, fill: '#3f5236', spacing: 0, italic: true, symbol: '⌂', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
   entrance: { size: 10, fill: '#4a4038', spacing: 0, italic: true, symbol: '▼', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
   camp: { size: 10, fill: '#5a4330', spacing: 0, italic: true, symbol: '▲', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
   building: { size: 10, fill: '#5a4330', spacing: 0, italic: true, symbol: '■', minPx: 60, maxPx: 6000, prio: 29, pin: true },

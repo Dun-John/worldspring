@@ -261,5 +261,9 @@ pub(super) const CAMP_NOUNS: [&[&str]; 5] = [
 /// Words for a cave and a lava tube.
 pub(super) const CAVE_NOUNS: [&str; 10] = ["Caves", "Hollow", "Caverns", "Grotto", "Mouth", "Maw", "Throat", "Galleries", "Chambers", "Hole"];
 pub(super) const TUBE_NOUNS: [&str; 6] = ["Tubes", "Tunnels", "Flues", "Runs", "Chimneys", "Galleries"];
+/// A hag's hut's head nouns, the names the marsh folk give her, and its looks.
+pub(super) const HUT_NOUNS: [&str; 5] = ["Hut", "Hovel", "Shack", "Hutch", "Bothy"];
+pub(super) const HAG_NAMES: [&str; 6] = ["Bog Witch", "Fen Hag", "Marsh Crone", "Mire Wife", "Reed Mother", "Bog Wife"];
+pub(super) const HUT_ADJ: [&str; 6] = ["Crooked", "Sunken", "Mossy", "Leaning", "Smoking", "Withered"];
 /// What a volcano does ("The Smoking Crown").
 pub(super) const FUME: [&str; 8] = ["Smoking", "Fuming", "Grumbling", "Sleeping", "Burning", "Ashen", "Molten", "Brooding"];

@@ -338,8 +338,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     let mut sunk: Vec<Vec<[f64; 2]>> = Vec::new();
     let mut park_props: Vec<([f64; 2], f32, Kind, u8, f32)> = Vec::new();
     let mut park_meta: Vec<ParkMeta> = Vec::new();
-    // Camps' clearings, levelled (outline, height ft).
-    let mut yards: Vec<(Vec<[f64; 2]>, f32)> = Vec::new();
+    // Camps' and hag's huts' clearings, levelled (outline, height ft, whether a building stands in it).
+    let mut yards: Vec<(Vec<[f64; 2]>, f32, bool)> = Vec::new();
     // (Star walls' bastions over the chunk: the guarantee adds nothing on their tops, which have their own props.)
     let mut bastion_tops: Vec<Vec<[f64; 2]>> = Vec::new();
     // A shell keep's motte: the ground raised to its top round the keep, easing down to the ground
@@ -501,7 +501,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         }
         for y in &l.yards {
             stamp(&y.0, URBAN_YARD, &mut urb_h);
-            yards.push(y.clone());
+            let built = l.buildings.iter().any(|b| crate::town::geom::contains(&y.0, crate::town::geom::centroid(&b.poly)));
+            yards.push((y.0.clone(), y.1, built));
         }
         // A star wall's bastions: their terreplein packed earth (no scatter on it; the walls round it
         // are raised over its edge below).
@@ -1344,7 +1345,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         owns,
         local,
     );
-    let mut road_bed = hh.clone();
+    let road_bed = hh.clone();
     let mut biome = vec![Biome::Grassland; n];
     let mut slope = vec![0f64; n];
     // (The warp as `T0::biome_warp` gives it, its noise cells kept along the scan.)
@@ -1566,8 +1567,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // A camp's clearing is level: the ground eases to one height from just past the rim to
     // three quarters of the way in (so the tents stand on one tier). That height is the mean
     // of the ground in it when the chunk holds it all (camps are placed so), else the layout's
-    // (moved as a building's pad is by ground shaped by hand).
-    for (poly, level) in &yards {
+    // (moved as a building's pad is by ground shaped by hand). A clearing a building stands in
+    // (a hag's hut's) is always the layout's: its building's floor.
+    for (poly, level, built) in &yards {
         let c = crate::town::geom::centroid(poly);
         let reach = poly.iter().map(|q| crate::town::geom::dist(*q, c)).fold(0.0, f64::max);
         let b = (c[0] - 1.2 * reach, c[1] - 1.2 * reach, c[0] + 1.2 * reach, c[1] + 1.2 * reach);
@@ -1579,7 +1581,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             continue;
         }
         let whole = b.0 >= ox && b.1 >= oy && b.2 < ox + chunk_ft && b.3 < oy + chunk_ft;
-        let level = if whole {
+        let level = if whole && !built {
             let inside: Vec<f32> = (j0..=j1 as usize).flat_map(|j| (i0..=i1 as usize).map(move |i| (i, j))).filter(|&(i, j)| crate::town::geom::contains(poly, center(i, j))).map(|(i, j)| hh[j * HS + i]).collect();
             if inside.is_empty() { *level } else { inside.iter().sum::<f32>() / inside.len() as f32 }
         } else {
@@ -2238,7 +2240,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     place_objects(&mut chunk, &biome, &slope, &road_near, &yard, &Keep { farm: &farm_h, verge: &verge }, seed, gsx, gsy, &mut hedges);
     trails::clear(&mut chunk, &trails, gsx, gsy);
     trails::deadfall(&mut chunk, &biome, &slope, &trails, seed, gsx, gsy);
-    for h in finds::place_finds(&mut chunk, t0, &mut road_bed, &biome, &slope, &Keep { farm: &farm_h, verge: &verge }, &hedges, seed, gsx, gsy, sea) {
+    for h in finds::place_finds(&mut chunk, &biome, &slope, &Keep { farm: &farm_h, verge: &verge }, &hedges, seed, gsx, gsy, sea) {
         park_wet[h] = true;
         // (A trail stops at a pond's edge.)
         if trails.dist[h] < 2.0 && chunk.road_halo[h] == 0 {

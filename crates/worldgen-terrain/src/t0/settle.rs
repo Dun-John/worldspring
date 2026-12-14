@@ -160,6 +160,9 @@ pub enum PoiKind {
     /// (`world::Edits::members`, `town::members`): no layout of its own, its buildings stay in
     /// their town's.
     Place,
+    /// A swamp hag's hut (0.67): one thatched hovel on a dry clearing in a swamp, its fire before
+    /// its door (`town::sites`).
+    HagHut,
 }
 
 impl PoiKind {
@@ -179,12 +182,13 @@ impl PoiKind {
             "village" | "town" => PoiKind::Settlement,
             "plot" => PoiKind::Plot,
             "place" => PoiKind::Place,
+            "hag_hut" => PoiKind::HagHut,
             _ => PoiKind::Ruin,
         }
     }
 
     pub fn from_u8(v: u8) -> PoiKind {
-        const ALL: [PoiKind; 14] = [PoiKind::Ruin, PoiKind::Tower, PoiKind::Camp, PoiKind::Waystation, PoiKind::Cave, PoiKind::Mine, PoiKind::LavaTube, PoiKind::Entrance, PoiKind::Building, PoiKind::Castle, PoiKind::Wall, PoiKind::Settlement, PoiKind::Plot, PoiKind::Place];
+        const ALL: [PoiKind; 15] = [PoiKind::Ruin, PoiKind::Tower, PoiKind::Camp, PoiKind::Waystation, PoiKind::Cave, PoiKind::Mine, PoiKind::LavaTube, PoiKind::Entrance, PoiKind::Building, PoiKind::Castle, PoiKind::Wall, PoiKind::Settlement, PoiKind::Plot, PoiKind::Place, PoiKind::HagHut];
         ALL[(v as usize).min(ALL.len() - 1)]
     }
 }
