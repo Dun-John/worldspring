@@ -470,6 +470,10 @@ pub(super) fn plaza_kind(k: town::PlazaKind) -> &'static str {
     match k {
         K::Market | K::MarketSparse | K::MarketDay => "market",
         K::Civic => "civic",
+        K::LivestockMarket => "livestock market",
+        K::FishMarket => "fish market",
+        K::ClothMarket => "cloth market",
+        K::ParadeGround => "parade ground",
         K::Quay => "quay",
         K::Green => "green",
         K::Yard => "yard",

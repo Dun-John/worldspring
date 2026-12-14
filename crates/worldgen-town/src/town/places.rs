@@ -242,6 +242,19 @@ fn made(t0: &T0, l: &Layout, fixed: &FastMap<String, String>) -> Vec<Place> {
         let name = if let Some(f) = fixed.get(&id) { f.clone() } else { match rank {
             0 => {
                 let mut c: Vec<String> = Vec::new();
+                // (A square for one trade is named for it.)
+                let souk = group == 3;
+                let trade: &[&str] = match p.kind {
+                    PlazaKind::FishMarket => if souk { &["the Fish Souk"] } else { &["Fishmarket", "Fish Market", "the Fish Shambles"] },
+                    PlazaKind::LivestockMarket => if souk { &["the Beast Souk"] } else { &["Cattle Market", "Beast Market", "Sheep Market"] },
+                    PlazaKind::ClothMarket => if souk { &["the Cloth Souk"] } else { &["Cloth Hall Square", "Drapers' Square", "Clothmarket"] },
+                    PlazaKind::ParadeGround => if souk { &["the Maidan"] } else { &["the Parade", "Muster Square", "Parade Square"] },
+                    _ => &[],
+                };
+                if !trade.is_empty() {
+                    c.push(pick(trade, t).to_string());
+                    c.extend(trade.iter().map(|x| x.to_string()));
+                }
                 if s.tier == Tier::Metropolis && t < 0.3 {
                     c.push(if group == 3 { "the Great Maidan".into() } else { "the Wide".into() });
                 }

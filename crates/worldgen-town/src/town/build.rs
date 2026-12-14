@@ -681,7 +681,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                     // (Built on along some sides, by roll: `squares::market_open`.)
                     Ward::Plaza => {
                         let (dp, rng) = lots_of(i, Ward::Merchant, false);
-                        Fill::Market { kind: square_kind(plan.roll(i, 44), s.tier >= Tier::City), dp, rng }
+                        Fill::Market { kind: plan.main_kind(i, s.tier >= Tier::City), dp, rng }
                     }
                     Ward::Farm => Fill::Farm { class: if ch.ward.contains_key(&i) { 0 } else { 1 }, rng: prng },
                     Ward::Park if sparse => Fill::Lots { ward: w, dp, rng: prng, thin: None, close: false },

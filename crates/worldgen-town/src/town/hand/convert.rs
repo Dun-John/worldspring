@@ -449,7 +449,7 @@ pub fn convert(world: &World, t0: &T0, index: usize) -> Result<Vec<(String, Valu
         let fill = match w {
             None => BlockFill::Hand,
             Some(Ward::Plaza) => {
-                let k = super::super::fill::square_kind(plan.roll(i, 44), s.tier >= Tier::City);
+                let k = plan.main_kind(i, s.tier >= Tier::City);
                 BlockFill::Open { open: if k.is_market() { OpenKind::Market } else { OpenKind::Plaza }, style: Some(k.name().into()) }
             }
             Some(Ward::Farm) => BlockFill::Open { open: OpenKind::Farmland, style: None },

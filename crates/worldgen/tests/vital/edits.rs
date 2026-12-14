@@ -256,7 +256,7 @@ fn agent_edits_guarantee() {
     assert!(agent::building_spot(world, t0, &on_road, None, "c:99", None).is_err(), "a building on a road is allowed");
     let ci = agent::layout_of(world, t0, &city).unwrap();
     let l = town::layout(world, t0, ci);
-    let plaza = &l.plazas.iter().find(|p| p.kind.is_market() || p.kind == town::PlazaKind::Civic).expect("a city with a square").pts;
+    let plaza = &l.plazas.iter().find(|p| p.kind.is_main()).expect("a city with a square").pts;
     let on_plaza = geom::circle(geom::centroid(plaza), 8.0, 12);
     assert!(agent::building_spot(world, t0, &on_plaza, None, "c:99", None).is_err_and(|e| e.contains("square")), "a building on a market square is allowed");
 

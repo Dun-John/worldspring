@@ -64,6 +64,12 @@ impl Market {
             K::MarketSparse => Some(Market { hu: (100.0, 140.0), hv: (70.0, 100.0), open: 0.4, spacing: 11.5, drop: 0.2 }),
             // A market day's huddle round the well.
             K::MarketDay => Some(Market { hu: (55.0, 80.0), hv: (40.0, 60.0), open: 0.12, spacing: 9.2, drop: 0.06 }),
+            // A few stalls in the middle: the beasts stand round the edge (`trade`).
+            K::LivestockMarket => Some(Market { hu: (45.0, 65.0), hv: (30.0, 45.0), open: 0.3, spacing: 11.5, drop: 0.2 }),
+            // A market day's huddle, its gutting tables among it.
+            K::FishMarket => Some(Market { hu: (55.0, 80.0), hv: (40.0, 60.0), open: 0.15, spacing: 9.2, drop: 0.08 }),
+            // Tight rows over the most of it.
+            K::ClothMarket => Some(Market { hu: (110.0, 150.0), hv: (80.0, 110.0), open: 0.06, spacing: 8.4, drop: 0.02 }),
             _ => None,
         }
     }
@@ -237,7 +243,10 @@ pub(super) fn main_cross(pl: &crate::town::Plaza, room: &mut Room, seed: u64) ->
     let mut rng = Pcg32::new(hash2(seed ^ 0xc205, crate::core::round(c[0]) as i64, crate::core::round(c[1]) as i64), 23);
     let chance = match pl.kind {
         K::Market | K::MarketSparse => 0.45,
-        K::MarketDay => 0.3,
+        K::MarketDay | K::LivestockMarket | K::FishMarket => 0.3,
+        K::ClothMarket => 0.45,
+        // (A parade ground's landmark is its flagpoles.)
+        K::ParadeGround => 0.0,
         _ => 1.0,
     };
     if rng.next_f64() >= chance {
@@ -298,8 +307,101 @@ pub(super) fn dress_main(pl: &crate::town::Plaza, l: &crate::town::Layout, room:
             out.push((p, 0.0, Kind::Stocks, look));
         }
     }
+    trade(pl, l, room, set, first, seed, out);
+    if pl.kind == K::ParadeGround {
+        return;
+    }
     let dressed = out.len() - first;
     clutter(pl, l, room, set + dressed, seed, out);
+}
+
+/// A main square's landmark and its trade, once its edge is dressed (`dress_main`), on a stream of
+/// their own and within `MAIN_PROPS`: a civic square's gallows (two times in five), a parade
+/// ground's flagpoles along its edge, a livestock market's cattle and sheep in groups round
+/// troughs near its edge, a fish market's gutting tables by its stalls and nets drying by its edge,
+/// a cloth market's tables of bolts by its stalls. Pure in the plaza.
+fn trade(pl: &crate::town::Plaza, l: &crate::town::Layout, room: &mut Room, set: usize, first: usize, seed: u64, out: &mut Vec<([f64; 2], f32, Kind, u8)>) {
+    use crate::town::PlazaKind as K;
+    use crate::town::geom::{dist, sub};
+    let c = room.c;
+    let mut rk = Pcg32::new(hash2(seed ^ 0x7a6e, crate::core::round(c[0]) as i64, crate::core::round(c[1]) as i64), 37);
+    let cap = MAIN_PROPS[(l.tier as usize).clamp(1, 3) - 1];
+    let left = |out: &Vec<([f64; 2], f32, Kind, u8)>| cap.saturating_sub(set + out.len() - first);
+    let edge = |want: f64, salt: i64| move |r: &Room, p: [f64; 2]| -(r.depth(p) - want).abs() + 3.0 * r.jit(p, salt);
+    let spin = |rk: &mut Pcg32| (rk.next_f64() * std::f64::consts::TAU) as f32;
+    let stall_r = foot(Kind::MarketStall) + 3.0;
+    let stalls: Vec<[f64; 2]> = room.taken[room.base..].iter().filter(|t| (t.1 - stall_r).abs() < 1e-6).map(|t| t.0).collect();
+    let near = |p: [f64; 2]| stalls.iter().map(|q| dist(*q, p)).fold(f64::MAX, f64::min);
+    // Tables by the stalls, else round the middle.
+    let tables = |room: &mut Room, out: &mut Vec<([f64; 2], f32, Kind, u8)>, rk: &mut Pcg32, kind: Kind, n: u32| {
+        let r = foot(kind) + 1.5;
+        for k in 0..n as i64 {
+            if left(out) == 0 {
+                return;
+            }
+            let at = room.best(r, true, |rm, p| {
+                let d = if stalls.is_empty() { dist(p, c) - 30.0 } else { near(p) - stall_r - r };
+                -d.abs() + 3.0 * rm.jit(p, 80 + k)
+            });
+            if let Some(p) = at {
+                out.push((p, crate::park::facing(sub(c, p)), kind, rk.below(4) as u8));
+            }
+        }
+    };
+    match pl.kind {
+        K::Civic if rk.next_f64() < 0.4 && left(out) > 0 => {
+            let r = foot(Kind::Gallows) + 2.0;
+            if let Some(p) = room.best(r, true, edge(r + 6.0, 41)) {
+                out.push((p, crate::park::facing(sub(c, p)), Kind::Gallows, rk.below(4) as u8));
+            }
+        }
+        K::ParadeGround => {
+            let look = rk.below(4) as u8;
+            for k in 0..2 + rk.below(3) as i64 {
+                if left(out) == 0 {
+                    break;
+                }
+                if let Some(p) = room.best(foot(Kind::Flagpole) + 2.0, true, |r, p| edge(5.0, 50 + k)(r, p) + 0.02 * out[first..].iter().filter(|o| o.2 == Kind::Flagpole).map(|o| dist(o.0, p)).fold(120.0, f64::min)) {
+                    out.push((p, 0.0, Kind::Flagpole, look));
+                }
+            }
+        }
+        K::LivestockMarket => {
+            // Groups by a trough: cattle at its four sides, sheep packed round it.
+            const ROUND: [[f64; 2]; 8] = [[7.0, 0.0], [-7.0, 0.0], [0.0, 7.0], [0.0, -7.0], [5.0, 5.0], [-5.0, 5.0], [5.0, -5.0], [-5.0, -5.0]];
+            for g in 0..3 + rk.below(4) as i64 {
+                let cows = rk.next_f64() < 0.5;
+                let n = if cows { 2 + rk.below(3) } else { 4 + rk.below(5) } as usize;
+                if left(out) < n + 1 {
+                    break;
+                }
+                let Some(p) = room.best(if cows { 12.0 } else { 10.0 }, true, edge(16.0, 60 + g)) else { break };
+                out.push((p, room.along(p), Kind::WaterTrough, 0));
+                for q in ROUND.iter().take(n) {
+                    let (a, b) = (rk.next_f64() - 0.5, rk.next_f64() - 0.5);
+                    let at = [p[0] + q[0] + 2.0 * a, p[1] + q[1] + 2.0 * b];
+                    out.push((at, spin(&mut rk), if cows { Kind::Cow } else { Kind::Sheep }, rk.below(4) as u8));
+                }
+            }
+        }
+        K::FishMarket => {
+            let n = 3 + rk.below(3);
+            tables(room, out, &mut rk, Kind::GuttingTable, n);
+            for k in 0..1 + rk.below(3) as i64 {
+                if left(out) == 0 {
+                    break;
+                }
+                if let Some(p) = room.best(foot(Kind::FishNets) + 2.0, true, edge(7.0, 70 + k)) {
+                    out.push((p, room.along(p), Kind::FishNets, rk.below(4) as u8));
+                }
+            }
+        }
+        K::ClothMarket => {
+            let n = 4 + rk.below(5);
+            tables(room, out, &mut rk, Kind::ClothTable, n)
+        }
+        _ => {}
+    }
 }
 
 /// The most props a main square of each tier (town, city, metropolis) carries, stalls, features

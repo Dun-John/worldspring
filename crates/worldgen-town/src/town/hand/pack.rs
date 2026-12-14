@@ -5,7 +5,7 @@ use super::*;
 pub(super) const WARDS: [Ward; 13] = [Ward::Plaza, Ward::Castle, Ward::Temple, Ward::Merchant, Ward::Craft, Ward::Noble, Ward::Common, Ward::Slum, Ward::Docks, Ward::Military, Ward::Farm, Ward::Rural, Ward::Park];
 pub(super) const STRUCTURES: [Structure; 3] = [Structure::Roofed, Structure::Open, Structure::Ruin];
 pub(super) const ROOFS: [RoofStyle; 3] = [RoofStyle::Hip, RoofStyle::Battlements, RoofStyle::Cone];
-pub(super) const PLAZAS: [PlazaKind; 12] = [
+pub(super) const PLAZAS: [PlazaKind; 16] = [
     PlazaKind::Market,
     PlazaKind::MarketSparse,
     PlazaKind::MarketDay,
@@ -18,6 +18,10 @@ pub(super) const PLAZAS: [PlazaKind; 12] = [
     PlazaKind::FountainSquare,
     PlazaKind::Crossroads,
     PlazaKind::Bailey,
+    PlazaKind::LivestockMarket,
+    PlazaKind::FishMarket,
+    PlazaKind::ClothMarket,
+    PlazaKind::ParadeGround,
 ];
 pub(super) const PARKS: [ParkKind; 4] = [ParkKind::Formal, ParkKind::Common, ParkKind::Cemetery, ParkKind::Horses];
 pub(super) const KEEPS: [KeepKind; 6] = [KeepKind::Great, KeepKind::Hall, KeepKind::L, KeepKind::T, KeepKind::Shell, KeepKind::Plain];

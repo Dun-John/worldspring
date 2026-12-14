@@ -98,7 +98,7 @@ use std::rc::Rc;
 use castle::castle;
 pub use castle::{DONJON_LOW, KeepKind, keep_tops, plain_keep_top};
 use catalog::{CATALOG, Naming, RESIDENTIAL, Ward};
-use fill::{ALLEY_HALF_FT, Block, District, Fill, build_block, farm, fill_block, park, split_field, square_kind};
+use fill::{ALLEY_HALF_FT, Block, District, Fill, build_block, farm, fill_block, park, split_field};
 pub use fill::{Front, qa_fill};
 use geom::*;
 use mesh::Mesh;
@@ -435,11 +435,24 @@ pub enum PlazaKind {
     /// A castle's bailey, inside its curtain: an open yard of grass (no wild trees or boulders),
     /// built on only by hand.
     Bailey,
+    /// A main square for beasts: a few stalls, cattle and sheep in groups by troughs and rails.
+    LivestockMarket,
+    /// A main square by the water: a market day's stalls, gutting tables and nets drying.
+    FishMarket,
+    /// A city's cloth market: stalls in tight rows, bolts of cloth on tables among them.
+    ClothMarket,
+    /// A city's parade ground by its castle or barracks: open, flagpoles along its edge.
+    ParadeGround,
 }
 
 impl PlazaKind {
     pub fn is_market(self) -> bool {
-        matches!(self, PlazaKind::Market | PlazaKind::MarketSparse | PlazaKind::MarketDay)
+        matches!(self, PlazaKind::Market | PlazaKind::MarketSparse | PlazaKind::MarketDay | PlazaKind::LivestockMarket | PlazaKind::FishMarket | PlazaKind::ClothMarket)
+    }
+
+    /// A town's main square, of whatever kind (`fill::square_kind`, `TownPlan::main_kind`).
+    pub fn is_main(self) -> bool {
+        self.is_market() || matches!(self, PlazaKind::Civic | PlazaKind::ParadeGround)
     }
 
     /// Grass rather than paving (in towns: a green, a temple's close).
@@ -462,6 +475,10 @@ impl PlazaKind {
             PlazaKind::FountainSquare => "fountain",
             PlazaKind::Crossroads => "crossroads",
             PlazaKind::Bailey => "bailey",
+            PlazaKind::LivestockMarket => "livestock_market",
+            PlazaKind::FishMarket => "fish_market",
+            PlazaKind::ClothMarket => "cloth_market",
+            PlazaKind::ParadeGround => "parade_ground",
         }
     }
 }

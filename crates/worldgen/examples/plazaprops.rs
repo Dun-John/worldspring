@@ -22,7 +22,7 @@ fn main() {
             if l.tier < worldgen::t0::settle::Tier::Town || l.site {
                 continue;
             }
-            for pl in l.plazas.iter().filter(|p| p.kind.is_market() || p.kind == town::PlazaKind::Civic) {
+            for pl in l.plazas.iter().filter(|p| p.kind.is_main()) {
                 let b = pl.pts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, p| [a[0].min(p[0]), a[1].min(p[1]), a[2].max(p[0]), a[3].max(p[1])]);
                 let k = |v: f64| (v / size).floor().max(0.0) as u32;
                 let mut kinds: BTreeMap<String, usize> = BTreeMap::new();

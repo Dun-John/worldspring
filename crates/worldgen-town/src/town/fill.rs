@@ -48,6 +48,32 @@ pub(super) fn square_kind(t: f64, city: bool) -> PlazaKind {
     }
 }
 
+impl super::TownPlan {
+    /// What its main square (patch `i`) is for: now and then (roll 45) a fish market in a town on
+    /// the water, a livestock market in one amid its farms, a city's cloth market or, with a castle
+    /// or barracks (most often by it), its parade ground; else by `square_kind` (roll 44). From the plan alone.
+    pub(super) fn main_kind(&self, i: usize, city: bool) -> PlazaKind {
+        let ward = |f: i32| if f >= 0 { self.ward.get(f as usize).copied().flatten() } else { None };
+        let arms = |w: Option<Ward>| matches!(w, Some(Ward::Castle | Ward::Military));
+        let by_arms = city && self.mesh.labels[i].iter().any(|&f| arms(ward(f)));
+        let armed = city && self.ward.iter().any(|w| arms(*w));
+        let wet = !self.shore.is_empty() || self.ward.iter().any(|w| *w == Some(Ward::Docks));
+        let farms = self.ward.iter().filter(|w| **w == Some(Ward::Farm)).count();
+        let odds = [(armed, if by_arms { 0.45 } else { 0.12 }, PlazaKind::ParadeGround), (wet, 0.2, PlazaKind::FishMarket), (farms >= 4, 0.2, PlazaKind::LivestockMarket), (city, 0.15, PlazaKind::ClothMarket)];
+        let all: f64 = odds.iter().filter(|o| o.0).map(|o| o.1).sum();
+        let (u, mut lo) = (self.roll(i, 45) * all.max(0.8) / 0.8, 0.0);
+        for (ok, p, kind) in odds {
+            if ok {
+                lo += p;
+                if u < lo {
+                    return kind;
+                }
+            }
+        }
+        square_kind(self.roll(i, 44), city)
+    }
+}
+
 /// A square's monument by roll (stages 40-43), pushed from its middle toward its longest side
 /// (watabou's market): none one time in ten.
 fn monument(block: &[P], roll: &dyn Fn(i64) -> f64, l: &mut Layout) {

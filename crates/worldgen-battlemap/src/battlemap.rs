@@ -610,10 +610,16 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
             // The main square and a village's green have a well at the heart; the other squares
             // are dressed by what they are for (`dress_square`).
-            let main = pl.kind.is_market() || pl.kind == K::Civic || (pl.kind == K::Green && !lawn);
+            let main = pl.kind.is_main() || (pl.kind == K::Green && !lawn);
+            // (A town's market's well, one time in three, under a well-house: its landmark, drawn
+            // with its dressing.)
+            let heart = crate::town::geom::centroid(p);
+            let house = (pl.kind.is_market() && l.tier >= crate::t0::settle::Tier::Town)
+                .then(|| hash2(seed ^ 0x3e11, crate::core::round(heart[0]) as i64, crate::core::round(heart[1]) as i64))
+                .filter(|&h| unit(h) < 0.33);
             if !l.site {
-                if main {
-                    wells.push(crate::town::geom::centroid(p));
+                if main && house.is_none() {
+                    wells.push(heart);
                 }
                 if l.tier >= crate::t0::settle::Tier::Town && overlaps(bbox(p)) {
                     let first = stalls.len();
@@ -649,11 +655,14 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                     // market fits round them; a town's features go where the market leaves room.
                     let patterned = l.tier >= crate::t0::settle::Tier::City;
                     if patterned {
-                        plaza_features(p, &l.monuments, &[], &lanes, seed, true, pl.kind == K::Civic, l.tier, &mut features);
+                        plaza_features(p, &l.monuments, &[], &lanes, seed, true, matches!(pl.kind, K::Civic | K::ParadeGround), l.tier, &mut features);
                     }
                     let mut keep: Vec<([f64; 2], f64)> = features[ffirst..].iter().map(|f| (f.0, f.1)).collect();
                     let mut room = Room::new(p, &l, &lanes, &keep, seed ^ 0xd3a1);
-                    room.taken.push((crate::town::geom::centroid(p), 6.0));
+                    room.taken.push((heart, 6.0));
+                    if let Some(h) = house {
+                        dressing.push((heart, 0.0, Kind::WellHouse, (h >> 40) as u8 % 4));
+                    }
                     // A market cross by the well, which the stalls keep clear of.
                     let cross = main_cross(pl, &mut room, seed);
                     if let Some(x) = cross {
