@@ -593,6 +593,16 @@ fn functions(world: &World, t0: &T0, l: &mut Layout, fresh: &[usize], mut lost: 
             }
         }
     }
+    // (What a patch laid out anew built for a purpose (a market square's landmark) is that
+    // already: not given out again.)
+    for &k in fresh {
+        if let Some(f) = l.buildings[k].func
+            && matches!(CATALOG[f as usize].key, "town_hall" | "merchant_guild" | "courthouse")
+            && let Some(i) = lost.iter().position(|x| x.0 == f as usize)
+        {
+            lost.remove(i);
+        }
+    }
     lost.sort_by(|a, b| (!CATALOG[a.0].big, a.0).cmp(&(!CATALOG[b.0].big, b.0)).then(a.1[0].total_cmp(&b.1[0])).then(a.1[1].total_cmp(&b.1[1])));
     let mut adopted: Vec<usize> = Vec::new();
     let areas: Vec<f64> = fresh.iter().map(|&k| area(&l.buildings[k].poly).abs()).collect();

@@ -170,6 +170,7 @@ mod temples;
 mod villages;
 mod walls;
 mod cemeteries;
+mod squares;
 mod handwalls;
 mod steppe;
 mod patterns;
@@ -178,7 +179,7 @@ mod wedges;
 mod stairs;
 
 fn main() {
-    const MODES: [&str; 37] = ["stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
+    const MODES: [&str; 38] = ["squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
     let args = common::args();
     let keeps = args.pos.iter().any(|a| a == "--keeps");
     let mut modes: Vec<&str> = args.pos.iter().filter_map(|a| MODES.iter().find(|m| **m == a.as_str()).copied()).collect();
@@ -255,6 +256,7 @@ fn main() {
                 "steppe" => steppe(&mut ctx, &mut r),
                 "horseparks" => horseparks(&mut ctx, &mut r),
                 "cemeteries" => cemeteries(&mut ctx, &mut r),
+                "squares" => squares::squares(&mut ctx, &mut r),
                 "handwalls" => handwalls(&mut ctx, &mut r),
                 "wallgates" => wallgates(&mut ctx, &mut r),
                 "streetsin" => streets_in(&mut ctx, &label, &mut r),

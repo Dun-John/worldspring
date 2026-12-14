@@ -453,7 +453,9 @@ impl CastleLook {
 /// Farmland's plots as `fill_block` cuts them, and their class.
 type Plots = Vec<(Vec<P>, u8)>;
 
-/// A fill run again (`fill_block`'s): `k` 0 lots, 1 farmland, 2 a square, 3 a park; the ward
+/// A fill run again (`fill_block`'s): `k` 0 lots, 1 farmland, 2 a square, 3 a park, 4 a market
+/// square built on along some sides (the stream's state, the district's sizes (4), then its rolls,
+/// stages 40-43 and 46-48); the ward
 /// (`WARDS` index; a square's kind, `PLAZAS`; a park's, `PARKS`), a temple's close, the farmland's
 /// class; `g` its numbers packed (`pack`): the block's `nb` corners (local ft about the header's
 /// `origin`), its `nl` street lines (normal, offset; a park's ways in), then for lots and
@@ -587,6 +589,12 @@ impl Refill {
                 g.extend((40..44).map(roll));
                 Some(Refill { k: 2, w: index_of(&PLAZAS, kind), close: false, class: 0, nb, nl: 0, nt: None, st: false, fr: None, bu: false, hi: None, g: pack(&g) })
             }
+            Fill::Market { kind, dp, rng } => {
+                g.extend(words(rng));
+                g.extend([dp.min_sq, dp.grid_chaos, dp.size_chaos, dp.block_size]);
+                g.extend((40..44).chain(46..49).map(roll));
+                Some(Refill { k: 4, w: index_of(&PLAZAS, kind), close: false, class: 0, nb, nl, nt: None, st: dp.stepped, fr: dp.frame.map(|u| [u[0].to_bits(), u[1].to_bits()]), bu: dp.burgage, hi: dp.high.map(|h| [h[0].to_bits(), h[1].to_bits()]), g: pack(&g) })
+            }
             Fill::Park { kind, ways, key, .. } => {
                 let mut g: Vec<f64> = block.iter().flat_map(|p| *p).collect();
                 g.extend(ways.iter().flat_map(|(n, c)| [n[0], n[1], *c]));
@@ -599,10 +607,15 @@ impl Refill {
     /// Its fill's buildings laid out again (local ft about the origin), as `fill_block` laid them
     /// out then.
     fn run(&self, site: &Site, meta: (u32, P, f64, Tier)) -> Result<Vec<Building>, String> {
-        if self.k >= 2 {
+        if !self.builds() {
             return Ok(Vec::new());
         }
         Ok(self.lay(site, meta, None)?.0.buildings)
+    }
+
+    /// Whether its fill lays out buildings: lots, farmland, a market square's built sides.
+    pub(super) fn builds(&self) -> bool {
+        self.k < 2 || self.k == 4
     }
 
     /// Its block (local ft about the origin).
@@ -620,6 +633,7 @@ impl Refill {
             0 => 7 + self.nt.map_or(0, |t| 1 + 2 * t as usize),
             1 => 2,
             2 => 4,
+            4 => 13,
             _ => 1,
         };
         if g.len() != need {
@@ -629,12 +643,20 @@ impl Refill {
         let lines: Vec<(P, f64)> = g[2 * nb..2 * nb + 3 * nl].chunks(3).map(|c| ([c[0], c[1]], c[2])).collect();
         let at = 2 * nb + 3 * nl;
         let rng = || Pcg32::from_state(g[at].to_bits(), g[at + 1].to_bits());
-        let mut rolls = [0.0; 4];
+        // (Stages 40-48: a square's monument, a market's shape and landmark.)
+        let mut rolls = [0.0; 9];
         let (fill, r65) = match self.k {
             1 => (Fill::Farm { class: self.class, rng: rng() }, 0.0),
             2 => {
-                rolls.copy_from_slice(&g[at..at + 4]);
+                rolls[..4].copy_from_slice(&g[at..at + 4]);
                 (Fill::Square(nth(&PLAZAS, self.w, "square")?), 0.0)
+            }
+            4 => {
+                let d = &g[at + 2..at + 6];
+                rolls[..4].copy_from_slice(&g[at + 6..at + 10]);
+                rolls[6..].copy_from_slice(&g[at + 10..at + 13]);
+                let dp = District { min_sq: d[0], grid_chaos: d[1], size_chaos: d[2], block_size: d[3], stepped: self.st, frame: self.fr.map(|u| [f64::from_bits(u[0]), f64::from_bits(u[1])]), burgage: self.bu, high: self.hi.map(|h| [f64::from_bits(h[0]), f64::from_bits(h[1])]) };
+                (Fill::Market { kind: nth(&PLAZAS, self.w, "square")?, dp, rng: rng() }, 0.0)
             }
             3 => {
                 let kind = nth(&PARKS, self.w, "park")?;
@@ -655,7 +677,7 @@ impl Refill {
             super::fill::farm(site, &block, &mut rng, &mut l, &mut plots, 2, false);
             return Ok((l, plots));
         }
-        let roll = |k: i64| if (40..44).contains(&k) { rolls[(k - 40) as usize] } else { r65 };
+        let roll = |k: i64| if (40..49).contains(&k) { rolls[(k - 40) as usize] } else { r65 };
         super::fill_block(site, &block, lines, fill, &roll, super::places::Spot::default(), &mut l, &mut plots);
         Ok((l, plots))
     }

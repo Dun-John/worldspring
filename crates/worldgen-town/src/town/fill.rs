@@ -16,6 +16,11 @@ use crate::t0::settle::Tier;
 pub(super) enum Fill {
     /// A market square of its kind (`square_kind`), with a monument on it by roll.
     Square(PlazaKind),
+    /// A town's market square (`square_kind`) built on along some of its sides by roll
+    /// (`squares::market_open`): a merchant ward's lots there (the district's sizes and the
+    /// stream that cuts them), cut back to face the square; the whole block a square where no
+    /// shape leaves it open enough.
+    Market { kind: PlazaKind, dp: District, rng: Pcg32 },
     /// Farmland (`farm`): its plots' class, and the stream that cuts them.
     Farm { class: u8, rng: Pcg32 },
     /// A park of its kind: its ways in on the block's sides along `ways` (street lines, as the
@@ -43,6 +48,28 @@ pub(super) fn square_kind(t: f64, city: bool) -> PlazaKind {
     }
 }
 
+/// A square's monument by roll (stages 40-43), pushed from its middle toward its longest side
+/// (watabou's market): none one time in ten.
+fn monument(block: &[P], roll: &dyn Fn(i64) -> f64, l: &mut Layout) {
+    let mr = roll(40);
+    if mr < 0.9 {
+        let mb = block.len();
+        let e = (0..mb).max_by(|&x, &y| dist(block[x], block[(x + 1) % mb]).total_cmp(&dist(block[y], block[(y + 1) % mb]))).unwrap_or(0);
+        let (a, b) = (block[e], block[(e + 1) % mb]);
+        let cen = centroid(block);
+        let at = lerp(cen, lerp(a, b, 0.5), 0.2 + 0.4 * roll(41));
+        let u = mul(sub(b, a), 1.0 / dist(a, b).max(1e-9));
+        let size = 13.0 + 13.0 * roll(42);
+        let plinth = if mr < 0.6 {
+            rect(at, u, size, 13.0 + 13.0 * roll(43))
+        } else {
+            let o = circle(at, 0.6 * size, 8);
+            o.iter().map(|q| add(at, rotate(sub(*q, at), libm::atan2(u[1], u[0])))).collect()
+        };
+        l.monuments.push(plinth);
+    }
+}
+
 /// Fill `block` (town-local ft) as `fill` says: `streets`, the street lines along it (a lot needs
 /// frontage on one); `roll`, the block's rolls by stage (a patch's `TownPlan::roll`); `spot`, what a
 /// square's or park's id is keyed by; farmland's plots go to `plots` (kept or not once the town's
@@ -52,26 +79,23 @@ pub(super) fn fill_block(site: &Site, block: &[P], streets: Vec<(P, f64)>, fill:
     let first = l.buildings.len();
     match fill {
         Fill::Square(kind) => {
-            // A monument, pushed toward the square's longest side (watabou's market).
-            let mr = roll(40);
-            if mr < 0.9 {
-                let mb = block.len();
-                let e = (0..mb).max_by(|&x, &y| dist(block[x], block[(x + 1) % mb]).total_cmp(&dist(block[y], block[(y + 1) % mb]))).unwrap_or(0);
-                let (a, b) = (block[e], block[(e + 1) % mb]);
-                let cen = centroid(block);
-                let at = lerp(cen, lerp(a, b, 0.5), 0.2 + 0.4 * roll(41));
-                let u = mul(sub(b, a), 1.0 / dist(a, b).max(1e-9));
-                let size = 13.0 + 13.0 * roll(42);
-                let plinth = if mr < 0.6 {
-                    rect(at, u, size, 13.0 + 13.0 * roll(43))
-                } else {
-                    let o = circle(at, 0.6 * size, 8);
-                    o.iter().map(|q| add(at, rotate(sub(*q, at), libm::atan2(u[1], u[0])))).collect()
-                };
-                l.monuments.push(plinth);
-            }
+            monument(block, roll, l);
             l.plazas.push(Plaza { pts: block.to_vec(), kind, spot })
         }
+        Fill::Market { kind, dp, mut rng } => match squares::market_open(block, &streets, l.tier, roll(46), roll(47)) {
+            Some((open, built)) => {
+                let alleys = l.roads.len();
+                build_block(site, Block::Plain(block), &Front::of(block, &built), Ward::Merchant, &dp, &mut rng, l, None);
+                squares::clear_open(block, &open, first, alleys, l);
+                squares::landmark(&open, first, l.tier, roll(48), l);
+                monument(&open, roll, l);
+                l.plazas.push(Plaza { pts: open, kind, spot })
+            }
+            None => {
+                monument(block, roll, l);
+                l.plazas.push(Plaza { pts: block.to_vec(), kind, spot })
+            }
+        },
         Fill::Farm { class, mut rng } => farm(site, block, &mut rng, l, plots, class, true),
         Fill::Park { kind, ways, key, cemetery } => {
             let nb = block.len();

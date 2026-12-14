@@ -288,9 +288,22 @@ fn close_in(site: &Site, block: &[P], streets: &[(P, f64)], t: f64, ring: f64, h
 pub(super) fn close(site: &Site, block: &[P], streets: &[(P, f64)], t: f64, first: usize, alleys: usize, l: &mut Layout) -> bool {
     let (Some(temple), Some(yard)) = (super::catalog::index_of("temple"), super::catalog::index_of("graveyard")) else { return false };
     let Some((hall, ch, open)) = close_plan(site, block, streets, t) else { return false };
-    let clear = inset(&open, &vec![0.1; open.len()]);
+    clear_open(block, &open, first, alleys, l);
+    l.buildings.push(temple_part(site, hall, temple, Structure::Roofed));
+    l.buildings.push(temple_part(site, ch, yard, Structure::Open));
+    l.plazas.push(Plaza { pts: open, kind: PlazaKind::TempleClose, spot: super::places::Spot::None });
+    true
+}
+
+/// Open ground `open` (convex, local ft) cleared on `block`, whose lots are laid out from `first`
+/// in `l.buildings` and alleys from `alleys` in `l.roads`: the houses across it cut back to face it
+/// (their street fronts kept; no slivers or wedges) or gone, the alleys into it gone, and those
+/// that then lead nowhere. A temple's close (`close`) and a market square with built sides
+/// (`fill::Fill::Market`).
+pub(super) fn clear_open(block: &[P], open: &[P], first: usize, alleys: usize, l: &mut Layout) {
+    let clear = inset(open, &vec![0.1; open.len()]);
     // The open ground's edges as lines to cut back to (outward normal, offset 1 ft out).
-    let lines: Vec<(P, f64)> = super::edge_lines(&open).into_iter().map(|(n, c)| (n, c + 1.0)).collect();
+    let lines: Vec<(P, f64)> = super::edge_lines(open).into_iter().map(|(n, c)| (n, c + 1.0)).collect();
     let mut k = first;
     while k < l.buildings.len() {
         let poly = &l.buildings[k].poly;
@@ -334,7 +347,7 @@ pub(super) fn close(site: &Site, block: &[P], streets: &[(P, f64)], t: f64, firs
         }
     }
     // (An alley ends on a street or on the side of one it branched from, half an alley away.)
-    let mut kept: Vec<(Vec<P>, u8, f64)> = l.roads.drain(alleys..).filter(|(pts, _, _)| pts.windows(2).all(|s| !touches(s[0], s[1], &open))).collect();
+    let mut kept: Vec<(Vec<P>, u8, f64)> = l.roads.drain(alleys..).filter(|(pts, _, _)| pts.windows(2).all(|s| !touches(s[0], s[1], open))).collect();
     let tol = super::ALLEY_HALF_FT + 1.5;
     loop {
         let ends = |me: usize, p: P, kept: &[(Vec<P>, u8, f64)]| {
@@ -352,10 +365,6 @@ pub(super) fn close(site: &Site, block: &[P], streets: &[(P, f64)], t: f64, firs
         });
     }
     l.roads.extend(kept);
-    l.buildings.push(temple_part(site, hall, temple, Structure::Roofed));
-    l.buildings.push(temple_part(site, ch, yard, Structure::Open));
-    l.plazas.push(Plaza { pts: open, kind: PlazaKind::TempleClose, spot: super::places::Spot::None });
-    true
 }
 
 /// A temple alone on `block` (local ft), where `close_plan` would put a close's, houses round it
@@ -579,5 +588,99 @@ impl Cut {
             pts.pop();
         }
         (pts.len() >= 3 && area(&pts).abs() > 400.0).then_some(pts)
+    }
+}
+
+/// How deep (ft) a market square's built sides are: a row of shops between its street and the
+/// square, from this to 17 ft more by roll.
+const MARKET_SIDE_FT: f64 = 38.0;
+
+/// The open ground of a market square whose patch is built on along some sides (`block`, local
+/// ft; `lines`, the street lines of the sides that may be built on, as `build_block` takes
+/// them): a row of shops `MARKET_SIDE_FT` and up deep along its long sides, two sides meeting at a
+/// corner, its longest side alone, or every side it may, the first of them from roll `shape`
+/// (0-1) that leaves the square open enough (40-75% of the block, two rows deep where one leaves
+/// it more open, 70 ft or more across, 6,000 sq
+/// ft or more, a city's 9,000), with the lines of the sides built on. None where none does: the
+/// square keeps its whole block.
+pub(super) fn market_open(block: &[P], lines: &[(P, f64)], tier: Tier, shape: f64, depth: f64) -> Option<(Vec<P>, Vec<(P, f64)>)> {
+    let m = block.len();
+    if m < 3 || lines.is_empty() {
+        return None;
+    }
+    let whole = area(block).abs();
+    let least = if tier >= Tier::City { 9_000.0 } else { 6_000.0 };
+    let depth = MARKET_SIDE_FT + 17.0 * depth;
+    // The sides that may be built on: on one of the lines, 50 ft or longer (edge, its line).
+    let sides: Vec<(usize, (P, f64))> = (0..m)
+        .filter_map(|e| {
+            let (a, b) = (block[e], block[(e + 1) % m]);
+            let line = lines.iter().copied().find(|&(n, c)| (dot(a, n) - c).abs() < 0.5 && (dot(b, n) - c).abs() < 0.5)?;
+            (dist(a, b) >= 50.0).then_some((e, line))
+        })
+        .collect();
+    if sides.is_empty() {
+        return None;
+    }
+    let el = |e: usize| dist(block[e], block[(e + 1) % m]);
+    let longest = sides.iter().copied().max_by(|x, y| el(x.0).total_cmp(&el(y.0)).then(y.0.cmp(&x.0)))?;
+    let axis = obb(block).axis;
+    let along = |e: usize| {
+        let d = sub(block[(e + 1) % m], block[e]);
+        (dot(d, axis) / len(d).max(1e-9)).abs() > 0.7
+    };
+    let next = |e: usize, f: usize| (e + 1) % m == f || (f + 1) % m == e;
+    let shapes: [Vec<(usize, (P, f64))>; 4] = [
+        // Its long sides.
+        sides.iter().copied().filter(|s| along(s.0)).collect(),
+        // Two sides at a corner: the longest, and the longer of those beside it.
+        {
+            let by = sides.iter().copied().filter(|s| next(s.0, longest.0)).max_by(|x, y| el(x.0).total_cmp(&el(y.0)).then(y.0.cmp(&x.0)));
+            std::iter::once(longest).chain(by).collect()
+        },
+        // Its longest side.
+        vec![longest],
+        // Every side it may.
+        sides.clone(),
+    ];
+    let first = ((shape * 4.0) as usize).min(3);
+    // (A row of shops, else two where one leaves it too open.)
+    (0..4).map(|k| &shapes[(first + k) % 4]).filter(|s| !s.is_empty()).find_map(|built| {
+        [depth, 1.7 * depth].into_iter().find_map(|depth| {
+            let mut open = block.to_vec();
+            for &(_, (n, c)) in built {
+                open = clean(&clip_plain(&open, n, c - depth));
+            }
+            let a = area(&open).abs();
+            (open.len() >= 3 && a >= 0.4 * whole && a <= 0.75 * whole && a >= least && obb(&open).short >= 70.0).then(|| (open, built.iter().map(|s| s.1).collect()))
+        })
+    })
+}
+
+/// A market square's landmark (`fill::Fill::Market`): of the houses laid out from `first` in
+/// `l.buildings`, the biggest fronting the open ground `open` (within 4 ft of its edge, 900 sq ft
+/// or more) made the town's town hall; a city's, by roll `t` (0-1), its town hall, merchants'
+/// guild or courthouse. `assign_functions` takes what was built for a purpose as that already.
+pub(super) fn landmark(open: &[P], first: usize, tier: Tier, t: f64, l: &mut Layout) {
+    let key = match tier {
+        Tier::Village => return,
+        Tier::Town => "town_hall",
+        _ if t < 0.45 => "town_hall",
+        _ if t < 0.75 => "merchant_guild",
+        _ => "courthouse",
+    };
+    let Some(func) = super::catalog::index_of(key) else { return };
+    let m = open.len();
+    let fronts = |poly: &[P]| poly.iter().any(|&p| (0..m).any(|e| seg_dist(p, open[e], open[(e + 1) % m]) < 4.0));
+    let best = (first..l.buildings.len())
+        .filter(|&k| {
+            let b = &l.buildings[k];
+            b.func.is_none() && b.structure == Structure::Roofed && area(&b.poly).abs() >= 900.0 && fronts(&b.poly)
+        })
+        .max_by(|&a, &b| area(&l.buildings[a].poly).abs().total_cmp(&area(&l.buildings[b].poly).abs()).then(b.cmp(&a)));
+    if let Some(k) = best {
+        let b = &mut l.buildings[k];
+        b.func = Some(func as u16);
+        b.residential = 0;
     }
 }

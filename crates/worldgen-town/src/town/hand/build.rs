@@ -551,7 +551,7 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
                     // (Its fill laid out once: its buildings to keep, its open ground, its plots.)
                     let laid = kept.refill.as_ref().map(|r| r.lay(kept_site, meta, Some(cem(id))));
                     let raw = match &laid {
-                        Some(Ok((lay, _))) if kept.refill.as_ref().is_some_and(|r| r.k < 2) => lay.buildings.as_slice(),
+                        Some(Ok((lay, _))) if kept.refill.as_ref().is_some_and(|r| r.builds()) => lay.buildings.as_slice(),
                         _ => &[],
                     };
                     match kept_from(&ground, kept, raw) {

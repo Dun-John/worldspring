@@ -277,6 +277,59 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             .collect()
     };
 
+    // A market square's sides that may be built on (`squares::market_open`), as street lines
+    // (outward normal, offset; its block is its whole patch): those on a street between it and
+    // another patch in the town on dry ground, 50 ft or longer, not along a main street; and where
+    // a main street comes in at a corner between two such, the longer alone (the square stays open
+    // to it).
+    let market_sides = |i: usize| -> Vec<(P, f64)> {
+        let c = &cells[i];
+        let m = c.pts.len();
+        let ccw = area(&c.pts) > 0.0;
+        let face = &mesh.faces[i];
+        if face.len() != m {
+            return Vec::new();
+        }
+        let el = |e: usize| dist(c.pts[e], c.pts[(e + 1) % m]);
+        let mut ok: Vec<bool> = (0..m)
+            .map(|e| {
+                let (va, vb) = edge_v(i, e);
+                let nb = c.labels[e];
+                nb >= 0 && (nb as usize) < n_inner && !wet[nb as usize] && !plan.main_edge(va, vb) && el(e) >= 50.0
+            })
+            .collect();
+        let main_at = |v: usize| {
+            plan.vf.get(v).is_some_and(|fs| {
+                fs.iter().any(|&f| {
+                    let g = &mesh.faces[f];
+                    let n = g.len();
+                    f != i && (0..n).any(|k| {
+                        let (a, b) = (g[k], g[(k + 1) % n]);
+                        let u = if a == v { b } else if b == v { a } else { return false };
+                        !face.contains(&u) && plan.main_edge(v, u)
+                    })
+                })
+            })
+        };
+        for k in 0..m {
+            let before = (k + m - 1) % m;
+            if ok[k] && ok[before] && main_at(face[k]) {
+                let shorter = if el(k) < el(before) || (el(k) == el(before) && k > before) { k } else { before };
+                ok[shorter] = false;
+            }
+        }
+        (0..m)
+            .filter(|&e| ok[e])
+            .map(|e| {
+                let (a, b) = (c.pts[e], c.pts[(e + 1) % m]);
+                let ev = sub(b, a);
+                let el = len(ev);
+                let nrm = if ccw { [ev[1] / el, -ev[0] / el] } else { [-ev[1] / el, ev[0] / el] };
+                (nrm, dot(a, nrm))
+            })
+            .collect()
+    };
+
     // Roads into the city and the ground before each gate stay open: the sprawl outside the
     // walls grows up to them, not over them.
     let mut keep_clear: Vec<(P, P, f64)> = l.roads.iter().filter(|r| r.1 != 3).flat_map(|(pts, _, w)| pts.windows(2).map(move |s| (s[0], s[1], 0.5 * w + 3.0))).collect();
@@ -625,7 +678,11 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             _ => {
                 let fill = match w {
                     // A market square: a monument (by roll in `fill_block`), and what it is for.
-                    Ward::Plaza => Fill::Square(square_kind(plan.roll(i, 44), s.tier >= Tier::City)),
+                    // (Built on along some sides, by roll: `squares::market_open`.)
+                    Ward::Plaza => {
+                        let (dp, rng) = lots_of(i, Ward::Merchant, false);
+                        Fill::Market { kind: square_kind(plan.roll(i, 44), s.tier >= Tier::City), dp, rng }
+                    }
                     Ward::Farm => Fill::Farm { class: if ch.ward.contains_key(&i) { 0 } else { 1 }, rng: prng },
                     Ward::Park if sparse => Fill::Lots { ward: w, dp, rng: prng, thin: None, close: false },
                     // (A block left too small for a park once its streets are cut, 6,000 sq ft or 40 ft
@@ -694,6 +751,8 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                     // do, its temple alone).
                     _ => Fill::Lots { ward: w, dp, rng: prng, thin: None, close: w == Ward::Temple && closes.contains(&i) },
                 };
+                // (A market square's sides that may be built on, as street lines: `market_sides`.)
+                let streets = if matches!(fill, Fill::Market { .. }) { market_sides(i) } else { streets };
                 if capturing {
                     hand::cap_fill(i, &fill, &block, &streets, &|k| plan.roll(i, k));
                 }
