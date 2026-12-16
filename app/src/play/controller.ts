@@ -1240,7 +1240,8 @@ export class PlayController implements PointerTool {
     const moved = !w !== !was || (w && was && (w.kind !== was.kind || Math.abs(w.strength - was.strength) > 0.04 || w.wind[0] !== was.wind[0] || w.wind[1] !== was.wind[1]));
     if (moved && performance.now() - this.weatherSent > 500) {
       this.weatherSent = performance.now();
-      this.dispatch({ t: 'weather', settings: this.weatherSettings, now: w });
+      // (A plain copy: the GM's own settings are a `$state` proxy, which a channel can't clone.)
+      this.dispatch({ t: 'weather', settings: cleanSettings(this.weatherSettings), now: w });
     }
     return w;
   }
