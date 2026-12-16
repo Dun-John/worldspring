@@ -40,9 +40,11 @@ function read(): WeatherSettings {
 
 class WeatherStore {
   settings = $state<WeatherSettings>(read());
-  /** The weather shown now and the climate it was drawn for (for the readout). */
-  shown = $state<Weather | null>(null);
-  climate = $state<Climate | null>(null);
+  /** The weather shown now and the climate it was drawn for (for the readout). Raw: the map sets
+   * them from every frame, and a deep `$state` would hand back a new proxy each time (never the
+   * object set, so every frame would count as a change). */
+  shown = $state.raw<Weather | null>(null);
+  climate = $state.raw<Climate | null>(null);
   /** Draws the next random weather now (the app's driver). */
   onRoll: () => void = () => {};
 
