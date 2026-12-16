@@ -7,7 +7,9 @@
 // weather on the ground (`ground`, `BattlemapLayer.weatherAtmo`) and takes over the particles it
 // draws. Off (nothing drawn, nothing done per frame) with no weather, inside buildings and underground.
 
-import { Container, Particle, ParticleContainer, Sprite, Texture, TilingSprite } from 'pixi.js';
+import { Container, Geometry, GlProgram, Mesh, Particle, ParticleContainer, Shader, Sprite, Texture, UniformGroup } from 'pixi.js';
+import skyFragment from './shaders/weather.frag?raw';
+import skyVertex from './shaders/weather.vert?raw';
 import type { Weather, WeatherKind } from './weather/model';
 
 type Part = 'rain' | 'snow' | 'dust' | 'ash' | 'ember' | 'firefly' | 'leaf';
@@ -138,8 +140,17 @@ interface Drop {
 
 export class WeatherLayer {
   readonly container = new Container({ label: 'weather', eventMode: 'none' });
-  private readonly tint = new Sprite(Texture.WHITE);
-  private readonly fogs: TilingSprite[];
+  /** The tint and the two sheets of mist, drawn in one pass (`weather.frag`). */
+  private readonly sky: Mesh<Geometry, Shader>;
+  private readonly skyU = new UniformGroup({
+    uSize: { value: new Float32Array(2), type: 'vec2<f32>' },
+    uTint: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uMist: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uSheet0: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uSheet1: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uMistA: { value: new Float32Array(2), type: 'vec2<f32>' },
+  });
+  private readonly fogTex: Texture;
   private readonly flash = new Sprite(Texture.WHITE);
   private readonly parts = new ParticleContainer({ dynamicProperties: { position: true, rotation: true, color: true, vertex: false, uvs: false } });
   private readonly partTex = new Map<Part, Texture>();
@@ -154,10 +165,16 @@ export class WeatherLayer {
   private readonly still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor() {
-    const fog = fogTexture();
-    this.fogs = [new TilingSprite({ texture: fog }), new TilingSprite({ texture: fog })];
-    this.container.addChild(this.tint, ...this.fogs, this.parts, this.flash);
+    this.fogTex = fogTexture();
+    this.fogTex.source.addressMode = 'repeat';
+    const geometry = new Geometry({
+      attributes: { aP: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } },
+      indexBuffer: new Uint16Array([0, 1, 2, 0, 2, 3]),
+    });
+    this.sky = new Mesh({ geometry, shader: new Shader({ glProgram: skyProgram(), resources: { skyUniforms: this.skyU, uFog: this.fogTex.source } }) });
+    this.container.addChild(this.sky, this.parts, this.flash);
     this.flash.alpha = 0;
+    this.flash.renderable = false;
     this.container.visible = false;
   }
 
@@ -191,18 +208,23 @@ export class WeatherLayer {
     const look = LOOK[this.kind];
     const a = this.amount;
     const wind = target?.wind ?? [1, 0];
-    for (const sp of [this.tint, this.flash]) [sp.width, sp.height] = [w, h];
-    this.tint.tint = look.tint;
-    this.tint.alpha = look.tintA * a;
+    [this.flash.width, this.flash.height] = [w, h];
+    const u = this.skyU.uniforms;
+    (u.uSize as Float32Array).set([w, h]);
+    rgba(u.uTint as Float32Array, look.tint, look.tintA * a);
+    rgba(u.uMist as Float32Array, look.fog, 0);
     // Mist: two sheets drifting with the wind at two speeds, held to the ground as the map pans.
-    this.fogs.forEach((f, i) => {
-      [f.width, f.height] = [w, h];
-      f.tint = look.fog;
-      f.alpha = look.fogA * a * (i ? 0.7 : 1);
-      f.tileScale.set(i ? 2.4 : 1.6);
+    const size = this.fogTex.width;
+    for (const i of [0, 1]) {
       const drift = (this.still ? 4 : i ? 22 : 12) * (look.blown ? 5 : 1);
-      f.tilePosition.set(-cam.cx * cam.ppf * (i ? 0.6 : 1) + wind[0] * drift * this.time, -cam.cy * cam.ppf * (i ? 0.6 : 1) + wind[1] * drift * this.time + (i ? 37 : 0));
-    });
+      const x = -cam.cx * cam.ppf * (i ? 0.6 : 1) + wind[0] * drift * this.time;
+      const y = -cam.cy * cam.ppf * (i ? 0.6 : 1) + wind[1] * drift * this.time + (i ? 37 : 0);
+      const tile = size * (i ? 2.4 : 1.6);
+      // (The tile's position kept small: f32 in the shader, and the map pans far.)
+      (u[i ? 'uSheet1' : 'uSheet0'] as Float32Array).set([x - Math.floor(x / tile) * tile, y - Math.floor(y / tile) * tile, tile, tile]);
+      (u.uMistA as Float32Array)[i] = look.fogA * a * (i ? 0.7 : 1);
+    }
+    this.skyU.update();
     // Particles, near enough (fewer where the battlemap's atmosphere draws them on the ground).
     const near = cam.ppf >= NEAR_PPF;
     const n = near && look.part ? Math.round(look.count * a * Math.min(1.6, (w * h) / (1920 * 1080)) * (this.still ? 0.4 : 1) * (1 - battle * look.carried)) : 0;
@@ -218,6 +240,8 @@ export class WeatherLayer {
     }
     this.bolt = Math.max(0, this.bolt - s);
     this.flash.alpha = this.bolt > 0 ? (this.bolt > 0.25 || (this.bolt > 0.08 && this.bolt < 0.14) ? 0.55 : 0.15) * a : 0;
+    // (Not drawn between bolts: a whole screen's quad at alpha 0.)
+    this.flash.renderable = this.flash.alpha > 0;
   }
 
   /** The particles of `part`, `n` of them, laid over the screen. */
@@ -284,6 +308,20 @@ export class WeatherLayer {
 
   destroy() {
     this.container.destroy({ children: true });
+    this.fogTex.destroy(true);
     for (const t of this.partTex.values()) t.destroy(true);
   }
+}
+
+let sharedSky: GlProgram | undefined;
+function skyProgram(): GlProgram {
+  return (sharedSky ??= GlProgram.from({ vertex: skyVertex, fragment: skyFragment, name: 'weather-sky' }));
+}
+
+/** `color` (0xrrggbb) and `alpha` into `out`. */
+function rgba(out: Float32Array, color: number, alpha: number) {
+  out[0] = ((color >> 16) & 0xff) / 255;
+  out[1] = ((color >> 8) & 0xff) / 255;
+  out[2] = (color & 0xff) / 255;
+  out[3] = alpha;
 }
