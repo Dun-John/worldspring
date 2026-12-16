@@ -215,36 +215,16 @@ pub fn place_pois(inp: &Inputs, settlements: &[Settlement], volcanoes: &[(f64, f
     // Then the lone sites of 0.67 (a druid's grove, a bandits' hideout, a mausoleum, a monastery,
     // a hermit's house), each kind from a stream of its own, in this order, after everything
     // above: each takes level ground (as a hut's) of the land it belongs to.
-    let biome = |k: usize| Biome::from_u8((inp.biome[k] & 0xff) as u8);
-    let steep = |k: usize| {
-        let (x, y) = (k % w, k / w);
-        [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)]
-            .iter()
-            .map(|&(dx, dy)| {
-                let (nx, ny) = (x as i64 + dx, y as i64 + dy);
-                if nx < 0 || ny < 0 || nx as usize >= w || ny as usize >= h { 0.0 } else { (inp.height[k] - inp.height[ny as usize * w + nx as usize].max(sea)).abs() }
-            })
-            .fold(0.0f64, f64::max)
-    };
-    let dry = |k: usize| inp.land[k] && inp.hydro.lake_of[k] == NO_LAKE && inp.height[k] > sea + 10.0 && !matches!(biome(k), Biome::Ice | Biome::SaltFlat);
-    // (Within two cells of a road the world's people use: a hideout watches one.)
-    let by_road = |k: usize| {
-        let (x, y) = ((k % w) as i64, (k / w) as i64);
-        roads.is_empty() || (-2..=2).any(|dy| (-2..=2).any(|dx| {
-            let (nx, ny) = (x + dx, y + dy);
-            nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h && roads.get(ny as usize * w + nx as usize).is_some_and(|&u| u > 0)
-        }))
-    };
-    let lone: [(PoiKind, &str, f64, f64, &dyn Fn(usize) -> bool); 5] = [
-        (PoiKind::DruidGrove, "t0.poi.grove", 0.03, 5.0, &|k| matches!(biome(k), Biome::TemperateForest | Biome::TemperateRainforest | Biome::Taiga) && steep(k) < 80.0),
-        (PoiKind::Hideout, "t0.poi.hideout", 0.04, 4.0, &|k| !matches!(biome(k), Biome::HotDesert | Biome::ColdDesert | Biome::Swamp | Biome::Tundra) && steep(k) < 120.0 && by_road(k)),
-        (PoiKind::Mausoleum, "t0.poi.tomb", 0.04, 1.5, &|k| steep(k) < 60.0 && (biome(k) == Biome::Blight || own.iter().any(|s| dist(s.x, s.y, (k % w) as f64 * cell, (k / w) as f64 * cell) < 6.0 * 5280.0))),
-        (PoiKind::Monastery, "t0.poi.abbey", 0.02, 8.0, &|k| (inp.height[k] > sea + 1200.0 || steep(k) > 120.0) && steep(k) < 250.0 && !matches!(biome(k), Biome::Swamp | Biome::Volcanic | Biome::Ashland)),
-        (PoiKind::Hermitage, "t0.poi.hermit", 0.05, 6.0, &|k| steep(k) < 150.0 && !matches!(biome(k), Biome::Swamp | Biome::Volcanic | Biome::Ashland)),
-    ];
     if p.poi_density > 0.0 {
-        for (kind, name, per, from_people_mi, fits) in lone {
-            let cells: Vec<usize> = (0..w * h).filter(|&k| dry(k) && fits(k)).collect();
+        let cells = lone_cells(inp, &own, roads);
+        let kinds: [(PoiKind, &str, f64, f64); 5] = [
+            (PoiKind::DruidGrove, "t0.poi.grove", 0.03, 5.0),
+            (PoiKind::Hideout, "t0.poi.hideout", 0.04, 4.0),
+            (PoiKind::Mausoleum, "t0.poi.tomb", 0.04, 1.5),
+            (PoiKind::Monastery, "t0.poi.abbey", 0.02, 8.0),
+            (PoiKind::Hermitage, "t0.poi.hermit", 0.05, 6.0),
+        ];
+        for ((kind, name, per, from_people_mi), cells) in kinds.into_iter().zip(cells) {
             if cells.is_empty() {
                 continue;
             }
@@ -267,6 +247,82 @@ pub fn place_pois(inp: &Inputs, settlements: &[Settlement], volcanoes: &[(f64, f
         }
     }
     out
+}
+
+/// The cells each of 0.67's lone sites may take (grove, hideout, mausoleum, monastery, hermitage),
+/// in cell order: level, dry land of the kind each belongs to. One pass over the map, with the
+/// steepness, the ground near settlements and the ground near roads worked out once.
+fn lone_cells(inp: &Inputs, own: &[&Settlement], roads: &[u8]) -> [Vec<usize>; 5] {
+    let (w, h, cell) = (inp.w, inp.h, inp.cell_ft);
+    let sea = inp.world.params().sea_level_ft;
+    let n = w * h;
+    // Within 6 mi of one of the world's own settlements (a mausoleum stands by a graveyard's town).
+    let tomb_r = 6.0 * 5280.0;
+    let mut near_own = vec![false; n];
+    for s in own {
+        let (i0, i1) = (crate::core::floor((s.x - tomb_r) / cell).max(0.0) as usize, (crate::core::ceil((s.x + tomb_r) / cell).max(0.0) as usize).min(w - 1));
+        let (j0, j1) = (crate::core::floor((s.y - tomb_r) / cell).max(0.0) as usize, (crate::core::ceil((s.y + tomb_r) / cell).max(0.0) as usize).min(h - 1));
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                if dist(s.x, s.y, i as f64 * cell, j as f64 * cell) < tomb_r {
+                    near_own[j * w + i] = true;
+                }
+            }
+        }
+    }
+    // Within two cells of a road the world's people use (a hideout watches one): every cell if there
+    // are no roads.
+    let by_road: Vec<bool> = if roads.is_empty() {
+        vec![true; n]
+    } else {
+        let road = |k: usize| roads.get(k).is_some_and(|&u| u > 0);
+        let mut row = vec![false; n];
+        for y in 0..h {
+            for x in 0..w {
+                row[y * w + x] = (x.saturating_sub(2)..=(x + 2).min(w - 1)).any(|nx| road(y * w + nx));
+            }
+        }
+        let mut out = vec![false; n];
+        for y in 0..h {
+            for x in 0..w {
+                out[y * w + x] = (y.saturating_sub(2)..=(y + 2).min(h - 1)).any(|ny| row[ny * w + x]);
+            }
+        }
+        out
+    };
+    let mut cells: [Vec<usize>; 5] = Default::default();
+    for k in 0..n {
+        let b = Biome::from_u8((inp.biome[k] & 0xff) as u8);
+        if !(inp.land[k] && inp.hydro.lake_of[k] == NO_LAKE && inp.height[k] > sea + 10.0 && !matches!(b, Biome::Ice | Biome::SaltFlat)) {
+            continue;
+        }
+        // Steepest drop to a neighbour (ft per cell; the sea counts at its level).
+        let (x, y) = (k % w, k / w);
+        let steep = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .map(|&(dx, dy)| {
+                let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+                if nx < 0 || ny < 0 || nx as usize >= w || ny as usize >= h { 0.0 } else { (inp.height[k] - inp.height[ny as usize * w + nx as usize].max(sea)).abs() }
+            })
+            .fold(0.0f64, f64::max);
+        let rough = matches!(b, Biome::Swamp | Biome::Volcanic | Biome::Ashland);
+        if matches!(b, Biome::TemperateForest | Biome::TemperateRainforest | Biome::Taiga) && steep < 80.0 {
+            cells[0].push(k);
+        }
+        if !matches!(b, Biome::HotDesert | Biome::ColdDesert | Biome::Swamp | Biome::Tundra) && steep < 120.0 && by_road[k] {
+            cells[1].push(k);
+        }
+        if steep < 60.0 && (b == Biome::Blight || near_own[k]) {
+            cells[2].push(k);
+        }
+        if (inp.height[k] > sea + 1200.0 || steep > 120.0) && steep < 250.0 && !rough {
+            cells[3].push(k);
+        }
+        if steep < 150.0 && !rough {
+            cells[4].push(k);
+        }
+    }
+    cells
 }
 
 /// Hag's huts a world has for each of its own settlements at "Ruins & sites" 1 (one at least where
