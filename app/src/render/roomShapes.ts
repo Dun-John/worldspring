@@ -6,7 +6,7 @@
 import type { Graphics } from 'pixi.js';
 import { OPEN_BELOW, ROOF_SLOPE, type Interior, type InteriorLevel } from '../gen/protocol';
 import { area2, wound, dedupe, clipConvex, segOutside, entryPoint, boundaryPieces, keptRuns, doorSquares, insetIn, insetParts, clipParts, spansIn, onWall, nearestPart, normalOut, depthTo, upTo, within, subtractConvex, offsetPart, roundIsh, WALL_HALF, type Pt, type Box } from './roomGeom';
-export { clipConvex, segInside, segOutside, exitPoint, entryPoint, edgeAt, wallTangent, boundaryPieces, keptRuns, doorSquares, insetIn, insetParts, exitParts, onWall, within, subtractConvex, WALL_HALF } from './roomGeom';
+export { wallTangent, boundaryPieces, keptRuns, insetIn, insetParts, onWall, within, WALL_HALF } from './roomGeom';
 export type { Pt, Box } from './roomGeom';
 
 

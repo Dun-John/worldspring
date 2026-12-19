@@ -4,4 +4,4 @@
 // This module is its tables (`furniture/tables.ts`); the drawing code is loaded later (render/sprites.ts).
 export { type Light } from './furniture/common';
 export { type Fit } from './furniture/yurt';
-export { HOUSES, houseOf, ORIENTED, looksOf, lockName, lookName, VARIED, IN_RING, GOD_NAMES, UNDER_DRAWN, PLATFORMS } from './furniture/tables';
+export { HOUSES, houseOf, ORIENTED, looksOf, lookName, VARIED, IN_RING, GOD_NAMES, UNDER_DRAWN, PLATFORMS } from './furniture/tables';

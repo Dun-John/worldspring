@@ -218,4 +218,3 @@ export function linkTools(host: LinkHost) {
   };
 }
 
-export type LinkTools = ReturnType<typeof linkTools>;

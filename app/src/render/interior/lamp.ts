@@ -8,7 +8,6 @@ import type { DrawnDoor } from '../roomShapes';
 import { INK } from './look';
 
 export const LAMP_ROOM = 'lamp room';
-export const LAMP_GALLERY = 'lamp gallery';
 const GLASS = 0xcfe6ea;
 const GLASS_LIT = 0xfff2c4;
 const IRON = 0x34302b;

@@ -490,8 +490,7 @@ export function shapeLabel(s: Shape, g: GridSettings): string {
   return formatDistance(len, g);
 }
 
-/** Lava's glow (Roadmap 7, 199): bright about 20 ft and dim to 40 ft from the lava's edge. Vision has one reach per light: the dim one. */
-export const LAVA_BRIGHT_FT = 20;
+/** Lava's glow (Roadmap 7, 199): bright about 20 ft and dim to 40 ft from the lava's edge. */
 export const LAVA_DIM_FT = 40;
 /** Reach of a light on a lava shore (squares). */
 export const LAVA_LIGHT_RANGE = LAVA_DIM_FT / 5;

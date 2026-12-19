@@ -163,14 +163,6 @@ export function ridgeEnds(pts: number[], dir?: [number, number], open = 0) {
   };
 }
 
-/** A hip roof part's ink: its ridge, then a hip from each corner (segments, x0 y0 x1 y1). */
-export function hipLines(part: { pts: number[]; dir?: [number, number]; open?: number }): number[][] {
-  const { ends, end } = ridgeEnds(part.pts, part.dir, part.open);
-  const out = [ends.slice()];
-  for (let i = 0; i < part.pts.length / 2; i++) out.push([ends[end(i)], ends[end(i) + 1], part.pts[i * 2], part.pts[i * 2 + 1]]);
-  return out;
-}
-
 /** The part of a polygon where (x, y)·n <= c (`town::geom::clip_plain`). */
 function keep(pts: number[], nx: number, ny: number, c: number): number[] {
   const out: number[] = [];

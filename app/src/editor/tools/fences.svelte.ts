@@ -64,4 +64,3 @@ export function fenceTools(app: BuildHost) {
   };
 }
 
-export type FenceTools = ReturnType<typeof fenceTools>;

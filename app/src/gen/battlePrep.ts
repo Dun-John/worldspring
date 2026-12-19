@@ -3,7 +3,7 @@
 // vertex-coloured mesh, so the main thread only creates GPU objects (no parsing, no
 // Graphics tessellation in a frame).
 import { PX, roofMesh } from './roofMesh';
-export { PX, ROOF_INK, ROOF_TINTS, shadeHex } from './roofMesh';
+export { PX, ROOF_INK } from './roofMesh';
 import { BLOCKS, DIFFICULT, OPAQUE } from '../play/vision';
 
 export const SQ = 128;

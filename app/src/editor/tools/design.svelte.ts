@@ -210,4 +210,3 @@ export function designTools(host: DesignHost) {
   };
 }
 
-export type DesignTools = ReturnType<typeof designTools>;

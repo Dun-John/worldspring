@@ -109,4 +109,3 @@ export function groundTools(host: GroundHost) {
   };
 }
 
-export type GroundTools = ReturnType<typeof groundTools>;

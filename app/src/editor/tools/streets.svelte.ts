@@ -570,4 +570,3 @@ export function streetTools(host: StreetsHost) {
   };
 }
 
-export type StreetsTools = ReturnType<typeof streetTools>;

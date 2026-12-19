@@ -309,4 +309,3 @@ export function notesTools(host: NotesHost) {
   };
 }
 
-export type NotesTools = ReturnType<typeof notesTools>;
