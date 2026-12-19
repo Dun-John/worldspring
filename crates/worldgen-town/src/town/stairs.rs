@@ -321,7 +321,7 @@ fn landing(meet: &[(Owner, P, P, f64)], own: Owner, len: f64, sections: &dyn Fn(
     while s < len {
         cross.clear();
         sections(s, &mut cross);
-        if cross.iter().all(|&(a, b)| meet.iter().all(|&(o, c, d, hw)| o == own || seg_seg_dist(a, b, c, d) >= hw)) {
+        if cross.iter().all(|&(a, b)| meet.iter().all(|&(o, c, d, hw)| o == own || super::geom::seg_seg_dist(a, b, c, d) >= hw)) {
             return (s + CLEAR).max(LANDING_MIN);
         }
         s += 1.0;
@@ -483,15 +483,6 @@ fn section(c: P, dir: P, hw: f64) -> (P, P) {
     let u = mul(dir, 1.0 / len(dir).max(1e-9));
     let n = [-u[1] * hw, u[0] * hw];
     (add(c, n), sub(c, n))
-}
-
-fn seg_seg_dist(a: P, b: P, c: P, d: P) -> f64 {
-    let (o1, o2) = (cross(sub(b, a), sub(c, a)), cross(sub(b, a), sub(d, a)));
-    let (o3, o4) = (cross(sub(d, c), sub(a, c)), cross(sub(d, c), sub(b, c)));
-    if o1 * o2 < 0.0 && o3 * o4 < 0.0 {
-        return 0.0;
-    }
-    seg_dist(a, c, d).min(seg_dist(b, c, d)).min(seg_dist(c, a, b)).min(seg_dist(d, a, b))
 }
 
 fn cumulative(line: &[P]) -> Vec<f64> {

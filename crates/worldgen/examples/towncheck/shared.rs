@@ -138,12 +138,7 @@ pub(crate) fn segx(a: P, b: P, c: P, d: P) -> bool {
     o1 * o2 < 0.0 && o3 * o4 < 0.0
 }
 
-pub(crate) fn seg_seg(a: P, b: P, c: P, d: P) -> f64 {
-    if segx(a, b, c, d) {
-        return 0.0;
-    }
-    seg_dist(a, c, d).min(seg_dist(b, c, d)).min(seg_dist(c, a, b)).min(seg_dist(d, a, b))
-}
+pub(crate) use worldgen::town::geom::seg_seg_dist as seg_seg;
 
 /// Distance from a segment to a closed polygon's edges.
 pub(crate) fn seg_poly(a: P, b: P, poly: &[P]) -> f64 {

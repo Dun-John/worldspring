@@ -99,6 +99,9 @@ pub fn mean(poly: &[P]) -> P {
 #[inline]
 pub fn contains(poly: &[P], p: P) -> bool {
     let n = poly.len();
+    if n < 3 {
+        return false;
+    }
     let mut inside = false;
     let mut j = n - 1;
     for i in 0..n {
@@ -117,6 +120,15 @@ pub fn seg_dist(p: P, a: P, b: P) -> f64 {
     let ab = sub(b, a);
     let t = (dot(sub(p, a), ab) / dot(ab, ab).max(1e-12)).clamp(0.0, 1.0);
     dist(p, add(a, mul(ab, t)))
+}
+
+/// The least distance between segments `ab` and `cd` (0 where they properly cross).
+#[inline]
+pub fn seg_seg_dist(a: P, b: P, c: P, d: P) -> f64 {
+    if segs_cross_mul(a, b, c, d) {
+        return 0.0;
+    }
+    seg_dist(a, c, d).min(seg_dist(b, c, d)).min(seg_dist(c, a, b)).min(seg_dist(d, a, b))
 }
 
 /// Distance from `p` to segment `ab`, measured from `a` when the segment has no length (unlike

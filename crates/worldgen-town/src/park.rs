@@ -312,7 +312,8 @@ fn every(pts: &[P], step: f64, from: f64, to: f64) -> Vec<(P, P)> {
 
 /// A polygon's bounds: its lowest and highest corner.
 fn bbox_of(pts: &[P]) -> (P, P) {
-    pts.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q[0]), lo[1].min(q[1])], [hi[0].max(q[0]), hi[1].max(q[1])]))
+    let b = bbox(pts);
+    ([b[0], b[1]], [b[2], b[3]])
 }
 
 /// The nearest point of segment `a`–`b` to `p`, and how far along it is (0–1).
@@ -350,9 +351,7 @@ fn dry_runs(pts: &[P], wet: &dyn Fn(P) -> bool) -> Vec<Vec<P>> {
                 if runs.last().is_some_and(|r| !r.is_empty()) {
                     runs.push(Vec::new());
                 }
-            } else if k == 0 || k == n || runs.last().is_some_and(|r| r.is_empty()) {
-                runs.last_mut().expect("a run").push(q);
-            } else if k < n && wet(lerp(s[0], s[1], (k + 1) as f64 / n as f64)) {
+            } else if k == 0 || k == n || runs.last().is_some_and(|r| r.is_empty()) || (k < n && wet(lerp(s[0], s[1], (k + 1) as f64 / n as f64))) {
                 runs.last_mut().expect("a run").push(q);
             }
         }

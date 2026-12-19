@@ -74,7 +74,7 @@ mod plaza;
 mod cover;
 // Roadmap 7 (170): cliff faces and their scree.
 mod cliff;
-pub use ground::*;
+use ground::*;
 pub use crossings::*;
 use objects::*;
 use shore::*;

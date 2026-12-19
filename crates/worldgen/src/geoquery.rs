@@ -49,18 +49,6 @@ pub enum Region {
     Circle(P, f64),
 }
 
-fn poly_has(q: &[P], p: P) -> bool {
-    let mut inside = false;
-    let mut j = q.len() - 1;
-    for i in 0..q.len() {
-        if (q[i][1] > p[1]) != (q[j][1] > p[1]) && p[0] < (q[j][0] - q[i][0]) * (p[1] - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0] {
-            inside = !inside;
-        }
-        j = i;
-    }
-    inside
-}
-
 fn closest_on_seg(p: P, a: P, b: P) -> P {
     let d = [b[0] - a[0], b[1] - a[1]];
     let l = d[0] * d[0] + d[1] * d[1];
@@ -73,7 +61,7 @@ impl Region {
         match self {
             Region::Box(b) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3],
             Region::Circle(c, r) => geom::dist(p, *c) <= *r,
-            Region::Poly(q) => poly_has(q, p),
+            Region::Poly(q) => geom::contains(q, p),
         }
     }
 

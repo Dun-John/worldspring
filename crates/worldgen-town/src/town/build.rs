@@ -862,9 +862,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 } else if run.last().is_none_or(|r| dist(*r, q) > 1e-6) {
                     // Keep only corners and run ends: interior samples on a straight segment
                     // add nothing.
-                    if j == 0 || j == n || run.is_empty() {
-                        run.push(q);
-                    } else if j + 1 <= n && on_water(lerp(seg[0], seg[1], (j + 1) as f64 / n as f64)) {
+                    if j == 0 || j == n || run.is_empty() || (j + 1 <= n && on_water(lerp(seg[0], seg[1], (j + 1) as f64 / n as f64))) {
                         run.push(q);
                     }
                 }

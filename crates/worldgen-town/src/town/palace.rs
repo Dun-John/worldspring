@@ -502,16 +502,6 @@ fn cut_roads(roads: &[(Vec<P>, u8, f64)], cuts: &[Cut]) -> Vec<(Vec<P>, u8, f64)
         .collect()
 }
 
-/// The least distance between segments a-b and c-d (0 where they cross).
-fn seg_seg(a: P, b: P, c: P, d: P) -> f64 {
-    let o = |p: P, q: P, r: P| super::geom::cross(sub(q, p), sub(r, p));
-    if o(a, b, c) * o(a, b, d) < 0.0 && o(c, d, a) * o(c, d, b) < 0.0 {
-        return 0.0;
-    }
-    let sd = super::geom::seg_dist;
-    sd(a, c, d).min(sd(b, c, d)).min(sd(c, a, b)).min(sd(d, a, b))
-}
-
 /// Whether the strip `half` ft either side of segment a-b (world ft) is dry ground (`Site::wet`: off
 /// the water and a river's channel; points every 5 ft or less, on its centre line and its edges), but
 /// where it lies on one of streets `segs` (their ground, a bridge's too).
@@ -556,7 +546,7 @@ fn way(site: &Site, off: P, l: &Layout, roads: &[(Vec<P>, u8, f64)], fc: &Foreco
     let clear = |pts: &[P]| {
         pts.windows(2).enumerate().all(|(k, s)| {
             near.iter().all(|o| poly_seg_dist(o, s[0], s[1]) >= half - 0.5)
-                && l.walls.iter().all(|w| w.windows(2).all(|q| seg_seg(q[0], q[1], s[0], s[1]) >= half + 4.0))
+                && l.walls.iter().all(|w| w.windows(2).all(|q| super::geom::seg_seg_dist(q[0], q[1], s[0], s[1]) >= half + 4.0))
                 && l.towers.iter().chain(&l.gate_towers).chain(l.extra_towers.iter().map(|t| &t.0)).all(|t| super::geom::seg_dist(*t, s[0], s[1]) >= half + 15.0)
                 && l.monuments.iter().all(|q| poly_seg_dist(q, s[0], s[1]) >= half)
                 && (k == 0 || poly_seg_dist(&fc.yard, s[0], s[1]) >= half - 0.5)

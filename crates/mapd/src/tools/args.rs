@@ -243,17 +243,7 @@ impl Area {
         match self {
             Area::Box(b) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3],
             Area::Circle(c, r) => (p[0] - c[0]).hypot(p[1] - c[1]) <= *r,
-            Area::Poly(q) => {
-                let mut inside = false;
-                let mut j = q.len() - 1;
-                for i in 0..q.len() {
-                    if (q[i][1] > p[1]) != (q[j][1] > p[1]) && p[0] < (q[j][0] - q[i][0]) * (p[1] - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0] {
-                        inside = !inside;
-                    }
-                    j = i;
-                }
-                inside
-            }
+            Area::Poly(q) => worldgen::town::geom::contains(q, p),
         }
     }
 
