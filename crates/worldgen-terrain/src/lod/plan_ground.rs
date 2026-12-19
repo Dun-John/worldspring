@@ -26,7 +26,7 @@ pub struct PlanGround<'a> {
     cell: f64,
     depth: RefCell<(i64, i64, usize, Vec<f32>, FastMap<(i64, i64), f32>)>,
     /// The river chords that can cut the area's valley nodes (`RiverNet::valley_chords`).
-    chords: Vec<([f32; 4], [f32; 4])>,
+    chords: crate::lod::rivers::ValleyIndex,
 }
 
 /// The valley lattice's spacing (ft) under settlements: layouts and the finest terrain
@@ -46,7 +46,8 @@ impl<'a> PlanGround<'a> {
         let (ci0, cj0) = (crate::core::floor(r[0] / cell) as i64 - 1, crate::core::floor(r[1] / cell) as i64 - 1);
         let (ci1, cj1) = (crate::core::floor(r[2] / cell) as i64 + 2, crate::core::floor(r[3] / cell) as i64 + 2);
         let (cw, n) = ((ci1 - ci0 + 1) as usize, ((ci1 - ci0 + 1) * (cj1 - cj0 + 1)) as usize);
-        let chords = t0.rivers.valley_chords([ci0 as f64 * cell, cj0 as f64 * cell, ci1 as f64 * cell, cj1 as f64 * cell]);
+        let rect = [ci0 as f64 * cell, cj0 as f64 * cell, ci1 as f64 * cell, cj1 as f64 * cell];
+        let chords = crate::lod::rivers::ValleyIndex::new(t0.rivers.valley_chords(rect), rect);
         // Where no chord reaches the area its nodes have no depth.
         let depth = vec![if chords.is_empty() { 0.0 } else { f32::NAN }; n];
         PlanGround { t0, lattice_ft, nodes: (nx0, ny0, nw, values), cell, depth: RefCell::new((ci0, cj0, cw, depth, FastMap::default())), chords }
@@ -89,7 +90,7 @@ impl<'a> PlanGround<'a> {
         let node = |inside: bool| {
             let (qx, qy) = (i as f64 * self.cell, j as f64 * self.cell);
             let h = self.ground(qx, qy, true);
-            let v = if inside { crate::lod::rivers::RiverNet::valley_with(&self.chords, h, qx, qy) } else { self.t0.rivers.valley(h, qx, qy) };
+            let v = if inside { self.chords.valley(h, qx, qy) } else { self.t0.rivers.valley(h, qx, qy) };
             (v - h) as f32
         };
         let (a, b) = (i - ci0, j - cj0);

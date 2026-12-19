@@ -904,7 +904,7 @@ impl RiverNet {
     }
 
     /// The coarse chords that can cut the ground anywhere in `rect` (x0, y0, x1, y1 ft), for
-    /// `valley_with`: many points in one area ask the same few.
+    /// `ValleyIndex`: many points in one area ask the same few.
     pub fn valley_chords(&self, rect: [f64; 4]) -> Vec<([f32; 4], [f32; 4])> {
         let mut out = Vec::new();
         if self.coarse.is_empty() {
@@ -925,20 +925,6 @@ impl RiverNet {
             }
         }
         out
-    }
-
-    /// `valley` at a point inside the rectangle `chords` were gathered for (`valley_chords`):
-    /// the same cut (the least over the chords that reach the point).
-    pub fn valley_with(chords: &[([f32; 4], [f32; 4])], h: f64, x: f64, y: f64) -> f64 {
-        let mut v = h;
-        for &(a, b) in chords {
-            let r = carve_reach(a[3].max(b[3]) as f64, VALLEY_SPACING_FT, 8.0) + 1.0;
-            if x < a[0].min(b[0]) as f64 - r || x > a[0].max(b[0]) as f64 + r || y < a[1].min(b[1]) as f64 - r || y > a[1].max(b[1]) as f64 + r {
-                continue;
-            }
-            v = v.min(valley_cut(a, b, h, x, y));
-        }
-        v
     }
 
     /// `valley` over a grid of heights (row-major, `w` wide, point (i, j) at `origin` +
@@ -984,6 +970,74 @@ impl RiverNet {
         out.sort_unstable();
         out.dedup();
         out
+    }
+}
+
+/// `RiverNet::valley` over chords gathered for a rectangle (`valley_chords`): the least cut of
+/// the chords whose reach box (grown by a foot) holds the point, each box worked out once and
+/// the chords binned by it, so a point asks only its bin's.
+pub struct ValleyIndex {
+    chords: Vec<([f32; 4], [f32; 4])>,
+    /// Each chord's reach box (x0, y0, x1, y1).
+    boxes: Vec<[f64; 4]>,
+    origin: [f64; 2],
+    /// Bin size (ft): `VALLEY_BIN` or more, for at most `VALLEY_BINS` across.
+    bin: f64,
+    w: usize,
+    h: usize,
+    /// Chord indices (ascending) by bin.
+    bins: Vec<Vec<u32>>,
+}
+
+const VALLEY_BIN: f64 = 400.0;
+const VALLEY_BINS: f64 = 32.0;
+
+impl ValleyIndex {
+    pub fn new(chords: Vec<([f32; 4], [f32; 4])>, rect: [f64; 4]) -> ValleyIndex {
+        let boxes: Vec<[f64; 4]> = chords
+            .iter()
+            .map(|&(a, b)| {
+                let r = carve_reach(a[3].max(b[3]) as f64, VALLEY_SPACING_FT, 8.0) + 1.0;
+                [a[0].min(b[0]) as f64 - r, a[1].min(b[1]) as f64 - r, a[0].max(b[0]) as f64 + r, a[1].max(b[1]) as f64 + r]
+            })
+            .collect();
+        let origin = [rect[0], rect[1]];
+        let size = VALLEY_BIN.max((rect[2] - rect[0]).max(rect[3] - rect[1]) / VALLEY_BINS);
+        let w = (((rect[2] - rect[0]) / size).floor().max(0.0) as usize + 1).min(64);
+        let h = (((rect[3] - rect[1]) / size).floor().max(0.0) as usize + 1).min(64);
+        let mut bins = vec![Vec::new(); if chords.is_empty() { 0 } else { w * h }];
+        let bin = |v: f64, o: f64, n: usize| (((v - o) / size).floor().max(0.0) as usize).min(n - 1);
+        for (i, bb) in boxes.iter().enumerate() {
+            for by in bin(bb[1], origin[1], h)..=bin(bb[3], origin[1], h) {
+                for bx in bin(bb[0], origin[0], w)..=bin(bb[2], origin[0], w) {
+                    bins[by * w + bx].push(i as u32);
+                }
+            }
+        }
+        ValleyIndex { chords, boxes, origin, bin: size, w, h, bins }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.chords.is_empty()
+    }
+
+    /// The ground `h` at (x, y) as the chords cut it.
+    pub fn valley(&self, h: f64, x: f64, y: f64) -> f64 {
+        if self.chords.is_empty() {
+            return h;
+        }
+        let cut = |c: f64, i: usize| {
+            let bb = &self.boxes[i];
+            if x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3] { c } else { c.min(valley_cut(self.chords[i].0, self.chords[i].1, h, x, y)) }
+        };
+        let (u, v) = ((x - self.origin[0]) / self.bin, (y - self.origin[1]) / self.bin);
+        // (A chord's bins are clamped to the grid, which keeps every bin inside exact; outside
+        // it, every chord.)
+        if u >= 0.0 && v >= 0.0 && u < self.w as f64 && v < self.h as f64 {
+            self.bins[v.floor() as usize * self.w + u.floor() as usize].iter().fold(h, |c, &i| cut(c, i as usize))
+        } else {
+            (0..self.chords.len()).fold(h, cut)
+        }
     }
 }
 
