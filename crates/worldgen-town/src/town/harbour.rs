@@ -545,17 +545,22 @@ fn breakwater(site: &Site, s: &Settlement, l: &Layout, all: &[(P, P)]) -> Result
             // (Out from a quay front: its top at the quay's, the higher of the two, so the made ground
             // meets as one level; both are in the same band over the water.)
             mole.level = l.quays.iter().filter(|q| polys.iter().any(|m| poly_gap(m, &q.pts) < 10.0)).map(|q| q.level).fold(mole.level, f32::max);
-            let gap = |o: &[P]| polys.iter().map(|m| poly_gap(m, o)).fold(f64::MAX, f64::min);
+            // (`o` at least `d` from every piece: the least gap `d` or more.)
+            let boxes: Vec<[f64; 4]> = polys.iter().map(|m| bbox(m)).collect();
+            let clear = |o: &[P], d: f64| {
+                let ob = bbox(o);
+                polys.iter().zip(&boxes).all(|(m, &mb)| poly_gap_at_least(m, mb, o, ob, d))
+            };
             let bb = mole.bbox();
-            let w = if !l.piers.iter().all(|p| gap(p) >= 15.0) {
+            let w = if !l.piers.iter().all(|p| clear(p, 15.0)) {
                 "piers in the way"
-            } else if !l.bridges.iter().all(|p| gap(p) >= 20.0) {
+            } else if !l.bridges.iter().all(|p| clear(p, 20.0)) {
                 "bridges in the way"
-            } else if !l.buildings.iter().all(|b| gap(&b.poly) >= 3.0) {
+            } else if !l.buildings.iter().all(|b| clear(&b.poly, 3.0)) {
                 "buildings in the way"
-            } else if !l.walls.iter().all(|w| w.windows(2).all(|e| gap(e) >= 10.0)) || !l.bastions.iter().all(|b| gap(b) >= 6.0) || !l.towers.iter().all(|t| gap(&[*t]) >= 15.0) {
+            } else if !l.walls.iter().all(|w| w.windows(2).all(|e| clear(e, 10.0))) || !l.bastions.iter().all(|b| clear(b, 6.0)) || !l.towers.iter().all(|t| clear(&[*t], 15.0)) {
                 "the town wall in the way"
-            } else if !crate::t0::islets::near(site.t0, [bb[0] - 30.0, bb[1] - 30.0, bb[2] + 30.0, bb[3] + 30.0]).all(|i| gap(&i.pts) >= 20.0) {
+            } else if !crate::t0::islets::near(site.t0, [bb[0] - 30.0, bb[1] - 30.0, bb[2] + 30.0, bb[3] + 30.0]).all(|i| clear(&i.pts, 20.0)) {
                 "islets in the way"
             } else if !clear_of_ways(site, &mole) {
                 "roads, sea lanes or ferries in the way"

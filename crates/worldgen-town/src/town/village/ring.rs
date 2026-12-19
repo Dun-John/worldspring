@@ -125,7 +125,7 @@ pub(super) fn ring(site: &Site, well: P, rr: f64, lanes: &mut Vec<(Vec<P>, f64)>
     // (A point given way at, or the piece on from it.)
     let blocked: Vec<bool> = (0..n).map(|k| {
         let (p, q) = (at(k).0, at(k + 1).0);
-        road_d(p) < 0.5 * LANE_W + RING_ROAD_FT || site.wet(p) || site.near_river(p, 8.0) || crosses_road(p, q)
+        road_d(p) < 0.5 * LANE_W + RING_ROAD_FT || site.wet_or_near(p, 8.0) || crosses_road(p, q)
     }).collect();
     let Some(b0) = blocked.iter().position(|&b| b) else {
         lanes.push(((0..=n).map(|k| at(k).0).collect(), LANE_W));
@@ -161,7 +161,7 @@ pub(super) fn ring(site: &Site, well: P, rr: f64, lanes: &mut Vec<(Vec<P>, f64)>
             let m = (vl / 4.0).ceil().max(1.0) as usize;
             let dry = (1..=m).all(|k| {
                 let s = lerp(from, x, k as f64 / m as f64);
-                !site.wet(s) && !site.near_river(s, 6.0)
+                !site.wet_or_near(s, 6.0)
             });
             let clear = ways.iter().enumerate().all(|(w, (q, _))| q.windows(2).all(|s| seg_cross(from, x, s[0], s[1]).is_none_or(|(t, _)| (w == j && i == last) || t * vl > vl - 1.0)));
             if !dry || !clear {
@@ -302,7 +302,7 @@ pub(super) fn bend_to(site: &Site, own: &[P], me: usize, lanes: &[(Vec<P>, f64)]
         let m = (dist(a, b) / 4.0).ceil().max(1.0) as usize;
         (1..=m).all(|k| {
             let s = lerp(a, b, k as f64 / m as f64);
-            !site.wet(s) && !site.near_river(s, 6.0)
+            !site.wet_or_near(s, 6.0)
         })
     };
     let crosses = |a: P, b: P| {
@@ -541,7 +541,7 @@ pub(super) fn to_ring(site: &Site, well: P, rr: f64, lanes: &mut [(Vec<P>, f64)]
                     let m = (vl / 4.0).ceil().max(1.0) as usize;
                     let dry = (1..=m).all(|i| {
                         let s = lerp(e, y, i as f64 / m as f64);
-                        !site.wet(s) && !site.near_river(s, 6.0)
+                        !site.wet_or_near(s, 6.0)
                     });
                     let clear = lanes.iter().enumerate().all(|(j, (q, _))| j == li || q.windows(2).all(|s| seg_cross(e, y, s[0], s[1]).is_none_or(|(t, _)| t * vl > vl - 1.0)));
                     if dry && clear {

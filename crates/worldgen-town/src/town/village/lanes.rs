@@ -188,7 +188,7 @@ pub(super) fn join_to(site: &Site, own: &[P], me: usize, lanes: &[(Vec<P>, f64)]
         let m = (vl / 4.0).ceil() as usize;
         if (1..=m).any(|k| {
             let s = lerp(p, x, k as f64 / m as f64);
-            site.wet(s) || site.near_river(s, 6.0)
+            site.wet_or_near(s, 6.0)
         }) {
             continue;
         }
@@ -240,7 +240,7 @@ pub(super) fn grow(site: &Site, p0: P, d0: P, max_r: f64, lanes: &[(Vec<P>, f64)
         d = best.unwrap().1;
         let q = add(p, mul(d, STEP_FT));
         let probes: Vec<P> = (1..=5).map(|k| add(p, mul(d, PROBE_FT * k as f64))).collect();
-        if len(q) > max_r || probes.iter().any(|&s| dist(s, p0) > 12.0 && (site.wet(s) || site.near_river(s, 10.0))) {
+        if len(q) > max_r || probes.iter().any(|&s| dist(s, p0) > 12.0 && (site.wet_or_near(s, 10.0))) {
             break;
         }
         // (Across a way: it ends on it there, if at a T's angle; else it turns onto one, or stops.)
@@ -313,7 +313,7 @@ fn near_home(g: &Ground, l: &Layout, p: P, m: f64) -> bool {
 
 /// By the water: on it, within 30 ft of the river or with water 30 ft off.
 fn by_water(site: &Site, p: P) -> bool {
-    site.wet(p) || site.near_river(p, 30.0) || (0..8).any(|k| site.wet(add(p, polar_pt(30.0, std::f64::consts::TAU * k as f64 / 8.0))))
+    site.wet_or_near(p, 30.0) || (0..8).any(|k| site.wet(add(p, polar_pt(30.0, std::f64::consts::TAU * k as f64 / 8.0))))
 }
 
 /// Every lane's two ends joined or there on purpose, once the village is laid out: an end on a way

@@ -203,10 +203,12 @@ fn clear_ground(site: &Site, l: &Layout, p: &Building, u: P, ccw: bool, off: P, 
     let at = |x: f64, y: f64| add(o, add(mul(u, x * SQ), mul(v, y * SQ)));
     let cell = |i: usize, j: usize| [at(i as f64, j as f64), at(i as f64 + 1.0, j as f64), at(i as f64 + 1.0, j as f64 + 1.0), at(i as f64, j as f64 + 1.0)];
     let reach = 0.75 * N as f64 * SQ;
+    // (A corner off the block's box, a little grown, is off the block: no test needed.)
+    let bb = crate::core::geom::grow(bbox(block), 1e-6);
     let mut free: Vec<bool> = (0..N * N)
         .map(|k| {
             let q = cell(k % N, k / N);
-            q.iter().chain(std::iter::once(&centroid(&q))).all(|pt| contains(block, *pt))
+            q.iter().all(|pt| pt[0] >= bb[0] && pt[0] <= bb[2] && pt[1] >= bb[1] && pt[1] <= bb[3]) && q.iter().chain(std::iter::once(&centroid(&q))).all(|pt| contains(block, *pt))
         })
         .collect();
     // (The squares of the box of `pts` on the lattice, `pad` squares more all round.)
@@ -963,7 +965,7 @@ pub(super) fn gardens(site: &Site, l: &mut Layout, off: P) {
                 let inside = q.iter().all(|p| contains(&block, *p));
                 if inside && clear(l, &boxes, &q, clears) &&!(capital && strands(l, &q, &block, id, &taken(l, &q))) {
                     let (lo, hi) = site.dry_relief(&lq);
-                    let dry = lq.iter().chain(std::iter::once(&centroid(&lq))).all(|&p| !site.wet(p) && !site.near_river(p, 20.0));
+                    let dry = lq.iter().chain(std::iter::once(&centroid(&lq))).all(|&p| !site.wet_or_near(p, 20.0));
                     if dry && hi - lo <= GARDEN_RELIEF {
                         best = Some((ar, q));
                         break;

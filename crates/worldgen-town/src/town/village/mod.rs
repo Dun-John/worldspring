@@ -201,7 +201,7 @@ impl Ground<'_, '_> {
 
     /// Dry ground a plot can take: off the water, the river's banks and a shore's beach.
     fn dry(&self, p: P) -> bool {
-        !self.site.wet(p) && !self.site.near_river(p, 12.0) && !self.site.below_shore(p)
+        !self.site.wet_or_near(p, 12.0) && !self.site.below_shore(p)
     }
 
     /// Open ground a plot can take: dry, off the lanes and the roads, in no plot.

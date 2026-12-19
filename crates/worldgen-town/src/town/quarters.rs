@@ -250,6 +250,15 @@ pub(super) fn label_curve(patches: &[Vec<P>]) -> (Vec<P>, P) {
     (pts, c)
 }
 
+/// `poly_seg_dist(poly, a, b) >= gap`, with `bb` the polygon's bbox: true at once where the
+/// segment's box lies more than `gap` from the polygon's (the distance is at least that).
+#[inline]
+pub(super) fn poly_seg_far(poly: &[P], bb: &[f64; 4], a: P, b: P, gap: f64) -> bool {
+    let gx = (bb[0] - a[0].max(b[0])).max(a[0].min(b[0]) - bb[2]);
+    let gy = (bb[1] - a[1].max(b[1])).max(a[1].min(b[1]) - bb[3]);
+    gx.max(gy) > gap + 1e-6 || poly_seg_dist(poly, a, b) >= gap
+}
+
 /// Distance from a polygon to a segment (0 if they touch or the segment is inside).
 pub(super) fn poly_seg_dist(poly: &[P], a: P, b: P) -> f64 {
     if contains(poly, a) || contains(poly, b) {
@@ -321,7 +330,7 @@ impl Ground for Site<'_> {
     }
     fn dry(&self, poly: &[P]) -> bool {
         let c = centroid(poly);
-        !self.wet_standing(c) && !self.near_river(c, 12.0) && self.dry_outline(poly, 10.0)
+        !self.wet_or_near(c, 12.0) && self.dry_outline(poly, 10.0)
     }
     fn pad(&self, poly: &[P]) -> f32 {
         Site::pad(self, poly)
@@ -333,7 +342,7 @@ impl Ground for Site<'_> {
         Site::wet(self, p)
     }
     fn near_water(&self, p: P, margin: f64) -> bool {
-        self.wet_standing(p) || self.near_river(p, margin)
+        self.wet_or_near(p, margin)
     }
 }
 

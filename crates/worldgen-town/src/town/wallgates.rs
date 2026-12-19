@@ -244,7 +244,7 @@ fn way_out(site: &Site, plan: &TownPlan, mesh: &Mesh, v: usize) -> Result<Vec<P>
         let steps = crate::core::ceil(dist(pa, pb) / 8.0).max(1.0) as usize;
         !(0..=steps).any(|j| {
             let p = lerp(pa, pb, j as f64 / steps as f64);
-            site.wet(p) || site.near_river(p, 4.0)
+            site.wet_or_near(p, 4.0)
         })
     };
     // (Off the wall all the way: `floor` ft at least, or `WALL_OFF_FT`.)

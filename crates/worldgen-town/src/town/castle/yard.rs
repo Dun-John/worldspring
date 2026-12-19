@@ -66,16 +66,17 @@ pub(super) fn ranges<G: Ground>(
             let mut placed = None;
             for &back in backs {
                 let poly = vec![at(t, back), at(t + length, back), at(t + length, back + depth), at(t, back + depth)];
+                let (pb, pb2) = (bbox(&poly), bbox(&poly[2..]));
                 let c = centroid(&poly);
                 let inside = poly.iter().all(|p| inset_depth(ring, *p) >= back - 1.0)
                     && !ring.iter().any(|p| inset_depth(&poly, *p) > 1.0)
-                    && walls.iter().all(|&(p, q)| super::super::poly_seg_dist(&poly, p, q) >= 5.5)
+                    && walls.iter().all(|&(p, q)| super::super::poly_seg_far(&poly, &pb, p, q, 5.5))
                     // (Its yard side two squares clear of any wall's foot: no neck of the bailey
                     // shut, its end cut off.)
-                    && walls.iter().all(|&(p, q)| super::super::poly_seg_dist(&poly[2..], p, q) >= 16.0);
+                    && walls.iter().all(|&(p, q)| super::super::poly_seg_far(&poly[2..], &pb2, p, q, 16.0));
                 let clear_inner = inner.is_none_or(|q| poly.iter().all(|p| inset_depth(q, *p) <= -20.0) && !q.iter().any(|p| inset_depth(&poly, *p) > -20.0))
                     && inner_towers.iter().all(|(q, r)| inset_depth(&poly, *q) < -(r + 10.0));
-                let clear_lanes = lanes.iter().all(|&(p, q)| super::super::poly_seg_dist(&poly, p, q) >= 20.0 && !contains(&poly, p));
+                let clear_lanes = lanes.iter().all(|&(p, q)| super::super::poly_seg_far(&poly, &pb, p, q, 20.0) && !contains(&poly, p));
                 let clear_keep = keep.is_empty() || (poly.iter().all(|p| inset_depth(keep, *p) <= -12.0) && !keep.iter().any(|p| inset_depth(&poly, *p) >= -12.0));
                 let clear_motte = motte.is_none_or(|m| poly.iter().all(|p| dist(*p, m.at) >= m.foot_r + 4.0) && dist(c, m.at) >= m.foot_r + 4.0);
                 let clear_gate = gates
@@ -89,13 +90,10 @@ pub(super) fn ranges<G: Ground>(
                     !super::super::overlaps_or_crosses(&o.poly, &poly) && poly.iter().all(|p| inset_depth(&o.poly, *p) <= -gap) && o.poly.iter().all(|p| inset_depth(&poly, *p) <= -gap)
                 });
                 // (Off the streets and roads: a paved strip by the bailey.)
-                let clear_roads = l
-                    .roads
-                    .iter()
-                    .all(|(pts, _, rw)| pts.windows(2).all(|s| super::super::poly_seg_dist(&poly, s[0], s[1]) >= 0.5 * rw + 1.0));
+                let clear_roads = || l.roads.iter().all(|(pts, _, rw)| pts.windows(2).all(|s| super::super::poly_seg_far(&poly, &pb, s[0], s[1], 0.5 * rw + 1.0)));
                 let rest = inside && clear_inner && clear_lanes && clear_keep && clear_motte && clear_gate && clear_towers && clear_others;
                 // (Set back further only where it stands on a street.)
-                if !rest || clear_roads {
+                if !rest || clear_roads() {
                     placed = (rest && site.buildable(&poly)).then_some(poly);
                     break;
                 }
@@ -223,23 +221,20 @@ pub(super) fn yard_buildings<G: Ground>(
                         continue;
                     };
                     let poly = super::super::rect(c, sub(ring[(e + 1) % n], ring[e]), long, deep);
-                    // A segment whose box is over 21 ft clear of the building's is 20 ft clear of it
-                    // (the foot over for rounding).
-                    let bb = poly.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
-                    let clear = |p: P, q: P| p[0].max(q[0]) < bb[0] - 21.0 || p[0].min(q[0]) > bb[2] + 21.0 || p[1].max(q[1]) < bb[1] - 21.0 || p[1].min(q[1]) > bb[3] + 21.0;
+                    let pb = bbox(&poly);
                     let fits = poly.iter().all(|p| inset_depth(ring, *p) >= 24.0)
-                        && walls.iter().all(|&(p, q)| clear(p, q) || super::super::poly_seg_dist(&poly, p, q) >= 20.0)
+                        && walls.iter().all(|&(p, q)| super::super::poly_seg_far(&poly, &pb, p, q, 20.0))
                         && inner.is_none_or(|q| poly.iter().all(|p| inset_depth(q, *p) <= -20.0) && !q.iter().any(|p| inset_depth(&poly, *p) > -20.0))
                         && inner_towers.iter().all(|(q, r)| inset_depth(&poly, *q) < -(r + 10.0))
                         && towers.iter().all(|(q, r)| inset_depth(&poly, *q) < -(r + 12.0))
-                        && lanes.iter().all(|&(p, q)| clear(p, q) || (super::super::poly_seg_dist(&poly, p, q) >= 20.0 && !contains(&poly, p)))
+                        && lanes.iter().all(|&(p, q)| super::super::poly_seg_far(&poly, &pb, p, q, 20.0) && !contains(&poly, p))
                         && gates.iter().all(|g| poly.iter().all(|p| dist(*p, *g) >= GATE_HALF + 24.0) && inset_depth(&poly, *g) < -(GATE_HALF + 18.0))
                         && (keep.is_empty() || (poly.iter().all(|p| inset_depth(keep, *p) <= -16.0) && !keep.iter().any(|p| inset_depth(&poly, *p) >= -16.0)))
                         && motte.is_none_or(|m| poly.iter().all(|p| dist(*p, m.at) >= m.foot_r + 12.0) && dist(c, m.at) >= m.foot_r + 12.0)
                         && l.buildings[from..].iter().all(|o| {
                             !super::super::overlaps_or_crosses(&o.poly, &poly) && poly.iter().all(|p| inset_depth(&o.poly, *p) <= -16.0) && o.poly.iter().all(|p| inset_depth(&poly, *p) <= -16.0)
                         })
-                        && roads.iter().all(|&(p, q, rw)| super::super::poly_seg_dist(&poly, p, q) >= 0.5 * rw + 2.0)
+                        && roads.iter().all(|&(p, q, rw)| super::super::poly_seg_far(&poly, &pb, p, q, 0.5 * rw + 2.0))
                         && site.buildable(&poly);
                     if fits {
                         best = Some((depth, poly));

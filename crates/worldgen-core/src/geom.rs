@@ -131,6 +131,26 @@ pub fn seg_seg_dist(a: P, b: P, c: P, d: P) -> f64 {
     seg_dist(a, c, d).min(seg_dist(b, c, d)).min(seg_dist(c, a, b)).min(seg_dist(d, a, b))
 }
 
+/// `seg_dist(p, a, b) < r`, bit for bit, without the square root unless the squared distance
+/// is within rounding of `r * r`.
+#[inline]
+pub fn seg_within(p: P, a: P, b: P, r: f64) -> bool {
+    if !(r > 0.0) {
+        return seg_dist(p, a, b) < r;
+    }
+    let ab = sub(b, a);
+    let t = (dot(sub(p, a), ab) / dot(ab, ab).max(1e-12)).clamp(0.0, 1.0);
+    let d = sub(p, add(a, mul(ab, t)));
+    let (d2, r2) = (dot(d, d), r * r);
+    if d2 < r2 * (1.0 - 1e-9) {
+        true
+    } else if d2 > r2 * (1.0 + 1e-9) {
+        false
+    } else {
+        crate::sqrt(d2) < r
+    }
+}
+
 /// Distance from `p` to segment `ab`, measured from `a` when the segment has no length (unlike
 /// `seg_dist`, which floors the squared length at 1e-12: the two differ below that).
 #[inline]
@@ -184,6 +204,19 @@ pub fn boxes_meet(a: [f64; 4], b: [f64; 4]) -> bool {
 #[inline]
 pub fn grow(b: [f64; 4], d: f64) -> [f64; 4] {
     [b[0] - d, b[1] - d, b[2] + d, b[3] + d]
+}
+
+/// How far apart two boxes (x0, y0, x1, y1) lie along the axis they are furthest apart on
+/// (≤ 0 where they meet): no point of one is nearer the other.
+#[inline]
+pub fn box_gap(a: [f64; 4], b: [f64; 4]) -> f64 {
+    (a[0] - b[2]).max(b[0] - a[2]).max(a[1] - b[3]).max(b[1] - a[3])
+}
+
+/// `poly_gap(a, b) >= d` (`ab`, `bb` their boxes): true at once where the boxes lie further apart.
+#[inline]
+pub fn poly_gap_at_least(a: &[P], ab: [f64; 4], b: &[P], bb: [f64; 4], d: f64) -> bool {
+    box_gap(ab, bb) > d + 1e-6 || poly_gap(a, b) >= d
 }
 
 /// The least distance between the outlines of two polygons (0 where they cross).

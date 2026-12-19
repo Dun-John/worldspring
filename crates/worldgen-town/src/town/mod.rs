@@ -774,6 +774,7 @@ pub(crate) struct Site<'a> {
     river: Vec<(P, P, f64)>,
     /// Pieces by grid cell (`RIVER_CELL` ft), each listed in every cell its bbox touches.
     river_grid: FastMap<(i64, i64), Vec<u32>>,
+    /// Each piece's bbox padded by its half width (a quick reject before the distance).
     river_max_hw: f64,
     /// Network roads near the settlement as ~20-ft chords (a, b, half width; local), sampled
     /// on first use.
@@ -862,6 +863,11 @@ impl Site<'_> {
     fn wet(&self, p: P) -> bool {
         self.wet_standing(p) || self.near_river(p, 0.0)
     }
+    /// `wet(p) || near_river(p, margin)` for `margin` ≥ 0 (the river within `margin` holds the
+    /// river at 0: one lookup).
+    fn wet_or_near(&self, p: P, margin: f64) -> bool {
+        self.wet_standing(p) || self.near_river(p, margin)
+    }
     /// Planned below the level of the sea or lake beside it (in the shore band, where the cell
     /// isn't wet): the drawn ground there is banked up to the shore, not the ground planned.
     fn below_shore(&self, p: P) -> bool {
@@ -886,7 +892,7 @@ impl Site<'_> {
                         if p[0] < a[0].min(b[0]) - lim || p[0] > a[0].max(b[0]) + lim || p[1] < a[1].min(b[1]) - lim || p[1] > a[1].max(b[1]) + lim {
                             continue;
                         }
-                        if seg_dist(p, a, b) < hw + margin {
+                        if seg_within(p, a, b, hw + margin) {
                             return true;
                         }
                     }
@@ -930,7 +936,7 @@ impl Site<'_> {
         let cell = (crate::core::floor(p[0] / ROAD_CELL) as i64, crate::core::floor(p[1] / ROAD_CELL) as i64);
         roads.1.get(&cell).into_iter().flatten().any(|&i| {
             let (a, b, hw) = roads.0[i as usize];
-            seg_dist(p, a, b) < hw + margin
+            seg_within(p, a, b, hw + margin)
         })
     }
     /// Direction (unit, local) a network road travels as it arrives at its end `e` (local).
@@ -981,7 +987,7 @@ impl Site<'_> {
     /// Buildable: dry, off the channel, not too steep.
     fn buildable(&self, poly: &[P]) -> bool {
         let c = centroid(poly);
-        if self.wet_standing(c) || self.near_river(c, 12.0) {
+        if self.wet_or_near(c, 12.0) {
             return false;
         }
         let (lo, hi) = self.relief(poly);
@@ -991,7 +997,7 @@ impl Site<'_> {
     /// rising up to 10 ft across it.
     fn terraced(&self, poly: &[P]) -> bool {
         let c = centroid(poly);
-        if self.wet_standing(c) || self.near_river(c, 12.0) {
+        if self.wet_or_near(c, 12.0) {
             return false;
         }
         let (lo, hi) = self.relief(poly);
@@ -1017,7 +1023,7 @@ impl Site<'_> {
     /// (The points are on a 20-ft grid about the town's centre: a corner moved shifts none of them.)
     fn wet_share(&self, poly: &[P]) -> f64 {
         let pts = lattice(poly);
-        let wet = pts.iter().filter(|&&p| self.wet_standing(p) || self.near_river(p, 10.0)).count();
+        let wet = pts.iter().filter(|&&p| self.wet_or_near(p, 10.0)).count();
         if pts.is_empty() { 1.0 } else { wet as f64 / pts.len() as f64 }
     }
     /// The share of a polygon within 80 ft of a river (its drawn banks, which the plan's ground doesn't
@@ -1030,7 +1036,7 @@ impl Site<'_> {
     /// The grade from the lowest to the highest dry point of a 20-ft grid inside a polygon (as a
     /// common's layout judges a slope).
     fn fall(&self, poly: &[P]) -> f64 {
-        let hs: Vec<(P, f64)> = lattice(poly).into_iter().filter(|&p| !self.wet_standing(p) && !self.near_river(p, 10.0)).map(|p| (p, self.height(p))).collect();
+        let hs: Vec<(P, f64)> = lattice(poly).into_iter().filter(|&p| !self.wet_or_near(p, 10.0)).map(|p| (p, self.height(p))).collect();
         let lo = hs.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1));
         let hi = hs.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1));
         match (lo, hi) {
@@ -1043,19 +1049,23 @@ impl Site<'_> {
     fn max_grade(&self, poly: &[P]) -> f64 {
         let at = |i: i64, j: i64| -> Option<f64> {
             let p = [(i as f64 + 0.5) * 20.0, (j as f64 + 0.5) * 20.0];
-            (contains(poly, p) && !self.wet_standing(p) && !self.near_river(p, 10.0)).then(|| self.height(p))
+            (contains(poly, p) && !self.wet_or_near(p, 10.0)).then(|| self.height(p))
         };
         let (x0, y0, x1, y1) = poly.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |a, p| (a.0.min(p[0]), a.1.min(p[1]), a.2.max(p[0]), a.3.max(p[1])));
         let f = |v: f64| crate::core::floor(v / 20.0) as i64;
         let (i0, j0, i1, j1) = (f(x0), f(y0), f(x1), f(y1));
+        if i1 < i0 || j1 < j0 {
+            return 0.0;
+        }
+        // Each point once (its neighbours east and south reach a column and a row past the box).
+        let w = (i1 - i0 + 2) as usize;
+        let grid: Vec<Option<f64>> = (j0..=j1 + 1).flat_map(|j| (i0..=i1 + 1).map(move |i| (i, j))).map(|(i, j)| at(i, j)).collect();
         let mut worst: f64 = 0.0;
-        for j in j0..=j1 {
-            for i in i0..=i1 {
-                let Some(h) = at(i, j) else { continue };
-                for (di, dj) in [(1, 0), (0, 1)] {
-                    if let Some(g) = at(i + di, j + dj) {
-                        worst = worst.max((g - h).abs() / 20.0);
-                    }
+        for j in 0..=(j1 - j0) as usize {
+            for i in 0..=(i1 - i0) as usize {
+                let Some(h) = grid[j * w + i] else { continue };
+                for g in [grid[j * w + i + 1], grid[(j + 1) * w + i]].into_iter().flatten() {
+                    worst = worst.max((g - h).abs() / 20.0);
                 }
             }
         }
@@ -1067,7 +1077,7 @@ impl Site<'_> {
         (0..m)
             .flat_map(|k| [poly[k], lerp(poly[k], poly[(k + 1) % m], 0.5)])
             .chain(std::iter::once(centroid(poly)))
-            .filter(|&p| !self.wet_standing(p) && !self.near_river(p, 10.0))
+            .filter(|&p| !self.wet_or_near(p, 10.0))
             .map(|p| self.height(p))
             .fold((f64::MAX, f64::MIN), |(lo, hi), h| (lo.min(h), hi.max(h)))
     }
@@ -1077,7 +1087,7 @@ impl Site<'_> {
         let m = poly.len();
         let c = centroid(poly);
         let width = 2.0 * poly.iter().map(|p| dist(*p, c)).fold(0.0, f64::max);
-        let hs: Vec<f64> = (0..m).flat_map(|k| [poly[k], lerp(poly[k], poly[(k + 1) % m], 0.5)]).chain(std::iter::once(c)).filter(|&p| !self.wet_standing(p) && !self.near_river(p, 10.0)).map(|p| self.height(p)).collect();
+        let hs: Vec<f64> = (0..m).flat_map(|k| [poly[k], lerp(poly[k], poly[(k + 1) % m], 0.5)]).chain(std::iter::once(c)).filter(|&p| !self.wet_or_near(p, 10.0)).map(|p| self.height(p)).collect();
         if hs.len() < 3 {
             return 0.0;
         }

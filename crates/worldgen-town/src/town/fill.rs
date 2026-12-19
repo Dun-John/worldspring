@@ -1037,7 +1037,7 @@ pub(super) fn park(site: &Site, block: &[P], kind: ParkKind, fronts: Vec<bool>, 
         nx,
         ny,
         h: pts.iter().map(|&p| site.height(p) as f32).collect(),
-        wet: pts.iter().map(|&p| site.wet(p) || site.near_river(p, 80.0)).collect(),
+        wet: pts.iter().map(|&p| site.wet_or_near(p, 80.0)).collect(),
         water: pts.iter().map(|&p| site.wet(p)).collect(),
     };
     Park { pts: block.to_vec(), kind, fronts, ground, key, cemetery: None, spot: places::Spot::None }

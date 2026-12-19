@@ -1016,7 +1016,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         }
     }
     free.retain(|&i| ward[i].is_none());
-    let touches_water = |i: usize| neighbors(i).iter().any(|&j| wet[j]) || cells[i].pts.iter().any(|p| site.wet(*p) || site.near_river(*p, 40.0));
+    let touches_water = |i: usize| neighbors(i).iter().any(|&j| wet[j]) || cells[i].pts.iter().any(|p| site.wet_or_near(*p, 40.0));
     let mut docks = 0;
     for &i in &free {
         if touches_water(i) && docks < (n_inner / 5).max(1) {

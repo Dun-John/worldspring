@@ -361,7 +361,7 @@ fn clear_by_road(site: &Site, plan: &TownPlan, l: &Layout, boxes: &[[f64; 4]], p
             ));
         }
     }
-    if samples.iter().any(|&p| plan.in_town(p) || site.wet(p) || site.near_river(p, 25.0)) || site.grade(poly) > 0.1 {
+    if samples.iter().any(|&p| plan.in_town(p) || site.wet_or_near(p, 25.0)) || site.grade(poly) > 0.1 {
         return false;
     }
     // (A box farther than `gap` from the plot's, and a hair more for rounding: what is in it is too.)

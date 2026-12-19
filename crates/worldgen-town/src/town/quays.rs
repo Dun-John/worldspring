@@ -640,7 +640,7 @@ pub(super) fn aprons(site: &Site, l: &mut Layout) {
                 let mut t = 1.0;
                 while t <= APRON_FT {
                     let p = add(b, mul(v, t));
-                    if inside(&open, p) || walled(p) || site.wet(p) || site.near_river(p, 4.0) {
+                    if inside(&open, p) || walled(p) || site.wet_or_near(p, 4.0) {
                         return (b, v, 0.0);
                     }
                     if inside(&houses, p) {
