@@ -1709,9 +1709,7 @@ pub(crate) fn curtain_bows(ctx: &Ctx, l: &Layout, li: usize) -> (Vec<(f64, Strin
     }
     let segs: Vec<(P, P)> = town.iter().flat_map(|w| w.windows(2).map(|s| (s[0], s[1]))).collect();
     let crosses = |p: P, q: P, a: P, b: P| {
-        let (o1, o2) = (cross(sub(q, p), sub(a, p)), cross(sub(q, p), sub(b, p)));
-        let (o3, o4) = (cross(sub(b, a), sub(p, a)), cross(sub(b, a), sub(q, a)));
-        o1 * o2 < 0.0 && o3 * o4 < 0.0
+        segs_cross_mul(p, q, a, b)
     };
     for bd in l.buildings.iter().filter(|bd| bd.poly.len() >= 3 && patches.iter().any(|f| contains(f, centroid(&bd.poly)))) {
         let c = centroid(&bd.poly);

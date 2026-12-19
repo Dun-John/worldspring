@@ -290,10 +290,7 @@ pub fn row(world: &World, t0: &T0, ask: &RowAsk, first_id: usize, existing: &dyn
         None => [7.0, 12.0, 18.0, 26.0],
     };
     let band = ask.road.map(|r| vec![crate::paths::Near { kind: r.kind, half: 0.5 * r.width_ft() - 0.1, segs: line.windows(2).map(|s| (s[0], s[1])).collect() }]);
-    let mut cum = vec![0.0];
-    for w in line.windows(2) {
-        cum.push(cum.last().unwrap() + geom::len(geom::sub(w[1], w[0])));
-    }
+    let cum = geom::cumulative(&line);
     let total = *cum.last().unwrap();
     if total < 20.0 {
         return Err("along: the path is under 20 ft long".into());

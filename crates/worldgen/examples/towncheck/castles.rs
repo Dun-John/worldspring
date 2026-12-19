@@ -151,9 +151,7 @@ pub(crate) fn town_ring(ctx: &Ctx, l: &Layout, li: usize, tag: &str, r: &mut Rep
     // meets a side of the town's patches within 2,000 ft.)
     let town_sides: Vec<(P, P)> = sides.iter().filter_map(|(a, b, _)| Some((*corners.get(a)?, *corners.get(b)?))).collect();
     let crosses = |p: P, q: P, a: P, b: P| {
-        let (o1, o2) = (cross(sub(q, p), sub(a, p)), cross(sub(q, p), sub(b, p)));
-        let (o3, o4) = (cross(sub(b, a), sub(p, a)), cross(sub(b, a), sub(q, a)));
-        o1 * o2 < 0.0 && o3 * o4 < 0.0
+        segs_cross_mul(p, q, a, b)
     };
     let enclosed = |p: P| {
         (0..16).all(|k| {

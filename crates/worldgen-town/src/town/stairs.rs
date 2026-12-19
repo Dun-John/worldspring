@@ -485,16 +485,6 @@ fn section(c: P, dir: P, hw: f64) -> (P, P) {
     (add(c, n), sub(c, n))
 }
 
-fn cumulative(line: &[P]) -> Vec<f64> {
-    let mut acc = 0.0;
-    let mut out = vec![0.0];
-    for w in line.windows(2) {
-        acc += dist(w[0], w[1]);
-        out.push(acc);
-    }
-    out
-}
-
 /// The point `s` ft along a polyline and the way it runs there.
 fn along(line: &[P], cum: &[f64], s: f64) -> (P, P) {
     let k = cum.partition_point(|&c| c <= s).clamp(1, line.len() - 1);

@@ -10,7 +10,7 @@ pub use worldgen::core::tile::TileKey;
 pub use worldgen::pipeline::Executor;
 pub use worldgen::t0::T0;
 pub use worldgen::town::catalog::Ward;
-pub use worldgen::town::geom::{add, area, centroid, contains, cross, dist, dot, len, lerp, mean, mul, seg_dist, sub};
+pub use worldgen::town::geom::{add, area, centroid, contains, cross, dist, dot, len, lerp, mean, mul, seg_dist, segs_cross_mul, sub};
 pub use worldgen::town::{self, Layout, PlazaKind};
 pub use worldgen::under::design::SiteDesignOps;
 pub use worldgen::world::CreatedChecks;

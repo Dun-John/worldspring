@@ -1581,7 +1581,7 @@ fn outcrop(c: &mut Chunk, cands: &[usize], rng: &mut Pcg32, sea: f64, free: &dyn
             if t >= 1.0 || !free(c, q) {
                 continue;
             }
-            let ease = (t * t * (3.0 - 2.0 * t)) as f32;
+            let ease = crate::core::noise::hermite(t) as f32;
             c.height[q] = c.height[q].max(top - (top - c.height[q]) * ease);
             if d <= (r - 0.5) * wob {
                 c.surface[q] = Surface::Rock;

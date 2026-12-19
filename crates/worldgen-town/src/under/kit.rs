@@ -1402,7 +1402,7 @@ pub(crate) fn noise(seed: u64, i: usize, j: usize, cell: f64) -> f64 {
     for o in 0..2 {
         let (x, y) = ((i as f64 + 0.5) / c, (j as f64 + 0.5) / c);
         let (xi, yi) = (x as i64, y as i64);
-        let s = |t: f64| t * t * (3.0 - 2.0 * t);
+        let s = crate::core::noise::hermite;
         let (sx, sy) = (s(x - xi as f64), s(y - yi as f64));
         let v = |a: i64, b: i64| crate::core::rng::unit(hash3(seed, a, b, o));
         let top = v(xi, yi) + (v(xi + 1, yi) - v(xi, yi)) * sx;

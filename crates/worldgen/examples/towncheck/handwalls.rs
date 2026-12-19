@@ -203,9 +203,7 @@ pub(crate) fn handwalls(ctx: &mut Ctx, r: &mut Report) {
 }
 
 pub(crate) fn segs_cross(a: P, b: P, c: P, d: P) -> bool {
-    let (d1, d2) = (cross(sub(b, a), sub(c, a)), cross(sub(b, a), sub(d, a)));
-    let (d3, d4) = (cross(sub(d, c), sub(a, c)), cross(sub(d, c), sub(b, c)));
-    d1 * d2 < 0.0 && d3 * d4 < 0.0
+    segs_cross_mul(a, b, c, d)
 }
 
 /// Gates and towers put in a town's own wall by hand (M18b, `edit_town walls: {…}`): per tier, up

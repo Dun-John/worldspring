@@ -940,7 +940,7 @@ pub fn unweave(curve: &RoadCurve, rivers: &crate::lod::rivers::RiverNet, cell_ft
             let (s_mid, run) = (0.5 * (sv[i0] + sv[i1]), sv[i1] - sv[i0]);
             let w = (0.25 * (half + margin)).min(0.5 * run).max(1.0);
             let ease = 2.5 * (half + margin);
-            let smooth = |f: f64| f * f * (3.0 - 2.0 * f);
+            let smooth = crate::core::noise::hermite;
             let mut moved: Vec<(usize, [f64; 2])> = Vec::new();
             for j in i0.max(1)..=i1.min(n - 2) {
                 let (_, d, half, nrm) = inside[j].unwrap();

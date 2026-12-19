@@ -59,7 +59,7 @@ pub fn pond_bank(h: f64, e: f64, level: f64, band: f64) -> f64 {
     }
     let bank = level + 0.3 + 0.1 * e;
     let t = (e / band).min(1.0);
-    let h = h + (bank - h) * (1.0 - t * t * (3.0 - 2.0 * t));
+    let h = h + (bank - h) * (1.0 - crate::core::noise::hermite(t));
     h.clamp(bank - 0.35 * e, bank + 0.35 * e)
 }
 
@@ -109,7 +109,7 @@ impl Swell {
         let d = sub(p, self.at);
         let (a, b) = (dot(d, self.axis) / self.el, (d[1] * self.axis[0] - d[0] * self.axis[1]) * self.el);
         let e = crate::core::sqrt(a * a + b * b) / self.r;
-        if e >= 1.0 { 0.0 } else { self.rise * (1.0 - (e * e * (3.0 - 2.0 * e)) as f32) }
+        if e >= 1.0 { 0.0 } else { self.rise * (1.0 - crate::core::noise::hermite(e) as f32) }
     }
 }
 

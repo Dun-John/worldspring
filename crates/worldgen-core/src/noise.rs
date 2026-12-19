@@ -211,10 +211,15 @@ pub fn ridged(seed: u64, x: f64, y: f64, octaves: u32) -> f64 {
     sum / norm
 }
 
+/// The smoothstep curve `3t² - 2t³` of an already-clamped `t`.
+#[inline]
+pub fn hermite(t: f64) -> f64 {
+    t * t * (3.0 - 2.0 * t)
+}
+
 #[inline]
 pub fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
-    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    hermite(((x - e0) / (e1 - e0)).clamp(0.0, 1.0))
 }
 
 #[inline]

@@ -361,7 +361,7 @@ fn carve_pond(c: &mut Chunk, px: f64, py: f64, rp: f64, sea: f64, wet: &mut Vec<
             level - (SHELF * (rp - d)).min(2.5)
         } else {
             let t = (d - rp) / BAND;
-            let s = t * t * (3.0 - 2.0 * t);
+            let s = crate::core::noise::hermite(t);
             (level + SHELF * (d - rp)) * (1.0 - s) + c.height[q] as f64 * s
         };
         let w = if d <= rp + 1.0 { level } else { (c.water_level[q] as f64).min(ground - 4.0) };

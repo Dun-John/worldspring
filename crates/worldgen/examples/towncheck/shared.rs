@@ -133,9 +133,7 @@ pub(crate) fn samples(w: &[P], step: f64) -> Vec<(P, P)> {
 }
 
 pub(crate) fn segx(a: P, b: P, c: P, d: P) -> bool {
-    let (o1, o2) = (cross(sub(b, a), sub(c, a)), cross(sub(b, a), sub(d, a)));
-    let (o3, o4) = (cross(sub(d, c), sub(a, c)), cross(sub(d, c), sub(b, c)));
-    o1 * o2 < 0.0 && o3 * o4 < 0.0
+    segs_cross_mul(a, b, c, d)
 }
 
 pub(crate) use worldgen::town::geom::seg_seg_dist as seg_seg;

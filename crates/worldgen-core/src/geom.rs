@@ -156,6 +156,18 @@ pub fn path_len(pts: &[P], closed: bool) -> f64 {
     }
 }
 
+/// The running length along `line` at each of its points (0 first, so one more than its sides).
+pub fn cumulative(line: &[P]) -> Vec<f64> {
+    let mut acc = 0.0;
+    let mut out = Vec::with_capacity(line.len().max(1));
+    out.push(0.0);
+    for w in line.windows(2) {
+        acc += dist(w[0], w[1]);
+        out.push(acc);
+    }
+    out
+}
+
 /// The bounding box (x0, y0, x1, y1) of `pts` (`[MAX, MAX, MIN, MIN]` when empty).
 #[inline]
 pub fn bbox(pts: &[P]) -> [f64; 4] {

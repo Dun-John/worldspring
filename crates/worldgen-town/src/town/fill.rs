@@ -1069,8 +1069,7 @@ pub(super) fn split_field(poly: &[P], max_area: f64, rng: &mut Pcg32, out: &mut 
 }
 
 fn smoothstep_f(e0: f64, e1: f64, x: f64) -> f64 {
-    let t = ((x - e0) / (e1 - e0).max(1e-9)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    crate::core::noise::hermite(((x - e0) / (e1 - e0).max(1e-9)).clamp(0.0, 1.0))
 }
 
 /// Level dry ground everywhere (`qa_fill`).

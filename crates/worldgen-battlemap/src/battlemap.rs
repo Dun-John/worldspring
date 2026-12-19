@@ -378,7 +378,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                         continue;
                     }
                     let t = ((d - m.top_r) / (m.foot_r - m.top_r)).clamp(0.0, 1.0);
-                    let k = (1.0 - t * t * (3.0 - 2.0 * t)) as f32;
+                    let k = (1.0 - crate::core::noise::hermite(t)) as f32;
                     let h = j * HS + i;
                     if hw[h] <= hh[h] {
                         hh[h] = hh[h].max(hh[h] + (m.top - hh[h]) * k);
@@ -1601,7 +1601,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             for i in i0..=i1 as usize {
                 let h = j * HS + i;
                 let t = ((crate::town::geom::dist(center(i, j), c) / reach - 0.75) / 0.4).clamp(0.0, 1.0);
-                let w = 1.0 - t * t * (3.0 - 2.0 * t);
+                let w = 1.0 - crate::core::noise::hermite(t);
                 if w > 0.0 && road_h[h] == 0 && bld_h[h] == 0 {
                     hh[h] += (level - hh[h]) * w as f32;
                     if swamp_m.get(h) == Some(&true) {

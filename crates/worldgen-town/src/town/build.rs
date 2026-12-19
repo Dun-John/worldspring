@@ -154,9 +154,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
         // (Through a gate at its end the wall has its passage; where a stream crosses it, its
         // water gap, but where a street crosses the stream there into the patch.)
         let bridged = street_segs.iter().any(|&(q, r)| {
-            let (o1, o2) = (cross(sub(b, a), sub(q, a)), cross(sub(b, a), sub(r, a)));
-            let (o3, o4) = (cross(sub(r, q), sub(a, q)), cross(sub(r, q), sub(b, q)));
-            o1 * o2 < 0.0 && o3 * o4 < 0.0
+            segs_cross_mul(a, b, q, r)
         });
         (0..=n).all(|j| {
             let p = lerp(a, b, j as f64 / n as f64);

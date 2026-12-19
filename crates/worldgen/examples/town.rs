@@ -253,11 +253,9 @@ fn river_lines(_l: &town::Layout) -> Vec<([f64; 2], [f64; 2], f64)> {
 
 /// Two polygons overlap: a corner of one inside the other, or edges crossing.
 fn overlap(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
-    use town::geom::{contains, cross, sub};
+    use town::geom::{contains, segs_cross_mul};
     let crosses = |p: [f64; 2], q: [f64; 2], r: [f64; 2], s: [f64; 2]| {
-        let (d1, d2) = (cross(sub(q, p), sub(r, p)), cross(sub(q, p), sub(s, p)));
-        let (d3, d4) = (cross(sub(s, r), sub(p, r)), cross(sub(s, r), sub(q, r)));
-        d1 * d2 < 0.0 && d3 * d4 < 0.0
+        segs_cross_mul(p, q, r, s)
     };
     a.iter().any(|p| contains(b, *p)) || b.iter().any(|p| contains(a, *p)) || (0..a.len()).any(|i| (0..b.len()).any(|j| crosses(a[i], a[(i + 1) % a.len()], b[j], b[(j + 1) % b.len()])))
 }

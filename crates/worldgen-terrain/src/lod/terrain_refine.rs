@@ -452,7 +452,7 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
                 let (gx, gy) = ((gx0 + ci) as f64 / GULLY_CELL, (gy0 + cj) as f64 / GULLY_CELL);
                 let (cx, cy) = (crate::core::floor(gx), crate::core::floor(gy));
                 let (fx, fy) = (gx - cx, gy - cy);
-                let (wx, wy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+                let (wx, wy) = (crate::core::noise::hermite(fx), crate::core::noise::hermite(fy));
                 let mut v = 0.0;
                 for (ox, oy, wt) in [(0.0, 0.0, (1.0 - wx) * (1.0 - wy)), (1.0, 0.0, wx * (1.0 - wy)), (0.0, 1.0, (1.0 - wx) * wy), (1.0, 1.0, wx * wy)] {
                     let (rx, ry) = ((fx - ox) * GULLY_CELL, (fy - oy) * GULLY_CELL);

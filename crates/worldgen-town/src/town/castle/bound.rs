@@ -165,9 +165,7 @@ pub(super) fn road_through(roads: &[(Vec<P>, u8, f64)], ring: &[P]) -> Option<(P
 
 /// The segments `a`-`b` and `c`-`d` cross.
 pub(super) fn crosses(a: P, b: P, c: P, d: P) -> bool {
-    let (o1, o2) = (cross(sub(b, a), sub(c, a)), cross(sub(b, a), sub(d, a)));
-    let (o3, o4) = (cross(sub(d, c), sub(a, c)), cross(sub(d, c), sub(b, c)));
-    o1 * o2 < 0.0 && o3 * o4 < 0.0
+    segs_cross_mul(a, b, c, d)
 }
 
 /// Whether point `p` lies inside a plain polygon, and how far from its outline (ft; negative
@@ -396,9 +394,7 @@ fn simple(pts: &[P]) -> bool {
                 continue;
             }
             let (c, d) = (pts[j], pts[(j + 1) % m]);
-            let (o1, o2) = (cross(sub(b, a), sub(c, a)), cross(sub(b, a), sub(d, a)));
-            let (o3, o4) = (cross(sub(d, c), sub(a, c)), cross(sub(d, c), sub(b, c)));
-            if o1 * o2 < 0.0 && o3 * o4 < 0.0 {
+            if segs_cross_mul(a, b, c, d) {
                 return false;
             }
         }

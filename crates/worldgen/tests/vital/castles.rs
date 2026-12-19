@@ -93,9 +93,7 @@ pub(super) fn castle_ground(world: &World, t0: &worldgen::t0::T0, l: &worldgen::
         v
     };
     let crosses = |a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]| {
-        let (o1, o2) = (geom::cross(geom::sub(b, a), geom::sub(c, a)), geom::cross(geom::sub(b, a), geom::sub(d, a)));
-        let (o3, o4) = (geom::cross(geom::sub(d, c), geom::sub(a, c)), geom::cross(geom::sub(d, c), geom::sub(b, c)));
-        o1 * o2 < 0.0 && o3 * o4 < 0.0
+        geom::segs_cross_mul(a, b, c, d)
     };
     let towers = worldgen::interior::towers(l);
     let segs: Vec<([f64; 2], [f64; 2])> = l.walls.iter().flat_map(|w| w.windows(2).map(|s| (s[0], s[1]))).collect();

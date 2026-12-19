@@ -770,7 +770,7 @@ fn value(x: f64, y: f64) -> f64 {
     let (fx, fy) = (floor(x), floor(y));
     let (ix, iy) = (fx as i64, fy as i64);
     let (u, v) = (x - fx, y - fy);
-    let (u, v) = (u * u * (3.0 - 2.0 * u), v * v * (3.0 - 2.0 * v));
+    let (u, v) = (crate::core::noise::hermite(u), crate::core::noise::hermite(v));
     let h = |a: i64, b: i64| crate::core::rng::signed(crate::core::rng::hash2(SHORE_SEED, a, b));
     let (top, bottom) = (h(ix, iy) + (h(ix + 1, iy) - h(ix, iy)) * u, h(ix, iy + 1) + (h(ix + 1, iy + 1) - h(ix, iy + 1)) * u);
     top + (bottom - top) * v

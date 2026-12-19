@@ -259,9 +259,7 @@ pub(super) fn poly_seg_dist(poly: &[P], a: P, b: P) -> f64 {
     let mut d = f64::MAX;
     for e in 0..m {
         let (c, q) = (poly[e], poly[(e + 1) % m]);
-        let (o1, o2) = (cross(sub(b, a), sub(c, a)), cross(sub(b, a), sub(q, a)));
-        let (o3, o4) = (cross(sub(q, c), sub(a, c)), cross(sub(q, c), sub(b, c)));
-        if o1 * o2 < 0.0 && o3 * o4 < 0.0 {
+        if segs_cross_mul(a, b, c, q) {
             return 0.0;
         }
         d = d.min(seg_dist(c, a, b)).min(seg_dist(a, c, q)).min(seg_dist(b, c, q));

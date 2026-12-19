@@ -597,7 +597,7 @@ fn bailey_well(
 /// - in a garden yard, a kitchen garden against a range, the keep or the curtain (`kitchen::garden`: rows
 ///   in a wattle fence, skeps) and a few of the biome's trees planted in the yard, spaced out.
 pub(super) fn dress_bailey(pl: &crate::town::Plaza, l: &crate::town::Layout, t0: &T0, seed: u64, out: &mut Vec<([f64; 2], f32, Kind, u8, f32)>, ways: &mut Vec<([f64; 2], [f64; 2])>) -> bool {
-    use crate::town::geom::{add, centroid, contains, cross, dist, dot, lerp, mul, seg_dist, sub};
+    use crate::town::geom::{add, centroid, contains, dist, dot, lerp, mul, seg_dist, segs_cross_mul, sub};
     let ring = &pl.pts;
     let rn = ring.len();
     if rn < 3 {
@@ -666,9 +666,7 @@ pub(super) fn dress_bailey(pl: &crate::town::Plaza, l: &crate::town::Layout, t0:
     let in_court = |p: [f64; 2]| {
         inner_walls.is_empty()
             || !inner_walls.iter().any(|&(a, b)| {
-                let (o1, o2) = (cross(sub(ci, p), sub(a, p)), cross(sub(ci, p), sub(b, p)));
-                let (o3, o4) = (cross(sub(b, a), sub(p, a)), cross(sub(b, a), sub(ci, a)));
-                o1 * o2 < 0.0 && o3 * o4 < 0.0
+                segs_cross_mul(p, ci, a, b)
             })
     };
     let mut placed: Vec<([f64; 2], f64)> = Vec::new();
