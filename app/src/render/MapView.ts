@@ -5,7 +5,7 @@ import { GenClient, type Ready } from '../gen/client';
 import type { KindInfo } from '../gen/client';
 import { type Created, type Edits, type Feature, type GenFall, type GenIslet, type MadeSettlement, type Placed, type GenStats, type Geom, type Interior, type NamedPlaces, type Overlay, type Rect, type TownEdit, type WantTile, type WorldFile, TILE_N, SITE_MIN_LEVEL, halfToFloat, linkSites } from '../gen/protocol';
 import { hillLevel } from '../editor/hill';
-import { BattlemapLayer, dropSharedAtlas, lavaGroundProgram, type SquareInfo } from './BattlemapLayer';
+import { BattlemapLayer, dropSharedAtlas, lavaGroundProgram, warmAtlas, type SquareInfo } from './BattlemapLayer';
 import { Camera, flyPath, type CameraState } from './camera';
 import { ItemAtlas } from './itemAtlas';
 import { loadSprites } from './spriteCode';
@@ -2172,6 +2172,8 @@ export class MapView {
     const warm = new BattlemapLayer(stub, this.app.renderer, catalog);
     await precompile(this.app.renderer, warm.programs);
     await loadSprites();
+    // (Drawn a batch per task: one task drawing it all held the main thread for most of a second.)
+    await warmAtlas(this.app.renderer, catalog);
     warm.warmup();
     warm.destroy();
   }

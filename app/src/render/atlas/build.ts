@@ -4,7 +4,7 @@
 // blends two of them) so objects render as instanced particles.
 // Frames are addressed by kind id and variant, so generated art can replace them later.
 import { PX, MIP_LEVELS, PAD } from '../scale';
-import { Texture, Graphics, type Renderer, Container, Rectangle } from 'pixi.js';
+import { Texture, Graphics, type Renderer, Container, Rectangle, RenderTexture, Matrix } from 'pixi.js';
 import { ballista, shotStones } from '../fortProps';
 import type { KindInfo } from '../../gen/client';
 import { acacia, brambles, cactus, canopy, jungleTree, conifer, deadTree, mushroomRing, palm, reeds, strokes, tallGrass, trunkOnly, wildflowers } from './plants';
@@ -214,8 +214,48 @@ export function frameRadiusPx(info: KindInfo): number {
   return halfRes(info) ? r + (r & 1) : r;
 }
 
+/** An atlas being drawn: its textures exist from the start, its pixels arrive in batches between tasks. */
+export interface AtlasBuild {
+  atlas: Atlas;
+  /** Whether every frame is in (and `DRAWN_R` filled). */
+  done: boolean;
+  /** Settles once the build is done (or cancelled). */
+  ready: Promise<void>;
+  /** Draw every frame still missing, now. */
+  finish(): void;
+  /** Stop drawing in the background (the atlas is being dropped). */
+  cancel(): void;
+}
+
+/** Room left in a task for one background batch of frames, ms. */
+const SLICE_MS = 8;
+/** Most frames in one background batch. */
+const BATCH = 48;
+
+/** Waits for the next task, letting input and frames through. */
+function nextTask(): Promise<void> {
+  const s = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  if (s?.yield) return s.yield();
+  return new Promise((done) => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => done();
+    ch.port2.postMessage(null);
+  });
+}
+
+/** Draws the atlas in one go (the gallery's pages). */
 export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
-  const root = new Container();
+  const b = startAtlas(renderer, catalog, false);
+  b.finish();
+  return b.atlas;
+}
+
+/** Lays the atlas out and makes its textures at once, then draws its frames into them a batch per task (with
+ * `background`), so no task holds the main thread long; `finish` draws what is left at once. Frames never
+ * overlap (they are PAD apart), so drawing them in batches gives the same pixels as drawing them together. */
+export function startAtlas(renderer: Renderer, catalog: KindInfo[], background = true): AtlasBuild {
+  // Each frame's drawing, in order (a tree's trunk frame reads its first look's `DRAWN_R`).
+  const jobs: (() => Graphics)[] = [];
   // (`size` is a frame's logical size, `px` its size in the atlas: half that for `halfRes` kinds.)
   const placements: { id: number; v: number; x: number; y: number; size: number; px: number }[] = [];
   let x = 0;
@@ -242,20 +282,24 @@ export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
     const rpx = frameRadiusPx(info);
     const size = rpx * 2;
     const s = res(info);
+    const draw = DRAW[info.id] ?? DRAW[12];
+    const r = (DRAW_R[info.id] ?? info.radius) * PX;
     for (let v = 0; v < looks(info.id); v++) {
       const at = place(size * s);
-      const g = new Graphics();
-      g.position.set(at.x + rpx * s, at.y + rpx * s);
-      g.scale.set(s);
-      (DRAW[info.id] ?? DRAW[12])(g, (DRAW_R[info.id] ?? info.radius) * PX, rng(info.id * 131 + v * 17 + 7), v);
-      const b = g.getLocalBounds();
-      (DRAWN_R[info.id] ??= [])[v] = Math.max(1, (b.maxX - b.minX + b.maxY - b.minY) / 4 - 1);
-      if (import.meta.env.DEV) {
-        // Art past the frame is cut off flat (and could bleed into the next frame's mips).
-        const over = Math.max(-b.minX, b.maxX, -b.minY, b.maxY) - rpx;
-        if (over > 0.5) console.warn(`[atlas] ${info.id} ${info.name} v${v}: ${over.toFixed(1)} px past its frame`);
-      }
-      root.addChild(g);
+      jobs.push(() => {
+        const g = new Graphics();
+        g.position.set(at.x + rpx * s, at.y + rpx * s);
+        g.scale.set(s);
+        draw(g, r, rng(info.id * 131 + v * 17 + 7), v);
+        const b = g.getLocalBounds();
+        (DRAWN_R[info.id] ??= [])[v] = Math.max(1, (b.maxX - b.minX + b.maxY - b.minY) / 4 - 1);
+        if (import.meta.env.DEV) {
+          // Art past the frame is cut off flat (and could bleed into the next frame's mips).
+          const over = Math.max(-b.minX, b.maxX, -b.minY, b.maxY) - rpx;
+          if (over > 0.5) console.warn(`[atlas] ${info.id} ${info.name} v${v}: ${over.toFixed(1)} px past its frame`);
+        }
+        return g;
+      });
       placements.push({ id: info.id, v, x: at.x, y: at.y, size, px: size * s });
     }
   }
@@ -267,29 +311,35 @@ export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
     const rpx = frameRadiusPx(info);
     const s = res(info);
     const at = place(rpx * 2 * s);
-    const g = new Graphics();
-    g.position.set(at.x + rpx * s, at.y + rpx * s);
-    g.scale.set(s);
-    const ring = Math.min(rpx - 4, DRAWN_R[info.id]?.[0] ?? info.radius * PX);
-    trunkOnly(g, (DRAW_R[info.id] ?? info.radius) * PX, ring, rng(info.id * 131 + 977), info.id);
-    root.addChild(g);
+    jobs.push(() => {
+      const g = new Graphics();
+      g.position.set(at.x + rpx * s, at.y + rpx * s);
+      g.scale.set(s);
+      const ring = Math.min(rpx - 4, DRAWN_R[info.id]?.[0] ?? info.radius * PX);
+      trunkOnly(g, (DRAW_R[info.id] ?? info.radius) * PX, ring, rng(info.id * 131 + 977), info.id);
+      return g;
+    });
     trunkAt.push({ id: info.id, x: at.x, y: at.y, size: rpx * 2, px: rpx * 2 * s });
   }
   // Shadow blob: stacked translucent discs approximate a soft falloff.
   const shadowAt = place(128);
-  const sg = new Graphics();
-  sg.position.set(shadowAt.x + 64, shadowAt.y + 64);
-  for (let i = 0; i < 12; i++) sg.circle(0, 0, 62 - i * 4).fill({ color: 0x000000, alpha: 0.09 });
-  root.addChild(sg);
+  jobs.push(() => {
+    const sg = new Graphics();
+    sg.position.set(shadowAt.x + 64, shadowAt.y + 64);
+    for (let i = 0; i < 12; i++) sg.circle(0, 0, 62 - i * 4).fill({ color: 0x000000, alpha: 0.09 });
+    return sg;
+  });
 
   const height = y + rowH;
-  const rt = renderer.generateTexture({
-    target: root,
-    frame: new Rectangle(0, 0, ATLAS_W, height),
+  // (As `generateTexture` made it: resolution 1, the renderer's antialiasing, mipmapped once at the end.)
+  const rt = RenderTexture.create({
+    width: ATLAS_W,
+    height,
     resolution: 1,
-    textureSourceOptions: { autoGenerateMipmaps: true, mipLevelCount: MIP_LEVELS },
+    antialias: renderer.view.antialias,
+    autoGenerateMipmaps: true,
+    mipLevelCount: MIP_LEVELS,
   });
-  root.destroy({ children: true });
   // A half-resolution frame's texture keeps its logical size (`orig`: what sprites and particles size their quads
   // by), so it is stretched back over the same area as a full one.
   const tex = (p: { x: number; y: number; size: number; px: number }) =>
@@ -300,5 +350,42 @@ export function buildAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
   const trunks: Texture[] = [];
   for (const p of trunkAt) trunks[p.id] = tex(p);
   if (import.meta.env.DEV && height > 4096) console.warn(`[atlas] ${height} px tall: past 4096`);
-  return { frames, shadow, trunks };
+
+  let next = 0;
+  let cancelled = false;
+  let settle!: () => void;
+  const build: AtlasBuild = {
+    atlas: { frames, shadow, trunks },
+    done: false,
+    ready: new Promise<void>((r) => (settle = r)),
+    finish: () => {
+      while (!build.done && !cancelled) batch(Infinity, Infinity);
+    },
+    cancel: () => {
+      cancelled = true;
+      settle();
+    },
+  };
+  // Draws frames until `deadline` (ms) or `most` of them, renders them in and frees them.
+  const batch = (deadline: number, most: number) => {
+    const root = new Container();
+    do root.addChild(jobs[next++]());
+    while (next < jobs.length && root.children.length < most && performance.now() < deadline);
+    // (The first batch clears the new texture to transparent; later ones draw over it.)
+    renderer.render({ container: root, target: rt, clear: next === root.children.length, clearColor: [0, 0, 0, 0], transform: new Matrix() });
+    root.destroy({ children: true });
+    if (next === jobs.length) {
+      rt.source.updateMipmaps();
+      build.done = true;
+      settle();
+    }
+  };
+  if (background)
+    void (async () => {
+      while (!build.done && !cancelled) {
+        await nextTask();
+        if (!build.done && !cancelled) batch(performance.now() + SLICE_MS, BATCH);
+      }
+    })();
+  return build;
 }

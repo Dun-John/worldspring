@@ -25,6 +25,7 @@ import { hazardKey } from '../play/state';
 import { Edited } from './TileLayer';
 import { DRAWN_R, looks, PX, TREE_KINDS, UPRIGHT_FOOT, type Atlas } from './atlas';
 import { sprites } from './spriteCode';
+import type { AtlasBuild } from './atlas/build';
 import { type BridgeGround, deckGrid, drawDeck, drawFerry, drawFord, drawRoadBridge } from './bridges';
 import { boundAt, boundPieces, isBound, SAILS } from './countryside';
 import { drawBreakwaterArmour, drawCog, drawLantern, drawQuayCoping } from './harbourShapes';
@@ -1518,16 +1519,31 @@ function freeShaders(node: Container) {
 }
 
 /** The sprite atlas depends only on the catalog: built once per page and reused by every
- * battlemap layer (worlds reload; warm-up builds it while T0 generates). */
-let atlasCache: { key: string; renderer: Renderer; atlas: Atlas } | null = null;
+ * battlemap layer (worlds reload; `warmAtlas` draws it in the background while T0 generates). */
+let atlasCache: { key: string; renderer: Renderer; build: AtlasBuild } | null = null;
 /** Forget the atlas: it lives only on the GPU, so a lost context leaves it blank. */
 export function dropSharedAtlas() {
+  atlasCache?.build.cancel();
   atlasCache = null;
 }
-function sharedAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
+function atlasBuild(renderer: Renderer, catalog: KindInfo[]): AtlasBuild {
   const key = catalog.map((k) => k.name).join('|');
-  if (!atlasCache || atlasCache.key !== key || atlasCache.renderer !== renderer) atlasCache = { key, renderer, atlas: sprites().buildAtlas(renderer, catalog) };
-  return atlasCache.atlas;
+  if (!atlasCache || atlasCache.key !== key || atlasCache.renderer !== renderer) {
+    // (A build left unfinished is held by no layer: `sharedAtlas` finishes one before handing it out.)
+    if (atlasCache && !atlasCache.build.done) atlasCache.build.cancel();
+    atlasCache = { key, renderer, build: sprites().startAtlas(renderer, catalog) };
+  }
+  return atlasCache.build;
+}
+/** The atlas, every frame drawn: what is still missing of a background build is drawn now. */
+function sharedAtlas(renderer: Renderer, catalog: KindInfo[]): Atlas {
+  const build = atlasBuild(renderer, catalog);
+  build.finish();
+  return build.atlas;
+}
+/** Starts drawing the atlas a batch per task (sprites loaded: `loadSprites`); settles once it is drawn. */
+export function warmAtlas(renderer: Renderer, catalog: KindInfo[]): Promise<void> {
+  return atlasBuild(renderer, catalog).ready;
 }
 
 /** Whether a park's ground (`URBAN_PARK`, `URBAN_PATH`) lies along a chunk's edge (`raised`: per square, the
