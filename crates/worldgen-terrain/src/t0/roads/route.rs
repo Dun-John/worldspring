@@ -62,7 +62,8 @@ pub(super) fn drawn_routes(inp: &Inputs) -> DrawnRoutes {
                 let off: Vec<f64> = (0..bw * (bx[3] - bx[2] + 1) as usize).map(|q| line_dist([(bx[0] + (q % bw) as i64) as f64, (bx[2] + (q / bw) as i64) as f64], &line)).collect();
                 let off_at = |k: usize| off[((k / w) as i64 - bx[2]) as usize * bw + ((k % w) as i64 - bx[0]) as usize];
                 let ok = |k: usize| open[k] && off_at(k) <= reach;
-                leg = search.run(w, a, b, bx, ok, |i, nb, mids, run| costs.ground(inp, i, nb, run) + costs.river(inp, i, nb, mids) + deviate * off_at(nb) * off_at(nb));
+                // (A step costs at least its length here: the heuristic at 1 keeps the cheapest way.)
+                leg = search.run(w, a, b, bx, 1.0, ok, |i, nb, mids, run| costs.ground(inp, i, nb, run) + costs.river(inp, i, nb, mids) + deviate * off_at(nb) * off_at(nb));
                 if leg.is_some() {
                     if attempt == 2 {
                         let p = point_at(&d.pts, &s, 0.5 * (t0 + t1));
@@ -423,7 +424,9 @@ pub fn route(inp: &Inputs, settlements: &[Settlement], links: &[Link]) -> (Vec<u
                 _ => Default::default(),
             };
             let zone = if class == RoadClass::Track { avoid_track } else { avoid };
-            let path = search.run(w, start, goal, b, |k| open[k] || (k == goal && free[k]), |i, nb, mids, run| {
+            // (Riding a road costs as little as 0.15 a cell, so 0.35 is already past the bound: it
+            // trades a little of the cheapest way for a much smaller search.)
+            let path = search.run(w, start, goal, b, 0.35, |k| open[k] || (k == goal && free[k]), |i, nb, mids, run| {
                 let mut c = costs.ground(inp, i, nb, run) * wobble[nb] as f64;
                 c += costs.river(inp, i, nb, mids);
                 let (nx, ny) = ((nb % w) as f64, (nb / w) as f64);

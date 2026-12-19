@@ -937,8 +937,9 @@ impl Search {
     /// The cheapest path from `start` to `goal` within the box `[x0, x1, y0, y1]` (cells), over
     /// cells that are `open` (a knight move passes between two cells, which must be open too);
     /// a step costs its length times `cost(from, to, the cells it passes, its length)`. Gives up
-    /// after 400,000 cells.
-    fn run(&mut self, w: usize, start: usize, goal: usize, b: [i64; 4], open: impl Fn(usize) -> bool, cost: impl Fn(usize, usize, &[usize; 2], f64) -> f64) -> Option<Vec<u32>> {
+    /// after 400,000 cells. The heuristic is `hw` times the straight-line distance in cells: at most the least a
+    /// step costs per cell of its length keeps the path the cheapest (and higher searches less).
+    fn run(&mut self, w: usize, start: usize, goal: usize, b: [i64; 4], hw: f64, open: impl Fn(usize) -> bool, cost: impl Fn(usize, usize, &[usize; 2], f64) -> f64) -> Option<Vec<u32>> {
         let step: [f64; 16] = std::array::from_fn(|d| crate::core::sqrt((DIRS[d].0 * DIRS[d].0 + DIRS[d].1 * DIRS[d].1) as f64));
         let [bx0, bx1, by0, by1] = b;
         let (g, came) = (&mut self.g, &mut self.came);
@@ -970,7 +971,7 @@ impl Search {
             // trying them again from the same cost would change nothing. (Counted all the same.)
             if i != start {
                 let hdist = crate::core::sqrt((ix as f64 - gx) * (ix as f64 - gx) + (iy as f64 - gy) * (iy as f64 - gy));
-                if f != g[i] + 0.35 * hdist {
+                if f != g[i] + hw * hdist {
                     continue;
                 }
             }
@@ -1003,7 +1004,7 @@ impl Search {
                     g[nb] = ng;
                     came[nb] = i as u32;
                     let hdist = crate::core::sqrt((nx as f64 - gx) * (nx as f64 - gx) + (ny as f64 - gy) * (ny as f64 - gy));
-                    heap.push(Node { f: ng + 0.35 * hdist, i: nb as u32 });
+                    heap.push(Node { f: ng + hw * hdist, i: nb as u32 });
                 }
             }
         }
