@@ -183,7 +183,24 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
     // Coarse levels already have the T0 valleys and cannot resolve a channel; carving
     // starts where samples get fine enough to matter (children carve for themselves).
     if refined && s <= CARVE_MAX_SPACING_FT {
-        rivers::carve(&pieces, &mut padded, &mut river_water, PADDED, origin, s, CARVE_REACH_SAMPLES, &|x, y| t0.sample_water(x, y));
+        // (Settlement pads, as `refine` resets them: no levee raised over the ground a layout was
+        // planned on.)
+        let span = size + 2.0 * (HALO as f64 + 1.0) * s;
+        let pads: Vec<(f64, f64, f64)> = crate::t0::radii::pads(t0)
+            .filter(|&(x, y, r)| {
+                let e = crate::t0::radii::pad_extent(r);
+                x + e >= origin[0] && x - e <= origin[0] + span && y + e >= origin[1] && y - e <= origin[1] + span
+            })
+            .collect();
+        let pad = |x: f64, y: f64| {
+            pads.iter().fold(0.0f64, |m, &(px, py, r)| {
+                if (x - px).abs() >= crate::t0::radii::pad_extent(r) || (y - py).abs() >= crate::t0::radii::pad_extent(r) {
+                    return m;
+                }
+                m.max(crate::t0::radii::pad_weight(crate::core::sqrt((x - px) * (x - px) + (y - py) * (y - py)), r))
+            })
+        };
+        rivers::carve(&pieces, &mut padded, &mut river_water, PADDED, origin, s, CARVE_REACH_SAMPLES, &|x, y| t0.sample_water(x, y), &pad);
     }
     // Road beds after the rivers: a road keeps its bed (an embankment to the bank where it
     // crosses a valley) and leaves the water to the river, which its bridge spans.

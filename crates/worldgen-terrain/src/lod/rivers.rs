@@ -1176,9 +1176,10 @@ pub fn pieces(net: &RiverNet, rect: [f64; 4], pad: &dyn Fn(f64) -> f64, spacing:
 ///
 /// `standing(x, y)` is the lake or sea surface at a world position (`DRY` on land). Banks
 /// are levees: they exist only on land, never on the lake or sea floor a river runs out
-/// into (there they would build a walled canal across the water).
+/// into (there they would build a walled canal across the water). Nor over a settlement's pad
+/// (`pad(x, y)`, its weight): the town stands on the ground it was planned on.
 #[allow(clippy::too_many_arguments)]
-pub fn carve(pieces: &[Piece], heights: &mut [f32], water: &mut [f32], dim: usize, origin: [f64; 2], spacing: f64, reach_samples: f64, standing: &dyn Fn(f64, f64) -> f32) {
+pub fn carve(pieces: &[Piece], heights: &mut [f32], water: &mut [f32], dim: usize, origin: [f64; 2], spacing: f64, reach_samples: f64, standing: &dyn Fn(f64, f64) -> f32, pad: &dyn Fn(f64, f64) -> f64) {
     let n = dim * dim;
     let mut cut = vec![f32::INFINITY; n];
     let mut near = vec![(f32::INFINITY, 0f32, 0f32); n];
@@ -1340,7 +1341,7 @@ pub fn carve(pieces: &[Piece], heights: &mut [f32], water: &mut [f32], dim: usiz
                 let (x, y) = (origin[0] + (k % dim) as f64 * spacing, origin[1] + (k / dim) as f64 * spacing);
                 if standing(x, y) <= crate::t0::hydro::DRY {
                     let reach = carve_reach(w, spacing, reach_samples);
-                    v += (1.0 - smoothstep(VALLEY_EASE * reach, reach, d)) * (floor - v);
+                    v += (1.0 - smoothstep(VALLEY_EASE * reach, reach, d)) * (1.0 - pad(x, y)) * (floor - v);
                 }
             }
         }
