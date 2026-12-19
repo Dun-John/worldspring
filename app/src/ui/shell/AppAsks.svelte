@@ -17,7 +17,8 @@
   import type { Feature } from '../../gen/protocol';
   import type { BuildTools } from '../../editor/tools/build.svelte';
   import type { PlaceTools } from '../../editor/tools/places.svelte';
-  import type { StreetsTools } from '../../editor/tools/streets.svelte';
+  import type { streetTools } from '../../editor/tools/streets.svelte';
+  type StreetsTools = ReturnType<typeof streetTools>;
   import { tableAsk } from '../../online/tableSync.svelte';
   import { GEN_VERSION } from '../../world/world';
   import Choice, { type ChoiceButton } from './Choice.svelte';
