@@ -398,6 +398,25 @@ fn channel(p: &Plan, nx: usize, ny: usize, beyond: &[bool]) -> Vec<bool> {
         let (ex, ey) = (x - l[0] - t * dx, y - l[1] - t * dy);
         crate::core::sqrt(ex * ex + ey * ey) - l[4]
     };
+    // `off(l, x, y) < c` (`<= c` with `or_eq`), bit for bit: the square root only where the
+    // squared distance is within rounding of `(l[4] + c)²`.
+    let off_below = |l: &[f64; 5], x: f64, y: f64, c: f64, or_eq: bool| {
+        let r = l[4] + c;
+        if r > 1e-6 * (l[4].abs() + c.abs()) {
+            let (dx, dy) = (l[2] - l[0], l[3] - l[1]);
+            let t = (((x - l[0]) * dx + (y - l[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+            let (ex, ey) = (x - l[0] - t * dx, y - l[1] - t * dy);
+            let (e2, r2) = (ex * ex + ey * ey, r * r);
+            if e2 < r2 * (1.0 - 1e-7) {
+                return true;
+            }
+            if e2 > r2 * (1.0 + 1e-7) {
+                return false;
+            }
+        }
+        let o = off(l, x, y);
+        if or_eq { o <= c } else { o < c }
+    };
     // The lines within reach of each square.
     let mut cover: Vec<Vec<usize>> = vec![Vec::new(); across * down];
     for (n, l) in lines.iter().enumerate() {
@@ -408,7 +427,7 @@ fn channel(p: &Plan, nx: usize, ny: usize, beyond: &[bool]) -> Vec<bool> {
         let j1 = ((l[1].max(l[3]) + m).floor() as i64).min(ny as i64 + pad - 1);
         for j in j0..=j1 {
             for i in i0..=i1 {
-                if off(l, i as f64 + 0.5, j as f64 + 0.5) <= 0.75 {
+                if off_below(l, i as f64 + 0.5, j as f64 + 0.5, 0.75, true) {
                     cover[(j + pad) as usize * across + (i + pad) as usize].push(n);
                 }
             }
@@ -440,7 +459,7 @@ fn channel(p: &Plan, nx: usize, ny: usize, beyond: &[bool]) -> Vec<bool> {
         let mut outline = |x: f64, y: f64| {
             if let Some(k) = square(x, y)
                 && near[k]
-                && !cover[k].iter().any(|&o| off(&lines[o], x, y) < -1e-3)
+                && !cover[k].iter().any(|&o| off_below(&lines[o], x, y, -1e-3, false))
             {
                 wall(x, y);
             }
@@ -478,7 +497,7 @@ fn channel(p: &Plan, nx: usize, ny: usize, beyond: &[bool]) -> Vec<bool> {
                 let over = if near[k] { k } else { other };
                 for a in 0..=steps {
                     let (px, py) = (x + ay * a as f64 / steps as f64, y + ax * a as f64 / steps as f64);
-                    if cover[over].iter().any(|&o| off(&lines[o], px, py) < 0.0) {
+                    if cover[over].iter().any(|&o| off_below(&lines[o], px, py, 0.0, false)) {
                         wall(px, py);
                     }
                 }
@@ -488,7 +507,7 @@ fn channel(p: &Plan, nx: usize, ny: usize, beyond: &[bool]) -> Vec<bool> {
     (0..nx * ny)
         .map(|k| {
             let (x, y) = ((k % nx) as f64 + 0.5, (k / nx) as f64 + 0.5);
-            !shore[k] && cover[(k / nx + rim) * across + k % nx + rim].iter().any(|&o| off(&lines[o], x, y) <= 0.0)
+            !shore[k] && cover[(k / nx + rim) * across + k % nx + rim].iter().any(|&o| off_below(&lines[o], x, y, 0.0, true))
         })
         .collect()
 }

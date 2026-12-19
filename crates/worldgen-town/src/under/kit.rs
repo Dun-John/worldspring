@@ -1058,19 +1058,32 @@ fn shortcuts(p: &mut Plan, nx: usize, ny: usize, passage: i16, wide: bool, rooms
     // For each room, the rooms within a little rock of it: (rock squares, a, b, a's square, b's square).
     let mut cands: Vec<(usize, i16, i16, usize, usize)> = Vec::new();
     let inner = |k: usize| k % nx >= 1 && k % nx + 1 < nx && k / nx >= 1 && k / nx + 1 < ny;
+    // Each room's free squares (ascending), and the search's state, cleared after each room.
+    let mut squares: Vec<Vec<usize>> = vec![Vec::new(); p.rooms.len()];
+    for k in 0..n {
+        if p.cells[k] >= 0 && !p.taken[k] {
+            squares[p.cells[k] as usize].push(k);
+        }
+    }
+    let mut depth = vec![u32::MAX; n];
+    let mut from = vec![usize::MAX; n];
+    let mut seen: Vec<usize> = Vec::new();
     for a in 0..p.rooms.len() as i16 {
         if !joins(a) {
             continue;
         }
         // Breadth first through rock from the room's walls: depth and the room square it set out from.
-        let mut depth = vec![u32::MAX; n];
-        let mut from = vec![usize::MAX; n];
+        for k in seen.drain(..) {
+            depth[k] = u32::MAX;
+            from[k] = usize::MAX;
+        }
         let mut queue = std::collections::VecDeque::new();
-        for k in (0..n).filter(|&k| p.cells[k] == a && !p.taken[k]) {
+        for &k in &squares[a as usize] {
             for m in neighbours(k, nx, ny) {
                 if p.cells[m] < 0 && inner(m) && depth[m] == u32::MAX {
                     depth[m] = 1;
                     from[m] = k;
+                    seen.push(m);
                     queue.push_back(m);
                 }
             }
@@ -1083,6 +1096,7 @@ fn shortcuts(p: &mut Plan, nx: usize, ny: usize, passage: i16, wide: bool, rooms
                     if inner(m) && depth[m] == u32::MAX && (depth[k] as usize) < SHORTCUT_ROCK {
                         depth[m] = depth[k] + 1;
                         from[m] = from[k];
+                        seen.push(m);
                         queue.push_back(m);
                     }
                 } else if c > a && joins(c) && !p.taken[m] && best[c as usize].is_none() {
