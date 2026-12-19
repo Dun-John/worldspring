@@ -13,7 +13,7 @@ use crate::town::moat::{self, Moat};
 /// which blends the squares' depths, puts its edge on the moat's own line, not on the squares.
 /// Its bank (`SHORE_BAND` ft wide, level, `LIP` ft over the water) eases back to the ground over
 /// `EASE` ft beyond it.
-const SHORE: f32 = 1.2;
+const SHORE: f32 = 2.0;
 const SHORE_BAND: f32 = 7.1;
 const LIP: f32 = 2.0;
 const EASE: f32 = 3.0;
