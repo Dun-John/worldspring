@@ -711,6 +711,40 @@ impl RiverNet {
         }
     }
 
+    /// Whether another river runs into or along `f`'s gorge on its shelf's side below the lip:
+    /// within the strip by the water (`fall_land`'s, with the walls behind it) before the land
+    /// beside the river comes down to the pool's level. The way out from the shelf runs along that
+    /// strip, so such a river shuts the cave in between its water and the gorge's walls.
+    pub fn shelf_cut_off(&self, f: &Fall, cell_ft: f64) -> bool {
+        let Some(bank) = f.bank else { return false };
+        let ext = lift_extent(f);
+        let r = ext.run + ext.strip + f.width as f64;
+        let rect = [f.at[0] - r, f.at[1] - r, f.at[0] + r, f.at[1] + r];
+        let pieces = pieces(self, rect, &|w| w, 10.0, cell_ft);
+        let segs: Vec<(&CurvePoint, &CurvePoint)> = pieces.iter().filter(|p| p.river == f.river).flat_map(|p| p.pts.windows(2).map(|s| (&s[0], &s[1]))).collect();
+        // The nearest point of the fall's river: (distance, side, half width there, the point).
+        let nearest = |x: f64, y: f64| {
+            let mut best = (f64::INFINITY, 0.0, 0.0, [0.0; 2]);
+            for &(a, b) in &segs {
+                let (dx, dy) = (b.p[0] - a.p[0], b.p[1] - a.p[1]);
+                let len2 = (dx * dx + dy * dy).max(1e-9);
+                let t = (((x - a.p[0]) * dx + (y - a.p[1]) * dy) / len2).clamp(0.0, 1.0);
+                let m = [a.p[0] + dx * t, a.p[1] + dy * t];
+                let d = crate::core::sqrt((m[0] - x) * (m[0] - x) + (m[1] - y) * (m[1] - y));
+                if d < best.0 {
+                    best = (d, dx * (y - a.p[1]) - dy * (x - a.p[0]), 0.5 * (a.w + (b.w - a.w) * t), m);
+                }
+            }
+            best
+        };
+        let side = nearest(bank[0], bank[1]).1.signum();
+        pieces.iter().filter(|p| p.river != f.river).flat_map(|p| &p.pts).any(|c| {
+            let (d, on, half, m) = nearest(c.p[0], c.p[1]);
+            let u = (m[0] - f.at[0]) * f.dir[0] + (m[1] - f.at[1]) * f.dir[1];
+            on * side > 0.0 && u > 0.0 && u < ext.run && d - half < ext.strip + 0.5 * c.w
+        })
+    }
+
     /// The falls whose lip lies in `rect` grown by `pad` (ft).
     pub fn falls_in(&self, rect: [f64; 4], pad: f64) -> impl Iterator<Item = &Fall> {
         self.falls.iter().filter(move |f| f.at[0] >= rect[0] - pad && f.at[0] <= rect[2] + pad && f.at[1] >= rect[1] - pad && f.at[1] <= rect[3] + pad)

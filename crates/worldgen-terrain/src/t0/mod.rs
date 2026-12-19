@@ -601,7 +601,7 @@ impl T0 {
         // steps as rapids, and their caves go with them (the last of the generated sites here).
         // Nor a shelf behind a fall (and the cave there) whose bank would stand in a lake or the
         // sea below it, nor a cave whose shelf's bank the river's own bends (as the finest level
-        // draws them) shut in on an island or a spit.
+        // draws them) shut in on an island or a spit, or another river joining in the gorge.
         {
             let fine = world.geom.spacing_ft(world.geom.max_level);
             let blocked: Vec<(u32, u32)> = rivers.falls.iter().filter(|f| fall_blocked(f, &settlements, &road_net)).map(|f| (f.river, f.seg)).collect();
@@ -612,7 +612,7 @@ impl T0 {
                     // (Lake or sea at the pool's height or over it: the ground there is cut below the T0's.)
                     let drowns = |x: f64, y: f64| wet(x, y) || ground_t0.sample_water(x, y) as f64 > f.bottom as f64 - 1.0;
                     !blocked.contains(&(f.river, f.seg))
-                        && f.bank.is_some_and(|c| [[0.0, 0.0], [6.0, 0.0], [-6.0, 0.0], [0.0, 6.0], [0.0, -6.0]].iter().any(|o| drowns(c[0] + o[0], c[1] + o[1])) || f.cave.is_some() && cave_pinched(&rivers, c, fine, cell))
+                        && f.bank.is_some_and(|c| [[0.0, 0.0], [6.0, 0.0], [-6.0, 0.0], [0.0, 6.0], [0.0, -6.0]].iter().any(|o| drowns(c[0] + o[0], c[1] + o[1])) || f.cave.is_some() && (cave_pinched(&rivers, c, fine, cell) || rivers.shelf_cut_off(f, cell)))
                 })
                 .map(|f| (f.river, f.seg))
                 .collect();
