@@ -89,8 +89,11 @@ pub fn pack_terrain(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) ->
     let mut tex = Vec::with_capacity(TILE_SAMPLES * TILE_SAMPLES * 4);
     let mut biome = Vec::with_capacity(TILE_SAMPLES * TILE_SAMPLES * 4);
     let mut grad_sq = 0.0f64;
+    // (The coast's interpolation weights by column, worked out once.)
+    let coast_cols: Vec<(usize, usize, f64)> = (0..TILE_SAMPLES).map(|i| t0.coast_axis((gx0 + i as i64) as f64 * s, false)).collect();
     for j in 0..TILE_SAMPLES {
         let y = (gy0 + j as i64) as f64 * s;
+        let coast_row = t0.coast_axis(y, true);
         for i in 0..TILE_SAMPLES {
             let x = (gx0 + i as i64) as f64 * s;
             let k = (j + HALO) * PADDED + i + HALO;
@@ -100,7 +103,7 @@ pub fn pack_terrain(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) ->
             tex.push(f16_bits(h[k] - base));
             tex.push(f16_bits(gx as f32));
             tex.push(f16_bits(gy as f32));
-            let hw = t0.sample_water(x, y).max(tile.river_water[k]);
+            let hw = tile.still[k].max(tile.river_water[k]);
             let hw = wat.get(k).copied().filter(|v| !v.is_nan()).unwrap_or(hw);
             tex.push(f16_bits(hw - base));
             let (gi, gj) = ((i / WS).min(WN - 2), (j / WS).min(WN - 2));
@@ -108,7 +111,7 @@ pub fn pack_terrain(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) ->
             let lerp2 = |a: (f64, f64), b: (f64, f64), t: f64| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
             let top = lerp2(warp[gj * WN + gi], warp[gj * WN + gi + 1], fx);
             let bot = lerp2(warp[(gj + 1) * WN + gi], warp[(gj + 1) * WN + gi + 1], fx);
-            let b = t0.sample_biome(x, y, lerp2(top, bot, fy));
+            let b = t0.sample_biome_with(x, y, lerp2(top, bot, fy), coast_cols[i], coast_row);
             if rock.get(k).copied().unwrap_or(false) && h[k] >= hw {
                 let a = crate::t0::biome::Biome::Alpine as u8;
                 biome.extend_from_slice(&[a, a, 0, b[3]]);
@@ -261,7 +264,7 @@ fn shaped(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Option<(V
         for i in i0..=i1 {
             let x = (gx0 + i) as f64 * s;
             let k = (j + HALO as i64) as usize * PADDED + (i + HALO as i64) as usize;
-            let hw = t0.sample_water(x, y).max(tile.river_water[k]);
+            let hw = tile.still[k].max(tile.river_water[k]);
             if !wat.is_empty() {
                 let w = sh.water(x, y, hw);
                 if w != hw {

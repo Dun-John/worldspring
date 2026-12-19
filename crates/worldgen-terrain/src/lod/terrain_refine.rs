@@ -127,6 +127,8 @@ pub struct TerrainOut {
     pub padded: Padded,
     /// River water surface per padded sample (`DRY` outside channels).
     pub river_water: Vec<f32>,
+    /// `T0::sample_water` per padded sample (lakes and the sea; looked up for the shore banks).
+    pub still: Vec<f32>,
     /// River polylines near the tile, sampled for this level.
     pub pieces: Vec<Piece>,
     /// Road polylines near the tile, sampled for this level.
@@ -154,11 +156,12 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
     // stays close to the road's profile and the bed only cuts and fills where the grade
     // demands it (instead of a dike or a trench as deep as the detail beside it).
     let corridor = refined.then(|| road_corridor(&road_pieces, key, s));
-    let mut padded = if refined {
+    let (mut padded, still) = if refined {
         refine(world, t0, parent.expect("refined levels need the parent tile"), key, corridor.as_deref())
     } else {
-        sample_t0(world, t0, key)
+        (sample_t0(world, t0, key), vec![DRY; PADDED * PADDED])
     };
+    let mut still = still;
     // Shore banks: a pure function of position, applied at every level (idempotent), so
     // lake and sea shores follow the smooth water contour at any zoom. (Refined levels apply
     // them inside `refine`, sharing the water lookup.)
@@ -168,6 +171,7 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
                 let (level, mask) = t0.sample_lake((key.x as i64 * TILE_N as i64 + i) as f64 * s, (key.y as i64 * TILE_N as i64 + j) as f64 * s);
                 let k = padded_index(i, j);
                 padded[k] = T0::shore_bank(padded[k] as f64, level, mask) as f32;
+                still[k] = if mask >= 0.5 { level } else { DRY };
             }
         }
     }
@@ -203,7 +207,7 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
             }
         }
     }
-    TerrainOut { padded, river_water, pieces, roads: road_pieces, road_mask }
+    TerrainOut { padded, river_water, still, pieces, roads: road_pieces, road_mask }
 }
 
 fn sample_t0(world: &World, t0: &T0, key: &TileKey) -> Padded {
@@ -269,7 +273,8 @@ fn road_corridor(pieces: &[RoadPiece], key: &TileKey, s: f64) -> Vec<f32> {
     w
 }
 
-fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Option<&[f32]>) -> Padded {
+/// The refined heights, and `T0::sample_water` per padded sample (looked up for the banks).
+fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Option<&[f32]>) -> (Padded, Vec<f32>) {
     assert_eq!(parent.len(), PADDED * PADDED);
     let p = world.params();
     let s = world.geom.spacing_ft(key.level);
@@ -347,6 +352,7 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
         Vec::new()
     };
     let mut out = vec![0f32; PADDED * PADDED];
+    let mut still = vec![DRY; PADDED * PADDED];
     // (Along a row the samples ask about the same noise cell several times running.)
     let (mut detail_noise, mut along_noise) = (Gradient::new(seed), Gradient::new(gseed ^ 0x77));
     // Biome character and the patch mask. Both fields are slow; each shapes a level only while
@@ -488,7 +494,8 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
                 h += (T0::shore_bank(g, w, mask) + depth - h) * pad;
             }
             out[padded_index(ci, cj)] = h as f32;
+            still[padded_index(ci, cj)] = if mask >= 0.5 { w } else { DRY };
         }
     }
-    out
+    (out, still)
 }

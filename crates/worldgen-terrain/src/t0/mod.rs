@@ -1074,7 +1074,28 @@ impl T0 {
         let i = (crate::core::round(wx).max(0.0) as usize).min(self.biome.w - 1);
         let j = (crate::core::round(wy).max(0.0) as usize).min(self.biome.h - 1);
         let b = self.biome.get(i, j);
-        let coast = bilinear(&self.coast, cx, cy);
+        Self::biome_bytes(b, bilinear(&self.coast, cx, cy))
+    }
+
+    /// `sample_biome` over a grid's row, with its coast weights worked out once: `col` from
+    /// `coast_axis(x, false)` for its column, `row` from `coast_axis(y, true)` (the same values).
+    #[inline]
+    pub fn sample_biome_with(&self, x_ft: f64, y_ft: f64, warp: (f64, f64), col: (usize, usize, f64), row: (usize, usize, f64)) -> [u8; 4] {
+        let (cx, cy) = (x_ft / self.cell_ft, y_ft / self.cell_ft);
+        let (wx, wy) = (cx + warp.0, cy + warp.1);
+        let i = (crate::core::round(wx).max(0.0) as usize).min(self.biome.w - 1);
+        let j = (crate::core::round(wy).max(0.0) as usize).min(self.biome.h - 1);
+        Self::biome_bytes(self.biome.get(i, j), bilinear_with(&self.coast, col, row))
+    }
+
+    /// One axis of `sample_biome`'s coast interpolation at `v_ft` (y if `vertical`).
+    #[inline]
+    pub fn coast_axis(&self, v_ft: f64, vertical: bool) -> (usize, usize, f64) {
+        bilinear_axis(v_ft / self.cell_ft, if vertical { self.coast.h } else { self.coast.w })
+    }
+
+    #[inline]
+    fn biome_bytes(b: u32, coast: f64) -> [u8; 4] {
         let enc = crate::core::sqrt((coast / COAST_ENCODE_FT).clamp(0.0, 1.0)) * 255.0;
         [(b & 0xff) as u8, ((b >> 8) & 0xff) as u8, ((b >> 16) & 0xff) as u8, enc as u8]
     }
@@ -1681,12 +1702,21 @@ fn build_river_net(world: &World, w: usize, cell: f64, height: &[f64], land: &[b
     RiverNet::new(curves, (w - 1) as f64 * cell, (h - 1) as f64 * cell, cell)
 }
 
+#[inline]
 fn bilinear(g: &Grid<f32>, x: f64, y: f64) -> f64 {
-    let x = x.clamp(0.0, (g.w - 1) as f64);
-    let y = y.clamp(0.0, (g.h - 1) as f64);
-    let (x0, y0) = (crate::core::floor(x) as usize, crate::core::floor(y) as usize);
-    let (x1, y1) = ((x0 + 1).min(g.w - 1), (y0 + 1).min(g.h - 1));
-    let (fx, fy) = (x - x0 as f64, y - y0 as f64);
+    bilinear_with(g, bilinear_axis(x, g.w), bilinear_axis(y, g.h))
+}
+
+/// One axis of `bilinear` over `n` cells: (lower cell, upper cell, fraction).
+#[inline]
+fn bilinear_axis(v: f64, n: usize) -> (usize, usize, f64) {
+    let v = v.clamp(0.0, (n - 1) as f64);
+    let v0 = crate::core::floor(v) as usize;
+    (v0, (v0 + 1).min(n - 1), v - v0 as f64)
+}
+
+#[inline]
+fn bilinear_with(g: &Grid<f32>, (x0, x1, fx): (usize, usize, f64), (y0, y1, fy): (usize, usize, f64)) -> f64 {
     let a = g.get(x0, y0) as f64 * (1.0 - fx) + g.get(x1, y0) as f64 * fx;
     let b = g.get(x0, y1) as f64 * (1.0 - fx) + g.get(x1, y1) as f64 * fx;
     a * (1.0 - fy) + b * fy
