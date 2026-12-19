@@ -31,8 +31,15 @@ pub(super) fn ward_edits(base: &World, t0: &worldgen::t0::T0) {
     let at = |v: &serde_json::Value| [v["at"][0].as_f64().unwrap(), v["at"][1].as_f64().unwrap()];
     let moves = |c: &serde_json::Value| format!(r#"{{"moves":[{{"corner":{},"by":[30,20]}}]}}"#, c["corner"]);
     let goes = |c: &serde_json::Value| wards::change(base, t0, ci, &serde_json::from_str(&moves(c)).unwrap()).is_ok_and(|(_, r)| r["corners"]["moved"] == 1);
-    // (One a main street runs through, so moving it moves the street: see the wall below.)
-    let on_street = |c: &serde_json::Value| g.roads.iter().filter(|r| r.1 != 3).any(|r| r.0.iter().any(|&q| geom_dist(q, at(c)) < 1.0));
+    // (One a main street runs through, so moving it moves the street: see the wall below. The
+    // street runs across the move, not along it, where it would only slide along its own line.)
+    let on_street = |c: &serde_json::Value| {
+        let across = |a: [f64; 2], b: [f64; 2]| {
+            let d = geom::sub(b, a);
+            (d[0] * 20.0 - d[1] * 30.0).abs() > 0.5 * geom::len(d) * geom::len([30.0, 20.0])
+        };
+        g.roads.iter().filter(|r| r.1 != 3).any(|r| r.0.windows(2).any(|q| (geom_dist(q[0], at(c)) < 1.0 || geom_dist(q[1], at(c)) < 1.0) && across(q[0], q[1])))
+    };
     let corner = corners.iter().filter(|c| c["pinned"].is_null() && c["gate"].is_null() && c["wall"].is_null() && patches.iter().filter(|p| p["in_town"] == true && p["corners"].as_array().unwrap().contains(&c["corner"])).count() >= 3 && on_street(c)).find(|c| goes(c)).expect("an inner corner that moves");
     let cp = at(corner);
     let patch = patches.iter().filter(|p| p["in_town"] == true && matches!(p["ward"].as_str(), Some("common" | "craft" | "merchant")) && geom_dist(at(p), cp) > 3.0 * spacing).min_by(|a, b| geom_dist(at(a), g.center).total_cmp(&geom_dist(at(b), g.center))).expect("a ward to make a castle");
