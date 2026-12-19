@@ -1888,9 +1888,10 @@ export class PlayController implements PointerTool {
     // (The window that had it saves as it stands down: the table is read after.)
     if (got && steal) {
       await Promise.race([saved, new Promise((r) => setTimeout(r, 1500))]);
+      bc?.close();
       if (this.worldHash === hash) this.replaceTable(await loadSession(hash));
     }
-    bc?.close();
+    bc?.close(); // (closing twice is harmless)
     return got;
   }
   /** DM: let the table lock go (play stopped, or another world). */

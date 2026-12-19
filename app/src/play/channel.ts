@@ -134,7 +134,18 @@ export class PlayChannel implements PlayLink {
   }
 
   send(m: Msg, remoteOnly?: boolean) {
-    if (!remoteOnly) this.ch?.postMessage({ from: this.role, m });
+    if (remoteOnly || !this.ch) return;
+    const out = { from: this.role, m };
+    try {
+      this.ch.postMessage(out);
+    } catch {
+      // (A DataCloneError: a reactive proxy or a function in the message. Plain data goes through JSON.)
+      try {
+        this.ch.postMessage(JSON.parse(JSON.stringify(out)));
+      } catch (e) {
+        console.warn('play channel: message not sent', e);
+      }
+    }
   }
 
   close() {
