@@ -552,11 +552,6 @@ impl Db {
         )
     }
 
-    /// What the user's pictures take (each distinct one once, bytes).
-    pub fn asset_bytes(&self, user: i64) -> rusqlite::Result<i64> {
-        self.conn().query_row("SELECT COALESCE(SUM(a.size), 0) FROM asset_owners o JOIN assets a ON a.id = o.asset WHERE o.user = ?1", [user], |r| r.get(0))
-    }
-
     /// Counts a picture (stored on disk already) among the user's, within `quota` bytes (`usage`).
     pub fn add_asset(&self, id: &str, user: i64, size: i64, mime: &str, quota: i64, now: i64) -> rusqlite::Result<AddAsset> {
         let mut c = self.conn();

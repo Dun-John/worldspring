@@ -812,12 +812,7 @@ pub fn nearest_clear(world: &World, t0: &T0, poly: &[P], func: Option<&str>, id:
 /// The nearest clear spot for a `width` × `depth` ft building near `near` (world ft): turned
 /// square to the nearest street (or road), its front within a few feet of it where there is
 /// one within 300 ft, on the 5-ft grid when unturned; tried outward ring by ring to 400 ft.
-/// Returns the footprint, its point and its name (`building_spot`).
-pub fn find_spot(world: &World, t0: &T0, near: P, width: f64, depth: f64, func: Option<&str>, id: &str) -> Result<(Vec<P>, P, String), String> {
-    find_spot_clearing(world, t0, near, width, depth, func, id, false).map(|s| (s.0, s.1, s.2))
-}
-
-/// `find_spot`; with `clear`, the world's own buildings do not block (the ones it stands on are returned: take them away with it).
+/// Returns the footprint, its point, its name (`building_spot`) and the removals. With `clear`, the world's own buildings do not block (the ones it stands on are returned: take them away with it).
 pub fn find_spot_clearing(world: &World, t0: &T0, near: P, width: f64, depth: f64, func: Option<&str>, id: &str, clear: bool) -> Result<(Vec<P>, P, String, Vec<Removal>), String> {
     if !(10.0..=400.0).contains(&width) || !(10.0..=400.0).contains(&depth) {
         return Err("width_ft and depth_ft: 10 to 400".into());

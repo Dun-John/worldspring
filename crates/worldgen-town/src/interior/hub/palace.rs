@@ -240,7 +240,7 @@ pub type CourtPiece = (&'static str, (usize, usize, usize, usize), Option<(isize
 
 impl Plan {
     /// The court's pieces, as the ground floor has them and the battlemap draws them
-    /// (`crate::interior::court_of`): the fountain in its middle (3 squares across in a wide court, 2
+    /// (`crate::interior::court_plan`): the fountain in its middle (3 squares across in a wide court, 2
     /// on an even axis, else 1), gravel walks as wide as it along the axis from the entrance hall's
     /// door to the banqueting hall's and across the court through it, and a bench each side of the
     /// axis's walk before the fountain and after it, its back to the lawn. None with no court.

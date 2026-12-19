@@ -104,22 +104,6 @@ pub fn state_for_players(state: &Value) -> Value {
     s
 }
 
-/// A GM `snapshot` message as players get it.
-pub fn snapshot_for_players(m: &Value) -> Value {
-    let mut out = Map::new();
-    if let Some(o) = m.as_object() {
-        for (k, v) in o {
-            let v = match k.as_str() {
-                "world" => world_for_players(v),
-                "state" => state_for_players(v),
-                _ => v.clone(),
-            };
-            out.insert(k.clone(), v);
-        }
-    }
-    Value::Object(out)
-}
-
 /// A GM `edits` message as players get it.
 pub fn edits_for_players(m: &Value) -> Value {
     let mut out = m.clone();

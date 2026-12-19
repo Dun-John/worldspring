@@ -93,7 +93,7 @@ pub(super) fn belt_order(site: &Site, seed: u64, plots: &[(Vec<P>, u8)], want: f
 const SAND_MARGIN: f64 = 8.0;
 const SAND_STEP: f64 = 10.0;
 
-/// What the battlemap draws at `w` (world ft; `battlemap::sand_ground`): 0 the land's own ground, 1
+/// What the battlemap draws at `w` (world ft): 0 the land's own ground, 1
 /// sand by the sea or a lake (a beach, a shore's biome) or their water, 2 a hot desert's sand.
 fn sand_kind(site: &Site, sea: f64, w: P) -> u8 {
     let t0 = site.t0;

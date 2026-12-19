@@ -349,8 +349,6 @@ pub const PLOT_STATUSES: [&str; 3] = ["idea", "active", "resolved"];
 pub const CREATABLE: [&str; 18] = ["ruin", "tower", "camp", "waystation", "cave", "mine", "lava_tube", "entrance", "building", "castle", "wall", "plot", "hag_hut", "druid_grove", "hideout", "mausoleum", "monastery", "hermitage"];
 /// Settlements that can be created without remaking the world (cities keep the remake).
 pub const CREATED_SETTLEMENTS: [&str; 2] = ["village", "town"];
-/// Kinds drawn by hand as a shape (a footprint, an outline, a line), not put at a point.
-pub const DRAWN_KINDS: [&str; 4] = ["building", "castle", "wall", "plot"];
 /// Widest a plot may be, its point to its farthest corner (ft).
 pub const PLOT_REACH_FT: f64 = 750.0;
 /// Widest a castle may be across: the long side of the box that fits it closest (ft).

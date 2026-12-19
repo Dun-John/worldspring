@@ -111,12 +111,6 @@ pub(super) fn surface_for(b: Biome, slope: f64) -> Surface {
     }
 }
 
-/// Whether a dry square's ground is sand: a beach (`beach`), or the biome's own (a hot desert's,
-/// or the sea's or a lake's by their shores).
-pub fn sand_ground(b: Biome, depth: f64, level: f64, sea: f64, slope: f64) -> bool {
-    beach(depth, level, sea, slope) || surface_for(b, slope) == Surface::Sand
-}
-
 /// Largest reach of a feature from its centre (squares): features come from the chunk's cells
 /// and their neighbours, so they must not reach past the next cell (seams).
 pub(super) const RELIEF_REACH: f64 = 20.0;

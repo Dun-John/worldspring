@@ -45,14 +45,7 @@ pub fn hub_fallbacks(world: &World, t0: &T0, settlement: usize, building: usize)
     fell
 }
 
-/// The court the capital's palace stands round (`hub::Plan::palace`), open to the sky (world ft, its
-/// corners each by the footprint's corner in the same place in `Building::poly`), as the battlemap
-/// and the map draw it; None for every other building.
-pub fn court_of(world: &World, t0: &T0, l: &Layout, b: &town::Building) -> Option<Vec<P>> {
-    court_plan(world, t0, l, b).map(|c| c.court)
-}
-
-/// The capital's palace's court as the battlemap draws it (`court_of`) and what stands in it, as
+/// The capital's palace's court as the battlemap draws it (`court_plan`) and what stands in it, as
 /// its ground floor has it (`hub::Plan::court_pieces`).
 pub struct Court {
     /// Its outline (world ft), each corner by the footprint's corner in the same place.
@@ -157,7 +150,7 @@ pub fn arch_front(world: &World, t0: &T0, l: &Layout, b: &town::Building) -> Opt
     Some(vec![corner(a0, -0.5, -0.5), corner(a1, -0.5, 0.5), corner(a1, 0.5, 0.5), corner(a0, 0.5, -0.5)])
 }
 
-/// `court_of` with the court's pieces (`Court`); a monastery's garth (`garth_plan`); a coaching inn's
+/// `court_plan` with the court's pieces (`Court`); a monastery's garth (`garth_plan`); a coaching inn's
 /// yard (`yard_plan`); None for every
 /// other building.
 pub fn court_plan(world: &World, t0: &T0, l: &Layout, b: &town::Building) -> Option<Court> {
