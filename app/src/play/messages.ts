@@ -6,6 +6,9 @@ import { normalize, type Op, roleOf, type Token } from './state';
 import { snap } from './place';
 import { PING_DM, PING_PLAYER, sameButXY } from './defs';
 import * as hexfog from './hexfog';
+import * as scenes from './scenes';
+import * as worldsync from './worldsync';
+import * as persist from './persist';
 
 /** Say hello to the DM's window (it answers with everything). */
 export function connect(ctl: PlayController) {
@@ -154,7 +157,7 @@ export async function receive(ctl: PlayController, m: Msg, from: From) {
       ctl.applyOp({ t: 'token', token: m.token });
       if (ctl.role === 'dm') {
         ctl.state.changed = Date.now();
-        ctl.scheduleSave();
+        persist.scheduleSave(ctl);
       } else ctl.onNotify('Can’t move there');
       ctl.onChange();
     }
@@ -166,7 +169,7 @@ export async function receive(ctl: PlayController, m: Msg, from: From) {
       // (A player's extension data on its token, as the room checked it.)
       ctl.applyOp(m.op);
       ctl.state.changed = Date.now();
-      ctl.scheduleSave();
+      persist.scheduleSave(ctl);
       ctl.onChange();
       return;
     }
@@ -179,7 +182,7 @@ export async function receive(ctl: PlayController, m: Msg, from: From) {
       ctl.applyOp(m.op);
       ctl.state.changed = Date.now();
       hexfog.partyExplores(ctl, [m.op.token]);
-      ctl.scheduleSave();
+      persist.scheduleSave(ctl);
       ctl.onChange();
       return;
     }
@@ -193,12 +196,12 @@ export async function receive(ctl: PlayController, m: Msg, from: From) {
     }
     if (m.t === 'hello' && from.peer === 'roomd') {
       // (The room's server wants a fresh snapshot to compact its log with: it is no player.)
-      ctl.snapshot(true);
+      persist.snapshot(ctl, true);
     } else if (m.t === 'hello' || (m.t === 'alive' && !ctl.peers.has(from.peer))) {
       ctl.peers.set(from.peer, performance.now());
       // (Over a room the server answers a player's hello itself, from its snapshot and log: a
       // snapshot from here would go to every player. A local window has only this one.)
-      if (from.peer === 'local') ctl.snapshot();
+      if (from.peer === 'local') persist.snapshot(ctl);
       ctl.onChange();
     } else if (m.t === 'alive') {
       ctl.peers.set(from.peer, performance.now());
@@ -226,12 +229,12 @@ export async function receive(ctl: PlayController, m: Msg, from: From) {
     case 'snapshot': {
       // (Over a room: what is in the snapshot needs no op's replay.)
       ctl.snapSeq = from.seq ?? -1;
-      const before = ctl.fogKeys();
+      const before = persist.fogKeys(ctl);
       await ctl.onWorld(m.world);
       // (Another world's labels: asked again in its hexes.)
       ctl.hexHides.clear();
       ctl.state = normalize(m.state);
-      ctl.layer.fogChanged([...before, ...ctl.fogKeys()]);
+      ctl.layer.fogChanged([...before, ...persist.fogKeys(ctl)]);
       ctl.vision = m.vision;
       ctl.visions.clear();
       for (const v of Object.values(m.visions ?? {})) ctl.visions.set(v.loc, v);
@@ -243,20 +246,20 @@ export async function receive(ctl: PlayController, m: Msg, from: From) {
       // (The tokens are all new: the window's bar is drawn again.)
       ctl.onChange();
       if (m.camera?.target) {
-        ctl.followTo(m.camera.target);
+        scenes.followTo(ctl, m.camera.target);
         break;
       }
-      ctl.unfollow();
+      scenes.unfollow(ctl);
       ctl.camTarget = m.camera && (m.camera.follow || m.camera.lock) ? m.camera : null;
       ctl.view.locked = !!ctl.camTarget?.lock;
       // (Locked: no ping stays armed for when it is let go.)
       if (ctl.view.locked) (ctl.armPing(false), ctl.armMeasure(false));
-      if (m.camera) ctl.jumpCamera(m.camera);
-      await ctl.applyScene(m.scene);
+      if (m.camera) scenes.jumpCamera(ctl, m.camera);
+      await scenes.applyScene(ctl, m.scene);
       break;
     }
     case 'edits':
-      ctl.forgetRedesigned(m.world);
+      worldsync.forgetRedesigned(ctl, m.world);
       ctl.onEdits(m.world);
       // (The hex grid may have changed: labels are placed in their hexes again.)
       hexfog.hexesChanged(ctl);
@@ -264,36 +267,36 @@ export async function receive(ctl: PlayController, m: Msg, from: From) {
     case 'op': {
       if (from.seq !== undefined && from.seq <= ctl.snapSeq) break;
       if (ctl.role === 'player' && m.op.t === 'token' && localEcho(ctl, m.op.token)) break;
-      const touches = ctl.touchesFollow(m.op);
+      const touches = scenes.touchesFollow(ctl, m.op);
       const bar = ctl.role === 'player' && ctl.touchesBar(m.op);
       const dragged = ctl.role === 'player' && m.op.t === 'token' && ctl.owned?.id === m.op.token.id ? { ...ctl.state.tokens[m.op.token.id] } : undefined;
       ctl.applyOp(m.op);
       if (dragged) keepDrag(ctl, dragged);
-      if (touches) ctl.refollow();
+      if (touches) scenes.refollow(ctl);
       if (bar) ctl.onChange();
       break;
     }
     case 'scene':
       // (Following a token: the DM's scene waits until the view follows the DM again.)
       ctl.dmScene = m.scene;
-      if (!ctl.followTarget) await ctl.applyScene(m.scene);
+      if (!ctl.followTarget) await scenes.applyScene(ctl, m.scene);
       break;
     case 'camera':
       if (m.camera.target) {
-        ctl.followTo(m.camera.target);
+        scenes.followTo(ctl, m.camera.target);
         break;
       }
       if (ctl.followTarget) {
-        ctl.unfollow();
-        if (ctl.dmScene) await ctl.applyScene(ctl.dmScene);
+        scenes.unfollow(ctl);
+        if (ctl.dmScene) await scenes.applyScene(ctl, ctl.dmScene);
       }
       const wasHeld = !!ctl.camTarget;
       ctl.camTarget = m.camera.follow || m.camera.lock ? m.camera : null;
       ctl.view.locked = m.camera.lock;
       if (m.camera.lock) ctl.armPing(false);
-      if (!ctl.camTarget) ctl.flyCamera(m.camera);
+      if (!ctl.camTarget) scenes.flyCamera(ctl, m.camera);
       // (Held: wherever the player went, the DM's place comes with the view; once, not on every pan.)
-      else if (ctl.dmScene && (!wasHeld || ctl.sceneApplied !== ctl.dmScene)) await ctl.applyScene(ctl.dmScene);
+      else if (ctl.dmScene && (!wasHeld || ctl.sceneApplied !== ctl.dmScene)) await scenes.applyScene(ctl, ctl.dmScene);
       if (wasHeld !== !!ctl.camTarget) ctl.onChange();
       break;
     case 'ping':
@@ -321,7 +324,7 @@ export async function receive(ctl: PlayController, m: Msg, from: From) {
         const was = ctl.held;
         ctl.camTarget = null;
         ctl.view.locked = false;
-        ctl.unfollow();
+        scenes.unfollow(ctl);
         if (was) ctl.onChange();
       }
       break;

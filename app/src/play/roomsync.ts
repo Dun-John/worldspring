@@ -6,6 +6,7 @@ import { apply, hasSession, normalize, parseLoc, type PlayState, type Token } fr
 import type { RoomBase } from './defs';
 import * as grids from './grids';
 import * as hexfog from './hexfog';
+import * as persist from './persist';
 
 /** DM: play over this room (the signed-in GM: the server knows the cookie). */
 export function host(ctl: PlayController, room: string) {
@@ -120,16 +121,16 @@ export function roomMerge(ctl: PlayController, m: StoredMsg, base: RoomBase) {
   if (!moved.length) return;
   ctl.state.changed = Date.now();
   hexfog.partyExplores(ctl, moved);
-  ctl.scheduleSave();
+  persist.scheduleSave(ctl);
   ctl.onChange();
 }
 
 /** The play state replaced (kept here too): the room's, or the account's copy of the table. */
 export function takeState(ctl: PlayController, state: PlayState) {
-  const before = ctl.fogKeys();
+  const before = persist.fogKeys(ctl);
   ctl.state = state;
   void saveSession(ctl.worldHash, state);
-  ctl.layer.fogChanged([...before, ...ctl.fogKeys()]);
+  ctl.layer.fogChanged([...before, ...persist.fogKeys(ctl)]);
   ctl.selection.clear();
   ctl.vision = null;
   ctl.trail.clear();
@@ -152,7 +153,7 @@ export function replaceTable(ctl: PlayController, state: PlayState) {
   const ft = ctl.followTarget;
   if (ft && ft !== 'party' && !ctl.state.tokens[ft]) ctl.setFollowTarget(null);
   // (The players' window takes it whole.)
-  ctl.snapshot();
+  persist.snapshot(ctl);
   ctl.onChange();
 }
 

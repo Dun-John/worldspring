@@ -4,6 +4,7 @@ import { computeVision, showNiches, type Eye } from './vision';
 import { type Place, eyesOf, seesOrLights } from './place';
 import * as grids from './grids';
 import * as hidden from './hidden';
+import * as scenes from './scenes';
 
 export function frame(ctl: PlayController, now: number) {
   if (ctl.pings.length) ctl.pings = ctl.pings.filter((p) => now - p.t < 1700);
@@ -57,9 +58,9 @@ export function frame(ctl: PlayController, now: number) {
     const a = ctl.followTarget ? ctl.aim : null;
     if (a && !a.ready && !ctl.going && now - ctl.aimTried > 400) {
       ctl.aimTried = now;
-      ctl.aimAt();
+      scenes.aimAt(ctl);
     }
-    ctl.followCamera();
+    scenes.followCamera(ctl);
     // (The window's bar: Find and Ping depend on the place shown, the seat and the DM's hold.)
     const b = ctl.barSig;
     const hold = ctl.camTarget ? (ctl.camTarget.lock ? 'lock' : 'follow') : '';
@@ -73,7 +74,7 @@ export function frame(ctl: PlayController, now: number) {
     if (labels && labels.conceal !== ctl.concealFn) labels.conceal = ctl.concealFn;
   }
   hidden.syncSecretCaves(ctl);
-  ctl.releaseHeldScene();
+  scenes.releaseHeldScene(ctl);
   ctl.layer.update(now);
   // (After the tokens are placed for this frame, so the button sits where they are drawn.)
   if (ctl.role === 'dm') updateAnchor(ctl, now);

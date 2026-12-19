@@ -29,6 +29,10 @@ import * as pointer from './pointer';
 import * as frameloop from './frameloop';
 import * as messages from './messages';
 import * as roomsync from './roomsync';
+import * as scenes from './scenes';
+import * as tokenops from './tokenops';
+import * as worldsync from './worldsync';
+import * as persist from './persist';
 export type { Tool, ExtEvent } from './defs';
 export { TOKEN_COLORS, SHAPE_COLORS } from './defs';
 export type { Place, HiddenItem, ShownToken } from './place';
@@ -80,7 +84,7 @@ export class PlayController implements PointerTool {
   /** The last pointer position over the map (world ft), null off it. */
   pointer: [number, number] | null = null;
   /** Copied tokens (Ctrl+C): kept in memory, pasted with Ctrl+V. */
-  private clip: Token[] = [];
+  clip: Token[] = [];
   shapeKind: ShapeKind = 'circle';
   shapeColor = SHAPE_COLORS[0];
   fogReveal = true;
@@ -111,7 +115,7 @@ export class PlayController implements PointerTool {
   /** Players' window: the next press on the map draws a ruler (kept until switched off). */
   measureArmed = false;
   /** Players' window: which of the seat's tokens Find goes to next. */
-  private findNext = 0;
+  findNext = 0;
   /** Players' window: what the bar depends on as it was last frame (place, seat, the DM's hold), to call `onChange` when it changes. */
   readonly barSig: [string, string | null, string, string | null] = ['', null, '', null];
   /** A player window is open. */
@@ -216,15 +220,15 @@ export class PlayController implements PointerTool {
   world: WorldFile | null = null;
   worldHash = '';
   saveTimer: ReturnType<typeof setTimeout> | null = null;
-  private placeCache: { key: string; place: Place } | null = null;
+  placeCache: { key: string; place: Place } | null = null;
   /** Buildings and sites tokens stand in (null: none by that id), and their places. */
   visionFailed = false;
   readonly interiors = new Map<string, Interior | null>();
-  private readonly places = new Map<string, Place>();
+  readonly places = new Map<string, Place>();
   /** Where buildings and sites are entered from the surface (`entranceOf`). */
   readonly entrances = new Map<string, [number, number] | null>();
   /** Sites designed by hand, as last seen (JSON by id). */
-  private designsSeen: Record<string, { ref: unknown; json: string }> = {};
+  designsSeen: Record<string, { ref: unknown; json: string }> = {};
   lastLoc = '';
   /** The place of the frame before (left when the location changes). */
   prevPlace: Place | null = null;
@@ -236,10 +240,10 @@ export class PlayController implements PointerTool {
   visionChunks = -1;
   /** What `vision` was worked out from (`visionSig`). */
   visionSig = '';
-  private camKey = '';
+  camKey = '';
   camAt = 0;
   camTarget: CameraMsg | null = null;
-  private sceneSeq = 0;
+  sceneSeq = 0;
   sentPlaces: boolean | null = null;
   /** Players' window: the last vision of each location (the view may show another than the DM's). */
   readonly visions = new Map<string, Vision>();
@@ -322,7 +326,7 @@ export class PlayController implements PointerTool {
         // (What the room had when the link went is no use after `stored`, which comes first if at all.)
         this.roomBase = null;
         this.channel.send({ t: 'dm' });
-        this.snapshot(true);
+        persist.snapshot(this, true);
       };
       setInterval(() => messages.dropQuiet(this), 10_000);
     } else {
@@ -516,29 +520,7 @@ export class PlayController implements PointerTool {
    * The world as it was keeps its session as it is.
    */
   async carryOut(fallback: (li: number) => [number, number] | null): Promise<Carry | null> {
-    if (!hasSession(this.state)) return null;
-    this.flushSave();
-    const state = structuredClone(this.state);
-    const tokens = Object.values(state.tokens);
-    const taken = new Set(tokens.filter((t) => t.loc === 'surface').map((t) => `${Math.floor(t.x)},${Math.floor(t.y)}`));
-    const outside: Record<string, [number, number]> = {};
-    for (const t of tokens) {
-      if (t.loc === 'surface') continue;
-      let at: [number, number] | null;
-      const { interior, level } = parseLoc(t.loc);
-      // (The sewer level is in world squares already.)
-      if (!interior) at = [t.x * 5, t.y * 5];
-      else {
-        const it = await grids.fetchInterior(this, interior);
-        const here = it ? interiorPlace(it, level, null).toWorld(t.x, t.y) : null;
-        at = (it && here && nearest(grids.exitsOf(this, interiorPlace(it, it.entry_level, null)), here)) ?? here;
-      }
-      at ??= fallback(layoutOfId(t.loc) ?? -1) ?? [this.view.cam.cx, this.view.cam.cy];
-      const [sq] = gather(null, [Math.floor(at[0] / 5), Math.floor(at[1] / 5)], 1, taken);
-      taken.add(`${sq[0]},${sq[1]}`);
-      outside[t.id] = snap(sq[0] + 0.5, sq[1] + 0.5, t.size);
-    }
-    return { state, from: this.worldHash, outside };
+    return worldsync.carryOut(this, fallback);
   }
 
   /**
@@ -547,50 +529,7 @@ export class PlayController implements PointerTool {
    * Which opened: its own, the one carried, or its own come back as it was.
    */
   async setWorld(world: WorldFile, hash: string, carried: Carried | null = null): Promise<'own' | 'carried' | 'back'> {
-    this.world = forPlayers(world);
-    let how: 'own' | 'carried' | 'back' = 'own';
-    let mine = true;
-    if (hash !== this.worldHash) {
-      this.flushSave();
-      // (Play on: the table lock moves to the new world, or play stops if another window has it.)
-      const locked = this.lockHash !== '';
-      this.releaseTable();
-      const before = this.fogKeys();
-      // (The hash and the state change together, after both awaits: a save in between keeps the old world's.)
-      mine = !locked || (await this.claimTable(false, hash));
-      const stored = await loadSession(hash);
-      this.worldHash = hash;
-      if (carried) ({ state: this.state, how } = settle(carried, stored, hash));
-      else this.state = stored;
-      const room = roomsync.takeRoomState(this, hash);
-      if (room) {
-        this.state = room;
-        void saveSession(hash, room);
-      }
-      if (how === 'carried') void saveSession(hash, this.state);
-      this.interiors.clear();
-      this.places.clear();
-      this.layer.fogChanged([...before, ...this.fogKeys()]);
-      this.selection.clear();
-      this.vision = null;
-      this.otherVisions.clear();
-      this.trail.clear();
-      this.ruler = null;
-      this.visionDirty = true;
-      this.bridgesChanged();
-      // The buildings tokens stand in, for the DM's markers.
-      for (const t of Object.values(this.state.tokens)) {
-        const id = parseLoc(t.loc).interior;
-        if (id) void grids.fetchInterior(this, id);
-      }
-      hexfog.hexesChanged(this);
-      if (how === 'carried') this.onTable();
-      this.onTableWorld();
-    }
-    this.snapshot();
-    this.onChange();
-    if (!mine) this.onTableLost();
-    return how;
+    return worldsync.setWorld(this, world, hash, carried);
   }
 
   /** What a room's server holds of this GM's play (it authenticated): kept until the world is known. */
@@ -612,71 +551,15 @@ export class PlayController implements PointerTool {
 
   /** The world's edits changed (DM): the player window takes them too. */
   setEdits(world: WorldFile) {
-    this.world = forPlayers(world);
-    this.forgetRedesigned(world);
-    this.forgetReshaped(world);
-    // To the players' window, if one is open: once a burst of changes settles (a big world's
-    // edits take a while to send).
-    if (!this.players && !this.channel.remote) return;
-    if (this.editsTimer) clearTimeout(this.editsTimer);
-    this.editsTimer = setTimeout(() => {
-      this.editsTimer = null;
-      if ((this.players || this.channel.remote) && this.world) this.channel.send({ t: 'edits', world: this.world });
-    }, 250);
+    return worldsync.setEdits(this, world);
   }
-  private editsTimer: ReturnType<typeof setTimeout> | null = null;
+  editsTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** The ground last seen (by reference: edits are never changed in place). */
-  private groundSeen: [unknown, unknown, unknown] = [undefined, undefined, undefined];
-
-  /** Ground shaped by hand since the last edits (rare in play): buildings' floors may have moved
-   * with it, so every interior is fetched again. */
-  private forgetReshaped(world: WorldFile) {
-    const now: [unknown, unknown, unknown] = [world.edits?.ground, world.edits?.plateaus, world.edits?.waters];
-    const seen = this.groundSeen;
-    this.groundSeen = now;
-    if (seen.every((v, k) => v === now[k])) return;
-    if (seen.every((v, k) => JSON.stringify(v ?? {}) === JSON.stringify(now[k] ?? {}))) return;
-    this.interiors.clear();
-    this.entrances.clear();
-    for (const loc of [...this.places.keys()]) if (parseLoc(loc).interior) this.places.delete(loc);
-    this.placeCache = null;
-    this.visionDirty = true;
-  }
+  groundSeen: [unknown, unknown, unknown] = [undefined, undefined, undefined];
 
   /** The paired exits last seen (by reference). */
-  private linksSeen: Record<string, LinkEdit> | undefined = undefined;
-
-  /** Sites designed anew since the last edits: their walls and levels are fetched again (and the
-   * sites at the ends of paired exits put down or taken away). */
-  forgetRedesigned(world: WorldFile) {
-    if (forgetRehosted(this, world, this.interiors, this.entrances, this.places)) [this.placeCache, this.visionDirty] = [null, true];
-    const links = world.edits?.links;
-    for (const id of linkSites(this.linksSeen, links)) {
-      this.interiors.delete(id);
-      for (const loc of [...this.places.keys()]) if (parseLoc(loc).interior === id) this.places.delete(loc);
-      [this.placeCache, this.visionDirty] = [null, true];
-    }
-    this.linksSeen = links;
-    const now = world.edits?.designs ?? {};
-    for (const id of new Set([...Object.keys(this.designsSeen), ...Object.keys(now)])) {
-      // (The same design object is the same design; one received anew is compared as JSON.)
-      const was = this.designsSeen[id];
-      if (was && was.ref === now[id]) continue;
-      const json = now[id] ? JSON.stringify(now[id]) : '';
-      if (was?.json === json || (!was && !json)) {
-        if (was) was.ref = now[id];
-        continue;
-      }
-      if (json) this.designsSeen[id] = { ref: now[id], json };
-      else delete this.designsSeen[id];
-      this.interiors.delete(id);
-      this.entrances.delete(id);
-      for (const loc of [...this.places.keys()]) if (parseLoc(loc).interior === id) this.places.delete(loc);
-      this.placeCache = null;
-      this.visionDirty = true;
-    }
-  }
+  linksSeen: Record<string, LinkEdit> | undefined = undefined;
 
   setOn(on: boolean) {
     this.on = on;
@@ -711,7 +594,7 @@ export class PlayController implements PointerTool {
     // (Or hidden: the players' window goes back to the DM's scene and camera, as on Stop.)
     const ft = this.followTarget;
     if ((op.t === 'untoken' && op.id === this.followTarget) || (op.t === 'reset' && ft && ft !== 'party') || (ft && ft !== 'party' && this.state.tokens[ft]?.hidden)) this.setFollowTarget(null);
-    this.scheduleSave();
+    persist.scheduleSave(this);
     this.onChange();
   }
 
@@ -811,163 +694,51 @@ export class PlayController implements PointerTool {
    * its role, and selected (its menu stays shut); `as`: a character with this name and picture
    * (an NPC from the notebook) rather than the token being drafted. */
   addToken(wx?: number, wy?: number, as?: { name: string; image?: string; role?: TokenRole; hidden?: boolean; npc?: string }): Token | null {
-    const place = this.place;
-    if (!place) return null;
-    const [gx, gy] = place.toGrid(wx ?? this.view.cam.cx, wy ?? this.view.cam.cy);
-    const d = as ? { kind: 'character' as TokenKind, role: as.role ?? ('npc' as TokenRole) } : this.draft;
-    const light = d.kind === 'light';
-    const name = as?.name.trim() || (light ? 'Light' : ROLE_NAMES[d.role]);
-    // (A role's name is always numbered, "PC 1" on: a name given is bare until it repeats.)
-    const t: Token = { id: newId(), loc: place.loc, x: 0, y: 0, name: this.numbered(name, [], !as?.name.trim()), kind: d.kind, size: 1, color: light ? LIGHT_COLOR : ROLE_COLORS[d.role] };
-    if (as?.image) t.image = as.image;
-    if (as?.hidden) t.hidden = true;
-    if (as?.npc) t.npc = as.npc;
-    if (d.kind === 'light') t.light = 4;
-    else {
-      t.role = d.role;
-      if (d.role === 'pc') t.vision = true;
-      if (d.role === 'creature') t.hidden = true;
-    }
-    [t.x, t.y] = snap(gx, gy, t.size);
-    this.dispatch({ t: 'token', token: t });
-    this.select(t.id);
-    return t;
-  }
-
-  /** `base` numbered after the highest number the tokens named so carry (a bare `base` is 1;
-   * removed ones leave gaps, never a repeat); bare when none is (unless `always`). */
-  private numbered(base: string, taken: Token[] = [], always = false): string {
-    let top = 0;
-    for (const t of [...Object.values(this.state.tokens), ...taken]) {
-      if (t.name === base) top = Math.max(top, 1);
-      else if (t.name.startsWith(`${base} `)) {
-        const n = Number(t.name.slice(base.length + 1));
-        if (Number.isInteger(n) && n > 0) top = Math.max(top, n);
-      }
-    }
-    return top || always ? `${base} ${top + 1}` : base;
+    return tokenops.addToken(this, wx, wy, as);
   }
 
   updateToken(id: string, patch: Partial<Token>) {
-    const t = this.state.tokens[id];
-    if (!t) return;
-    const next = { ...t, ...patch };
-    // A new role: becoming a PC turns vision on, leaving PC turns it off.
-    if (patch.role && next.kind === 'character' && patch.role !== roleOf(t)) next.vision = patch.role === 'pc' ? true : undefined;
-    if (next.kind === 'light') delete next.role;
-    if (patch.size) [next.x, next.y] = snap(next.x, next.y, next.size);
-    this.dispatch({ t: 'token', token: next });
+    return tokenops.updateToken(this, id, patch);
   }
 
   removeToken(id: string) {
-    this.dispatch({ t: 'untoken', id });
-  }
-
-  /** The token's name without its number, numbered after the others (and `extra`). */
-  private copyName(name: string, extra: Token[]): string {
-    return this.numbered(name.replace(/ \d+$/, ''), extra);
-  }
-
-  /** The selected tokens in view, as copies (new ids, nothing placed yet). */
-  private selectedHere(): Token[] {
-    return this.tokensInView().filter((s) => s.where === 'here' && this.selection.has(s.t.id)).map((s) => s.t);
-  }
-
-  /** Put copies of `src` down with their centre at (cx, cy) squares; they become the selection. */
-  private putCopies(src: Token[], cx: number, cy: number, loc: string) {
-    if (!src.length) return;
-    const mx = src.reduce((a, t) => a + t.x, 0) / src.length;
-    const my = src.reduce((a, t) => a + t.y, 0) / src.length;
-    const made: Token[] = [];
-    for (const t of src) {
-      const [x, y] = snap(cx + t.x - mx, cy + t.y - my, t.size);
-      made.push({ ...t, id: newId(), loc, x, y, name: this.copyName(t.name, made), owner: undefined });
-    }
-    this.selection.clear();
-    for (const t of made) {
-      this.dispatch({ t: 'token', token: t });
-      this.selection.add(t.id);
-    }
-    this.onChange();
+    return tokenops.removeToken(this, id);
   }
 
   /** N: a new token (the draft) at the pointer, or the middle of the view. */
   newTokenAtPointer() {
-    if (this.role !== 'dm' || !this.on) return;
-    if (this.pointer) this.addToken(...this.pointer);
-    else this.addToken();
+    return tokenops.newTokenAtPointer(this);
   }
 
   /** Ctrl+D: the selection again, beside itself (the next free squares to the right). */
   duplicateSelected() {
-    const src = this.selectedHere();
-    const place = this.place;
-    if (!place || !src.length) return;
-    const taken = new Set(Object.values(this.state.tokens).filter((t) => t.loc === place.loc && !t.hidden).map((t) => `${Math.floor(t.x)},${Math.floor(t.y)}`));
-    const w = Math.max(...src.map((t) => t.x + t.size / 2)) - Math.min(...src.map((t) => t.x - t.size / 2));
-    const mx = src.reduce((a, t) => a + t.x, 0) / src.length;
-    const my = src.reduce((a, t) => a + t.y, 0) / src.length;
-    // Step right until none of the copies lands on a taken square.
-    let dx = Math.max(1, Math.ceil(w));
-    for (let k = 0; k < 60; k++, dx++) {
-      if (src.every((t) => !taken.has(`${Math.floor(snap(t.x + dx, t.y, t.size)[0])},${Math.floor(t.y)}`))) break;
-    }
-    this.putCopies(src, mx + dx, my, place.loc);
+    return tokenops.duplicateSelected(this);
   }
 
   /** Ctrl+C: remember the selected tokens in view. */
   copySelected() {
-    const src = this.selectedHere();
-    if (src.length) this.clip = src.map((t) => ({ ...t }));
+    return tokenops.copySelected(this);
   }
 
   /** Ctrl+V: the copied tokens at the pointer, in the location in view. */
   pasteAtPointer() {
-    const place = this.place;
-    if (this.role !== 'dm' || !this.on || !place || !this.clip.length) return;
-    const [gx, gy] = place.toGrid(...(this.pointer ?? [this.view.cam.cx, this.view.cam.cy]));
-    this.putCopies(this.clip, gx, gy, place.loc);
+    return tokenops.pasteAtPointer(this);
   }
 
   /** Remove every selected token. */
   removeSelected() {
-    const gone = [...this.selection].flatMap((id) => this.state.tokens[id] ?? []);
-    for (const t of gone) this.dispatch({ t: 'untoken', id: t.id });
-    if (gone.length) this.onUndoable(gone.length === 1 ? 'Token removed' : `${gone.length} tokens removed`, () => gone.forEach((token) => this.dispatch({ t: 'token', token })));
+    return tokenops.removeSelected(this);
   }
 
   /** An NPC from the notebook (`npc`) as a token here, hidden from the players (with their
    * portrait); null when there is no place to put one. `again`: they already had one, now
    * selected (and shown, if it is here) instead of a second. */
   async dropNpc(npc: string, name: string, portrait: Blob | null, wx?: number, wy?: number): Promise<{ t: Token; again: boolean; here: boolean } | null> {
-    const place = this.place;
-    if (!place) return null;
-    const had = Object.values(this.state.tokens).find((t) => t.npc === npc);
-    if (had) {
-      const here = had.loc === place.loc;
-      if (here) {
-        this.select(had.id);
-        const [cx, cy] = place.toWorld(had.x, had.y);
-        this.view.flyTo({ cx, cy, zoom: this.view.cam.zoom });
-      }
-      return { t: had, again: true, here };
-    }
-    const image = portrait ? await putImage(portrait).catch(() => undefined) : undefined;
-    if (image) this.layer.imageChanged(image);
-    const t = this.addToken(wx, wy, { name, image, hidden: true, npc });
-    return t && { t, again: false, here: true };
+    return tokenops.dropNpc(this, npc, name, portrait, wx, wy);
   }
 
   async setTokenImage(id: string, file: File | null) {
-    if (!file) return this.updateToken(id, { image: undefined });
-    let image: string;
-    try {
-      image = await putImage(file);
-    } catch (e) {
-      return this.onError(e instanceof Error ? e.message : String(e));
-    }
-    this.layer.imageChanged(image);
-    this.updateToken(id, { image });
+    return tokenops.setTokenImage(this, id, file);
   }
 
   /** DM: the menu for the selected tokens, beside the one pressed (`at`: its id and the press
@@ -991,128 +762,43 @@ export class PlayController implements PointerTool {
 
   /** A token's role (the menu's and the editor's control): Light is a kind of its own. */
   setTokenRole(id: string, r: TokenRole | 'light') {
-    const t = this.state.tokens[id];
-    if (!t) return;
-    if (r === 'light') this.updateToken(id, { kind: 'light', light: t.light || 4 });
-    else this.updateToken(id, { kind: 'character', role: r, light: t.kind === 'light' ? undefined : t.light });
+    return tokenops.setTokenRole(this, id, r);
   }
 
   /** These tokens' picture: one stored in this session (by id), or none. */
   setTokensImage(ids: string[], image: string | null) {
-    if (image) {
-      this.layer.imageChanged(image);
-      // (Kept on the server too, if it was stored here before sign-in; `serverPut` sends each once.)
-      if (image.startsWith('img-a-')) void localImage(image).then((b) => b && serverPut(image.slice(6), b));
-    }
-    for (const id of ids) this.updateToken(id, { image: image ?? undefined });
+    return tokenops.setTokensImage(this, ids, image);
   }
 
   /** A picture of the world's (an NPC portrait, an uploaded sprite) as a session picture:
    * copied into the session's store once, as `img-a-<asset>`; null if it could not be. */
   async assetImage(asset: string, load: () => Promise<Blob | null>): Promise<string | null> {
-    const id = `img-a-${asset}`;
-    if (await hasImage(id)) {
-      void localImage(id).then((b) => b && serverPut(asset, b));
-      return id;
-    }
-    try {
-      const blob = await load();
-      if (!blob) throw new Error('That picture is no longer in this world');
-      return await putImage(blob, id);
-    } catch (e) {
-      this.onError(e instanceof Error ? e.message : String(e));
-      return null;
-    }
+    return tokenops.assetImage(this, asset, load);
   }
 
   /** Picture files dropped on the map (world ft): on a token, the first is its picture; else
    * each is a new token (in a row, a square apart), its role the draft's (Light: NPC), named
    * after its file. */
   async dropImages(files: File[], wx: number, wy: number) {
-    const place = this.place;
-    if (this.role !== 'dm' || !this.on || !place) return;
-    files = files.filter((f) => f.type.startsWith('image/'));
-    if (!files.length) return;
-    const hit = pointer.tokenAt(this, wx, wy);
-    if (hit) return this.setTokenImage(hit.t.id, files[0]);
-    const role: TokenRole = this.draft.kind === 'light' ? 'npc' : this.draft.role;
-    const [gx, gy] = place.toGrid(wx, wy);
-    const made: string[] = [];
-    for (const [i, f] of files.entries()) {
-      let image: string;
-      try {
-        image = await putImage(f);
-      } catch (e) {
-        this.onError(`${f.name}: ${e instanceof Error ? e.message : String(e)}`);
-        continue;
-      }
-      this.layer.imageChanged(image);
-      const [x, y] = place.toWorld(gx + i, gy);
-      const t = this.addToken(x, y, { name: fileTitle(f.name), image, role });
-      if (t) made.push(t.id);
-    }
-    if (made.length > 1) {
-      this.selection.clear();
-      for (const id of made) this.selection.add(id);
-      this.onChange();
-    }
+    return tokenops.dropImages(this, files, wx, wy);
   }
 
   /** Move a token in a building to another of its levels (onto the floor nearest where it
    * stands; stairs line up between floors). */
   tokenToLevel(id: string, level: number) {
-    const t = this.state.tokens[id];
-    const name = t ? parseLoc(t.loc).interior : null;
-    const it = name ? this.interiors.get(name) : null;
-    if (!t || !it) return this.notify("That place isn't loaded, so the token can't change floor.");
-    // (Where the stairs come out, when set by hand: the level's landing.)
-    const landing = it.levels[level]?.landing;
-    const sq = landing ? nearestFloor(it, level, landing[0] + 0.5, landing[1] + 0.5) : nearestFloor(it, level, t.x, t.y);
-    if (!sq) return this.notify('No floor to stand on there.');
-    const [x, y] = snap(sq[0], sq[1], t.size);
-    this.dispatch({ t: 'token', token: { ...t, loc: locKey(it.id, level), x, y } });
+    return tokenops.tokenToLevel(this, id, level);
   }
 
   /** The paired exit (one put down by hand) under a token in the place in view, if any: its label
    * and where it comes out (the far site, its level and square). */
   linkOf(id: string): { label: string; way: string; to: string; level: number; x: number; y: number } | null {
-    const t = this.state.tokens[id];
-    const here = this.place;
-    if (!t || !here || t.loc !== here.loc) return null;
-    // (Any square the token covers.)
-    const r = Math.max(0.5, t.size) / 2 - 0.01;
-    for (let j = Math.floor(t.y - r); j <= Math.floor(t.y + r); j++) {
-      for (let i = Math.floor(t.x - r); i <= Math.floor(t.x + r); i++) {
-        const sec = grids.sectionAt(this, here, i + 0.5, j + 0.5);
-        if (!sec) continue;
-        const k = sec.it.levels[sec.level]?.links?.find((k) => k.far && k.x === i - sec.ox && k.y === j - sec.oy);
-        if (!k?.far) continue;
-        const layer = here.sewers?.layerAt(...here.toWorld(i + 0.5, j + 0.5)) ?? here.layer;
-        const to = k.to === sec.it.id ? (layer?.levelName(k.far.level) ?? sec.it.levels[k.far.level]?.name ?? 'another level') : k.far.name;
-        return { label: layer ? layer.linkText(k) : `${k.far.label || k.far.way} to ${to}`, way: k.far.way, to: k.to, level: k.far.level, x: k.far.x, y: k.far.y };
-      }
-    }
-    return null;
+    return tokenops.linkOf(this, id);
   }
 
   /** Step a token across the paired exit it stands on to the far end (a city's sewers: in the
    * network's world squares); the DM's view goes along (and the players' window, following). */
   async stepAcross(id: string) {
-    const l = this.linkOf(id);
-    const here = this.place;
-    const was = this.state.tokens[id];
-    if (!l || !here || !was) return this.notify('This token is not on a paired exit.');
-    const at = here.toWorld(was.x, was.y);
-    const it = await grids.fetchInterior(this, l.to);
-    const t = this.state.tokens[id];
-    if (!t) return;
-    if (!it || !it.levels[l.level]) return this.notify("The place on the other side couldn't be opened.");
-    const sewer = l.to.startsWith('w:') && l.level === it.entry_level;
-    const loc = sewer ? `w:${l.to.split(':')[1]}` : locKey(it.id, l.level);
-    const [ox, oy] = sewer ? [Math.round(it.origin[0] / 5), Math.round(it.origin[1] / 5)] : [0, 0];
-    const [x, y] = snap(ox + l.x + 0.5, oy + l.y + 0.5, t.size);
-    this.dispatch({ t: 'token', token: { ...t, loc, x, y } });
-    await this.view.move({ kind: 'site', label: l.label, to: l.to, from: '', at, far: { level: l.level, x: l.x, y: l.y } });
+    return tokenops.stepAcross(this, id);
   }
 
   settingsHere(): Readonly<Required<LocSettings>> {
@@ -1149,14 +835,7 @@ export class PlayController implements PointerTool {
   /** Wipe the table (tokens, fog, doors, hexes, shapes); Undo puts the whole state back as it was
    * (the players' windows and the room take it as a snapshot). */
   resetSession() {
-    const was = structuredClone(this.state);
-    this.dispatch({ t: 'reset' });
-    this.onUndoable('Session reset', () => {
-      if (this.role !== 'dm' || !this.worldHash) return;
-      const names = JSON.stringify(this.state.roomNames ?? null) !== JSON.stringify(was.roomNames ?? null);
-      this.replaceTable(structuredClone(was));
-      if (names && this.view.interiorStyle.player) this.view.redrawInterior();
-    });
+    return persist.resetSession(this);
   }
 
   openPlayerWindow() {
@@ -1169,35 +848,17 @@ export class PlayController implements PointerTool {
 
   /** The players' view goes to the DM's once (`follow` and `lock`: and keeps up with it). */
   sendCamera(force = false) {
-    const cam = this.view.cam;
-    const [x0, y0, x1, y1] = cam.viewRect();
-    const camera: CameraMsg = { cx: cam.cx, cy: cam.cy, w: x1 - x0, h: y1 - y0, follow: this.follow, lock: this.lock, target: this.followTarget };
-    const key = `${camera.cx.toFixed(1)},${camera.cy.toFixed(1)},${camera.w.toFixed(1)},${this.follow},${this.lock},${this.followTarget}`;
-    if (!force && key === this.camKey) return;
-    this.camKey = key;
-    this.channel.send({ t: 'camera', camera });
+    return scenes.sendCamera(this, force);
   }
 
   setFollow(follow: boolean, lock: boolean) {
-    this.follow = follow || lock;
-    this.lock = lock;
-    this.followTarget = null;
-    this.sendCamera(true);
-    this.onChange();
+    return scenes.setFollow(this, follow, lock);
   }
 
   /** The players' view follows a token or the party ('party') on its own (one message; their
    * window follows the token ops). Null: back to following the DM. */
   setFollowTarget(target: string | null) {
-    if (!target) {
-      this.setFollow(true, false);
-      return;
-    }
-    this.follow = this.lock = false;
-    this.followTarget = target;
-    this.followDirty = true;
-    this.sendCamera(true);
-    this.onChange();
+    return scenes.setFollowTarget(this, target);
   }
 
   /** The token the players' view follows, if it follows one (not the party). */
@@ -1213,109 +874,24 @@ export class PlayController implements PointerTool {
     return this.otherVisions.get(loc)?.vision ?? null;
   }
 
-  snapshot(remoteOnly = false) {
-    if (this.role !== 'dm' || !this.world) return;
-    const cam = this.view.cam;
-    const [x0, y0, x1, y1] = cam.viewRect();
-    this.sentPlaces = this.view.places;
-    const send = (m: Msg) => this.channel.send(m, remoteOnly);
-    send({
-      t: 'snapshot',
-      world: this.world,
-      state: this.state,
-      scene: this.scene,
-      camera: { cx: cam.cx, cy: cam.cy, w: x1 - x0, h: y1 - y0, follow: this.follow, lock: this.lock, target: this.followTarget },
-      vision: this.vision,
-      visions: Object.fromEntries([...[...this.otherVisions].map(([loc, o]) => [loc, o.vision] as const), ...(this.vision ? [[this.vision.loc, this.vision] as const] : [])]),
-      on: this.on,
-      places: this.view.places,
-      hash: this.worldHash || undefined,
-    });
-  }
+  saveWarned = false;
 
-  fogKeys(): string[] {
-    return Object.entries(this.state.fog).flatMap(([loc, chunks]) => Object.keys(chunks).map((k) => `${loc}|${k}`));
-  }
-
-  scheduleSave() {
-    if (this.role !== 'dm' || !this.worldHash) return;
-    if (this.saveTimer) clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => this.flushSave(), 700);
-    this.onTable();
-  }
-
-  private flushSave(): Promise<void> {
-    if (!this.saveTimer) return Promise.resolve();
-    clearTimeout(this.saveTimer);
-    this.saveTimer = null;
-    return saveSession(this.worldHash, this.state).then((err) => {
-      if (err && !this.saveWarned) {
-        this.saveWarned = true;
-        this.notify(`This session isn't being saved: ${err}`);
-      }
-    });
-  }
-  private saveWarned = false;
-
-  private lockHash = '';
-  private lockRelease: (() => void) | null = null;
+  lockHash = '';
+  lockRelease: (() => void) | null = null;
   /** Another window took this table over (its lock stolen): play stops. */
   onTableLost: () => void = () => {};
   /** DM: take this world's table lock (one GM window per world; `steal`: from the window holding it). False if another has it. */
   async claimTable(steal = false, hash = this.worldHash): Promise<boolean> {
-    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-    if (this.role !== 'dm' || !hash || !locks) return true;
-    if (this.lockHash === hash) return true;
-    this.releaseTable();
-    // (A stolen-from window says so on this channel once its save has landed.)
-    const bc = steal && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('worldspring-gm-saved:' + hash) : null;
-    const saved = bc ? new Promise<void>((r) => (bc.onmessage = () => r())) : null;
-    const got = await new Promise<boolean>((res) => {
-      let held = false;
-      locks
-        .request('worldspring-gm:' + hash, steal ? { steal: true } : { ifAvailable: true }, (lock) => {
-          if (!lock) return void res(false);
-          held = true;
-          this.lockHash = hash;
-          res(true);
-          return new Promise<void>((rel) => (this.lockRelease = rel));
-        })
-        .catch(() => {
-          // (Stolen: what this window had is saved, then it stands down.)
-          if (!held || this.lockHash !== hash) return;
-          this.lockHash = '';
-          this.lockRelease = null;
-          void this.flushSave().then(() => {
-            if (typeof BroadcastChannel === 'undefined') return;
-            const out = new BroadcastChannel('worldspring-gm-saved:' + hash);
-            out.postMessage(1);
-            out.close();
-          });
-          this.onTableLost();
-        });
-    });
-    // (The window that had it saves as it stands down: the table is read after.)
-    if (got && steal) {
-      await Promise.race([saved, new Promise((r) => setTimeout(r, 1500))]);
-      bc?.close();
-      if (this.worldHash === hash) this.replaceTable(await loadSession(hash));
-    }
-    bc?.close(); // (closing twice is harmless)
-    return got;
+    return persist.claimTable(this, steal, hash);
   }
   /** DM: let the table lock go (play stopped, or another world). */
   releaseTable() {
-    this.lockRelease?.();
-    this.lockRelease = null;
-    this.lockHash = '';
+    return persist.releaseTable(this);
   }
   /** Save now if a save is waiting (the page is going away or hidden). */
   flushNow() {
-    this.flushSave();
+    return persist.flushNow(this);
   }
-
-  // ---------------------------------------------------------------------------------------
-  // Pointer input (the map hands it over first while play mode is on).
 
   down(x: number, y: number, e: PointerEvent): boolean {
     return pointer.down(this, x, y, e);
@@ -1359,18 +935,13 @@ export class PlayController implements PointerTool {
    * tokens (so it can always give one back), with who has each (`mine`: this seat's; `free`: a PC
    * nobody has), sorted by name. */
   pcChoices(): { t: Token; mine: boolean; free: boolean }[] {
-    const seat = this.channel.seat;
-    if (!seat) return [];
-    return Object.values(this.state.tokens)
-      .filter((t) => (t.pc || t.owner === seat) && !t.hidden)
-      .map((t) => ({ t, mine: t.owner === seat, free: !!t.pc && !t.owner }))
-      .sort((a, b) => a.t.name.localeCompare(b.t.name) || (a.t.id < b.t.id ? -1 : 1));
+    return tokenops.pcChoices(this);
   }
 
   /** Players' window over a room: ask the server for a PC (`claim`) or give one back (`release`);
    * the owner change comes back as the room's op, the answer through `onClaimed`. */
   claimToken(id: string, take: boolean) {
-    this.channel.send(take ? { t: 'claim', token: id } : { t: 'release', token: id });
+    return tokenops.claimToken(this, id, take);
   }
   /** Players' window: the server's answer to a `claim` or `release` of this end's. */
   onClaimed: (m: Extract<Msg, { t: 'claimed' | 'released' }>) => void = () => {};
@@ -1403,53 +974,21 @@ export class PlayController implements PointerTool {
 
   /** Players' window: out of the building, site or sewers open, back to the surface (not while held). */
   leavePlace() {
-    if (this.held) return;
-    // (An entry in flight is called off: `applyScene` and `findOwn` see another seq when it arrives.)
-    ++this.sceneSeq;
-    if (this.view.interior) this.view.exitBuilding();
-    else this.leaveAsked = performance.now();
+    return scenes.leavePlace(this);
   }
 
   /** Players' window: a Leave pressed while a building was still opening (the view's own entry can't
    * be called off): true once, when the interior arrives within 5 s of it. */
-  private leaveAsked = -1e9;
+  leaveAsked = -1e9;
   takeLeave(): boolean {
-    const was = performance.now() - this.leaveAsked < 5000;
-    this.leaveAsked = -1e9;
-    return was;
+    return scenes.takeLeave(this);
   }
 
   /** Players' window: fly to the seat's next token on the place shown (the zoom kept, unless a
    * square is under 8 px: then about 40 px a square). With none there ('elsewhere': the player went
    * into a building, or onto another floor, its token didn't), first go where the next one is. */
   async findOwn() {
-    const state = this.findState;
-    if (state !== 'ok' && state !== 'elsewhere') return;
-    const byId = (a: Token, b: Token) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-    let here = this.place;
-    if (!here) return;
-    if (state === 'elsewhere') {
-      const all = this.ownTokens().sort(byId);
-      const t = all[this.findNext++ % all.length];
-      const sc = await this.sceneOf(t.loc, t);
-      // (Held meanwhile, or the place couldn't be opened: the GM's view or the map as it is wins.)
-      if (!sc || this.camTarget || this.followTarget) return;
-      await this.applyScene(sc);
-      here = this.place;
-      if (!here || here.loc !== t.loc) {
-        // (A site not found yet is held back: nowhere to go. Else silent.)
-        const secret = sc.interior !== null && this.secretSite(sc.interior);
-        if (here && secret && !this.camTarget && !this.followTarget) this.notify('Your token is somewhere not yet found.');
-        return;
-      }
-    }
-    const loc = here.loc;
-    const own = this.ownTokens().filter((t) => t.loc === loc).sort(byId);
-    if (!own.length) return;
-    const t = own[this.findNext++ % own.length];
-    const [cx, cy] = here.toWorld(t.x, t.y);
-    const cam = this.view.cam;
-    this.view.flyTo({ cx, cy, zoom: 5 * cam.ppf < 8 ? Math.log2(40 / 5) : cam.zoom });
+    return scenes.findOwn(this);
   }
 
   move(x: number, y: number, e: PointerEvent) {
@@ -1621,197 +1160,13 @@ export class PlayController implements PointerTool {
   secretCavesOn: boolean | null = null;
   secretFound: string | null = null;
   /** Players: the DM's scene held back at a secret site (`applyScene`). */
-  private heldScene: Scene | null = null;
+  heldScene: Scene | null = null;
   /** Players: the scene `applyScene` was last asked for (shown or in flight). */
   sceneApplied: Scene | null = null;
 
-  /** Players: go into the site held back once it may be entered (the features arrived and it is no
-   * secret one, or the DM revealed it), if the DM is still there and the view still follows the DM. */
-  releaseHeldScene() {
-    const sc = this.heldScene;
-    if (!sc || sc.interior === null || this.secretSite(sc.interior)) return;
-    this.heldScene = null;
-    if (sc === this.dmScene && !this.followTarget) void this.applyScene(sc);
-  }
-
   /** Player window: the DM's place pins on or off (pins show in the players' sight only). */
   setDmPlaces(on: boolean) {
-    this.dmPlaces = on;
-    this.view.setPlaces(on);
+    return scenes.setDmPlaces(this, on);
   }
 
-  /** Go where the DM is: out to the surface, or into the same building or site and level. */
-  async applyScene(sc: Scene) {
-    this.sceneApplied = sc;
-    const seq = ++this.sceneSeq;
-    const v = this.view;
-    if (!v.geom) return;
-    const cur = v.interior?.interior.id ?? null;
-    if (sc.interior === null) {
-      if (cur) v.exitBuilding();
-      return;
-    }
-    // (Not into a secret site the players don't know yet: they wait on the surface, until it is
-    // found or, before the world's features are here, until they are: `releaseHeldScene`.)
-    this.heldScene = null;
-    if (this.role === 'player' && this.secretSite(sc.interior)) {
-      this.heldScene = sc;
-      if (cur) v.exitBuilding();
-      return;
-    }
-    if (cur !== sc.interior) {
-      // Following the DM's camera: no framing flight of its own.
-      const ok = await v.enterBuilding(sc.interior, this.camTarget || this.followTarget ? { level: sc.level } : undefined);
-      if (!ok || seq !== this.sceneSeq) return;
-    }
-    if (v.interior && v.interior.currentLevel !== sc.level) v.setInteriorLevel(sc.level);
-  }
-
-  /** Players' window: follow a token or the party (the first time: go there, about 40 px a
-   * square for a token, the party's box fitted). */
-  followTo(target: string) {
-    this.camTarget = null;
-    this.view.locked = false;
-    this.view.zoomOnly = true;
-    if (this.followTarget === target && this.aim) return;
-    this.followTarget = target;
-    this.aim = null;
-    this.refollow();
-  }
-
-  /** Players' window: stop following (the view is the players' own again). */
-  unfollow() {
-    if (!this.followTarget) return;
-    this.followTarget = null;
-    this.aim = null;
-    this.followedIds.clear();
-    this.view.zoomOnly = false;
-    // (A building being entered for the token: the DM's scene comes after it.)
-    this.sceneSeq++;
-  }
-
-  /** Whether an op moves, shows, hides or removes what the players' view follows. */
-  touchesFollow(op: Op): boolean {
-    const target = this.followTarget;
-    if (!target) return false;
-    if (op.t === 'reset') return true;
-    if (op.t !== 'token' && op.t !== 'untoken') return false;
-    const id = op.t === 'token' ? op.token.id : op.id;
-    if (target !== 'party') return id === target;
-    const pc = (t: Token | undefined) => !!t && t.kind === 'character' && roleOf(t) === 'pc';
-    return pc(this.state.tokens[id]) || (op.t === 'token' && pc(op.token));
-  }
-
-  /** Players' window: what it follows changed (or the mode did): where to aim the view. A
-   * hidden or gone target isn't followed: the view stays where it is. */
-  refollow() {
-    const target = this.followTarget;
-    if (!target) return;
-    const f = followed(this.state, target, this.dmScene?.loc ?? 'surface');
-    this.followedIds.clear();
-    if (!f) return;
-    for (const id of f.ids) this.followedIds.add(id);
-    const cam = this.view.cam;
-    const a = this.aim;
-    if (!a) {
-      this.aim = { loc: f.loc, ids: f.ids, cx: cam.cx, cy: cam.cy, zoom: target === 'party' ? null : Math.log2(40 / 5), fit: target === 'party', first: true, ready: false };
-    } else {
-      [a.loc, a.ids, a.ready] = [f.loc, f.ids, false];
-    }
-    this.aimAt();
-  }
-
-  /** Players' window: aim at the followed tokens once their location is in view (going there
-   * first: building and level, site, sewers, or the surface). */
-  aimAt() {
-    const a = this.aim;
-    const here = this.place;
-    if (!a || !here) return;
-    if (here.loc !== a.loc) {
-      void this.goTo(a.loc);
-      return;
-    }
-    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const id of a.ids) {
-      const t = this.state.tokens[id];
-      if (!t || t.loc !== a.loc || t.hidden) continue;
-      const [wx, wy] = here.toWorld(t.x, t.y);
-      const r = Math.max(0.5, t.size) * 2.5;
-      [x0, y0, x1, y1] = [Math.min(x0, wx - r), Math.min(y0, wy - r), Math.max(x1, wx + r), Math.max(y1, wy + r)];
-    }
-    if (x0 > x1) return;
-    [a.cx, a.cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
-    if (a.fit) {
-      // The party's box with about six squares round it, never closer than ~48 px a square;
-      // after the first fit only zoomed out when they no longer fit (the players' zoom stays).
-      const m = 2 * 6 * 5;
-      const fit = Math.min(this.view.cam.fitZoom(x1 - x0 + m, y1 - y0 + m, 1), Math.log2(48 / 5));
-      a.zoom = a.first || fit < this.view.cam.zoom - 0.01 ? fit : a.zoom;
-    }
-    a.first = false;
-    a.ready = true;
-  }
-
-  /** Players' window, following: go to a location (its scene), then aim. */
-  private async goTo(loc: string) {
-    if (this.going === loc) return;
-    this.going = loc;
-    try {
-      const sc = await this.sceneOf(loc);
-      if (sc && this.aim?.loc === loc) await this.applyScene(sc);
-    } finally {
-      if (this.going === loc) this.going = null;
-    }
-    if (this.aim?.loc === loc && this.place?.loc === loc) this.aimAt();
-  }
-
-  /** The scene that shows a location (the sewers: the section under `near`, else the followed token). */
-  private async sceneOf(loc: string, near?: Token): Promise<Scene | null> {
-    if (loc === 'surface') return { interior: null, level: 0 };
-    if (loc.startsWith('w:') && !loc.includes('@')) {
-      const t = near ?? this.aim?.ids.map((id) => this.state.tokens[id]).find((t) => t?.loc === loc);
-      if (!t) return null;
-      const id = `${loc}:${Math.floor(t.x / SECTION_N)}:${Math.floor(t.y / SECTION_N)}`;
-      const it = await this.view.gen.interior(id);
-      return it ? { interior: id, level: it.entry_level } : null;
-    }
-    const { interior, level } = parseLoc(loc);
-    return interior ? { interior, level } : null;
-  }
-
-  private zoomFor(c: CameraMsg): number {
-    const cam = this.view.cam;
-    return Math.log2(Math.min(cam.width / Math.max(1e-6, c.w), cam.height / Math.max(1e-6, c.h)));
-  }
-
-  jumpCamera(c: CameraMsg) {
-    this.view.cam.set({ cx: c.cx, cy: c.cy, zoom: this.zoomFor(c) });
-  }
-
-  flyCamera(c: CameraMsg) {
-    this.view.flyTo({ cx: c.cx, cy: c.cy, zoom: this.zoomFor(c) });
-  }
-
-  /** Ease toward the DM's view, or the followed tokens (a jump if it is far). */
-  followCamera() {
-    const a = this.followTarget ? this.aim : null;
-    const c = a ? (a.ready ? a : null) : this.camTarget;
-    if (!c) return;
-    const cam = this.view.cam;
-    const zoom = a ? (a.zoom ?? cam.zoom) : this.zoomFor(c as CameraMsg);
-    // (Zoomed in or out to the aim: from then on the players' zoom is theirs.)
-    if (a && a.zoom !== null && Math.abs(zoom - cam.zoom) < 0.002) a.zoom = null;
-    const span = cam.width / cam.ppf;
-    if (Math.abs(zoom - cam.zoom) > 3 || Math.hypot(c.cx - cam.cx, c.cy - cam.cy) > span * 3) {
-      cam.set({ cx: c.cx, cy: c.cy, zoom });
-      return;
-    }
-    // Close enough: settle exactly (a camera that never stops moving holds back detail).
-    if (Math.abs(zoom - cam.zoom) < 0.002 && Math.hypot(c.cx - cam.cx, c.cy - cam.cy) * cam.ppf < 0.5) {
-      if (cam.cx !== c.cx || cam.cy !== c.cy || cam.zoom !== zoom) cam.set({ cx: c.cx, cy: c.cy, zoom });
-      return;
-    }
-    const k = 0.25;
-    cam.set({ cx: cam.cx + (c.cx - cam.cx) * k, cy: cam.cy + (c.cy - cam.cy) * k, zoom: cam.zoom + (zoom - cam.zoom) * k });
-  }
 }
