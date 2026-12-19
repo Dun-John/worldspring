@@ -27,6 +27,8 @@ import * as hidden from './hidden';
 import * as hexfog from './hexfog';
 import * as pointer from './pointer';
 import * as frameloop from './frameloop';
+import * as messages from './messages';
+import * as roomsync from './roomsync';
 export type { Tool, ExtEvent } from './defs';
 export { TOKEN_COLORS, SHAPE_COLORS } from './defs';
 export type { Place, HiddenItem, ShownToken } from './place';
@@ -45,7 +47,7 @@ export class PlayController implements PointerTool {
   }
   /** Table extensions' hosts open in this window. */
   readonly extListeners = new Set<(e: ExtEvent) => void>();
-  private extEmit(e: ExtEvent) {
+  extEmit(e: ExtEvent) {
     for (const f of this.extListeners) {
       try {
         f(e);
@@ -114,9 +116,9 @@ export class PlayController implements PointerTool {
   readonly barSig: [string, string | null, string, string | null] = ['', null, '', null];
   /** A player window is open. */
   /** DM: the players' windows heard from (peer id → when last), so one leaving leaves the others. */
-  private readonly peers = new Map<string, number>();
+  readonly peers = new Map<string, number>();
   /** DM, over a room: the seats heard from (seat id → its name and the peers of its windows). */
-  private readonly seats = new Map<string, { name: string; peers: Set<string> }>();
+  readonly seats = new Map<string, { name: string; peers: Set<string> }>();
   /** DM: the seats with a window open now (over a room). */
   seatsOnline(): { id: string; name: string }[] {
     return [...this.seats].filter(([, s]) => s.peers.size > 0).map(([id, s]) => ({ id, name: s.name }));
@@ -133,8 +135,8 @@ export class PlayController implements PointerTool {
   get inRoom(): boolean {
     return this.channel.remote;
   }
-  private readonly links: LinkSet | null = null;
-  private roomLink: SocketLink | null = null;
+  readonly links: LinkSet | null = null;
+  roomLink: SocketLink | null = null;
   /** DM: the room this window hosts (opened from the panel or by the address). */
   hosting: string | null = null;
   /** The world's hash (empty before one is loaded). */
@@ -153,45 +155,11 @@ export class PlayController implements PointerTool {
   }
   /** DM: play over this room (the signed-in GM: the server knows the cookie). */
   host(room: string) {
-    if (!this.links) return;
-    this.leaveRoom();
-    this.hosting = room;
-    setHostedRoom(room);
-    void this.shareImages();
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    this.roomLink = new SocketLink('dm', `${proto}://${location.host}/r/${room}`, true);
-    this.links.add(this.roomLink);
-    this.onChange();
-  }
-  /** DM, hosting a room: the token pictures go to the server (those from before pictures were
-   * content-addressed are re-made under `img-a-<hash>` first), so players get them from there. */
-  private async shareImages() {
-    for (const t of Object.values(this.state.tokens)) {
-      const id = t.image;
-      if (!id) continue;
-      const blob = await getImage(id).catch(() => null);
-      if (!blob) continue;
-      if (id.startsWith('img-a-')) {
-        void serverPut(id.slice(6), blob);
-        continue;
-      }
-      const made = await putImage(blob).catch(() => id);
-      if (made === id) continue;
-      this.layer.imageChanged(made);
-      this.updateToken(t.id, { image: made });
-    }
+    return roomsync.host(this, room);
   }
   /** DM: stop playing over the room (its players are left to the server's). */
   leaveRoom() {
-    if (this.links && this.roomLink) this.links.remove(this.roomLink);
-    this.roomLink = null;
-    this.roomBase = null;
-    this.linkStatus = this.channel.status;
-    this.hosting = null;
-    setHostedRoom(null);
-    this.seats.clear();
-    for (const k of [...this.peers.keys()]) if (k !== 'local') this.peers.delete(k);
-    this.onChange();
+    return roomsync.leaveRoom(this);
   }
   /** DM: whether any players' window is open. */
   get players() {
@@ -245,9 +213,9 @@ export class PlayController implements PointerTool {
 
   readonly layer: PlayLayer;
   readonly channel: PlayLink;
-  private world: WorldFile | null = null;
-  private worldHash = '';
-  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  world: WorldFile | null = null;
+  worldHash = '';
+  saveTimer: ReturnType<typeof setTimeout> | null = null;
   private placeCache: { key: string; place: Place } | null = null;
   /** Buildings and sites tokens stand in (null: none by that id), and their places. */
   visionFailed = false;
@@ -274,9 +242,9 @@ export class PlayController implements PointerTool {
   private sceneSeq = 0;
   sentPlaces: boolean | null = null;
   /** Players' window: the last vision of each location (the view may show another than the DM's). */
-  private readonly visions = new Map<string, Vision>();
+  readonly visions = new Map<string, Vision>();
   /** Players' window: the DM's scene, kept while following (it goes back there after). */
-  private dmScene: Scene | null = null;
+  dmScene: Scene | null = null;
   /** Players' window, following: where the view goes (world ft; `zoom` null keeps the players'
    * zoom), once in `loc`. */
   aim: { loc: string; ids: string[]; cx: number; cy: number; zoom: number | null; fit: boolean; first: boolean; ready: boolean } | null = null;
@@ -335,9 +303,9 @@ export class PlayController implements PointerTool {
   ) {
     this.layer = new PlayLayer(view, this);
     this.channel = role === 'dm' ? (this.links = makeDmLink()) : makeLink(role);
-    this.channel.onMessage = (m, from) => this.arrived(m, from);
+    this.channel.onMessage = (m, from) => messages.arrived(this, m, from);
     this.linkStatus = this.channel.status;
-    this.channel.onStatus = (s, unacked) => this.linkChanged(s, unacked);
+    this.channel.onStatus = (s, unacked) => roomsync.linkChanged(this, s, unacked);
     view.onFrame = (now) => frameloop.frame(this, now);
     if (role === 'player') view.canChangeLevel = () => !this.held;
     view.interiorStyle.roomNames = () => !!this.state.roomNames;
@@ -349,14 +317,14 @@ export class PlayController implements PointerTool {
       // (A socket opening again: the players there say hello again. A player gone quiet is dropped.)
       // (A room's server keeps the play for players who join while this window is away: it gets it all
       // afresh, to it alone.) Only sockets call these: a room may be opened from the panel later.
-      this.channel.onStored = (m) => this.roomStored(m);
+      this.channel.onStored = (m) => roomsync.roomStored(this, m);
       this.channel.onOpen = () => {
         // (What the room had when the link went is no use after `stored`, which comes first if at all.)
         this.roomBase = null;
         this.channel.send({ t: 'dm' });
         this.snapshot(true);
       };
-      setInterval(() => this.dropQuiet(), 10_000);
+      setInterval(() => messages.dropQuiet(this), 10_000);
     } else {
       this.channel.onOpen = () => {
         // (A new socket: its hello is never the same one as an earlier socket's.)
@@ -364,7 +332,7 @@ export class PlayController implements PointerTool {
         this.connect();
       };
       if (this.channel.remote) {
-        this.pictureAsker();
+        messages.pictureAsker(this);
       }
       view.tool = this;
       // (From the first frame of every label set: a secret site's name never shows.)
@@ -465,7 +433,7 @@ export class PlayController implements PointerTool {
 
   /** The surface's drawbridges drawn and their squares' flags as the door states have them (after
    * the states change wholesale), and the surface's vision made again. */
-  private bridgesChanged() {
+  bridgesChanged() {
     this.doorChanges.set('surface', (this.doorChanges.get('surface') ?? 0) + 1);
     this.view.battle?.refreshBridges();
     this.view.battle?.refreshHazards();
@@ -594,7 +562,7 @@ export class PlayController implements PointerTool {
       this.worldHash = hash;
       if (carried) ({ state: this.state, how } = settle(carried, stored, hash));
       else this.state = stored;
-      const room = this.takeRoomState(hash);
+      const room = roomsync.takeRoomState(this, hash);
       if (room) {
         this.state = room;
         void saveSession(hash, room);
@@ -626,140 +594,20 @@ export class PlayController implements PointerTool {
   }
 
   /** What a room's server holds of this GM's play (it authenticated): kept until the world is known. */
-  private roomHeld: StoredMsg | null = null;
-
-  private roomStored(m: StoredMsg) {
-    const base = this.roomBase;
-    this.roomBase = null;
-    if (base && this.worldHash && m.hash === this.worldHash && hasSession(this.state)) return this.roomMerge(m, base);
-    this.roomHeld = m;
-    // (A world already loaded and an empty session: the room's play comes back now.)
-    if (!this.worldHash) return;
-    const room = this.takeRoomState(this.worldHash);
-    if (!room) return;
-    this.takeState(room);
-    this.onChange();
-  }
+  roomHeld: StoredMsg | null = null;
 
   /**
    * DM: each token's place and owner as the room had them when an open link went down (the tokens with
    * ops the room never acked left out), for `roomMerge` on reconnecting. Null otherwise.
    */
-  private roomBase: RoomBase | null = null;
+  roomBase: RoomBase | null = null;
 
-  private lostToastAt = -1e9;
-  private lostShown = false;
-
-  private linkChanged(s: LinkStatus, unacked: string[] = []) {
-    const was = this.linkStatus;
-    this.linkStatus = s;
-    if (this.role === 'dm') {
-      if (s === 'down' && was === 'open') {
-        const skip = new Set(unacked);
-        this.roomBase = new Map(Object.values(this.state.tokens).filter((t) => !skip.has(t.id)).map((t) => [t.id, { x: t.x, y: t.y, loc: t.loc, owner: t.owner ?? '' }]));
-        const now = performance.now();
-        if (now - this.lostToastAt > 10000) {
-          this.lostToastAt = now;
-          this.lostShown = true;
-          this.onNotify('Room link lost — reconnecting');
-        }
-      } else if (s === 'open' && was === 'down') {
-        if (this.lostShown) this.onNotify('Room link back');
-        this.lostShown = false;
-      }
-      else if (s === 'refused') {
-        this.roomBase = null;
-        this.onNotify('GM key refused: the room is closed to this window');
-      }
-    }
-    if (s !== was) this.onChange();
-  }
-
-  /**
-   * DM, reconnecting with play of its own: what players did in the room while the link was down (moves,
-   * claims, releases, a kick's give-back) is taken onto this window's tokens before its snapshot replaces
-   * the room's. A token's place (`x`, `y` and `loc` together, a floor by stairs too) or `owner` that the
-   * room changed since `base` is taken unless this window changed the same thing meanwhile (the GM's wins); tokens deleted here or
-   * made since stay as they are here. By value against `base`, not by `seq`: the GM never hears its own
-   * ops' numbers.
-   */
-  private roomMerge(m: StoredMsg, base: RoomBase) {
-    const room = normalize(m.state);
-    for (const op of m.ops) apply(room, op);
-    const moved: Token[] = [];
-    for (const r of Object.values(room.tokens)) {
-      const t = this.state.tokens[r.id];
-      const b = base.get(r.id);
-      if (!t || !b) continue;
-      const next: Token = { ...t };
-      if ((r.x !== b.x || r.y !== b.y || r.loc !== b.loc) && t.x === b.x && t.y === b.y && t.loc === b.loc) [next.x, next.y, next.loc] = [r.x, r.y, r.loc];
-      const ro = r.owner ?? '';
-      if (ro !== b.owner && (t.owner ?? '') === b.owner) {
-        if (ro) next.owner = ro;
-        else delete next.owner;
-      }
-      if (next.x === t.x && next.y === t.y && next.loc === t.loc && next.owner === t.owner) continue;
-      this.applyOp({ t: 'token', token: next });
-      moved.push(next);
-    }
-    if (!moved.length) return;
-    this.state.changed = Date.now();
-    hexfog.partyExplores(this, moved);
-    this.scheduleSave();
-    this.onChange();
-  }
-
-  /** The play state replaced (kept here too): the room's, or the account's copy of the table. */
-  private takeState(state: PlayState) {
-    const before = this.fogKeys();
-    this.state = state;
-    void saveSession(this.worldHash, state);
-    this.layer.fogChanged([...before, ...this.fogKeys()]);
-    this.selection.clear();
-    this.vision = null;
-    this.trail.clear();
-    this.visionDirty = true;
-    for (const t of Object.values(this.state.tokens)) {
-      const id = parseLoc(t.loc).interior;
-      if (id) void grids.fetchInterior(this, id);
-    }
-    hexfog.hexesChanged(this);
-  }
+  lostToastAt = -1e9;
+  lostShown = false;
 
   /** DM: this world's table as the account keeps it (changed on another device), in place of this one. */
   replaceTable(state: PlayState) {
-    if (this.role !== 'dm' || !this.worldHash) return;
-    if (this.saveTimer) clearTimeout(this.saveTimer);
-    this.saveTimer = null;
-    this.takeState(state);
-    this.ruler = null;
-    this.bridgesChanged();
-    const ft = this.followTarget;
-    if (ft && ft !== 'party' && !this.state.tokens[ft]) this.setFollowTarget(null);
-    // (The players' window takes it whole.)
-    this.snapshot();
-    this.onChange();
-  }
-
-  /**
-   * The room's own play for this world, if this window has none of its own (a fresh browser must not
-   * wipe the room by pushing an empty snapshot): the stored snapshot with its ops applied. A room of
-   * another world is replaced by this one (as before), with a warning. Taken once.
-   */
-  private takeRoomState(hash: string): PlayState | null {
-    const m = this.roomHeld;
-    if (!m) return null;
-    if (m.hash !== undefined && m.hash !== hash) {
-      this.roomHeld = null;
-      console.warn('[room] the room holds play for another world; this world replaces it');
-      return null;
-    }
-    if (m.hash === undefined) return null;
-    this.roomHeld = null;
-    if (hasSession(this.state)) return null;
-    const state = normalize(m.state);
-    for (const op of m.ops) apply(state, op);
-    return state;
+    return roomsync.replaceTable(this, state);
   }
 
   /** The world's edits changed (DM): the player window takes them too. */
@@ -801,7 +649,7 @@ export class PlayController implements PointerTool {
 
   /** Sites designed anew since the last edits: their walls and levels are fetched again (and the
    * sites at the ends of paired exits put down or taken away). */
-  private forgetRedesigned(world: WorldFile) {
+  forgetRedesigned(world: WorldFile) {
     if (forgetRehosted(this, world, this.interiors, this.entrances, this.places)) [this.placeCache, this.visionDirty] = [null, true];
     const links = world.edits?.links;
     for (const id of linkSites(this.linksSeen, links)) {
@@ -867,7 +715,7 @@ export class PlayController implements PointerTool {
     this.onChange();
   }
 
-  private applyOp(op: Op) {
+  applyOp(op: Op) {
     const keys = apply(this.state, op);
     this.layer.fogChanged(keys);
     this.extEmit({ t: 'op', op });
@@ -1365,7 +1213,7 @@ export class PlayController implements PointerTool {
     return this.otherVisions.get(loc)?.vision ?? null;
   }
 
-  private snapshot(remoteOnly = false) {
+  snapshot(remoteOnly = false) {
     if (this.role !== 'dm' || !this.world) return;
     const cam = this.view.cam;
     const [x0, y0, x1, y1] = cam.viewRect();
@@ -1385,11 +1233,11 @@ export class PlayController implements PointerTool {
     });
   }
 
-  private fogKeys(): string[] {
+  fogKeys(): string[] {
     return Object.entries(this.state.fog).flatMap(([loc, chunks]) => Object.keys(chunks).map((k) => `${loc}|${k}`));
   }
 
-  private scheduleSave() {
+  scheduleSave() {
     if (this.role !== 'dm' || !this.worldHash) return;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.flushSave(), 700);
@@ -1529,7 +1377,7 @@ export class PlayController implements PointerTool {
 
   /** Players' window: whether an op (before it is applied) can change what the bar shows: a token
    * added, taken out, given, flagged a PC, renamed, hidden or shown, or moved to another place (not a move within one). */
-  private touchesBar(op: Op): boolean {
+  touchesBar(op: Op): boolean {
     if (op.t === 'untoken' || op.t === 'reset') return true;
     if (op.t !== 'token') return false;
     const was = this.state.tokens[op.token.id];
@@ -1636,362 +1484,22 @@ export class PlayController implements PointerTool {
 
   /** Say hello to the DM's window (it answers with everything). */
   connect() {
-    // (A socket opening and the window starting both ask: once.)
-    // (A socket not yet joined drops what is sent: that is no hello made, and none counts for the dedupe.)
-    if (!this.channel.open) return;
-    const now = performance.now();
-    if (this.channel.remote && now - this.lastHello < 1500) return;
-    this.lastHello = now;
-    this.channel.send({ t: 'hello' });
+    return messages.connect(this);
   }
-  private lastHello = -1e9;
-
-  /** DM: a seat's windows come and go (from `hello`, `alive` and `bye` in the room's envelopes). */
-  private seen(from: From, m: Msg) {
-    const id = from.player!;
-    let s = this.seats.get(id);
-    if (!s) this.seats.set(id, (s = { name: from.name ?? '', peers: new Set() }));
-    if (from.name) s.name = from.name;
-    if (m.t === 'bye') s.peers.delete(from.peer);
-    else if (m.t === 'hello' || m.t === 'alive') s.peers.add(from.peer);
-  }
-
-  /** DM: drop the players' windows over a socket not heard from for a while (no goodbye came). */
-  private dropQuiet() {
-    const now = performance.now();
-    let dropped = false;
-    for (const [peer, t] of this.peers) {
-      if (peer !== 'local' && now - t > 35_000) {
-        dropped = this.peers.delete(peer) || dropped;
-        for (const s of this.seats.values()) s.peers.delete(peer);
-      }
-    }
-    if (dropped) this.onChange();
-  }
+  lastHello = -1e9;
 
   /** Players' window over a socket: pictures this browser lacks are asked of the DM. */
-  private readonly asked = new Map<string, ((data: string | null) => void)[]>();
-  private pictureAsker() {
-    const ask = (id: string) =>
-      new Promise<Blob | null>((resolve) => {
-        const waiting = this.asked.get(id);
-        const done = async (data: string | null) => {
-          try {
-            resolve(data ? await (await fetch(data)).blob() : null);
-          } catch {
-            resolve(null);
-          }
-        };
-        if (waiting) waiting.push((d) => void done(d));
-        else {
-          this.asked.set(id, [(d) => void done(d)]);
-          this.channel.send({ t: 'picture?', id });
-          setTimeout(() => this.answered(id, null), 20_000);
-        }
-      });
-    setPictureSource(async (id) => {
-      const blob = await ask(id);
-      if (blob) await putImage(blob, id).catch(() => {});
-      return blob;
-    }, async (id) => {
-      const blob = await ask(id);
-      if (blob) await keepAsset(id, blob);
-      return blob;
-    });
-  }
-  private answered(id: string, data: string | null) {
-    const w = this.asked.get(id);
-    if (!w) return;
-    this.asked.delete(id);
-    for (const f of w) f(data);
-  }
+  readonly asked = new Map<string, ((data: string | null) => void)[]>();
 
-  /** DM: whether players may have this picture: a token's that is not hidden, or one the players' world
-   * file refers to. */
-  private mayShowPicture(id: string): boolean {
-    if (Object.values(this.state.tokens).some((t) => !t.hidden && t.image === id)) return true;
-    if (!this.world) return false;
-    if (this.worldText?.[0] !== this.world) this.worldText = [this.world, JSON.stringify(this.world)];
-    return this.worldText[1].includes(JSON.stringify(id));
-  }
-  private worldText: [WorldFile, string] | null = null;
-
-  /** DM: a picture a players' window asks for (a token's, or a world asset). */
-  private async sendPicture(id: string, to?: string) {
-    let blob: Blob | null = null;
-    try {
-      blob = id.startsWith('img-') ? await getImage(id) : ((await getAsset(id))?.blob ?? null);
-    } catch {
-      blob = null;
-    }
-    let data: string | null = null;
-    if (blob && blob.size <= MAX_PICTURE_BYTES) {
-      data = await new Promise<string | null>((resolve) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result));
-        r.onerror = () => resolve(null);
-        r.readAsDataURL(blob!);
-      });
-    }
-    this.channel.send({ t: 'picture', id, data, ...(to ? { to } : {}) });
-  }
+  worldText: [WorldFile, string] | null = null;
 
   /** Messages are handled in the order they came: a snapshot takes seconds to apply (the world is
    * drawn anew), and what follows it must not be overtaken by it. Pictures bypass the line (the
    * snapshot itself may be waiting for one); the DM's window handles all at once. */
-  private inbox: Promise<void> = Promise.resolve();
-  private arrived(m: Msg, from: From) {
-    if (this.role === 'dm' || m.t === 'picture') {
-      void this.receive(m, from);
-      return;
-    }
-    this.inbox = this.inbox.then(() => this.receive(m, from)).catch((e) => console.error('play message', m.t, e));
-  }
-
-  /** DM: a local players' window's move of a token, as an op on the DM's copy, or null when it
-   * isn't allowed (not a visible PC, or anything but x/y changed). */
-  private localMove(was: Token, t: Token): Op | null {
-    if (!t || typeof t !== 'object' || was.hidden || was.kind !== 'character' || roleOf(was) !== 'pc') return null;
-    if (typeof t.x !== 'number' || typeof t.y !== 'number' || !Number.isFinite(t.x) || !Number.isFinite(t.y)) return null;
-    if (!sameButXY(was, t)) return null;
-    const [x, y] = snap(t.x, t.y, was.size);
-    return { t: 'token', token: { ...was, x, y } };
-  }
-
-  /** Local players' window: whether a DM's op only echoes a move of a token it is moving, or
-   * dropped a moment ago (nothing but x/y differs): it waits, so the token doesn't jump back. */
-  private localEcho(t: Token): boolean {
-    if (!(this.channel instanceof PlayChannel)) return false;
-    const d = this.droppedAt;
-    const held = this.owned?.id === t.id || (!!d && d.id === t.id && performance.now() - d.at < 400);
-    const mine = this.state.tokens[t.id];
-    return held && !!mine && sameButXY(mine, t);
-  }
-
-  /** Local players' window: the DM changed the token being dragged (hidden, edited, moved
-   * elsewhere): the drag keeps its x/y, or ends when the token left the place or was hidden. */
-  private keepDrag(before: Token | undefined) {
-    const t = this.owned && this.state.tokens[this.owned.id];
-    if (!t || !before || before.id !== t.id) return;
-    if (t.hidden || t.loc !== before.loc) {
-      this.owned = null;
-      this.press = null;
-      this.dragging.clear();
-      this.onChange();
-    } else [t.x, t.y] = [before.x, before.y];
-  }
+  inbox: Promise<void> = Promise.resolve();
 
   /** Players' window over a room: the last op in the snapshot it applied last. */
-  private snapSeq = -1;
-
-  private async receive(m: Msg, from: From) {
-    if (m.t === 'ack') {
-      // (The room, or for a local window the DM, refused this end's move of a token: it holds this one.)
-      if (m.token && (this.role === 'dm' ? from.peer !== 'local' : from.role === 'dm')) {
-        this.applyOp({ t: 'token', token: m.token });
-        if (this.role === 'dm') {
-          this.state.changed = Date.now();
-          this.scheduleSave();
-        } else this.onNotify('Can’t move there');
-        this.onChange();
-      }
-      return;
-    }
-    if (this.role === 'dm') {
-      if (from.player) this.seen(from, m);
-      if (m.t === 'op' && from.player && typeof from.seq === 'number' && m.op.t === 'meta' && typeof m.op.token === 'string') {
-        // (A player's extension data on its token, as the room checked it.)
-        this.applyOp(m.op);
-        this.state.changed = Date.now();
-        this.scheduleSave();
-        this.onChange();
-        return;
-      }
-      if (m.t === 'ext') {
-        this.extHeard(m, from);
-        return;
-      }
-      if (m.t === 'op' && from.player && typeof from.seq === 'number' && m.op.t === 'token') {
-        // (A player's move of the token it was given, as the room checked and numbered it.)
-        this.applyOp(m.op);
-        this.state.changed = Date.now();
-        hexfog.partyExplores(this, [m.op.token]);
-        this.scheduleSave();
-        this.onChange();
-        return;
-      }
-      if (m.t === 'op' && m.op.t === 'token' && from.role === 'player' && from.peer === 'local' && !from.player) {
-        // (The local players' window moved a PC: only its x/y are taken, onto the DM's own copy.)
-        const was = this.state.tokens[m.op.token?.id];
-        const op = was && this.localMove(was, m.op.token);
-        if (op) this.dispatch(op);
-        else if (was) this.links?.sendLocal({ t: 'ack', id: was.id, token: { ...was } });
-        return;
-      }
-      if (m.t === 'hello' && from.peer === 'roomd') {
-        // (The room's server wants a fresh snapshot to compact its log with: it is no player.)
-        this.snapshot(true);
-      } else if (m.t === 'hello' || (m.t === 'alive' && !this.peers.has(from.peer))) {
-        this.peers.set(from.peer, performance.now());
-        // (Over a room the server answers a player's hello itself, from its snapshot and log: a
-        // snapshot from here would go to every player. A local window has only this one.)
-        if (from.peer === 'local') this.snapshot();
-        this.onChange();
-      } else if (m.t === 'alive') {
-        this.peers.set(from.peer, performance.now());
-      } else if (m.t === 'bye') {
-        this.peers.delete(from.peer);
-        this.onChange();
-      } else if (m.t === 'ping') {
-        this.pings.push({ loc: m.loc, x: m.x, y: m.y, t: performance.now(), color: PING_PLAYER });
-      } else if (m.t === 'ruler') {
-        // (A player's ruler: shown here; a clear from the player takes down only that one.)
-        if (m.ruler) {
-          this.ruler = m.ruler;
-          this.peerRuler = true;
-        } else if (this.peerRuler) {
-          this.ruler = null;
-          this.peerRuler = false;
-        }
-        this.onChange();
-      } else if (m.t === 'picture?' && typeof m.id === 'string') {
-        if (from.peer === 'local' || this.mayShowPicture(m.id)) void this.sendPicture(m.id, from.peer === 'local' ? undefined : from.peer);
-      }
-      return;
-    }
-    switch (m.t) {
-      case 'snapshot': {
-        // (Over a room: what is in the snapshot needs no op's replay.)
-        this.snapSeq = from.seq ?? -1;
-        const before = this.fogKeys();
-        await this.onWorld(m.world);
-        // (Another world's labels: asked again in its hexes.)
-        this.hexHides.clear();
-        this.state = normalize(m.state);
-        this.layer.fogChanged([...before, ...this.fogKeys()]);
-        this.vision = m.vision;
-        this.visions.clear();
-        for (const v of Object.values(m.visions ?? {})) this.visions.set(v.loc, v);
-        if (m.vision) this.visions.set(m.vision.loc, m.vision);
-        this.setOn(m.on);
-        this.setDmPlaces(m.places);
-        this.dmScene = m.scene;
-        this.snapshots++;
-        // (The tokens are all new: the window's bar is drawn again.)
-        this.onChange();
-        if (m.camera?.target) {
-          this.followTo(m.camera.target);
-          break;
-        }
-        this.unfollow();
-        this.camTarget = m.camera && (m.camera.follow || m.camera.lock) ? m.camera : null;
-        this.view.locked = !!this.camTarget?.lock;
-        // (Locked: no ping stays armed for when it is let go.)
-        if (this.view.locked) (this.armPing(false), this.armMeasure(false));
-        if (m.camera) this.jumpCamera(m.camera);
-        await this.applyScene(m.scene);
-        break;
-      }
-      case 'edits':
-        this.forgetRedesigned(m.world);
-        this.onEdits(m.world);
-        // (The hex grid may have changed: labels are placed in their hexes again.)
-        hexfog.hexesChanged(this);
-        break;
-      case 'op': {
-        if (from.seq !== undefined && from.seq <= this.snapSeq) break;
-        if (this.role === 'player' && m.op.t === 'token' && this.localEcho(m.op.token)) break;
-        const touches = this.touchesFollow(m.op);
-        const bar = this.role === 'player' && this.touchesBar(m.op);
-        const dragged = this.role === 'player' && m.op.t === 'token' && this.owned?.id === m.op.token.id ? { ...this.state.tokens[m.op.token.id] } : undefined;
-        this.applyOp(m.op);
-        if (dragged) this.keepDrag(dragged);
-        if (touches) this.refollow();
-        if (bar) this.onChange();
-        break;
-      }
-      case 'scene':
-        // (Following a token: the DM's scene waits until the view follows the DM again.)
-        this.dmScene = m.scene;
-        if (!this.followTarget) await this.applyScene(m.scene);
-        break;
-      case 'camera':
-        if (m.camera.target) {
-          this.followTo(m.camera.target);
-          break;
-        }
-        if (this.followTarget) {
-          this.unfollow();
-          if (this.dmScene) await this.applyScene(this.dmScene);
-        }
-        const wasHeld = !!this.camTarget;
-        this.camTarget = m.camera.follow || m.camera.lock ? m.camera : null;
-        this.view.locked = m.camera.lock;
-        if (m.camera.lock) this.armPing(false);
-        if (!this.camTarget) this.flyCamera(m.camera);
-        // (Held: wherever the player went, the DM's place comes with the view; once, not on every pan.)
-        else if (this.dmScene && (!wasHeld || this.sceneApplied !== this.dmScene)) await this.applyScene(this.dmScene);
-        if (wasHeld !== !!this.camTarget) this.onChange();
-        break;
-      case 'ping':
-        this.pings.push({ loc: m.loc, x: m.x, y: m.y, t: performance.now(), color: from.role === 'player' ? PING_PLAYER : PING_DM });
-        break;
-      case 'ruler':
-        this.ruler = m.ruler;
-        break;
-      case 'vision':
-        this.vision = m.vision;
-        // (None in a location: that one's dropped; with no location, all.)
-        if (!m.vision && m.loc) this.visions.delete(m.loc);
-        else if (!m.vision) this.visions.clear();
-        else {
-          this.visions.delete(m.vision.loc);
-          this.visions.set(m.vision.loc, m.vision);
-          // (Only the last few locations are kept.)
-          if (this.visions.size > 24) this.visions.delete(this.visions.keys().next().value!);
-        }
-        break;
-      case 'mode':
-        this.setOn(m.on);
-        // (Play stopped: the view is the players' own again, not held frozen.)
-        if (!m.on && this.role === 'player') {
-          const was = this.held;
-          this.camTarget = null;
-          this.view.locked = false;
-          this.unfollow();
-          if (was) this.onChange();
-        }
-        break;
-      case 'places':
-        this.setDmPlaces(m.on);
-        break;
-      case 'dm':
-        this.connect();
-        break;
-      case 'picture':
-        this.answered(m.id, m.data);
-        break;
-      case 'ext':
-        this.extHeard(m, from);
-        break;
-      case 'claimed':
-      case 'released':
-        this.onClaimed(m);
-        this.onChange();
-        break;
-      case 'bye':
-        break;
-    }
-  }
-
-  // ---------------------------------------------------------------------------------------
-  // Table extensions (`ext/host.ts`): the GM enables them (`state.exts`); each keeps its data under
-  // its id on tokens, shapes and the room (`meta` ops) and sends messages in passing (`ext`).
-
-  private extHeard(m: Extract<Msg, { t: 'ext' }>, from: From) {
-    if (typeof m.ext !== 'string') return;
-    this.extEmit({ t: 'msg', ext: m.ext, data: m.data, from: { role: from.role, ...(from.player ? { player: from.player, name: from.name } : {}) } });
-  }
+  snapSeq = -1;
 
   /** Whether this window plays over a room's server. */
   get online(): boolean {
@@ -2115,7 +1623,7 @@ export class PlayController implements PointerTool {
   /** Players: the DM's scene held back at a secret site (`applyScene`). */
   private heldScene: Scene | null = null;
   /** Players: the scene `applyScene` was last asked for (shown or in flight). */
-  private sceneApplied: Scene | null = null;
+  sceneApplied: Scene | null = null;
 
   /** Players: go into the site held back once it may be entered (the features arrived and it is no
    * secret one, or the DM revealed it), if the DM is still there and the view still follows the DM. */
@@ -2133,7 +1641,7 @@ export class PlayController implements PointerTool {
   }
 
   /** Go where the DM is: out to the surface, or into the same building or site and level. */
-  private async applyScene(sc: Scene) {
+  async applyScene(sc: Scene) {
     this.sceneApplied = sc;
     const seq = ++this.sceneSeq;
     const v = this.view;
@@ -2161,7 +1669,7 @@ export class PlayController implements PointerTool {
 
   /** Players' window: follow a token or the party (the first time: go there, about 40 px a
    * square for a token, the party's box fitted). */
-  private followTo(target: string) {
+  followTo(target: string) {
     this.camTarget = null;
     this.view.locked = false;
     this.view.zoomOnly = true;
@@ -2172,7 +1680,7 @@ export class PlayController implements PointerTool {
   }
 
   /** Players' window: stop following (the view is the players' own again). */
-  private unfollow() {
+  unfollow() {
     if (!this.followTarget) return;
     this.followTarget = null;
     this.aim = null;
@@ -2183,7 +1691,7 @@ export class PlayController implements PointerTool {
   }
 
   /** Whether an op moves, shows, hides or removes what the players' view follows. */
-  private touchesFollow(op: Op): boolean {
+  touchesFollow(op: Op): boolean {
     const target = this.followTarget;
     if (!target) return false;
     if (op.t === 'reset') return true;
@@ -2196,7 +1704,7 @@ export class PlayController implements PointerTool {
 
   /** Players' window: what it follows changed (or the mode did): where to aim the view. A
    * hidden or gone target isn't followed: the view stays where it is. */
-  private refollow() {
+  refollow() {
     const target = this.followTarget;
     if (!target) return;
     const f = followed(this.state, target, this.dmScene?.loc ?? 'surface');
@@ -2276,11 +1784,11 @@ export class PlayController implements PointerTool {
     return Math.log2(Math.min(cam.width / Math.max(1e-6, c.w), cam.height / Math.max(1e-6, c.h)));
   }
 
-  private jumpCamera(c: CameraMsg) {
+  jumpCamera(c: CameraMsg) {
     this.view.cam.set({ cx: c.cx, cy: c.cy, zoom: this.zoomFor(c) });
   }
 
-  private flyCamera(c: CameraMsg) {
+  flyCamera(c: CameraMsg) {
     this.view.flyTo({ cx: c.cx, cy: c.cy, zoom: this.zoomFor(c) });
   }
 
