@@ -463,7 +463,7 @@ async fn set_hill(app: &Shared, a: &Value) -> Result<Value, String> {
     app.edit("agent", 0, move |e| {
         let changed = id.is_some();
         if let Some(id) = &id
-            && !e.plateaus.get(id).is_some_and(|p| p.hill.is_some())
+            && e.plateaus.get(id).is_none_or(|p| p.hill.is_none())
         {
             return Err(format!("{id} was taken away meanwhile"));
         }

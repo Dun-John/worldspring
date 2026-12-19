@@ -683,7 +683,7 @@ impl Plan {
             let mut pairs: Vec<((isize, isize), (isize, isize))> = Vec::new();
             for s in 0..self.f.len as isize {
                 for t in 0..self.f.wid as isize {
-                    if !self.at(s, t).is_some_and(|k| lay.cells[k] == r) {
+                    if self.at(s, t).is_none_or(|k| lay.cells[k] != r) {
                         continue;
                     }
                     for (ds, dt) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {

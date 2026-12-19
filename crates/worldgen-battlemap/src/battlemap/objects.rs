@@ -1236,7 +1236,7 @@ fn raise_on(c: &mut Chunk, cells: &[usize], rng: &mut Pcg32, gsx: i64, gsy: i64,
     // (Never on a motte: it is its own rise. `bailey` bit 4.)
     let interior = |k: usize| {
         let (x, y) = (k % SQ, k / SQ);
-        x >= 7 && y >= 7 && x < SQ - 7 && y < SQ - 7 && !shaped.get(k).is_some_and(|&s| s) && !bailey.get(k).is_some_and(|&b| b & 4 != 0)
+        x >= 7 && y >= 7 && x < SQ - 7 && y < SQ - 7 && !shaped.get(k).is_some_and(|&s| s) && bailey.get(k).is_none_or(|&b| b & 4 == 0)
     };
     let yard = |k: usize| bailey.get(k).copied().unwrap_or(0) & 3;
     let garden = |k: usize| park.get(k).is_some_and(|&p| p & 3 == 2);

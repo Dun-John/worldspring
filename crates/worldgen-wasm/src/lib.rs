@@ -749,7 +749,7 @@ impl Ctx {
                 Err(e) => return serde_json::json!({ "error": e.to_string() }).to_string(),
             };
             let li = layout as usize;
-            if !t0.settlements.get(li).is_some_and(|s| s.tier >= worldgen::t0::settle::Tier::Town) {
+            if t0.settlements.get(li).is_none_or(|s| s.tier < worldgen::t0::settle::Tier::Town) {
                 return serde_json::json!({ "error": format!("layout {li}: not one of the world's own towns or cities") }).to_string();
             }
             if edits.streets.contains_key(&li.to_string()) {

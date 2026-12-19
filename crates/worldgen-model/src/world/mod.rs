@@ -340,7 +340,7 @@ impl Sketch {
                 SketchTool::Volcano if !s.activity.as_deref().is_none_or(|a| VOLCANO_ACTIVITY.contains(&a)) => return Err("a volcano's activity is active, dormant or extinct".into()),
                 SketchTool::Pin if !s.kind.as_deref().is_none_or(|k| PIN_KINDS.contains(&k)) => return Err(format!("a pin's kind is one of {}", PIN_KINDS.join(", "))),
                 SketchTool::Site if !s.kind.as_deref().is_some_and(|k| SITE_KINDS.contains(&k)) => return Err(format!("a site needs a kind: {}", SITE_KINDS.join(", "))),
-                SketchTool::Region if !s.name.as_deref().is_some_and(|n| !n.trim().is_empty()) => return Err("a region stroke needs a name".into()),
+                SketchTool::Region if s.name.as_deref().is_none_or(|n| n.trim().is_empty()) => return Err("a region stroke needs a name".into()),
                 SketchTool::Region if !s.kind.as_deref().is_none_or(|k| REGION_KINDS.contains(&k)) => return Err(format!("a region's kind is one of {}", REGION_KINDS.join(", "))),
                 SketchTool::Region if s.closed && s.pts.len() < 3 => return Err("a region's outline needs 3 or more points".into()),
                 SketchTool::Road if s.closed || s.pts.len() < 2 => return Err("a road is a line of 2 or more points".into()),
