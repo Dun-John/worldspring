@@ -14,7 +14,7 @@
   import { layoutAt, restorePinned, upgradeEdits } from './editor/reanchor';
   import { getImage, loadSession, putImage } from './play/session';
   import { hasSession, parseLoc } from './play/state';
-  import type { PreviewReply, PreviewRequest } from './editor/preview.worker';
+  import { SketchPreview } from './editor/sketchPreview';
   import { MapView, plateauLabels, waterLabels, type HudState, type InteriorState, type PointerTool } from './render/MapView';
   import { HEX_KEY, hexGrid, type Hex } from './render/hex';
   import TopBar from './ui/shell/TopBar.svelte';
@@ -1358,9 +1358,19 @@
   let sketchConflicts = $state<Conflict[]>([]);
   let previewStatus = $state('');
   let showPreview = $state(true);
-  let previewWorker: Worker | null = null;
-  let previewTimer: ReturnType<typeof setTimeout> | null = null;
-  let previewId = 0;
+  const preview = new SketchPreview({
+    live: () => sketchOn,
+    worldJson: () => {
+      const strokes = $state.snapshot(sketcher.strokes);
+      const base = draftWorld();
+      return JSON.stringify(strokes.length ? { ...base, sketch: { strokes } } : base);
+    },
+    status: (text) => (previewStatus = text),
+    shown: (r) => {
+      view.sketchLayer?.setPreview(r.rgba, r.w, r.h);
+      sketchConflicts = r.conflicts;
+    },
+  });
   // The sketch as it stands (being drawn, or the world's), for the settings panel.
   const sketchStrokes = $derived<Stroke[]>(sketchOn ? (void sketchVersion, sketcher.strokes) : (world.sketch?.strokes ?? []));
 
@@ -1450,35 +1460,12 @@
     view.exitSketch();
     sketchOn = false;
     tracer.release();
-    if (previewTimer) clearTimeout(previewTimer);
-    previewWorker?.terminate();
-    previewWorker = null;
+    preview.stop();
   }
 
   /** A quick preview of the world the current strokes make, soon (later strokes win). */
   function requestPreview(delay = 250) {
-    if (previewTimer) clearTimeout(previewTimer);
-    previewTimer = setTimeout(() => {
-      if (!previewWorker) {
-        previewWorker = new Worker(new URL('./editor/preview.worker.ts', import.meta.url), { type: 'module' });
-        previewWorker.onmessage = (e: MessageEvent<PreviewReply>) => {
-          const r = e.data;
-          if (r.id !== previewId || !sketchOn) return;
-          if (!r.ok) {
-            previewStatus = `Preview failed: ${r.error}`;
-            return;
-          }
-          view.sketchLayer?.setPreview(r.rgba, r.w, r.h);
-          sketchConflicts = r.conflicts;
-          previewStatus = `Preview updated (${(r.ms / 1000).toFixed(1)} s); the world has far more detail.`;
-        };
-      }
-      const strokes = $state.snapshot(sketcher.strokes);
-      const base = draftWorld();
-      const request: PreviewRequest = { id: ++previewId, worldJson: JSON.stringify(strokes.length ? { ...base, sketch: { strokes } } : base), width: 320 };
-      previewStatus = 'Updating preview…';
-      previewWorker.postMessage(request);
-    }, delay);
+    preview.request(delay);
   }
 
   function setShowPreview(on: boolean) {
