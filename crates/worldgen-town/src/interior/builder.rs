@@ -31,12 +31,20 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
 
     // The front: the open grid side nearest a street (else nearest the settlement centre).
     let sides = [[0.5 * nx as f64, 0.0], [nx as f64, 0.5 * ny as f64], [0.5 * nx as f64, ny as f64], [0.0, 0.5 * ny as f64]];
+    // (Only a distance under 80 ft counts: segments whose box lies further off are passed over.)
     let street_d = |p: P| {
-        l.roads
-            .iter()
-            .flat_map(|(pts, _, w)| pts.windows(2).map(move |s| geom::seg_dist(p, s[0], s[1]) - 0.5 * w))
-            .fold(f64::MAX, f64::min)
-            .min(town::village::front_d(l, p))
+        let mut d = f64::MAX;
+        for (pts, _, w) in &l.roads {
+            for s in pts.windows(2) {
+                let gx = (s[0][0].min(s[1][0]) - p[0]).max(p[0] - s[0][0].max(s[1][0]));
+                let gy = (s[0][1].min(s[1][1]) - p[1]).max(p[1] - s[0][1].max(s[1][1]));
+                if gx.max(gy) - 0.5 * w > 80.0 + 1e-6 {
+                    continue;
+                }
+                d = d.min(geom::seg_dist(p, s[0], s[1]) - 0.5 * w);
+            }
+        }
+        d.min(town::village::front_d(l, p))
     };
     let open: Vec<usize> = (0..4).map(open_on).collect();
     let any_open = open.iter().any(|&n| n > 0);
@@ -47,18 +55,17 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         (0..ny as isize).flat_map(|j| (0..nx as isize).map(move |i| (i, j))).filter(|&(i, j)| is_in(i, j) && !is_in(i + di, j + dj)).count()
     };
     let faith = town::temple::is_faith(b);
+    let score = |k: usize| {
+        let p = world_at(sides[k][0], sides[k][1]);
+        let d = street_d(p);
+        let shut = if faith && open[k] < edge_on(k) { 1e5 } else { 0.0 };
+        if d < 80.0 { d } else { 1e4 + shut + geom::dist(p, l.center) }
+    };
     let front = (0..4)
         .filter(|&k| !any_open || open[k] > 0)
-        .min_by(|&x, &y| {
-            let score = |k: usize| {
-                let p = world_at(sides[k][0], sides[k][1]);
-                let d = street_d(p);
-                let shut = if faith && open[k] < edge_on(k) { 1e5 } else { 0.0 };
-                if d < 80.0 { d } else { 1e4 + shut + geom::dist(p, l.center) }
-            };
-            score(x).total_cmp(&score(y))
-        })
-        .unwrap_or(0);
+        .map(|k| (k, score(k)))
+        .min_by(|x, y| x.1.total_cmp(&y.1))
+        .map_or(0, |x| x.0);
     // R5 towns: a cemetery's tomb, one chamber on one storey, its door on its footprint's first side
     // (toward its walk: `town::cemetery`).
     let tomb = key == Some("tomb");
