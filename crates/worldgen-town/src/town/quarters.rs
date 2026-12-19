@@ -323,7 +323,7 @@ impl Ground for Site<'_> {
     }
     fn dry(&self, poly: &[P]) -> bool {
         let c = centroid(poly);
-        !self.wet(c) && !self.near_river(c, 12.0) && self.dry_outline(poly, 10.0)
+        !self.wet_standing(c) && !self.near_river(c, 12.0) && self.dry_outline(poly, 10.0)
     }
     fn pad(&self, poly: &[P]) -> f32 {
         Site::pad(self, poly)

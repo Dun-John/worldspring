@@ -219,16 +219,20 @@ pub(super) fn yard_buildings<G: Ground>(
                         continue;
                     }
                     // (Along the curtain nearest it.)
-                    let Some(e) = (0..n).min_by(|&a, &b| seg_dist(c, ring[a], ring[(a + 1) % n]).total_cmp(&seg_dist(c, ring[b], ring[(b + 1) % n])).then(a.cmp(&b))) else {
+                    let Some((_, e)) = (0..n).map(|a| (seg_dist(c, ring[a], ring[(a + 1) % n]), a)).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))) else {
                         continue;
                     };
                     let poly = super::super::rect(c, sub(ring[(e + 1) % n], ring[e]), long, deep);
+                    // A segment whose box is over 21 ft clear of the building's is 20 ft clear of it
+                    // (the foot over for rounding).
+                    let bb = poly.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+                    let clear = |p: P, q: P| p[0].max(q[0]) < bb[0] - 21.0 || p[0].min(q[0]) > bb[2] + 21.0 || p[1].max(q[1]) < bb[1] - 21.0 || p[1].min(q[1]) > bb[3] + 21.0;
                     let fits = poly.iter().all(|p| inset_depth(ring, *p) >= 24.0)
-                        && walls.iter().all(|&(p, q)| super::super::poly_seg_dist(&poly, p, q) >= 20.0)
+                        && walls.iter().all(|&(p, q)| clear(p, q) || super::super::poly_seg_dist(&poly, p, q) >= 20.0)
                         && inner.is_none_or(|q| poly.iter().all(|p| inset_depth(q, *p) <= -20.0) && !q.iter().any(|p| inset_depth(&poly, *p) > -20.0))
                         && inner_towers.iter().all(|(q, r)| inset_depth(&poly, *q) < -(r + 10.0))
                         && towers.iter().all(|(q, r)| inset_depth(&poly, *q) < -(r + 12.0))
-                        && lanes.iter().all(|&(p, q)| super::super::poly_seg_dist(&poly, p, q) >= 20.0 && !contains(&poly, p))
+                        && lanes.iter().all(|&(p, q)| clear(p, q) || (super::super::poly_seg_dist(&poly, p, q) >= 20.0 && !contains(&poly, p)))
                         && gates.iter().all(|g| poly.iter().all(|p| dist(*p, *g) >= GATE_HALF + 24.0) && inset_depth(&poly, *g) < -(GATE_HALF + 18.0))
                         && (keep.is_empty() || (poly.iter().all(|p| inset_depth(keep, *p) <= -16.0) && !keep.iter().any(|p| inset_depth(&poly, *p) >= -16.0)))
                         && motte.is_none_or(|m| poly.iter().all(|p| dist(*p, m.at) >= m.foot_r + 12.0) && dist(c, m.at) >= m.foot_r + 12.0)
