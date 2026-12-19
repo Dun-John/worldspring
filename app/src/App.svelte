@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { BenchResult } from './dev/bench';
+  import { runUrlBench } from './dev/urlBench';
   import type { Conflict, Created, Edits, Feature, NamedPlaces, Npc, Overlay, Plateau, Plot, StreetRequest, Stroke, TownRequest, WorldFile, WorldParams, GenIslet, Thing, Water } from './gen/protocol';
   import { townUnderlay, underlay } from './editor/trace/underlay.svelte';
   import { tracer } from './editor/trace/tracer.svelte';
@@ -3100,52 +3101,20 @@
       if (city) w = city;
       else if (params.get('bench') === 'city') toast('The acceptance world is served by the dev server only');
       await generate(w, { from: w.edits ? 'link' : null });
-      const benchMod = params.has('bench') && params.get('bench') !== 'heavy' ? await import('./dev/bench') : null;
-      if (params.get('bench') === 'play') {
-        // (Awaited: play waits for the table's lock, and the bench fails without it.)
-        await startPlay();
-        go('play');
-        benchRunning = true;
-        bench = await benchMod!.runPlayBench(view, play);
-        benchRunning = false;
-      } else if (params.get('bench') === 'play-inside') {
-        // (Awaited: play waits for the table's lock, and the bench fails without it.)
-        await startPlay();
-        go('play');
-        benchRunning = true;
-        bench = await benchMod!.runPlayInsideBench(view, play);
-        benchRunning = false;
-      } else if (params.get('bench') === 'sewer') {
-        benchRunning = true;
-        bench = await benchMod!.runSewerBench(view);
-        benchRunning = false;
-      } else if (params.get('bench') === 'dungeon') {
-        benchRunning = true;
-        bench = await benchMod!.runDungeonBench(view);
-        benchRunning = false;
-      } else if (params.get('bench') === 'edit') {
-        benchRunning = true;
-        bench = await benchMod!.runEditBench(
-          view,
-          () => edits,
-          (e) => applyEdits(e, { tool: 'sync', label: 'Bench edit' }, 'user', { record: false, send: false }),
-        );
-        benchRunning = false;
-      } else if (params.get('bench') === 'city' && city) {
-        benchRunning = true;
-        bench = await benchMod!.runCityBench(view, city);
-        benchRunning = false;
-      } else if (params.get('bench') === 'heavy') {
-        benchRunning = true;
-        const { runHeavyBench } = await import('./dev/heavy');
-        const r = await runHeavyBench(
-          view,
-          () => edits,
-          (e) => applyEdits(e, { tool: 'sync', label: 'Bench edit' }, 'user', { record: false, send: false }),
-        );
-        if (r.error) toast(r.error);
-        benchRunning = false;
-      } else if (params.has('bench')) startBench();
+      await runUrlBench(params, city, {
+        view,
+        play,
+        startPlay: async () => {
+          await startPlay();
+          go('play');
+        },
+        edits: () => edits,
+        applyEdit: (e) => applyEdits(e, { tool: 'sync', label: 'Bench edit' }, 'user', { record: false, send: false }),
+        toast: (text) => toast(text),
+        setBench: (r) => (bench = r),
+        setRunning: (on) => (benchRunning = on),
+        startBench: () => void startBench(),
+      });
     })();
     return () => {
       window.removeEventListener('keydown', onKey);
