@@ -14,19 +14,28 @@ import type { FieldRequest } from './underField.worker';
 /** Underground levels' textures are worked out in a worker (tens of milliseconds each): sewer
  * sections as they come into view, and any site's levels as it opens. */
 let worker: Worker | null = null;
-const waiting = new Map<number, (f: UnderField) => void>();
+const waiting = new Map<number, { resolve: (f: UnderField) => void; reject: (e: Error) => void }>();
 let nextField = 1;
 export function prepareField(it: Interior, level: number): Promise<UnderField> {
   if (!worker) {
     worker = new Worker(new URL('./underField.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (e: MessageEvent<{ id: number; f: UnderField }>) => {
-      waiting.get(e.data.id)?.(e.data.f);
+      waiting.get(e.data.id)?.resolve(e.data.f);
       waiting.delete(e.data.id);
+    };
+    // (A worker that dies would leave every waiting section hanging: reject them, and start a new one next time.)
+    worker.onerror = (e) => {
+      console.error('underField worker failed', e.message);
+      const err = new Error('underField worker failed: ' + e.message);
+      for (const r of waiting.values()) r.reject(err);
+      waiting.clear();
+      worker?.terminate();
+      worker = null;
     };
   }
   const id = nextField++;
-  return new Promise((resolve) => {
-    waiting.set(id, resolve);
+  return new Promise((resolve, reject) => {
+    waiting.set(id, { resolve, reject });
     worker!.postMessage({ id, it, level } satisfies FieldRequest);
   });
 }

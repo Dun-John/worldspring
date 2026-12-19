@@ -5,6 +5,7 @@ import { MARBLE, candle } from './sacred';
 import { GILT, HOUSES, VELVET } from './tables';
 import { PLUSH, STONE, WALL_GAP } from './home';
 import { clothOfEstate, hangingCloth, hangingRod } from './hangings';
+import { mix as mixC } from '../../gen/color';
 
 // ---------------------------------------------------------------------------------------------------
 // Great halls and ballrooms (`interior::FURNITURE`: throne dais to refreshment table).
@@ -45,10 +46,6 @@ export const CUSHIONS = [VELVET, [0x22345a, 0x3a5488, 0x5a78aa], [0x2a4224, 0x44
 export type HallTone = { floor?: number; house?: number };
 
 /** `a` mixed toward `b` by `t`. */
-function mixC(a: number, b: number, t: number): number {
-  const ch = (s: number) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-}
 /** The hall floors (`interior/look.ts` `floorColor`): flagstones, boards. */
 const STONE_FLOOR = 0x9d978c;
 const TIMBER_FLOOR = 0xa87a4f;

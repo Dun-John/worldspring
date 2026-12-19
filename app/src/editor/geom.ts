@@ -9,6 +9,17 @@ export function segDistXY(px: number, py: number, ax: number, ay: number, bx: nu
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
+/** A polygon's signed area (positive when wound clockwise on screen, y down). */
+export function polyArea(p: Pt[]): number {
+  let a = 0;
+  for (let i = 0; i < p.length; i++) {
+    const [x0, y0] = p[i];
+    const [x1, y1] = p[(i + 1) % p.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return a / 2;
+}
+
 export function segDist(p: Pt, a: Pt, b: Pt): number {
   return segDistXY(p[0], p[1], a[0], a[1], b[0], b[1]);
 }

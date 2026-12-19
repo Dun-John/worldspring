@@ -2,6 +2,7 @@
 // from pointer input (thinned while drawing, simplified when done), erasing and undo.
 import type { PinKind, RoadKind, SiteKind, Stroke, VolcanoActivity, VolcanoKind } from '../gen/protocol';
 import { MI } from './units';
+import { segDist } from './geom';
 
 
 /** Editor tools; each makes strokes of one kind (`erase` removes them). */
@@ -108,14 +109,6 @@ export const NAMED_TOOLS: EditTool[] = ['coast', 'land', 'sea', 'range', 'massif
 const STEP_PX = 4;
 /** Simplification tolerance (px at the zoom it was drawn at). */
 const SIMPLIFY_PX = 1.5;
-
-function segDist(p: [number, number], a: [number, number], b: [number, number]): number {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const l2 = dx * dx + dy * dy;
-  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
-  return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
-}
 
 /** Ramer–Douglas–Peucker. */
 function simplify(pts: [number, number][], tol: number): [number, number][] {

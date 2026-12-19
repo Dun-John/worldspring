@@ -3,12 +3,9 @@ import { ROOF_INK, type Roof } from '../../gen/battlePrep';
 import { PX } from '../atlas';
 import { rngAt } from '../bridges';
 import { banner, cornerHatch, flagFloor, PARAPET, parapetRing, roundParapet, roundTop, roundWalk, WALK } from '../walls';
+import { shade as shadeColor } from '../../gen/color';
 
 /** `c` scaled by `k` per channel (shading a lit or shadowed face). */
-function shadeColor(c: number, k: number) {
-  const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
-  return (f(c >> 16) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
-}
 
 /** How lit a face sloping down toward (nx, ny) is under the NW light. */
 const faceLight = (nx: number, ny: number) => 0.86 + 0.24 * (-nx - ny) * Math.SQRT1_2;

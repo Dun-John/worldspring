@@ -6,6 +6,7 @@ import { domeSpots, frame, isConvex, rangesRoof, ridgeEnds, roofParts, roundOutl
 import type { ColorMesh, Roof } from './battlePrep';
 import { PX } from '../render/scale';
 import { INK, FT } from '../render/pen';
+import { shade as shadeHex } from './color';
 
 export { PX };
 
@@ -18,10 +19,6 @@ export const ROOF_INK = INK;
 const INK_OUT = 0.055 * PX;
 const INK_LINE = 0.032 * PX;
 
-export function shadeHex(c: number, f: number): number {
-  const ch = (s: number) => Math.min(255, Math.max(0, Math.round(((c >> s) & 255) * f)));
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-}
 
 /** Keep the part of a polygon where (p - o)·n <= 0. */
 function clipHalf(pts: number[], ox: number, oy: number, nx: number, ny: number): number[] {

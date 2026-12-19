@@ -8,6 +8,7 @@ import { bevel } from './yard';
 import { endGrain } from './wood';
 import { boughs, leaf, lit, tuft, whorl } from './plants';
 import { smooth } from './water';
+import { mix as mix3 } from '../../gen/color';
 
 /** A plank from above, along x from `x0` to `x1` and `y0` to `y1`: inked, lit along its north edge, a line
  * of grain. */
@@ -233,10 +234,6 @@ export function flowerbed(g: Graphics, r: number, rnd: () => number, v: number) 
 }
 
 /** `a` blended `t` of the way toward `b`. */
-function mix3(a: number, b: number, t: number): number {
-  const ch = (k: number) => Math.round(((a >> k) & 255) * (1 - t) + ((b >> k) & 255) * t);
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-}
 
 /** Fruit tree (an orchard's, v63 countryside): a smaller, rounder, lighter crown than the woods' trees,
  * a few fruit among the leaves (apple red v0, pear yellow v1, plum v2; v3 leaf only) and a short trunk

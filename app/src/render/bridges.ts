@@ -40,10 +40,8 @@ export const MOSS = [0x4f7a32, 0x6f9a3e, 0xa8c45a];
 const IVY = [0x2f5a2c, 0x4f8a38, 0x8fbf4a];
 
 /** `a` blended `t` of the way towards `b`. */
-export function mix(a: number, b: number, t: number): number {
-  const ch = (s: number) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-}
+import { mix } from '../gen/color';
+export { mix };
 
 /** What a bridge stands on, from its chunk (`BattlemapLayer.bridgeGround`): the town's stone tint, the water's colour
  * under it, the land's at its ends, and whether a point is dry ground. Without it: plain grey stone, stock water. */

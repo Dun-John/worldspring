@@ -14,12 +14,8 @@ export function rng(seed: number): () => number {
 }
 
 
-export function shade(color: number, f: number): number {
-  const r = Math.min(255, Math.max(0, ((color >> 16) & 255) * f));
-  const g = Math.min(255, Math.max(0, ((color >> 8) & 255) * f));
-  const b = Math.min(255, Math.max(0, (color & 255) * f));
-  return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b);
-}
+import { shade } from '../../gen/color';
+export { shade };
 
 /** Lumpy blob outline: n points around radius r with jitter. */
 export function blob(cx: number, cy: number, r: number, n: number, jitter: number, rnd: () => number): number[] {

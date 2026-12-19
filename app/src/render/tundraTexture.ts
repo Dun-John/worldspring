@@ -8,23 +8,12 @@
 //   A grass light: broad soft lit humps.
 // In the hand-drawn cartoon style of the sprites: light, a few big shapes, no fine noise.
 import { BufferImageSource } from 'pixi.js';
+import { rng } from './atlas/common';
 
 /** Texels across (and down). */
 export const TUNDRA_TEX = 256;
 
 type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
-
-/** mulberry32: a fixed sequence, so the texture is the same every time. */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** `draw` at each of the nine wrapped offsets, so shapes crossing an edge come in at the other. */
 function wrapped(ctx: Ctx, draw: (ox: number, oy: number) => void) {

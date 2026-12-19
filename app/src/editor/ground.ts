@@ -15,7 +15,7 @@ import type { Graphics } from 'pixi.js';
 import type { PointerTool } from '../render/MapView';
 import { added, BLOCK, blockKey, encode, MAX_ADD, MAX_BLOCKS, MAX_EDGE_FT, MAX_PLATEAU_PTS, MAX_PLATEAU_SPAN_FT, MAX_STROKE_BLOCKS, values } from './groundCodec';
 import { newObjectId } from './scatter';
-import { contains, segDistXY as segDist } from './geom';
+import { contains, polyArea, segDistXY as segDist } from './geom';
 
 export type GroundMode = 'raise' | 'lower' | 'smooth' | 'restore' | 'plateau' | 'hill' | 'select';
 export type Brush = 'raise' | 'lower' | 'smooth' | 'restore';
@@ -100,14 +100,7 @@ function outlineDist(pts: [number, number][], x: number, y: number): number {
   return d;
 }
 
-function area(pts: [number, number][]): number {
-  let s = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const [a, b] = [pts[i], pts[(i + 1) % pts.length]];
-    s += a[0] * b[1] - b[0] * a[1];
-  }
-  return Math.abs(s) / 2;
-}
+const area = (pts: [number, number][]) => Math.abs(polyArea(pts));
 
 function bbox(pts: [number, number][]): [number, number, number, number] {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];

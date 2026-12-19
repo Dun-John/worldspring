@@ -15,7 +15,7 @@ import type { Camera } from '../render/camera';
 import type { PointerTool } from '../render/MapView';
 import { dragTo, endAt } from './line';
 import { FREEHAND_FT } from './units';
-import { contains, roundHalf, simplifyOpen } from './geom';
+import { contains, polyArea as area, roundHalf, simplifyOpen } from './geom';
 export { contains };
 
 export type Pt = [number, number];
@@ -144,16 +144,6 @@ function lineProblem(w: Water): string | null {
   if (closed && (crosses(c) || Math.abs(area(c)) < 25)) return 'The ring crosses itself';
   if (!bandOk(c, closed, widthOf(w) / 2)) return 'The water folds over itself: make the bends gentler or the water narrower';
   return null;
-}
-
-function area(p: Pt[]): number {
-  let a = 0;
-  for (let i = 0; i < p.length; i++) {
-    const [x0, y0] = p[i];
-    const [x1, y1] = p[(i + 1) % p.length];
-    a += x0 * y1 - x1 * y0;
-  }
-  return a / 2;
 }
 
 function crosses(p: Pt[]): boolean {

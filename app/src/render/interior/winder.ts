@@ -11,6 +11,7 @@ import type { Interior, InteriorLevel } from '../../gen/protocol';
 import { INK } from './look';
 import { LINE, OUT } from '../pen';
 import { PX } from '../scale';
+import { shade } from '../../gen/color';
 
 /** The floor's middle and half width (grid units): the box round the ground floor's squares, as the
  * generator finds it (`winder::frame`). */
@@ -34,10 +35,6 @@ const WELL = 0x221c17;
 const PAD = 0xd9ccb0;
 const MARK = 0xf2e6c8;
 
-const shade = (c: number, k: number) => {
-  const f = (s: number) => Math.max(0, Math.min(255, Math.round(((c >> s) & 255) * k)));
-  return (f(16) << 16) | (f(8) << 8) | f(0);
-};
 
 type Sq = [number, number];
 const key = (q: Sq) => `${q[0]},${q[1]}`;
