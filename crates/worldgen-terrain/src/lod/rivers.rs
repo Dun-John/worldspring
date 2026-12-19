@@ -1183,6 +1183,10 @@ pub fn carve(pieces: &[Piece], heights: &mut [f32], water: &mut [f32], dim: usiz
     let mut cut = vec![f32::INFINITY; n];
     let mut near = vec![(f32::INFINITY, 0f32, 0f32); n];
     let mut channel = vec![false; n];
+    // The nearest centre line whose water reaches the sample (distance, then level): the water
+    // stands at its level, not the highest of every chord in reach (on a steep river that is the
+    // level half a width upstream, above the banks and over a fall's lip).
+    let mut wet = vec![(f32::INFINITY, 0f32); n];
     // Above a lip the channel keeps its bed (coarser levels' pools, interpolated, sag into it),
     // and below it the water stands no higher than the fall has it (the channel above would
     // spread its level round its end, over the face and the pool).
@@ -1295,15 +1299,19 @@ pub fn carve(pieces: &[Piece], heights: &mut [f32], water: &mut [f32], dim: usiz
                     if here.0 < near[k].0 || (here.0 == near[k].0 && (here.1, here.2) < (near[k].1, near[k].2)) {
                         near[k] = here;
                     }
-                    if d < half + spacing && (z as f32) > water[k] {
-                        let z = if lips.is_empty() { z } else { fall_cap(px, py, z) };
-                        water[k] = water[k].max(z as f32);
+                    if d < half + spacing && (here.0, here.1) < wet[k] {
+                        wet[k] = (here.0, here.1);
                     }
                 }
             }
         }
     }
     for k in 0..n {
+        if wet[k].0 < f32::INFINITY {
+            let z = wet[k].1 as f64;
+            let z = if lips.is_empty() { z } else { fall_cap(origin[0] + (k % dim) as f64 * spacing, origin[1] + (k / dim) as f64 * spacing, z) };
+            water[k] = water[k].max(z as f32);
+        }
         if cut[k] == f32::INFINITY {
             continue;
         }
