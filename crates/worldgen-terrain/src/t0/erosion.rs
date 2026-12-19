@@ -19,6 +19,8 @@ const DT: f64 = 2.0;
 const KAPPA: f64 = 0.03;
 /// Receiver choice weighs each downhill slope by a random factor in [1 - J, 1 + J].
 const JITTER: f64 = 0.45;
+/// Iterations per depression fill (the fill is most of an iteration's time).
+const REFLOOD: usize = 2;
 
 /// `land[i]` cells erode; everything else is a fixed base-level outlet at height 0. `scale` is
 /// the cell against the default map's (`core::tile::cell_scale`): stream power is the same at
@@ -47,6 +49,7 @@ pub fn erode(w: usize, h: usize, land: &[bool], uplift: &[f64], iterations: usiz
     let mut rec = vec![0u32; n];
     let mut dist = vec![1.0f64; n];
     let mut lap = vec![0.0f64; n];
+    let mut fl = super::flood::Flooded { filled: Vec::new(), order: Vec::new() };
 
     // Each iteration starts with uplift (after the first, done in the previous one's last
     // diffusion pass: the same sums).
@@ -60,8 +63,12 @@ pub fn erode(w: usize, h: usize, land: &[bool], uplift: &[f64], iterations: usiz
     for it in 0..iterations {
 
         // Route flow over the depression-filled surface; the flood order is a valid
-        // downstream-first ordering for the implicit solve.
-        let fl = priority_flood(w, h, &z, &outlet, 1e-7);
+        // downstream-first ordering for the implicit solve. Filled again only every few
+        // iterations: in between, receivers are still chosen downhill on the last filled
+        // surface, so its order stays valid for them (and the surface moves little meanwhile).
+        if it % REFLOOD == 0 {
+            fl = priority_flood(w, h, &z, &outlet, 1e-7);
+        }
         // hash3(seed, i, it, k) = mix64(seed ^ mix64(i ^ inner[k])): the inner mixes depend
         // only on the iteration and neighbour slot, so they are computed once per iteration.
         let inner: [u64; 8] = std::array::from_fn(|k| mix64((it as u64) ^ mix64((k as u64) ^ 0x632b_e59b_d9b4_e019)));
