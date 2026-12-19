@@ -75,6 +75,8 @@ mod cover;
 // Roadmap 7 (170): cliff faces and their scree.
 mod cliff;
 mod pack;
+mod hand_steps;
+mod micro_relief;
 mod edits;
 mod types;
 mod road_cover;
@@ -1315,7 +1317,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     let mut warp = t0.biome_warper();
     // Steps on slopes made by hand, by street segment and way up: (segment start, its direction,
     // street width, the squares' places along it).
-    let mut hand_runs: std::collections::BTreeMap<((u32, u32, u32), bool), ([f64; 2], [f64; 2], f64, Vec<f64>)> = std::collections::BTreeMap::new();
+    let mut hand_runs = hand_steps::HandRuns::new();
     // (Footpaths drawn by hand: their steps, `hand::build`.)
     for &(key, up, a, u, width, t) in &path_runs {
         hand_runs.entry((key, up)).or_insert((a, u, width, Vec::new())).3.push(t);
@@ -1367,109 +1369,11 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         }
     }
 
-    // Their treads, square across the street from the bottom up, in step across chunks and across
-    // a street's strips side by side (counted along the way up from the world's origin). Each run
-    // (a segment's steps, split where they stop for more than a square) is `[along, across]`
-    // ranges in world ft on its way up `w` and the normal `[-w.y, w.x]`; runs on one way up side
-    // by side or end to end are drawn as one axis.
-    let mut runs: Vec<([f64; 2], [f64; 2], [f64; 2])> = Vec::new();
-    for (&(_, up), (a, u, width, ts)) in &hand_runs {
-        let w = if up { *u } else { [-u[0], -u[1]] };
-        let off = crate::town::geom::dot(*a, [-w[1], w[0]]);
-        let mut ts = ts.clone();
-        ts.sort_by(f64::total_cmp);
-        let along = |t: f64| crate::town::geom::dot([a[0] + u[0] * t, a[1] + u[1] * t], w);
-        let mut first = 0;
-        for k in 1..=ts.len() {
-            if k == ts.len() || ts[k] - ts[k - 1] > 1.5 * SQUARE_FT {
-                let (s0, s1) = (along(ts[first]), along(ts[k - 1]));
-                runs.push((w, [s0.min(s1), s0.max(s1)], [off - 0.5 * width, off + 0.5 * width]));
-                first = k;
-            }
-        }
-    }
-    let mut group: Vec<usize> = (0..runs.len()).collect();
-    fn root(g: &[usize], mut i: usize) -> usize {
-        while g[i] != i {
-            i = g[i];
-        }
-        i
-    }
-    let gap = |a: [f64; 2], b: [f64; 2]| (a[0] - b[1]).max(b[0] - a[1]);
-    for i in 0..runs.len() {
-        for j in i + 1..runs.len() {
-            let (p, q) = (&runs[i], &runs[j]);
-            if (p.0[0] - q.0[0]).abs() < 1e-3 && (p.0[1] - q.0[1]).abs() < 1e-3 && gap(p.1, q.1) <= 1.5 * SQUARE_FT && gap(p.2, q.2) <= 1.0 {
-                let (a, b) = (root(&group, i), root(&group, j));
-                group[a.max(b)] = a.min(b);
-            }
-        }
-    }
-    let tread = crate::town::stairs::TREAD;
-    for r in (0..runs.len()).filter(|&r| root(&group, r) == r) {
-        let w = runs[r].0;
-        let nrm = [-w[1], w[0]];
-        let (mut s, mut o) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
-        for q in (0..runs.len()).filter(|&q| root(&group, q) == r) {
-            s = [s[0].min(runs[q].1[0]), s[1].max(runs[q].1[1])];
-            o = [o[0].min(runs[q].2[0]), o[1].max(runs[q].2[1])];
-        }
-        let (lo, hi, mid) = (s[0] - 0.75 * SQUARE_FT, s[1] + 0.75 * SQUARE_FT, 0.5 * (o[0] + o[1]));
-        let at = |t: f64| [w[0] * t + nrm[0] * mid, w[1] * t + nrm[1] * mid];
-        let s0 = lo - crate::core::floor(lo / tread) * tread;
-        shapes.push(VectorShape { kind: ShapeKind::Stairs, size: ((o[1] - o[0]) / SQUARE_FT) as f32, pts: vec![local(&at(lo)), local(&at(hi)), [(s0 / SQUARE_FT) as f32, (tread / SQUARE_FT) as f32]] });
-    }
+    hand_steps::push_shapes(&hand_runs, &mut shapes, local);
 
     // Micro-relief (dry ground only): the continuous field (`relief_field`), or with the world's
     // `legacy_relief` the old stamps from global feature cells.
-    let rseed = relief_field::relief_seed(world);
-    let legacy = world.file.params.legacy_relief;
-    let (relief_base, mut reliefs) = (hh.clone(), Vec::new());
-    let mut field = Vec::new();
-    // (A swamp's squares whose water level is its water table, `relief_field::water_table`.)
-    let mut swamp_m = Vec::new();
-    if legacy {
-        let (cx0, cy0) = (gsx.div_euclid(RELIEF_CELL) - 1, gsy.div_euclid(RELIEF_CELL) - 1);
-        let (cx1, cy1) = ((gsx + SQ as i64).div_euclid(RELIEF_CELL) + 1, (gsy + SQ as i64).div_euclid(RELIEF_CELL) + 1);
-        for cy in cy0..=cy1 {
-            for cx in cx0..=cx1 {
-                // Biome at the feature cell's true world position (not clamped into this chunk),
-                // so a feature straddling two chunks is identical in both.
-                let (wx, wy) = (((cx * RELIEF_CELL + RELIEF_CELL / 2) as f64 + 0.5) * SQUARE_FT, ((cy * RELIEF_CELL + RELIEF_CELL / 2) as f64 + 0.5) * SQUARE_FT);
-                let b = Biome::from_u8(t0.sample_biome(wx, wy, t0.biome_warp(wx, wy))[0]);
-                for f in relief_in_cell(rseed, cx, cy, b) {
-                    apply_relief(&f, &mut hh, &hw, gsx - 1, gsy - 1, HS);
-                    reliefs.push(f);
-                }
-            }
-        }
-    } else {
-        let ms = relief_field::mixes(rseed, t0, gsx - 1, gsy - 1, HS);
-        field = vec![0f32; HS * HS];
-        for k in 0..HS * HS {
-            // (Never on water or by it, and depressions never cut below the water table.)
-            if hw[k] > hh[k] - 1.0 {
-                continue;
-            }
-            let (x, y) = ((gsx - 1 + (k % HS) as i64) as f64 + 0.5, (gsy - 1 + (k / HS) as i64) as f64 + 0.5);
-            let (base, w0) = (hh[k] as f64, hw[k] as f64);
-            let mut g = base + relief_field::relief_at(rseed, x, y, &ms[k]);
-            // A swamp: dry ground just over its water table, pools and channels just under it.
-            if ms[k].pool > 0.05 {
-                let e = relief_field::swamp_weight(rseed, x, y, &ms[k]);
-                let table = relief_field::water_table(base, e);
-                g = g.max(table + relief_field::TABLE_LIFT);
-                g += relief_field::pool_at(rseed, x, y, e) * (table - relief_field::pool_ft(e) - g);
-                if swamp_m.is_empty() {
-                    swamp_m = vec![false; HS * HS];
-                }
-                swamp_m[k] = table > w0;
-                hw[k] = table.max(w0) as f32;
-            }
-            hh[k] = g.max(w0 + 0.5) as f32;
-            field[k] = hh[k] - base as f32;
-        }
-    }
+    let micro_relief::Raised { base: relief_base, soft, swamp: swamp_m } = micro_relief::raise(world, t0, gsx, gsy, &mut hh, &mut hw);
     // Behind and below a waterfall its shelf stays as the river carved it (`rivers::ledge`).
     for f in t0.rivers.falls_touching([hx0, hy0, hx0 + span, hy0 + span]).filter(|f| f.bank.is_some()) {
         for (h, v) in hh.iter_mut().enumerate() {
@@ -1478,7 +1382,6 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
         }
     }
-    let soft = if legacy { soft_relief::mask(&reliefs, &relief_base, gsx - 1, gsy - 1) } else { relief_field::soft_mask(&field, &relief_base) };
     // Micro-relief never lifts or digs a road bed, a building, a street, a field or the ground
     // at a way underground.
     let protected: Vec<bool> =
