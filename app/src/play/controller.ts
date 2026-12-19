@@ -23,6 +23,8 @@ import { floorOf } from '../gen/floor';
 import { AREA_KINDS, type HiddenItem, POI_KINDS, type Place, SURFACE, type Section, type ShownToken, eyesOf, gather, interiorPlace, nearest, nearestFloor, onFloor, seesOrLights, siteOf, snap } from './place';
 import { type Tool, type RoomBase, PING_DM, PING_PLAYER, HEX_STROKE_MAX, ROLE_COLORS, ROLE_NAMES, LIGHT_COLOR, SHAPE_COLORS, type ExtEvent, aim, shapeHas, forPlayers, fileTitle, sameButXY } from './defs';
 import * as grids from './grids';
+import * as hidden from './hidden';
+import * as hexfog from './hexfog';
 export type { Tool, ExtEvent } from './defs';
 export { TOKEN_COLORS, SHAPE_COLORS } from './defs';
 export type { Place, HiddenItem, ShownToken } from './place';
@@ -85,13 +87,13 @@ export class PlayController implements PointerTool {
   /** The hex tool reveals hexes (else hides them). */
   hexReveal = true;
   /** The hexes painted by the stroke under way (shown at once, sent as one op once it ends). */
-  private hexStroke: { reveal: boolean; keys: Set<string> } | null = null;
+  hexStroke: { reveal: boolean; keys: Set<string> } | null = null;
   /** The explored hexes as the play state has them, and as the view draws them (with a stroke under way). */
-  private readonly hexSeen: HexSeen = hexSeenOf(() => this.state);
-  private hexShown: HexSeen = this.hexSeen;
+  readonly hexSeen: HexSeen = hexSeenOf(() => this.state);
+  hexShown: HexSeen = this.hexSeen;
   /** Players' window: whether a feature's label reaches into a hex not explored (by feature id;
    * asked again once the hexes change). */
-  private readonly hexHides = new Map<string, boolean>();
+  readonly hexHides = new Map<string, boolean>();
   /** The player window's camera follows the DM's, and can't be moved there. */
   follow = false;
   lock = false;
@@ -294,8 +296,8 @@ export class PlayController implements PointerTool {
   /** Changes to doors, by the location they are in. */
   readonly doorChanges = new Map<string, number>();
   /** DM, crawling: where each PC on the surface was when the hexes were last explored (world ft). */
-  private readonly trail = new Map<string, [number, number]>();
-  private readonly concealFn = (f: Feature, path: [number, number][] | undefined, area: boolean) => this.conceal(f, path, area);
+  readonly trail = new Map<string, [number, number]>();
+  private readonly concealFn = (f: Feature, path: [number, number][] | undefined, area: boolean) => hexfog.conceal(this, f, path, area);
   private press: {
     kind: 'door' | 'token' | 'place' | 'measure' | 'shape' | 'fog' | 'hex' | 'ping' | 'box' | 'none';
     x: number;
@@ -611,7 +613,7 @@ export class PlayController implements PointerTool {
         const id = parseLoc(t.loc).interior;
         if (id) void grids.fetchInterior(this, id);
       }
-      this.hexesChanged();
+      hexfog.hexesChanged(this);
       if (how === 'carried') this.onTable();
       this.onTableWorld();
     }
@@ -700,7 +702,7 @@ export class PlayController implements PointerTool {
     }
     if (!moved.length) return;
     this.state.changed = Date.now();
-    this.partyExplores(moved);
+    hexfog.partyExplores(this, moved);
     this.scheduleSave();
     this.onChange();
   }
@@ -719,7 +721,7 @@ export class PlayController implements PointerTool {
       const id = parseLoc(t.loc).interior;
       if (id) void grids.fetchInterior(this, id);
     }
-    this.hexesChanged();
+    hexfog.hexesChanged(this);
   }
 
   /** DM: this world's table as the account keeps it (changed on another device), in place of this one. */
@@ -843,7 +845,7 @@ export class PlayController implements PointerTool {
       this.endHold();
     }
     this.visionDirty = true;
-    this.hexesChanged();
+    hexfog.hexesChanged(this);
     if (this.role === 'dm') this.channel.send({ t: 'mode', on });
     this.onChange();
   }
@@ -853,7 +855,7 @@ export class PlayController implements PointerTool {
     this.applyOp(op);
     this.state.changed = Date.now();
     this.channel.send({ t: 'op', op });
-    if (op.t === 'token') this.partyExplores([op.token]);
+    if (op.t === 'token') hexfog.partyExplores(this, [op.token]);
     if (op.t === 'reset') this.trail.clear();
     // (The token the players' view follows gone: it follows the DM again.)
     // (Or hidden: the players' window goes back to the DM's scene and camera, as on Stop.)
@@ -877,7 +879,7 @@ export class PlayController implements PointerTool {
     if (op.t === 'reset') this.bridgesChanged();
     if ((op.t === 'roomnames' || op.t === 'reset') && this.view.interiorStyle.player) this.view.redrawInterior();
     if (op.t === 'reset') this.selection.clear();
-    if (op.t === 'hexes' || op.t === 'hexset' || op.t === 'reset') this.hexesChanged();
+    if (op.t === 'hexes' || op.t === 'hexset' || op.t === 'reset') hexfog.hexesChanged(this);
     if (op.t === 'untoken') this.selection.delete(op.id);
     if (op.t !== 'fog' && op.t !== 'fogbits' && op.t !== 'fogreset' && op.t !== 'shape' && op.t !== 'unshape' && op.t !== 'grid' && op.t !== 'hexes' && op.t !== 'hexset' && op.t !== 'roomnames' && op.t !== 'weather') this.visionDirty = this.followDirty = true;
   }
@@ -892,7 +894,7 @@ export class PlayController implements PointerTool {
   // The overland hex crawl (`state.hexMode`, `hexSeen`; the grid is the world's, `Edits.hexes`).
 
   /** The world's hex grid's lattice. */
-  private get hexFrame(): HexFrame {
+  get hexFrame(): HexFrame {
     return hexFrame(this.view.hexGrid);
   }
 
@@ -900,13 +902,13 @@ export class PlayController implements PointerTool {
    * PCs stand explored at once). */
   setHexMode(mode: HexMode) {
     this.dispatch({ t: 'hexset', mode });
-    if (mode === 'crawl') this.partyExplores(Object.values(this.state.tokens), false);
+    if (mode === 'crawl') hexfog.partyExplores(this, Object.values(this.state.tokens), false);
   }
 
   /** A PC entering a hex reveals the six round it too (round each PC at once). */
   setHexRing(ring: boolean) {
     this.dispatch({ t: 'hexset', ring });
-    if (ring) this.partyExplores(Object.values(this.state.tokens), false);
+    if (ring) hexfog.partyExplores(this, Object.values(this.state.tokens), false);
   }
 
   /** Whether the players see the names of rooms (the whole session; off unless set). */
@@ -947,119 +949,12 @@ export class PlayController implements PointerTool {
 
   /** Every hex on the map explored, or none. */
   hexAll(reveal: boolean) {
-    const { hexAll, hexSeen } = this.state;
-    const seen = [...hexSeen];
-    this.dispatch({ t: 'hexset', all: reveal });
-    if (reveal || (!hexAll && !seen.length)) return;
-    this.onUndoable('Hexes hidden', () => {
-      if (hexAll) {
-        this.dispatch({ t: 'hexset', all: true });
-        if (seen.length) this.dispatch({ t: 'hexes', reveal: [], hide: seen });
-      } else this.dispatch({ t: 'hexes', reveal: seen, hide: [] });
-    });
-  }
-
-  /** The hexes as the play state has them now: drawn anew (and the players' labels asked again). */
-  private hexesChanged() {
-    this.hexHides.clear();
-    this.showHexes();
-  }
-
-  /** The view's hexes: the players' lines and crawl as the DM sets them (play on), the DM's
-   * hatch over what the players haven't explored (with the stroke under way), and the DM's
-   * lines while the players have them. */
-  private showHexes() {
-    const crawl = this.on && this.state.hexMode === 'crawl';
-    const base = this.hexSeen;
-    const st = this.hexStroke;
-    const shown: HexSeen = !st
-      ? base
-      : {
-          all: base.all,
-          explored: (k) => (st.keys.has(k) ? st.reveal : base.explored(k)),
-          *marks() {
-            yield* base.marks();
-            yield* st.keys;
-          },
-        };
-    this.hexShown = shown;
-    const lines = this.on && this.state.hexMode !== 'off';
-    if (this.role === 'player') {
-      this.view.setHexGrid(this.view.hexGrid, lines);
-      this.view.setHexCrawl(crawl ? 1 : 0, shown);
-    } else {
-      this.view.setHexPlay(lines);
-      this.view.setHexCrawl(crawl ? 2 : 0, shown);
-    }
+    return hexfog.hexAll(this, reveal);
   }
 
   /** Players' window, crawling: whether a world point (ft) is in a hex not explored. */
   unexplored(x: number, y: number): boolean {
-    if (!this.on || this.state.hexMode !== 'crawl') return false;
-    const [c, r] = hexAt(this.hexFrame, x, y);
-    return !this.hexShown.explored(hexKey(c, r));
-  }
-
-  /** PCs on the surface moved or came there (DM, crawling): the hexes they stand in are
-   * explored, and those they went through since the last (`path`), with the six round each if
-   * the DM said so (one op). */
-  private partyExplores(ts: Token[], path = true) {
-    const s = this.state;
-    if (this.role !== 'dm' || s.hexMode !== 'crawl') return;
-    const f = this.hexFrame;
-    const add = new Set<string>();
-    const passed = new Set<string>();
-    const take = (x: number, y: number) => {
-      const [c, r] = hexAt(f, x, y);
-      if (passed.has(hexKey(c, r))) return;
-      passed.add(hexKey(c, r));
-      for (const [a, b] of [[c, r], ...(s.hexRing ? hexRing(f, c, r) : [])]) if (!this.hexSeen.explored(hexKey(a, b))) add.add(hexKey(a, b));
-    };
-    for (const t of ts) {
-      if (t.loc !== 'surface' || t.kind !== 'character' || t.hidden || roleOf(t) !== 'pc') {
-        this.trail.delete(t.id);
-        continue;
-      }
-      const [x1, y1] = [t.x * 5, t.y * 5];
-      const from = path ? this.trail.get(t.id) : undefined;
-      this.trail.set(t.id, [x1, y1]);
-      if (!from) take(x1, y1);
-      else {
-        // (As the hex brush: a few points a hex along the way.)
-        const n = Math.min(4096, Math.max(1, Math.ceil(Math.hypot(x1 - from[0], y1 - from[1]) / (f.s / 4))));
-        for (let k = 0; k <= n; k++) take(from[0] + ((x1 - from[0]) * k) / n, from[1] + ((y1 - from[1]) * k) / n);
-      }
-    }
-    if (add.size) this.dispatch({ t: 'hexes', reveal: [...add], hide: [] });
-  }
-
-  /** The hex stroke takes in the hexes from the last point to (x, y) (world ft). */
-  private paintHexes(x0: number, y0: number, x1: number, y1: number) {
-    const st = this.hexStroke;
-    if (!st) return;
-    const f = this.hexFrame;
-    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (f.s / 4)));
-    let keys = st.keys;
-    for (let k = 0; k <= n; k++) {
-      const [c, r] = hexAt(f, x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n);
-      keys.add(hexKey(c, r));
-      // (A long stroke goes as several ops, none too big.)
-      if (keys.size >= HEX_STROKE_MAX) {
-        this.endHexStroke();
-        this.hexStroke = { reveal: st.reveal, keys: (keys = new Set()) };
-      }
-    }
-    this.showHexes();
-  }
-
-  /** The stroke ended: one op for the hexes it changed. */
-  private endHexStroke() {
-    const st = this.hexStroke;
-    this.hexStroke = null;
-    if (!st) return;
-    const keys = [...st.keys].filter((k) => parseHexKey(k) && this.hexSeen.explored(k) !== st.reveal);
-    if (keys.length) this.dispatch(st.reveal ? { t: 'hexes', reveal: keys, hide: [] } : { t: 'hexes', reveal: [], hide: keys });
-    else this.showHexes();
+    return hexfog.unexplored(this, x, y);
   }
 
   /** A new token at a world point (or the middle of the view), 1×1, named and coloured after
@@ -1375,23 +1270,9 @@ export class PlayController implements PointerTool {
   }
 
   setSettingsHere(patch: Partial<LocSettings>) {
-    this.setSettingsAt(this.place?.loc ?? 'surface', patch);
+    hexfog.setSettingsAt(this, this.place?.loc ?? 'surface', patch);
   }
 
-  /** Every field is kept (a look or sight the same as the default too, so a later default can't
-   * change what the GM chose). */
-  private setSettingsAt(loc: string, patch: Partial<LocSettings>) {
-    const settings: LocSettings = { ...settingsOf(this.state, loc), ...patch };
-    this.dispatch({ t: 'loc', loc, settings });
-  }
-
-  /** A fog brush stroke where fog is off turns it on there (as the Vision switch does), with a
-   * notice that takes it back (`onFogOn`). */
-  private fogOnAtStroke(loc: string) {
-    if (settingsOf(this.state, loc).fog) return;
-    this.setSettingsAt(loc, { fog: true });
-    this.onFogOn(() => this.setSettingsAt(loc, { fog: false }));
-  }
   /** A notice with Undo for what was just done (tokens removed, fog hidden). */
   onUndoable: (text: string, undo: () => void) => void = () => {};
   /** Fog turned on by a brush stroke: `undo` turns it off again. */
@@ -1404,27 +1285,7 @@ export class PlayController implements PointerTool {
   /** Reveal every square of the level in view (inside only), or forget all that is known
    * here. */
   fogAll(reveal: boolean) {
-    const place = this.place;
-    if (!place) return;
-    if (!reveal) {
-      const loc = place.loc;
-      // (The known squares kept, to give back.)
-      const known = Object.entries(this.state.fog[loc] ?? {}).map(([k, c]) => [k, c.map((v) => (v ? 1 : 0))] as const);
-      this.dispatch({ t: 'fogreset', loc });
-      if (!known.length) return;
-      this.onUndoable('Fog is back here', () => {
-        for (const [k, bits] of known) {
-          const [cx, cy] = k.split(',').map(Number);
-          this.dispatch({ t: 'fogbits', loc, reveal: true, x0: cx * FOG_N, y0: cy * FOG_N, w: FOG_N, h: FOG_N, bits });
-        }
-      });
-      return;
-    }
-    // (In the sewers, the section in the middle of the view.)
-    const sec = grids.sectionAt(this, place, ...place.toGrid(this.view.cam.cx, this.view.cam.cy));
-    if (!sec) return;
-    const { nx, ny } = sec.it;
-    this.dispatch({ t: 'fogbits', loc: place.loc, reveal, x0: sec.ox, y0: sec.oy, w: nx, h: ny, bits: new Uint8Array(nx * ny).fill(1) });
+    return hexfog.fogAll(this, reveal);
   }
 
   clearShapes() {
@@ -1700,14 +1561,14 @@ export class PlayController implements PointerTool {
         if (place.loc !== 'surface') return false;
         this.hexStroke = { reveal: this.hexReveal !== e.shiftKey, keys: new Set() };
         this.press = { kind: 'hex', x: gx, y: gy, wx: x, wy: y };
-        this.paintHexes(x, y, x, y);
+        hexfog.paintHexes(this, x, y, x, y);
         return true;
       }
       case 'fog': {
         const reveal = this.fogReveal !== e.shiftKey;
-        this.fogOnAtStroke(place.loc);
+        hexfog.fogOnAtStroke(this, place.loc);
         if (this.fogRooms && (place.it || place.sewers)) {
-          this.fogRoom(place, gx, gy, reveal);
+          hexfog.fogRoom(this, place, gx, gy, reveal);
           this.onToolUsed('fog');
           return true;
         }
@@ -2058,7 +1919,7 @@ export class PlayController implements PointerTool {
     } else if (p.kind === 'shape' && this.draftShape) {
       this.draftShape = aim(this.draftShape, gx, gy);
     } else if (p.kind === 'hex') {
-      this.paintHexes(p.wx!, p.wy!, x, y);
+      hexfog.paintHexes(this, p.wx!, p.wy!, x, y);
       [p.wx, p.wy] = [x, y];
     } else if (p.kind === 'fog') {
       const pts = p.pts!;
@@ -2155,7 +2016,7 @@ export class PlayController implements PointerTool {
       case 'fog':
         break;
       case 'hex':
-        this.endHexStroke();
+        hexfog.endHexStroke(this);
         break;
     }
   }
@@ -2338,7 +2199,7 @@ export class PlayController implements PointerTool {
     this.draftShape = null;
     if (this.hexStroke) {
       this.hexStroke = null;
-      this.showHexes();
+      hexfog.showHexes(this);
     }
   }
 
@@ -2401,7 +2262,7 @@ export class PlayController implements PointerTool {
       return true;
     }
     // On a hidden hazard (a trap, a sinkhole): the players see it (or not again).
-    const hazard = this.hazardAt(place, gx, gy, wx, wy);
+    const hazard = hidden.hazardAt(this, place, gx, gy, wx, wy);
     if (hazard) {
       this.revealHazard(hazard, !this.state.doors[hazard]?.found);
       return true;
@@ -2449,38 +2310,6 @@ export class PlayController implements PointerTool {
     }
     return best;
   }
-
-  /** Reveal or hide the room under a point, with its walls (in the sewers, within its section). */
-  private fogRoom(place: Place, gx: number, gy: number, reveal: boolean) {
-    const sec = grids.sectionAt(this, place, gx, gy);
-    if (!sec) return;
-    const { it, ox, oy } = sec;
-    const lv = it.levels[sec.level];
-    const { nx, ny } = it;
-    const [i, j] = [Math.floor(gx) - ox, Math.floor(gy) - oy];
-    if (i < 0 || j < 0 || i >= nx || j >= ny) return;
-    const room = lv.cells[j * nx + i];
-    if (room < 0) return;
-    // (A building's with a ring of squares round its grid: its walls as drawn can stand beyond it.)
-    const m = place.it ? 1 : 0;
-    const [w, h] = [nx + 2 * m, ny + 2 * m];
-    const cell = (a: number, b: number) => (a >= 0 && b >= 0 && a < nx && b < ny ? lv.cells[b * nx + a] : -1);
-    const bits = new Uint8Array(w * h);
-    for (let k = 0; k < w * h; k++) {
-      const [a, b] = [(k % w) - m, Math.floor(k / w) - m];
-      if (cell(a, b) === room) {
-        bits[k] = 1;
-        continue;
-      }
-      if (cell(a, b) >= 0 || !reveal) continue;
-      // Rock or outside next to the room: its wall.
-      for (let dy = -1; dy <= 1 && !bits[k]; dy++) for (let dx = -1; dx <= 1; dx++) if (cell(a + dx, b + dy) === room) bits[k] = 1;
-    }
-    this.dispatch({ t: 'fogbits', loc: place.loc, reveal, x0: ox - m, y0: oy - m, w, h, bits });
-  }
-
-  // ---------------------------------------------------------------------------------------
-  // Taking tokens along.
 
   private frame(now: number) {
     if (this.pings.length) this.pings = this.pings.filter((p) => now - p.t < 1700);
@@ -2549,7 +2378,7 @@ export class PlayController implements PointerTool {
       const labels = this.view.labels;
       if (labels && labels.conceal !== this.concealFn) labels.conceal = this.concealFn;
     }
-    this.syncSecretCaves();
+    hidden.syncSecretCaves(this);
     this.releaseHeldScene();
     this.layer.update(now);
     // (After the tokens are placed for this frame, so the button sits where they are drawn.)
@@ -2767,89 +2596,6 @@ export class PlayController implements PointerTool {
     }
   }
 
-  /**
-   * Players' window: labels of businesses and places of interest show only while the DM shows
-   * place pins, and then only where the players can see (in sight with line of sight on; else
-   * revealed under fog; else anywhere).
-   */
-  private conceal(f: Feature, path?: [number, number][], area = false): boolean {
-    if (f.secret && !this.secretShown(f)) return true;
-    if (this.on && this.state.hexMode === 'crawl' && this.hexHidden(f, path, area)) return true;
-    if (!POI_KINDS.has(f.kind) && !f.id.startsWith('c:')) return false;
-    if (!this.dmPlaces) return true;
-    if (!this.on) return false;
-    const surface = settingsOf(this.state, 'surface');
-    const sight = sightOf(surface);
-    if (!sight && !surface.fog) return false;
-    // A building's pin is at its middle, which sight never reaches (walls stop it): any
-    // square of the building or just round it will do.
-    const size = this.view.labels?.placeHit(f.id)?.size_ft ?? 20;
-    const r = Math.min(8, Math.max(1, size / 10 + 1));
-    const [ci, cj] = [f.x / 5, f.y / 5];
-    const surfaceVision = this.visionOf('surface');
-    const known = (i: number, j: number) => (sight ? !!surfaceVision && bitAt(surfaceVision, i, j) : revealed(this.state, 'surface', i, j));
-    for (let j = Math.floor(cj - r); j <= Math.floor(cj + r); j++) {
-      for (let i = Math.floor(ci - r); i <= Math.floor(ci + r); i++) {
-        if ((i + 0.5 - ci) ** 2 + (j + 0.5 - cj) ** 2 <= r * r && known(i, j)) return false;
-      }
-    }
-    return true;
-  }
-
-  /** Players' window, crawling: a label reaching into a hex not explored: its anchor's hex, or
-   * for a curved label points along its line, for an area's (a region, a range, a sea) points
-   * across its extent. Kept per feature until the hexes change. */
-  private hexHidden(f: Feature, path?: [number, number][], area = false): boolean {
-    let hide = this.hexHides.get(f.id);
-    if (hide === undefined) {
-      const fr = this.hexFrame;
-      const out = (x: number, y: number) => {
-        const [c, r] = hexAt(fr, x, y);
-        return !this.hexShown.explored(hexKey(c, r));
-      };
-      hide = out(f.x, f.y);
-      if (!hide && path && path.length > 1) {
-        // (Evenly along the line, by length.)
-        let len = 0;
-        for (let k = 1; k < path.length; k++) len += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
-        // (Every third of a hex, so a lone hex the line crosses is caught; asked once per change.)
-        const n = Math.min(240, Math.max(4, Math.ceil(len / (fr.s / 3))));
-        let [k, done] = [1, 0];
-        for (let i = 0; i <= n && !hide; i++) {
-          const want = (len * i) / n;
-          for (;;) {
-            const seg = Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
-            if (done + seg >= want || k === path.length - 1) {
-              const t = seg > 0 ? Math.min(1, (want - done) / seg) : 0;
-              hide = out(path[k - 1][0] + (path[k][0] - path[k - 1][0]) * t, path[k - 1][1] + (path[k][1] - path[k - 1][1]) * t);
-              break;
-            }
-            done += seg;
-            k++;
-          }
-        }
-      } else if (!hide && area && AREA_KINDS.has(f.kind) && f.extent_ft > fr.s * 0.3) {
-        // (A lattice along its direction and a little across it, every third of a hex.)
-        const [ux, uy] = [Math.cos(f.angle), Math.sin(f.angle)];
-        const e = f.extent_ft;
-        const na = Math.min(40, Math.max(4, Math.ceil(e / (fr.s / 3))));
-        const nb = Math.min(12, Math.max(2, Math.ceil((0.4 * e) / (fr.s / 3))));
-        for (let i = 0; i <= na && !hide; i++) {
-          const a = i / na - 0.5;
-          for (let j = 0; j <= nb && !hide; j++) {
-            const b = (j / nb - 0.5) * 0.4;
-            hide = out(f.x + (ux * a - uy * b) * e, f.y + (uy * a + ux * b) * e);
-          }
-        }
-      }
-      this.hexHides.set(f.id, hide);
-    }
-    return hide;
-  }
-
-  // ---------------------------------------------------------------------------------------
-  // The player window's side.
-
   /** Say hello to the DM's window (it answers with everything). */
   connect() {
     // (A socket opening and the window starting both ask: once.)
@@ -3031,7 +2777,7 @@ export class PlayController implements PointerTool {
         // (A player's move of the token it was given, as the room checked and numbered it.)
         this.applyOp(m.op);
         this.state.changed = Date.now();
-        this.partyExplores([m.op.token]);
+        hexfog.partyExplores(this, [m.op.token]);
         this.scheduleSave();
         this.onChange();
         return;
@@ -3112,7 +2858,7 @@ export class PlayController implements PointerTool {
         this.forgetRedesigned(m.world);
         this.onEdits(m.world);
         // (The hex grid may have changed: labels are placed in their hexes again.)
-        this.hexesChanged();
+        hexfog.hexesChanged(this);
         break;
       case 'op': {
         if (from.seq !== undefined && from.seq <= this.snapSeq) break;
@@ -3276,36 +3022,25 @@ export class PlayController implements PointerTool {
 
   /** The secret sites' features (`Feature.secret`, with their `site`). */
   secretSites(): Feature[] {
-    const o = this.view.overlay;
-    if (this.secretOf !== o) [this.secretOf, this.secrets] = [o, (o?.features ?? []).filter((f) => f.secret && f.site)];
-    return this.secrets;
+    return hidden.secretSites(this);
   }
-  private secretOf: Overlay | null = null;
-  private secrets: Feature[] = [];
+  secretOf: Overlay | null = null;
+  secrets: Feature[] = [];
 
   /** Whether this window shows the secret site `f` (the DM's always; the players' once found). */
   secretShown(f: Feature): boolean {
-    return this.role === 'dm' || (!!f.site && fallCaveFound(this.state, f.site));
+    return hidden.secretShown(this, f);
   }
 
   /** Whether site `id` (`u:<layout>:0`) is a secret one the players don't know yet. */
   secretSite(id: string): boolean {
-    // (Players: no site at all before the world's features are here to tell.)
-    if (this.role === 'player' && !this.view.overlay) return id.startsWith('u:');
-    return this.secretSites().some((f) => f.site === id && !fallCaveFound(this.state, id));
+    return hidden.secretSite(this, id);
   }
 
   /** DM, on the surface: the secret sites in view (nearest the middle first, at most `n`), with
    * whether the players know them (the play panel's Reveal buttons). */
   secretSitesInView(n = 4): { site: string; name: string; found: boolean }[] {
-    if (this.role !== 'dm' || this.place?.it || this.place?.sewers) return [];
-    const cam = this.view.cam;
-    const [x0, y0, x1, y1] = cam.viewRect();
-    return this.secretSites()
-      .filter((f) => f.site && f.x >= x0 && f.x <= x1 && f.y >= y0 && f.y <= y1)
-      .sort((a, b) => Math.hypot(a.x - cam.cx, a.y - cam.cy) - Math.hypot(b.x - cam.cx, b.y - cam.cy))
-      .slice(0, n)
-      .map((f) => ({ site: f.site!, name: f.name, found: fallCaveFound(this.state, f.site!) }));
+    return hidden.secretSitesInView(this, n);
   }
 
   /** DM: everything the players don't know about here, for the Vision menu's Hidden items: the
@@ -3313,147 +3048,32 @@ export class PlayController implements PointerTool {
    * surface, the secret caves in view (at most `n` tokens and caves; none while the view is wider
    * than a region: `cavesFar`). `found` is whether the players have it (a token: shown). */
   hiddenInView(n = 8, keep?: ReadonlySet<string>): { items: HiddenItem[]; cavesFar: boolean } {
-    const items: HiddenItem[] = [];
-    const place = this.place;
-    if (this.role !== 'dm' || !place) return { items, cavesFar: false };
-    let tokens = 0;
-    for (const t of Object.values(this.state.tokens)) {
-      if (t.loc === place.loc && (t.hidden || keep?.has(t.id)) && tokens++ < n) items.push({ kind: 'token', id: t.id, name: t.name || 'Unnamed token', found: !t.hidden });
-    }
-    const it = place.it && !place.sewers ? place.it : null;
-    const lv = it?.levels[place.level];
-    const room = (ri: number) => (ri < 0 ? 'outside' : lv?.rooms[ri] ? (place.layer?.roomName(place.level, ri) ?? lv.rooms[ri].kind).trim() : '');
-    const named: Record<string, number> = {};
-    (lv?.doors ?? []).forEach((d, k) => {
-      if (d.kind !== 'secret') return;
-      const [a, b] = (d.rooms ?? []).map(room);
-      let name = a && b ? `${a[0].toUpperCase()}${a.slice(1)} – ${b}` : `Secret door ${k + 1}`;
-      named[name] = (named[name] ?? 0) + 1;
-      if (named[name] > 1) name += ` (${named[name]})`;
-      items.push({ kind: 'door', id: String(k), name, found: !!this.door(place.loc, k).found });
-    });
-    const cavesFar = !it && !place.sewers && 1 / this.view.cam.ppf > 150;
-    for (const h of this.hazardsInView(place, n, !cavesFar)) items.push({ kind: 'hazard', id: h.key, name: h.name, found: !!this.state.doors[h.key]?.found, at: [h.x, h.y] });
-    if (!cavesFar) for (const c of this.secretSitesInView(n)) items.push({ kind: 'cave', id: c.site, name: c.name, found: c.found });
-    return { items, cavesFar };
-  }
-
-  /** DM: the hidden hazards (`dmOnlyHazard`) of this place in view (`surface`: none on the
-   * surface), at most `n`. */
-  private hazardsInView(place: Place, n: number, surface: boolean): { key: string; name: string; x: number; y: number }[] {
-    const [x0, y0, x1, y1] = this.view.cam.viewRect();
-    if (!place.it && !place.sewers) return surface ? (this.view.battle?.hiddenHazards(x0, y0, x1, y1, n) ?? []) : [];
-    const out: { key: string; name: string; x: number; y: number }[] = [];
-    const secs: Section[] = [];
-    if (place.sewers) {
-      // (The sewers: the loaded sections in view, while few are.)
-      const [[sx0, sy0], [sx1, sy1]] = [Sewers.sectionOf(x0, y0), Sewers.sectionOf(x1, y1)];
-      if ((sx1 - sx0 + 1) * (sy1 - sy0 + 1) <= 16) {
-        for (let sy = sy0; sy <= sy1; sy++) {
-          for (let sx = sx0; sx <= sx1; sx++) {
-            const it = place.sewers.interiorAt(sx, sy);
-            if (it) secs.push({ it, level: it.entry_level, ox: Math.round(it.origin[0] / 5), oy: Math.round(it.origin[1] / 5), doorLoc: locKey(it.id, it.entry_level) });
-          }
-        }
-      }
-    } else if (place.it) secs.push({ it: place.it, level: place.level, ox: 0, oy: 0, doorLoc: place.loc });
-    for (const sec of secs) {
-      sec.it.levels[sec.level]?.furniture.forEach((f, k) => {
-        if (out.length >= n || !dmOnlyHazard(f.hazard)) return;
-        const [x, y] = [sec.ox + f.x + f.w / 2, sec.oy + f.y + f.h / 2];
-        const [wx, wy] = place.toWorld(x, y);
-        if (wx < x0 || wx > x1 || wy < y0 || wy > y1) return;
-        out.push({ key: hazardKey(sec.doorLoc, k), name: f.name || f.kind, x, y });
-      });
-    }
-    return out;
-  }
-
-  /** DM: the hidden hazard under a point of `place` (grid squares; `wx`, `wy` world feet), if any. */
-  private hazardAt(place: Place, gx: number, gy: number, wx: number, wy: number): string | null {
-    if (!place.it && !place.sewers) return this.view.battle?.hiddenHazards(wx - 10, wy - 10, wx + 10, wy + 10, 1, [wx, wy])[0]?.key ?? null;
-    const sec = grids.sectionAt(this, place, gx, gy);
-    const [x, y] = sec ? [gx - sec.ox, gy - sec.oy] : [0, 0];
-    const k = sec?.it.levels[sec.level]?.furniture.findIndex((f) => dmOnlyHazard(f.hazard) && x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h) ?? -1;
-    return sec && k >= 0 ? hazardKey(sec.doorLoc, k) : null;
+    return hidden.hiddenInView(this, n, keep);
   }
 
   /** DM: fly the map to a hidden item of `hiddenInView` and mark it with a ping on this window
    * only (the players' aren't sent it). */
   findHidden(h: HiddenItem) {
-    const place = this.place;
-    if (this.role !== 'dm' || !place) return;
-    let at: [number, number] | null = null;
-    if (h.kind === 'token') {
-      const t = this.state.tokens[h.id];
-      if (t && t.loc === place.loc) at = [t.x, t.y];
-    } else if (h.kind === 'door') {
-      const d = place.it?.levels[place.level]?.doors[Number(h.id)];
-      if (d) at = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
-    } else if (h.kind === 'hazard') {
-      at = h.at ?? null;
-    } else {
-      const f = this.secretSites().find((f) => f.site === h.id);
-      if (f) at = place.toGrid(f.x, f.y);
-    }
-    if (!at) return;
-    const [cx, cy] = place.toWorld(at[0], at[1]);
-    const cam = this.view.cam;
-    // (A cave: about the Site tier, 4 ft a pixel; else about 40 px a square, as Find mine.)
-    const zoom = h.kind === 'cave' ? Math.max(cam.zoom, Math.log2(1 / 4)) : 5 * cam.ppf < 8 ? Math.log2(40 / 5) : cam.zoom;
-    this.view.flyTo({ cx, cy, zoom });
-    const mark = { loc: place.loc, x: at[0], y: at[1], color: PING_DM };
-    this.pings.push({ ...mark, t: performance.now() });
-    setTimeout(() => this.pings.push({ ...mark, t: performance.now() }), 1200);
+    return hidden.findHidden(this, h);
   }
 
   /** DM: show the secret door `k` of this place to the players, or hide it again. */
   revealDoor(k: number, found: boolean) {
-    const place = this.place;
-    if (this.role !== 'dm' || !place?.it) return;
-    const st = this.door(place.loc, k);
-    this.dispatch({ t: 'door', key: `${place.loc}#${k}`, state: { ...st, found, open: found ? st.open : false } });
-    this.onChange();
+    return hidden.revealDoor(this, k, found);
   }
 
   /** DM: show the hidden hazard `key` (`hazardKey`) to the players, or hide it again. */
   revealHazard(key: string, found: boolean) {
-    if (this.role !== 'dm') return;
-    this.dispatch({ t: 'door', key, state: found ? { found } : null });
-    this.onChange();
+    return hidden.revealHazard(this, key, found);
   }
 
   /** DM: reveal the secret site `site` to the players, or hide it again. */
   revealSecret(site: string, found: boolean) {
-    if (this.role !== 'dm') return;
-    const key = fallCaveKey(site);
-    const st = this.state.doors[key] ?? {};
-    this.dispatch({ t: 'door', key, state: found || Object.keys(st).some((k) => k !== 'found') ? { ...st, found } : null });
-    this.onChange();
+    return hidden.revealSecret(this, site, found);
   }
 
-  /** The renderer's view of the secret caves in this window: `MapView.showSecretCaves` (all or
-   * none: on for the DM only) and, per cave, the hook
-   * `secretCaveShown(site)` for a renderer that draws them one by one. */
-  private syncSecretCaves() {
-    const v = this.view as unknown as { showSecretCaves?: (on: boolean) => void; secretCaveShown?: ((site: string) => boolean) | null };
-    const sites = this.secretSites();
-    // (All at once for the DM only: the players' window shows each found one by itself, and before
-    // the features arrive there are none to find, which must not show them all.)
-    const all = this.role === 'dm';
-    // Handed over again only when the found ones change (the renderer re-applies it on each set).
-    const found = this.role === 'dm' ? 'dm' : sites.filter((f) => this.secretShown(f)).map((f) => f.site).join(',');
-    if (v.secretCaveShown !== undefined && (found !== this.secretFound || v.secretCaveShown === null)) {
-      this.secretFound = found;
-      v.secretCaveShown = (site: string) => this.role === 'dm' || fallCaveFound(this.state, site);
-    }
-    if (all !== this.secretCavesOn) {
-      this.secretCavesOn = all;
-      v.showSecretCaves?.(all);
-    }
-  }
-  private secretCavesOn: boolean | null = null;
-  private secretFound: string | null = null;
+  secretCavesOn: boolean | null = null;
+  secretFound: string | null = null;
   /** Players: the DM's scene held back at a secret site (`applyScene`). */
   private heldScene: Scene | null = null;
   /** Players: the scene `applyScene` was last asked for (shown or in flight). */
