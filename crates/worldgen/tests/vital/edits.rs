@@ -787,7 +787,8 @@ fn islet_and_deck_edits(base: &World) {
     assert!(worldgen::town::Shore::new(&ex.world, &ex.t0, r).on_islet(isl.at), "the islet brought back isn't one");
     // A bridge over dry ground from level ground to a plateau 60 ft up, 200 ft away: the deck climbs, at most 1 in 8.
     let s = ex.t0.settlements.iter().max_by_key(|s| s.population).unwrap();
-    let a = [s.x + 3000.0, s.y];
+    // (On whole feet: a plateau's outline is kept to the half foot, so its edge stands where drawn.)
+    let a = [(s.x + 3000.0).round(), s.y.round()];
     let b = [a[0] + 200.0, a[1]];
     let gb = ex.t0.ground_at(b[0], b[1], 5.0) as f32;
     let outline = [[b[0] - 30.0, b[1] - 30.0], [b[0] + 30.0, b[1] - 30.0], [b[0] + 30.0, b[1] + 30.0], [b[0] - 30.0, b[1] + 30.0]];
