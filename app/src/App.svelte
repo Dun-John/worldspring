@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import type { BenchResult } from './dev/bench';
   import { runUrlBench } from './dev/urlBench';
-  import type { Conflict, Created, Edits, Feature, NamedPlaces, Npc, Overlay, Plateau, Plot, StreetRequest, Stroke, TownRequest, WorldFile, WorldParams, GenIslet, Thing, Water } from './gen/protocol';
+  import type { Conflict, Created, Edits, Feature, NamedPlaces, Note, Npc, Overlay, Plateau, Plot, StreetRequest, Stroke, TownRequest, WorldFile, WorldParams, GenIslet, Thing, Water } from './gen/protocol';
   import { townUnderlay, underlay } from './editor/trace/underlay.svelte';
   import { tracer } from './editor/trace/tracer.svelte';
   import { BUILD_FT_PER_PX, reachOf, type ReachKind } from './editor/reach';
@@ -65,7 +65,8 @@
   import { kindWidth } from './editor/paths';
   import type { BuildMode } from './ui/BuildPanel.svelte';
   import type { Here } from './ui/Notebook.svelte';
-  import { blankNpc, blankPlot, newNoteId } from './ui/notes';
+  import { blankNpc, blankPlot, joinNotes, newNoteId } from './ui/notes';
+  import { playSaid, upgradeSaid, type Upgrade } from './world/said';
   import { lazy } from './ui/lazy.svelte';
   import { assetIds, assetUrl, getAsset, shareAssets, unbundleAssets } from './world/assets';
   import Search from './ui/Search.svelte';
@@ -95,8 +96,6 @@
   import { backup, keepLinked, linked, loadEdits, restore, restorePlan, saveEdits, saveWorld, takeRestored, type Backup } from './world/library';
   import { changeList } from './world/changes';
   import { noteChanges, noteExported, unexported } from './world/exported';
-
-  type Note = { text: string; tags?: string[]; at?: [number, number] };
 
   // Panels loaded the first time they open (each its own chunk, out of the first download).
   const Panels = {
@@ -984,24 +983,9 @@
   /** What the world's changes keep on places no longer on the map, by place (Gazetteer). */
   const asideGroups = $derived(asideList(edits));
 
-  /** An upgrade `settleVersion` settled, said once the world is made (`generate`): the generator
-   * it was made with, the one since that makes towns and sites anew (null: none), whether that
-   * generator keeps a play session for it, and how to open it as it was made (null: the site
-   * keeps no build of it). */
-  type Upgrade = { from: number; anew: number | null; played: boolean; made: (() => void) | null };
   let upgrading: Upgrade | null = null;
   /** The notice of the last upgrade (its toast id), while it shows. */
   let upgradeToast: number | null = null;
-
-  /** What an upgrade did, said in a line (`aside`: changes kept on places no longer on the map). */
-  function upgradeSaid(u: Upgrade, aside: number): string {
-    const play = u.played ? ` Play starts afresh: version ${versionLabel(u.from)} keeps its session.` : '';
-    if (!u.anew) return `Upgraded from version ${versionLabel(u.from)}: check that your changes still sit where they should.${play}`;
-    const changes = aside
-      ? ` ${aside} ${aside === 1 ? 'change' : 'changes'} made on them ${aside === 1 ? 'is' : 'are'} set aside (Notes › Gazetteer › Set aside); names and notes on coasts, rivers, ranges and forests, and objects, ground and crossings, stay where they were.`
-      : '';
-    return `Upgraded to version ${versionLabel(GEN_VERSION)}: every town and site came out anew.${changes}${play}`;
-  }
 
   /** In an older generator's build: open this world in the newest, upgraded. */
   async function upgradeToNewest() {
@@ -1100,14 +1084,6 @@
   let lastCarried: Carried | null = null;
   /** How many changes the last remake made itself (`editCount`): 1 when the changes moved. */
   let remapCount = 0;
-
-  /** What a remake left of the play session, said in a line (empty when it all came along). */
-  function playSaid(c: Carried | null): string {
-    if (!c || (!c.out && !c.forgot)) return '';
-    const tokens = c.out ? `${c.out} ${c.out === 1 ? 'token waits' : 'tokens wait'} outside ${c.out === 1 ? 'a place' : 'places'} that came out differently` : '';
-    const places = c.forgot ? `fog and doors found in ${c.forgot} ${c.forgot === 1 ? 'place' : 'places'} start afresh${tokens ? '' : `: ${c.forgot === 1 ? 'it' : 'they'} came out differently`}` : '';
-    return `Play: ${[tokens, places].filter(Boolean).join('; ')}.`;
-  }
 
   /** How `generate` makes a world (each false or null when left out; `gone`: the settlements a
    * redrawn sketch takes away on purpose, whose changes are set aside, never handed to a
@@ -1917,15 +1893,6 @@
   /** Whether two place ids name the same place. */
   const samePlace = (a?: string, b?: string) => !!a && !!b && (a === b || placeKey(a) === placeKey(b));
 
-  /** Two notes on one place as one (the first's text, then the second's when it differs; the
-   * tags of both), as `worldgen::world::Note::join`. */
-  function joinNotes(a: Note | undefined, b: Note): Note {
-    if (!a) return b;
-    const text = a.text && b.text && a.text.trim() !== b.text.trim() ? `${a.text}\n\n${b.text}` : a.text || b.text;
-    const tags = [...new Set([...(a.tags ?? []), ...(b.tags ?? [])])];
-    const at = a.at ?? b.at;
-    return { text, ...(tags.length ? { tags } : {}), ...(at ? { at } : {}) };
-  }
   /** The notes as shown, one per place: a note kept under a building drawn by hand's building
    * id (as its map card wrote it before) is shown under its created id. The same object when
    * there is none. */
@@ -1946,7 +1913,6 @@
     const all = edits.hidden ?? [];
     return all.some((h) => /^b:\d+:0$/.test(h) && placeKey(h) !== h) ? [...new Set(all.map(placeKey))].sort() : all;
   });
-
 
   // Edit › Streets: the town in view laid out anew by hand; its tools, state and changes are in
   // `editor/tools/streets.svelte.ts`.
@@ -1988,7 +1954,6 @@
     flyToSize,
     choose,
   });
-
 
   // Edit › Rooms: the site designer (open, shut, save, reset, start over); in
   // `editor/tools/design.svelte.ts`.
@@ -2128,7 +2093,6 @@
     ...(!townInView ? { townwall: 'Go to a town, city or metropolis to change its wall' } : {}),
     ...(!L.canLink && !L.linkOn ? { stairs: playOn ? 'Stop playing to put stairs and passages down' : 'Go down into a site, or a building’s cellar, to join it to another level or place' } : {}),
   });
-
 
   /** Changes made to the edits (`applyEdits`), counted: whether any came in meanwhile. */
   let editCount = 0;

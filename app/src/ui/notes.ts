@@ -86,3 +86,13 @@ export function newNoteId(prefix: 'n' | 'p'): string {
 
 export const blankNpc = (name = 'New NPC'): Npc => ({ name, appearance: '', mannerisms: '', attitude: { stance: 'neutral', text: '' }, goals: '', notes: '', tags: [] });
 export const blankPlot = (title = 'New plot point'): Plot => ({ title, text: '', status: 'idea', anchors: [], npcs: [], tags: [] });
+
+/** Two notes on one place as one (the first's text, then the second's when it differs; the
+ * tags of both), as `worldgen::world::Note::join`. */
+export function joinNotes(a: Note | undefined, b: Note): Note {
+  if (!a) return b;
+  const text = a.text && b.text && a.text.trim() !== b.text.trim() ? `${a.text}\n\n${b.text}` : a.text || b.text;
+  const tags = [...new Set([...(a.tags ?? []), ...(b.tags ?? [])])];
+  const at = a.at ?? b.at;
+  return { text, ...(tags.length ? { tags } : {}), ...(at ? { at } : {}) };
+}
