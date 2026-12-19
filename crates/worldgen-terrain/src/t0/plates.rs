@@ -38,7 +38,9 @@ struct Plate {
 
 #[inline]
 fn gauss(d: f64, w: f64) -> f64 {
-    libm::exp(-(d / w) * (d / w))
+    let q = (d / w) * (d / w);
+    // (libm's exp is exactly 0 below -745.1332…: skip it where it would be.)
+    if q > 745.2 { 0.0 } else { libm::exp(-q) }
 }
 
 pub fn build(world: &World, w: usize, h: usize) -> Tectonics {

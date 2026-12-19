@@ -669,7 +669,7 @@ pub fn carve_lakes(world: &World, g: Raster, height: &mut [f64], land: &[bool], 
 /// Grid cells along a polyline, in order, 8-connected, without repeats (a loop is cut out).
 fn cells_along(g: Raster, pts: &[[f64; 2]]) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
-    let mut at = std::collections::HashMap::new();
+    let mut at: FastMap<usize, usize> = FastMap::default();
     let mut add = |k: usize, out: &mut Vec<usize>| {
         if out.last() == Some(&k) {
             return;

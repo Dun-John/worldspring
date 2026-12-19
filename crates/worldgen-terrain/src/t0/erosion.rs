@@ -48,12 +48,16 @@ pub fn erode(w: usize, h: usize, land: &[bool], uplift: &[f64], iterations: usiz
     let mut dist = vec![1.0f64; n];
     let mut lap = vec![0.0f64; n];
 
-    for it in 0..iterations {
+    // Each iteration starts with uplift (after the first, done in the previous one's last
+    // diffusion pass: the same sums).
+    if iterations > 0 {
         for i in 0..n {
             if land[i] {
                 z[i] += uplift[i] * DT;
             }
         }
+    }
+    for it in 0..iterations {
 
         // Route flow over the depression-filled surface; the flood order is a valid
         // downstream-first ordering for the implicit solve.
@@ -117,7 +121,8 @@ pub fn erode(w: usize, h: usize, land: &[bool], uplift: &[f64], iterations: usiz
         }
 
         // Hillslope diffusion (4-neighbor Laplacian, outlets fixed).
-        for _ in 0..steps {
+        for step in 0..steps {
+            let lift = step + 1 == steps && it + 1 < iterations;
             for i in 0..n {
                 if !land[i] {
                     continue;
@@ -129,9 +134,17 @@ pub fn erode(w: usize, h: usize, land: &[bool], uplift: &[f64], iterations: usiz
                 }
                 lap[i] = s - 4.0 * z[i];
             }
-            for i in 0..n {
-                if land[i] {
-                    z[i] = (z[i] + kappa * lap[i]).max(0.0);
+            if lift {
+                for i in 0..n {
+                    if land[i] {
+                        z[i] = (z[i] + kappa * lap[i]).max(0.0) + uplift[i] * DT;
+                    }
+                }
+            } else {
+                for i in 0..n {
+                    if land[i] {
+                        z[i] = (z[i] + kappa * lap[i]).max(0.0);
+                    }
                 }
             }
         }

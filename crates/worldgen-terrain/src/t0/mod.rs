@@ -231,8 +231,33 @@ impl T0 {
         let dist_land = climate::distance_to(w, h, &land);
         let (s_detail, s_kettle, s_bathy) = (world.stream("t0.detail"), world.stream("t0.kettle"), world.stream("t0.bathy"));
         let cap = 0.9 * p.max_elev_ft;
-        let heights = |zg: &Grid<f32>| {
+        // What doesn't depend on the eroded surface (detail and kettle noise, the sea floor), once
+        // for both surfaces below: `fine` is a land cell's detail factor, or a sea cell's height.
+        let (mut fine, mut hollow) = (vec![0.0f64; n], vec![0.0f64; n]);
+        {
             let (mut detail, mut kettle, mut bathy) = (Fbm::new(s_detail, 3, 2.0, 0.5), Fbm::new(s_kettle, 2, 2.0, 0.5), Fbm::new(s_bathy, 4, 2.0, 0.5));
+            for j in 0..h {
+                let lat = climate::latitude(world, j, h);
+                for i in 0..w {
+                    let k = j * w + i;
+                    let (fi, fj) = (i as f64, j as f64);
+                    if land[k] {
+                        // (Finer than the eroded grid; as tall as its wavelength allows.)
+                        fine[k] = 1.0 + 0.12 * k_cell.min(1.0) * detail.at(fi / 3.0, fj / 3.0);
+                        if crate::core::fabs(lat) > 50.0 {
+                            hollow[k] = 160.0 * smoothstep(0.85, 0.95, kettle.at(fi * k_cell / 5.0, fj * k_cell / 5.0) + 0.5);
+                        }
+                    } else {
+                        let d_mi = dist_land[k] * cell / 5280.0;
+                        let depth = 60.0 + 540.0 * smoothstep(0.0, 50.0, d_mi) + 11_000.0 * smoothstep(40.0, 220.0, d_mi)
+                            + 600.0 * bathy.at(fi * k_cell / 10.0, fj * k_cell / 10.0)
+                            - 6_500.0 * tect.ridge[k];
+                        fine[k] = sea - depth.max(20.0);
+                    }
+                }
+            }
+        }
+        let heights = |zg: &Grid<f32>| {
             let mut height = vec![0.0f64; n];
             for j in 0..h {
                 let lat = climate::latitude(world, j, h);
@@ -241,8 +266,7 @@ impl T0 {
                     let (fi, fj) = (i as f64, j as f64);
                     if land[k] {
                         let base = zg.sample_cubic((fi - 0.5) / 2.0, (fj - 0.5) / 2.0).max(0.0);
-                        // (Finer than the eroded grid; as tall as its wavelength allows.)
-                        let mut v = base * (1.0 + 0.12 * k_cell.min(1.0) * detail.at(fi / 3.0, fj / 3.0));
+                        let mut v = base * fine[k];
                         if v > cap {
                             // Soft ceiling: approach max elevation, never exceed it.
                             let room = p.max_elev_ft - cap;
@@ -251,15 +275,11 @@ impl T0 {
                         // Rift valleys subside (rift lakes); glaciated lowlands get kettle hollows.
                         v -= tect.rift[k] * 2_200.0;
                         if crate::core::fabs(lat) > 50.0 {
-                            v -= 160.0 * smoothstep(0.85, 0.95, kettle.at(fi * k_cell / 5.0, fj * k_cell / 5.0) + 0.5);
+                            v -= hollow[k];
                         }
                         height[k] = sea + 5.0 + v;
                     } else {
-                        let d_mi = dist_land[k] * cell / 5280.0;
-                        let depth = 60.0 + 540.0 * smoothstep(0.0, 50.0, d_mi) + 11_000.0 * smoothstep(40.0, 220.0, d_mi)
-                            + 600.0 * bathy.at(fi * k_cell / 10.0, fj * k_cell / 10.0)
-                            - 6_500.0 * tect.ridge[k];
-                        height[k] = sea - depth.max(20.0);
+                        height[k] = fine[k];
                     }
                 }
             }
@@ -461,25 +481,9 @@ impl T0 {
             s.capital = true;
         }
         // Waterside settlements stand on their water, not at the centre of their map cell.
-        let water_grid = Grid::from_vec(w, h, hydro.water.clone());
-        let biome_seed = world.stream("t0.biome.warp");
-        // Water where its level is above the ground the terrain draws (T0::ground_at, which
-        // needs the height mips: a road-less T0 serves for it).
-        let ground_t0 = Self::from_grids(
-            Grid::from_vec(w, h, height.iter().map(|&v| v as f32).collect()),
-            water_grid.clone(),
-            Grid::from_vec(w, h, vec![0.0; n]),
-            Grid::from_vec(w, h, vec![0u32; n]),
-            cell,
-            biome_seed,
-            RiverNet::default(),
-            RoadNet::new(Vec::new(), (w - 1) as f64 * cell, (h - 1) as f64 * cell, cell),
-        );
-        let lattice = world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1));
-        // (Its ground nodes are base's: the same height and water grids.)
-        if let Some(c) = base.ground_cache.get() {
-            let _ = ground_t0.ground_cache.set(c.clone());
-        }
+        // Water where its level is above the ground the terrain draws (T0::ground_at): base's
+        // (the same height and water grids; their coast and biome aren't asked).
+        let ground_t0 = &base;
         let ground_wet = ground_t0.ground_sampler(lattice);
         let wet = |x: f64, y: f64| {
             let level = ground_t0.sample_water(x, y);

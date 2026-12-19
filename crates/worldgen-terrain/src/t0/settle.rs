@@ -880,14 +880,14 @@ pub fn place(inp: &Inputs, existing: Vec<Settlement>, tiers: &[Tier], roads: Opt
             }
         };
         let mut cands: Vec<(f64, usize)> = (0..n).filter(|&k| score[k] > 0.05).map(|k| (site_score(k) * road_bonus(k, tier) * (0.55 + 0.45 * unit(hash3(jitter, k as i64, tier as i64, 0))), k)).collect();
-        cands.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        cands.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         // The top of a pass on a king's road draws a town to hold it however poor the ground
         // (rare: few routes top a saddle): those first, the highest first.
         if tier == Tier::Town
             && let Some(rp) = roads
         {
             let mut tops: Vec<(f64, usize)> = (0..n).filter(|&k| rp.pass[k] && inp.land[k] && score[k] > 0.0).map(|k| (inp.height[k], k)).collect();
-            tops.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+            tops.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
             cands.retain(|c| !rp.pass[c.1]);
             cands.splice(0..0, tops);
         }
@@ -1715,18 +1715,17 @@ pub fn snap_to_water(settlements: &mut [Settlement], cell: f64, wet: &dyn Fn(f64
     for s in settlements.iter_mut().filter(|s| !stays(s)) {
         let r = crate::t0::radii::urban_radius(s.tier, s.population);
         let inland = 0.33 * r;
-        // Nearest shore point by casting rays outward.
+        // Nearest shore point by casting rays outward (each no farther than the nearest found
+        // so far: a ray's shore as far is not nearer).
         let mut shore: Option<(f64, [f64; 2], [f64; 2])> = None;
-        for a in 0..48 {
+        for a in (0..48).take_while(|_| s.coastal) {
             let ang = std::f64::consts::TAU * a as f64 / 48.0;
             let u = [libm::cos(ang), libm::sin(ang)];
             let mut t = 25.0;
-            while t < 2.2 * cell {
+            while t < 2.2 * cell && shore.is_none_or(|b| t < b.0) {
                 let q = [s.x + u[0] * t, s.y + u[1] * t];
                 if wet(q[0], q[1]) {
-                    if shore.is_none_or(|b| t < b.0) {
-                        shore = Some((t, q, u));
-                    }
+                    shore = Some((t, q, u));
                     break;
                 }
                 t += 50.0;
