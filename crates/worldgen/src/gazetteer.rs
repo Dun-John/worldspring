@@ -124,7 +124,10 @@ fn district_at(world: &World, t0: &T0, layouts: &[Rc<town::Layout>], l: &town::L
 fn district_hit(l: &town::Layout, qi: usize) -> Hit {
     let q = &l.quarters[qi];
     let pts: Vec<[f64; 2]> = q.patches.iter().flatten().copied().collect();
-    let (x0, y0, x1, y1) = pts.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| (b.0.min(p[0]), b.1.min(p[1]), b.2.max(p[0]), b.3.max(p[1])));
+    let (x0, y0, x1, y1) = {
+        let b = crate::town::geom::bbox(&pts);
+        (b[0], b[1], b[2], b[3])
+    };
     Hit::District {
         id: format!("d:{}:{}", l.index, qi),
         settlement: l.index,

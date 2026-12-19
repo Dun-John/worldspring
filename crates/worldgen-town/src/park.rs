@@ -285,14 +285,9 @@ fn crossing(a: P, b: P, c: P, d: P) -> Option<f64> {
     ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some(t)
 }
 
-/// A polyline's length (ft).
-fn length(pts: &[P]) -> f64 {
-    pts.windows(2).map(|s| dist(s[0], s[1])).sum()
-}
-
 /// Points every `step` ft along a polyline (with the way it runs), from `from` ft to `to` ft short of its end.
 fn every(pts: &[P], step: f64, from: f64, to: f64) -> Vec<(P, P)> {
-    let total = length(pts);
+    let total = path_len(pts, false);
     let mut out = Vec::new();
     let mut at = from;
     while at <= total - to {
@@ -356,7 +351,7 @@ fn dry_runs(pts: &[P], wet: &dyn Fn(P) -> bool) -> Vec<Vec<P>> {
             }
         }
     }
-    runs.into_iter().filter(|r| r.len() >= 2 && length(r) >= 15.0).collect()
+    runs.into_iter().filter(|r| r.len() >= 2 && path_len(r, false) >= 15.0).collect()
 }
 
 /// The span of the line through `c` along `dir` inside convex `poly`: (t0, t1) with the points

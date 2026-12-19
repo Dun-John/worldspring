@@ -77,7 +77,8 @@ impl Market {
 
 /// A polygon's bounds (world ft): x0, y0, x1, y1.
 pub(super) fn bounds(poly: &[[f64; 2]]) -> (f64, f64, f64, f64) {
-    poly.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |a, p| (a.0.min(p[0]), a.1.min(p[1]), a.2.max(p[0]), a.3.max(p[1])))
+    let b = crate::town::geom::bbox(poly);
+    (b[0], b[1], b[2], b[3])
 }
 
 /// A prop's footprint radius (ft).

@@ -411,7 +411,7 @@ impl Water {
             return Some(format!("a line spans at most {MAX_WATER_SPAN_FT} ft"));
         }
         let c = self.centre();
-        let len: f64 = c.windows(2).map(|s| geom::dist(s[0], s[1])).sum();
+        let len = geom::path_len(&c, false);
         if len < self.width_ft() || c.windows(2).any(|s| geom::dist(s[0], s[1]) < 0.5) {
             return Some("the line is too short, or has points on top of each other".into());
         }
@@ -503,7 +503,7 @@ impl Course {
 /// Where a stream's level is taken along its line (`Water::centre`): evenly from its first
 /// point to its last, `STREAM_STEP_FT` or so apart (at most `MAX_STREAM_LEVELS`).
 pub fn stream_samples(centre: &[P]) -> Vec<P> {
-    let total: f64 = centre.windows(2).map(|w| geom::dist(w[0], w[1])).sum();
+    let total = geom::path_len(&centre, false);
     if centre.len() < 2 || total <= 0.0 {
         return centre.iter().take(1).copied().collect();
     }
@@ -697,7 +697,7 @@ pub fn shape(pts: &[P], natural: bool) -> Vec<P> {
     }
     let curve = spline(pts);
     let area = fabs(geom::area(pts));
-    let per = perimeter(pts);
+    let per = geom::path_len(pts, true);
     if per > 0.0 {
         let hw = 2.0 * area / per;
         let amp = (0.1 * sqrt(area)).min(0.2 * hw).min(40.0);
@@ -715,11 +715,6 @@ pub fn shape(pts: &[P], natural: bool) -> Vec<P> {
     if ok(&curve) { curve } else { pts.to_vec() }
 }
 
-fn perimeter(pts: &[P]) -> f64 {
-    let n = pts.len();
-    (0..n).map(|i| geom::dist(pts[i], pts[(i + 1) % n])).sum()
-}
-
 /// A closed cubic B-spline near `pts`: its control points the points pushed out by `PULL` of
 /// how far the plain spline would fall short of them (so it runs about as far outside the sides
 /// as inside the corners: four clicks make a round pond about the square's size, a freehand line
@@ -727,7 +722,7 @@ fn perimeter(pts: &[P]) -> f64 {
 /// `MAX_SHORE_PTS`).
 fn spline(pts: &[P]) -> Vec<P> {
     let n = pts.len();
-    let step = SHORE_STEP_FT.max(perimeter(pts) / (MAX_SHORE_PTS - n.min(MAX_SHORE_PTS - 1)) as f64);
+    let step = SHORE_STEP_FT.max(geom::path_len(pts, true) / (MAX_SHORE_PTS - n.min(MAX_SHORE_PTS - 1)) as f64);
     let q: Vec<P> = (0..n)
         .map(|i| {
             let (a, p, b) = (pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]);

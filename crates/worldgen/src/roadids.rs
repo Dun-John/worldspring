@@ -250,10 +250,6 @@ pub fn simplify(pts: &[P], tol: f64) -> Vec<P> {
     (0..n).filter(|&k| keep[k]).map(|k| [crate::core::round(pts[k][0]), crate::core::round(pts[k][1])]).collect()
 }
 
-fn line_len(pts: &[P]) -> f64 {
-    pts.windows(2).map(|w| geom::dist(w[0], w[1])).sum()
-}
-
 /// For the app (`Ctx::named_json`): the named roads to letter (hidden stretches left out; line
 /// to 15 ft), every named road for the lists (`ids`, its box, length, `generated`: its name
 /// before renames, a drawn road's or else its class) and the crossings put down
@@ -266,7 +262,7 @@ pub fn named_json(world: &World, t0: &T0) -> Value {
     let lettered = if hidden { named_roads(world, t0, true) } else { Vec::new() };
     let labels: Vec<Value> = (if hidden { &lettered } else { &named })
         .iter()
-        .map(|r| json!({ "id": r.ids[0], "ids": r.ids, "name": r.name, "length_ft": crate::core::round(line_len(&r.pts)), "pts": simplify(&r.pts, 15.0) }))
+        .map(|r| json!({ "id": r.ids[0], "ids": r.ids, "name": r.name, "length_ft": crate::core::round(geom::path_len(&r.pts, false)), "pts": simplify(&r.pts, 15.0) }))
         .collect();
     let rs = &t0.roads.roads;
     let fs = if named.iter().any(|r| rs[r.idx[0]].stroke.is_some()) { crate::agent::features(world, t0) } else { Vec::new() };
@@ -279,7 +275,7 @@ pub fn named_json(world: &World, t0: &T0) -> Value {
             for p in &r.pts {
                 b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
             }
-            json!({ "id": r.ids[0], "ids": r.ids, "name": r.name, "length_ft": crate::core::round(line_len(&r.pts)), "bbox": b.map(crate::core::round), "generated": generated })
+            json!({ "id": r.ids[0], "ids": r.ids, "name": r.name, "length_ft": crate::core::round(geom::path_len(&r.pts, false)), "bbox": b.map(crate::core::round), "generated": generated })
         })
         .collect();
     let crossings: Vec<Value> = e

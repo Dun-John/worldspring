@@ -432,7 +432,7 @@ pub fn removed(world: &World, t0: &T0) -> Vec<Removed> {
             r.found = true;
         } else if let Some(k) = tracks.iter().position(|t| t == id) {
             let m = &t0.made[k];
-            let len: f64 = m.track.windows(2).map(|w| geom::dist(w[0], w[1])).sum();
+            let len: f64 = geom::path_len(&m.track, false);
             r.what = format!("{}, {} mi", crate::roadids::class_name(m.class), mi(len));
             r.at = town_name(t0.settlements.len() + m.poi).map(|n| format!("to {n}"));
             r.found = true;

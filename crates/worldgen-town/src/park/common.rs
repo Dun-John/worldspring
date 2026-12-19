@@ -338,7 +338,7 @@ fn lay_stream(
                 }
                 pts.remove(0);
             }
-            if length(&pts) < 40.0 {
+            if path_len(&pts, false) < 40.0 {
                 continue;
             }
             let Some(w) = stream_levels(&pts, g, level, band, &out.pond.as_ref().map_or(Vec::new(), |pd| pd.pts.clone()), mouth) else { continue };

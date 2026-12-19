@@ -147,6 +147,15 @@ pub fn outline_dist(poly: &[P], p: P) -> f64 {
     (0..poly.len()).map(|k| seg_dist(p, poly[k], poly[(k + 1) % poly.len()])).fold(f64::MAX, f64::min)
 }
 
+/// The length of the polyline `pts`, its closing side included when `closed`.
+pub fn path_len(pts: &[P], closed: bool) -> f64 {
+    let open: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
+    match (closed, pts.first(), pts.last()) {
+        (true, Some(&f), Some(&l)) if pts.len() > 1 => open + dist(l, f),
+        _ => open,
+    }
+}
+
 /// The bounding box (x0, y0, x1, y1) of `pts` (`[MAX, MAX, MIN, MIN]` when empty).
 #[inline]
 pub fn bbox(pts: &[P]) -> [f64; 4] {

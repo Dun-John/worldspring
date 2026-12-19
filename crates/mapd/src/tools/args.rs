@@ -617,7 +617,7 @@ pub(crate) fn round1(v: f64) -> f64 {
 
 /// The box [x0, y0, x1, y1] round points.
 pub(crate) fn bbox(pts: &[[f64; 2]]) -> [f64; 4] {
-    pts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])])
+    worldgen::town::geom::bbox(pts)
 }
 
 /// The layout index of a settlement by id, else an error naming it.

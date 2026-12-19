@@ -158,7 +158,7 @@ pub(crate) fn shrink(a: &[P], d: f64) -> Vec<P> {
 }
 
 pub(crate) fn bbox(pts: &[P]) -> [f64; 4] {
-    pts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, p| [r[0].min(p[0]), r[1].min(p[1]), r[2].max(p[0]), r[3].max(p[1])])
+    worldgen::town::geom::bbox(pts)
 }
 
 pub(crate) fn at(p: P) -> String {

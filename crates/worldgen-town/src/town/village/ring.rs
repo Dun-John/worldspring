@@ -244,7 +244,7 @@ pub(super) fn ring(site: &Site, well: P, rr: f64, lanes: &mut Vec<(Vec<P>, f64)>
         }
         let pts: Vec<P> = head.iter().flat_map(|h| h.1.iter().rev().copied()).chain(run[lo..hi].iter().map(|&k| at(k).0)).chain(tail.iter().flat_map(|h| h.1.iter().copied())).collect();
         // (A run reaching no road at either end, short: none; it would be left joined to nothing.)
-        if pts.len() < 2 || length(&pts) < 40.0 || (head.is_none() && tail.is_none() && length(&pts) < RING_LONE_FT) {
+        if pts.len() < 2 || path_len(&pts, false) < 40.0 || (head.is_none() && tail.is_none() && path_len(&pts, false) < RING_LONE_FT) {
             continue;
         }
         if let Some((j, _)) = head {
@@ -498,7 +498,7 @@ pub(super) fn to_ring(site: &Site, well: P, rr: f64, lanes: &mut [(Vec<P>, f64)]
             if dist(e, well) > rc + 10.0 || on_way(lanes, li, e) {
                 continue;
             }
-            let total = length(&pts);
+            let total = path_len(&pts, false);
             // (Where other lanes meet it: it is not cut back past them.)
             let junction = lanes.iter().enumerate().filter(|&(j, (q, _))| j != li && q.len() >= 2).flat_map(|(_, (q, _))| [q[0], q[q.len() - 1]]).filter(|&a| pts.windows(2).any(|s| seg_dist(a, s[0], s[1]) <= 1.0)).map(|a| arc_at(&pts, a)).fold(0.0, f64::max);
             let mut found = None;
@@ -575,7 +575,7 @@ pub(super) fn to_ring(site: &Site, well: P, rr: f64, lanes: &mut [(Vec<P>, f64)]
 /// cut back to where it is `RING_OFF_FT` outside it, but not short of its last junction (`junction` ft
 /// along) nor to under 25 ft: the lane then, if cut.
 fn off_rim(pts: &[P], well: P, rr: f64, junction: f64) -> Option<Vec<P>> {
-    let total = length(pts);
+    let total = path_len(pts, false);
     let mut at = total;
     while at > 0.0 && dist(point_along(pts, at).0, well) <= rr + RING_OFF_FT {
         at -= 2.0;

@@ -83,10 +83,6 @@ pub(super) fn nearest_on(p: P, a: P, b: P) -> P {
     lerp(a, b, (dot(sub(p, a), e) / l2).clamp(0.0, 1.0))
 }
 
-pub(super) fn length(pts: &[P]) -> f64 {
-    pts.windows(2).map(|w| dist(w[0], w[1])).sum()
-}
-
 /// How far along `pts` its point nearest `p` lies (ft).
 pub(super) fn arc_at(pts: &[P], p: P) -> f64 {
     let (mut best, mut at, mut acc) = (f64::MAX, 0.0, 0.0);
@@ -385,7 +381,7 @@ fn settle_end(g: &mut Ground, l: &mut Layout, lanes: &mut [(Vec<P>, f64)], li: u
     // (The farthest junction on it: it keeps to there at least.)
     let anchor = lanes.iter().enumerate().filter(|&(j, (q, _))| j != li && j >= n_roads && q.len() >= 2).flat_map(|(_, (q, _))| [q[0], q[q.len() - 1]]).filter(|&a| pts.windows(2).any(|s| seg_dist(a, s[0], s[1]) <= 1.0)).map(|a| (arc_at(&pts, a), a)).max_by(|x, y| x.0.total_cmp(&y.0));
     let floor = anchor.map_or(0.0, |a| a.0);
-    let total = length(&pts);
+    let total = path_len(&pts, false);
     // (Its last house or yard, a house's front within 10 ft of its edge.)
     let reach = 0.5 * lanes[li].1 + 10.0;
     let mut last = None;
@@ -481,7 +477,7 @@ fn settle_end(g: &mut Ground, l: &mut Layout, lanes: &mut [(Vec<P>, f64)], li: u
         }
         (None, None) => lanes[li].0.clear(),
     }
-    if lanes[li].0.len() < 2 || length(&lanes[li].0) < 1.0 {
+    if lanes[li].0.len() < 2 || path_len(&lanes[li].0, false) < 1.0 {
         lanes[li].0.clear();
     }
     true
@@ -502,7 +498,7 @@ pub(super) fn farmstead(g: &mut Ground, l: &mut Layout, lanes: &[(Vec<P>, f64)],
     let yd = rng.range(72.0, 92.0).max(bw + hd + 24.0);
     let side = if rng.next_f64() < 0.5 { 1.0 } else { -1.0 };
     let bound = if rng.next_f64() < hedge_share { Bound::Hedge } else { Bound::Fence };
-    let total = length(pts);
+    let total = path_len(pts, false);
     let mut at = total;
     while at >= from {
         let (e, u) = point_along(pts, at);
@@ -538,7 +534,7 @@ pub(super) fn farmstead(g: &mut Ground, l: &mut Layout, lanes: &[(Vec<P>, f64)],
 /// two (they leave their way side by side), not a loop.
 pub(super) fn sliver(lane: &[P], end: Option<(usize, P)>, lanes: &[(Vec<P>, f64)]) -> bool {
     let Some((j, _)) = end else { return false };
-    let (q, total) = (&lanes[j].0, length(lane));
+    let (q, total) = (&lanes[j].0, path_len(lane, false));
     let n = (total / 5.0).ceil().max(1.0) as usize;
     (0..=n).all(|k| {
         let p = point_along(lane, total * k as f64 / n as f64).0;

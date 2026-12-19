@@ -393,7 +393,7 @@ pub(super) fn village(site: &Site, s: &Settlement, r: f64, rng: &mut Pcg32, l: &
         let (mut lane, end) = grow(site, p0, d0, r * 1.05, &lanes, parent, rng);
         // (Long enough for a house or two; a shorter one that joins a way is a loop's; none beside the
         // lane it joins all the way.)
-        if (lane.len() >= 4 || (end.is_some() && lane.len() >= 3 && length(&lane) > 40.0)) && !sliver(&lane, end, &lanes) {
+        if (lane.len() >= 4 || (end.is_some() && lane.len() >= 3 && path_len(&lane, false) > 40.0)) && !sliver(&lane, end, &lanes) {
             // (Its ends points of the ways it leaves and joins: shared nodes.)
             if parent < lanes.len() {
                 lane[0] = node(&mut lanes, parent, p0);
@@ -408,7 +408,7 @@ pub(super) fn village(site: &Site, s: &Settlement, r: f64, rng: &mut Pcg32, l: &
                 starts.extend(more);
             }
             lanes.push((lane, LANE_W));
-            made += (length(&lanes[lanes.len() - 1].0) / 150.0).min(1.0);
+            made += (path_len(&lanes[lanes.len() - 1].0, false) / 150.0).min(1.0);
         }
     }
     // (A lane that stopped short of a way laid out after it runs on to join it.)

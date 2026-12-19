@@ -47,7 +47,7 @@ pub(super) fn quay_works(poly: &[[f64; 2]], edge: &[[f64; 2]], seed: u64, piers:
     if poly.len() < 4 || edge.len() < 2 {
         return;
     }
-    let el: f64 = edge.windows(2).map(|w| dist(w[0], w[1])).sum();
+    let el: f64 = crate::town::geom::path_len(&edge, false);
     if el < 10.0 {
         return;
     }
@@ -240,7 +240,7 @@ pub(super) fn armour(line: &[[f64; 2]], edges: &[Vec<[f64; 2]>], hh: &[f32], hw:
         best.1
     };
     for e in edges {
-        let total: f64 = e.windows(2).map(|w| dist(w[0], w[1])).sum();
+        let total: f64 = crate::town::geom::path_len(&e, false);
         if total < 1.0 {
             continue;
         }

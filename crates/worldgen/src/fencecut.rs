@@ -140,7 +140,7 @@ impl ChangeOut {
 }
 
 fn rect(pts: &[P], pad: f64) -> [f64; 4] {
-    let b = pts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+    let b = geom::bbox(pts);
     [crate::core::floor(b[0] - pad), crate::core::floor(b[1] - pad), crate::core::ceil(b[2] + pad), crate::core::ceil(b[3] + pad)]
 }
 
@@ -296,7 +296,7 @@ pub fn along(pts: &[P], closed: bool, p: P) -> Result<f64, String> {
     if closed && pts.len() >= 3 {
         line.push(pts[0]);
     }
-    let total: f64 = line.windows(2).map(|w| geom::dist(w[0], w[1])).sum();
+    let total: f64 = geom::path_len(&line, false);
     if total < 2.0 * GATE_END_FT + 0.1 {
         return Err("too short for a gate".into());
     }
@@ -703,7 +703,7 @@ pub fn near(world: &World, t0: &T0, at: P, r: f64, limit: usize) -> Vec<Value> {
 
 /// A drawn fence's entry in lists and replies.
 pub fn drawn_entry(id: &str, f: &Fence) -> Value {
-    let mut len: f64 = f.pts.windows(2).map(|w| geom::dist(w[0], w[1])).sum();
+    let mut len: f64 = geom::path_len(&f.pts, false);
     if f.closed && f.pts.len() >= 3 {
         len += geom::dist(f.pts[f.pts.len() - 1], f.pts[0]);
     }
