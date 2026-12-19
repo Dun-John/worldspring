@@ -673,8 +673,13 @@ pub(in super::super) fn ground_edits(base: &World) {
     let samples = 48..48 + PADDED * PADDED * 4;
     assert!(shaped_tile != plain_tile && shaped_tile[samples.clone()] == plain_tile[samples], "tile {tk:?}: the inlet drawn, its samples as generated");
     // Two ponds overlapping on dry ground west of the shore, 2 ft above it (open ground along
-    // the row looked at: no building there, as the town round the shore is laid out).
-    let dry = others.iter().find_map(|&k2| west_of(k2)).expect("open dry ground west of a shore");
+    // the row looked at: no building there, as the town round the shore is laid out; on no
+    // shore's row, the first open ground in the chunk away from its edges).
+    let dry = others
+        .iter()
+        .find_map(|&k2| west_of(k2))
+        .or_else(|| (14..SQ - 14).flat_map(|j| (20..SQ - 20).map(move |i| j * SQ + i)).find(|&q| open(q)))
+        .expect("open dry ground west of a shore");
     let (dp, top) = (at(dry), plain_c.1.height[dry]);
     let pond = |dx: f64| Water::outline(vec![[dp[0] + dx - 20.0, dp[1] - 20.0], [dp[0] + dx + 20.0, dp[1] - 20.0], [dp[0] + dx + 20.0, dp[1] + 20.0], [dp[0] + dx - 20.0, dp[1] + 20.0]], WaterKind::Pond, top + 2.0);
     ex.world.file.edits.waters.insert("e:a".into(), pond(-15.0));
