@@ -71,7 +71,8 @@
   import { lazy } from './ui/lazy.svelte';
   import { assetIds, assetUrl, getAsset, shareAssets, unbundleAssets } from './world/assets';
   import Search from './ui/Search.svelte';
-  import Toasts, { type Toast } from './ui/Toasts.svelte';
+  import Toasts from './ui/Toasts.svelte';
+  import { ToastList } from './ui/toasts.svelte';
   import { lowMemory } from './ui/support';
   import { MapdSync, markSynced, syncedStamp, type Change } from './sync/mapd';
   import { carrySession, sessionLayouts, type Carried } from './play/carry';
@@ -501,21 +502,10 @@
   // Live link to mapd (agents), undo history and notices.
   const sync = new MapdSync();
   const undoHistory = new UndoHistory();
-  let toasts = $state<Toast[]>([]);
-  let nextToast = 1;
-
-  function toast(text: string, undo?: () => void, more: Pick<Toast, 'action' | 'sticky' | 'ms'> = {}): number {
-    const id = nextToast++;
-    // (Notices that stay are kept when the others are trimmed.)
-    // (The same words again replace the earlier notice.)
-    toasts = [...toasts.filter((t) => t.sticky), ...toasts.filter((t) => !t.sticky && t.text !== text).slice(-3), { id, text, undo, ...more }];
-    if (!more.sticky) setTimeout(() => dismiss(id), more.ms ?? (undo || more.action ? 8000 : 4000));
-    return id;
-  }
-
-  function dismiss(id: number) {
-    toasts = toasts.filter((t) => t.id !== id);
-  }
+  const toastList = new ToastList();
+  const toasts = $derived(toastList.list);
+  const toast = toastList.push;
+  const dismiss = toastList.dismiss;
 
   function nameOf(id: string): string {
     if (removedKind(id)) return listedName(id, renames, () => unnamed(id));
