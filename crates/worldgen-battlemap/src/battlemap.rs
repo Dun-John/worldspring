@@ -2559,6 +2559,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     if !near_falls.is_empty() {
         chunk.objects.retain(|o| !on_sheet([ox + o.x as f64 * SQUARE_FT, oy + o.y as f64 * SQUARE_FT]));
     }
+    // Nothing generated grows or stands on a dry ditch's floor (its sides and floor kept clear to
+    // read): cleared before the guarantee counts it as cover, and kept off after (`keep_off`).
+    chunk.objects.retain(|o| !dug.ditch[((o.y.max(0.0) as usize).min(SQ - 1) + 1) * HS + (o.x.max(0.0) as usize).min(SQ - 1) + 1]);
     let keep_off: Vec<bool> = (0..n)
         .map(|k| {
             let (x, y) = ((k % SQ) as i64, (k / SQ) as i64);
@@ -2576,6 +2579,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 || bastion_tops.iter().any(|q| crate::town::geom::contains(q, p))
                 || park_keep.iter().any(|&(a, b, r)| crate::town::geom::seg_dist(p, a, b) < r + 2.5)
                 || bailey_kind[(y as usize + 1) * HS + x as usize + 1] & 4 != 0
+                || dug.ditch[(y as usize + 1) * HS + x as usize + 1]
                 || (bailey_kind[(y as usize + 1) * HS + x as usize + 1] & 3 != 0 && bailey_ways.iter().any(|&(a, b)| crate::town::geom::seg_dist(p, a, b) < 8.0))
         })
         .collect();
@@ -2803,8 +2807,6 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
         }
     }
-    // Nothing generated grows or stands on a dry ditch's floor (its sides and floor kept clear to read).
-    chunk.objects.retain(|o| !dug.ditch[((o.y.max(0.0) as usize).min(SQ - 1) + 1) * HS + (o.x.max(0.0) as usize).min(SQ - 1) + 1]);
     // Cliff faces and scree (item 170) as the ground ended (`edges` below).
     let cliffs = cliff::marks(&chunk, &cliff_pad, &sidx);
     apply_edits(&mut chunk, &world.file.edits, ox, oy);
