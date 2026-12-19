@@ -97,17 +97,42 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
     // Pass 1: nearest two plates per cell (in warped space) and the distance to their boundary.
     let n = w * h;
     let mut near = vec![(0u16, 0u16, 0.0f64); n];
-    let mut warped = vec![[0.0f64; 2]; n];
-    // The coastline's own warp, in unit coordinates (the same as the plates' on a default map).
-    let mut warped_unit = if s == 1.0 { Vec::new() } else { vec![[0.0f64; 2]; n] };
     let mut area = vec![0usize; n_plates];
     let (mut warp_x, mut warp_y) = (Fbm::new(s_wx, 5, 2.0, 0.55), Fbm::new(s_wy, 5, 2.0, 0.55));
     let mut warp = |x: f64, y: f64| [x + 0.16 * warp_x.at(x * 2.5, y * 2.5), y + 0.16 * warp_y.at(x * 2.5 + 7.1, y * 2.5 + 2.3)];
-    for j in 0..h {
-        let y = j as f64 / (h - 1) as f64 * aspect;
-        for i in 0..w {
-            let x = i as f64 / (w - 1) as f64;
+    let (mut base, mut old_r, mut age) = (Fbm::new(s_base, 4, 2.0, 0.5), Ridged::new(s_old, 4), Fbm::new(s_age, 3, 2.0, 0.5));
+    // The smooth fields (the warp, the interior's hills and old ranges) at every second cell,
+    // bilinear between: node (ci, cj) is cell (2 ci, 2 cj), the last ones a cell past the edge
+    // when the grid's size is even.
+    let (cw, ch) = (w / 2 + 1, h / 2 + 1);
+    let mut coarse = vec![[0.0f64; 6]; cw * ch];
+    for cj in 0..ch {
+        let y = (2 * cj) as f64 / (h - 1) as f64 * aspect;
+        for ci in 0..cw {
+            let x = (2 * ci) as f64 / (w - 1) as f64;
             let q = warp(x * s, y * s);
+            let qu = if s == 1.0 { q } else { warp(x, y) };
+            // Interior: gentle hills everywhere plus a few ancient, worn ranges.
+            let hills = 0.01 + 0.04 * (0.5 + 0.5 * base.at(q[0] * 3.0, q[1] * 3.0));
+            let old = old_r.at(q[0] * 2.5, q[1] * 2.5);
+            let old = 0.35 * old * old * smoothstep(0.15, 0.5, age.at(q[0] * 1.5, q[1] * 1.5));
+            coarse[cj * cw + ci] = [q[0], q[1], qu[0], qu[1], hills, old];
+        }
+    }
+    let smooth = |i: usize, j: usize| -> [f64; 6] {
+        let (ci, cj, fx, fy) = (i / 2, j / 2, (i % 2) as f64 * 0.5, (j % 2) as f64 * 0.5);
+        let k = cj * cw + ci;
+        let (a, b) = (coarse[k], if fx > 0.0 { coarse[k + 1] } else { coarse[k] });
+        let (c, d) = if fy > 0.0 { (coarse[k + cw], if fx > 0.0 { coarse[k + cw + 1] } else { coarse[k + cw] }) } else { (a, b) };
+        std::array::from_fn(|m| {
+            let top = a[m] + fx * (b[m] - a[m]);
+            top + fy * (c[m] + fx * (d[m] - c[m]) - top)
+        })
+    };
+    for j in 0..h {
+        for i in 0..w {
+            let f = smooth(i, j);
+            let q = [f[0], f[1]];
             let (mut a, mut b) = ((usize::MAX, f64::INFINITY), (usize::MAX, f64::INFINITY));
             for (k, pl) in plates.iter().enumerate() {
                 let d = dist2(pl.pos, q);
@@ -122,10 +147,6 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
             let bd = (b.1 - a.1) / (2.0 * dist(plates[a.0].pos, plates[b.0].pos));
             let idx = j * w + i;
             near[idx] = (a.0 as u16, b.0 as u16, bd);
-            warped[idx] = q;
-            if !warped_unit.is_empty() {
-                warped_unit[idx] = warp(x, y);
-            }
             area[a.0] += 1;
         }
     }
@@ -156,14 +177,15 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
         hotspots,
     };
 
-    let (mut base, mut old_r, mut age) = (Fbm::new(s_base, 4, 2.0, 0.5), Ridged::new(s_old, 4), Fbm::new(s_age, 3, 2.0, 0.5));
     let (mut coast, mut coast_fine) = (Fbm::new(s_crust, 7, 2.0, 0.55), Fbm::new(s_crust ^ 0x51, 5, 2.0, 0.55));
     for idx in 0..n {
         let (ka, kb, bd) = near[idx];
         let (pa, pb) = (&plates[ka as usize], &plates[kb as usize]);
-        let q = warped[idx];
-        let qu = if warped_unit.is_empty() { q } else { warped_unit[idx] };
         let (i, j) = (idx % w, idx / w);
+        // (`qu`: the coastline's own warp, in unit coordinates, the same as the plates' on a
+        // default map.)
+        let [_, _, qu0, qu1, hills, old] = smooth(i, j);
+        let qu = [qu0, qu1];
         let (x, y) = (i as f64 / (w - 1) as f64, j as f64 / (h - 1) as f64 * aspect);
 
         // Relative motion across the boundary: closing speed and shear.
@@ -214,11 +236,7 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
             up += 0.15 * shear * gauss(bd, 0.03);
         }
 
-        // Interior: gentle hills everywhere plus a few ancient, worn ranges.
-        let hills = 0.01 + 0.04 * (0.5 + 0.5 * base.at(q[0] * 3.0, q[1] * 3.0));
-        up += hills;
-        let old = old_r.at(q[0] * 2.5, q[1] * 2.5);
-        up += 0.35 * old * old * smoothstep(0.15, 0.5, age.at(q[0] * 1.5, q[1] * 1.5));
+        up += hills + old;
 
         for hs in &t.hotspots {
             let d = dist(*hs, [x * s, y * s]);
