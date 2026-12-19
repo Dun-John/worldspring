@@ -22,6 +22,7 @@ import { BLOCKS, bitAt, computeVision, dmOnlyHazard, lavaLights, showNiches, gri
 import { floorOf } from '../gen/floor';
 import { AREA_KINDS, type HiddenItem, POI_KINDS, type Place, SURFACE, type Section, type ShownToken, eyesOf, gather, interiorPlace, nearest, nearestFloor, onFloor, seesOrLights, siteOf, snap } from './place';
 import { type Tool, type RoomBase, PING_DM, PING_PLAYER, HEX_STROKE_MAX, ROLE_COLORS, ROLE_NAMES, LIGHT_COLOR, SHAPE_COLORS, type ExtEvent, aim, shapeHas, forPlayers, fileTitle, sameButXY } from './defs';
+import * as grids from './grids';
 export type { Tool, ExtEvent } from './defs';
 export { TOKEN_COLORS, SHAPE_COLORS } from './defs';
 export type { Place, HiddenItem, ShownToken } from './place';
@@ -246,17 +247,17 @@ export class PlayController implements PointerTool {
   private placeCache: { key: string; place: Place } | null = null;
   /** Buildings and sites tokens stand in (null: none by that id), and their places. */
   private visionFailed = false;
-  private readonly interiors = new Map<string, Interior | null>();
+  readonly interiors = new Map<string, Interior | null>();
   private readonly places = new Map<string, Place>();
   /** Where buildings and sites are entered from the surface (`entranceOf`). */
-  private readonly entrances = new Map<string, [number, number] | null>();
+  readonly entrances = new Map<string, [number, number] | null>();
   /** Sites designed by hand, as last seen (JSON by id). */
   private designsSeen: Record<string, { ref: unknown; json: string }> = {};
   private lastLoc = '';
   /** The place of the frame before (left when the location changes). */
   private prevPlace: Place | null = null;
   /** Ways out to the street from the sewers round the view (world ft), kept while there. */
-  private sewerExits: [number, number][] = [];
+  sewerExits: [number, number][] = [];
   private sewerExitsAt = 0;
   private visionDirty = true;
   private visionAt = 0;
@@ -281,7 +282,7 @@ export class PlayController implements PointerTool {
    * with sight stand in), each with what it was computed from. */
   private readonly otherVisions = new Map<string, { sig: string; vision: Vision }>();
   private followVisionAt = 0;
-  private followDirty = true;
+  followDirty = true;
   private followSurface = false;
   /** The battlemap's `made` and layer at the last look, and the newest chunk where the surface's
    * characters see at the last surface vision (sight is looked at again when a newer one comes). */
@@ -289,9 +290,9 @@ export class PlayController implements PointerTool {
   private followBattle: unknown = null;
   private followNewest = 0;
   /** Sewer sections' grids (by section id), kept until one of their doors changes. */
-  private readonly sewerGrids = new Map<string, { it: Interior; grid: TacticalGrid; doors: number }>();
+  readonly sewerGrids = new Map<string, { it: Interior; grid: TacticalGrid; doors: number }>();
   /** Changes to doors, by the location they are in. */
-  private readonly doorChanges = new Map<string, number>();
+  readonly doorChanges = new Map<string, number>();
   /** DM, crawling: where each PC on the surface was when the hexes were last explored (world ft). */
   private readonly trail = new Map<string, [number, number]>();
   private readonly concealFn = (f: Feature, path: [number, number][] | undefined, area: boolean) => this.conceal(f, path, area);
@@ -407,51 +408,13 @@ export class PlayController implements PointerTool {
     if (!interior) return null;
     const it = this.interiors.get(interior);
     if (it === undefined) {
-      void this.fetchInterior(interior);
+      void grids.fetchInterior(this, interior);
       return null;
     }
     if (!it) return null;
     const place = interiorPlace(it, level, null);
     this.places.set(loc, place);
     return place;
-  }
-
-  /** Where a building or site is entered from the surface (world ft): outside a building's
-   * front door (else another door to the street, its way up, its middle); a site behind an
-   * entrance at the entrance; a keep's deep dungeons at the keep's door. Null while not known
-   * (asked for once). */
-  private entranceOf(id: string): [number, number] | null {
-    const known = this.entrances.get(id);
-    if (known !== undefined) return known;
-    if (id.startsWith('k:')) return this.entranceOf(`b:${id.slice(2)}`);
-    if (isUnderground(id)) {
-      this.entrances.set(id, null);
-      void this.view.gen.place(id).then((p) => {
-        if (p) this.entrances.set(id, [p.x, p.y]);
-      });
-      return null;
-    }
-    const it = this.interiors.get(id);
-    if (it === undefined) void this.fetchInterior(id);
-    if (!it) return null;
-    const level = it.entry_level;
-    const lv = it.levels[level];
-    const ground = interiorPlace(it, level, null);
-    const door = lv.doors.find((d) => d.kind === 'front') ?? lv.doors.find((d) => d.kind === 'back' || (d.kind === 'arch' && d.rooms.includes(-1)));
-    const exit = lv.furniture.find((f) => f.kind === 'exit');
-    const at = door ? ground.toWorld(...this.outsideOf(it, level, door)) : exit ? ground.toWorld(exit.x + 0.5, exit.y + 0.5) : ground.toWorld(it.nx / 2, it.ny / 2);
-    this.entrances.set(id, at);
-    return at;
-  }
-
-  private async fetchInterior(id: string): Promise<Interior | null> {
-    if (this.interiors.has(id)) return this.interiors.get(id) ?? null;
-    this.interiors.set(id, null);
-    const it = await this.view.gen.interior(id);
-    this.interiors.set(id, it);
-    // (Sight in other places waits for it.)
-    this.followDirty = true;
-    return it;
   }
 
   /** The location's name, for the panel. */
@@ -504,162 +467,29 @@ export class PlayController implements PointerTool {
     this.view.battle?.refreshHazards();
   }
 
-  /**
-   * Lava's glow as lights (Roadmap 7, 199), where darkness applies: on the surface, those near the eyes (cached per
-   * chunk in the battlemap layer; the players' window gets the vision this makes, as the DM's); underground, the
-   * level's painted lava (`lavaShorePoints`, kept per level).
-   */
-  private lavaOf(place: Place, eyes: Eye[], dark: boolean): Eye[] {
-    if (!dark || !eyes.length || place.sewers) return [];
-    if (place.it) return lavaLights(lavaShorePoints(place.it, place.level), eyes);
-    if (place.loc !== 'surface') return [];
-    const b = this.view.battle;
-    if (!b) return [];
-    let [i0, j0, i1, j1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const e of eyes) {
-      const r = e.range + 16;
-      [i0, j0, i1, j1] = [Math.min(i0, e.x - r), Math.min(j0, e.y - r), Math.max(i1, e.x + r), Math.max(j1, e.y + r)];
-    }
-    if (!Number.isFinite(i0 + j0 + i1 + j1)) return [];
-    return lavaLights(b.lavaShore(i0, j0, i1, j1), eyes);
-  }
-
   /** The tactical grid of the location in view. */
   gridOf(place: Place | null): TacticalGrid | null {
-    if (!place) return null;
-    if (place.sewers) return this.sewerGrid(place.sewers);
-    if (!place.it) return this.view.battle?.grid() ?? null;
-    return interiorGrid(place.it, place.level, (k) => !this.door(place.loc, k).open, (n) => this.hazardFound(place.loc, n));
-  }
-
-  /**
-   * A city's sewers as one grid of world squares: each section's sewer level from its own plan
-   * (sections not loaded stop sight), without the walls the plans draw along sections' shared
-   * edges where the tunnel runs on across.
-   */
-  private sewerGrid(sewers: Sewers): TacticalGrid {
-    const N = SECTION_N;
-    // The section of the square asked last (most questions are about the same one).
-    let [lx, ly] = [NaN, NaN];
-    let last: TacticalGrid | null | undefined;
-    const section = (i: number, j: number): TacticalGrid | null | undefined => {
-      const [sx, sy] = [Math.floor(i / N), Math.floor(j / N)];
-      if (sx !== lx || sy !== ly) [lx, ly, last] = [sx, sy, this.sectionGrid(sewers, sx, sy)];
-      return last;
-    };
-    const flags = (i: number, j: number) => {
-      const g = section(i, j);
-      return g === undefined ? UNKNOWN : g === null ? SOLID | OPAQUE | BLOCKS : g.flags(i - lx * N, j - ly * N);
-    };
-    const floor = (i: number, j: number) => !(flags(i, j) & (SOLID | UNKNOWN));
-    return {
-      flags,
-      elev: () => NaN,
-      wallW: (i, j) => {
-        if (((i % N) + N) % N === 0) return !(floor(i - 1, j) && floor(i, j));
-        const g = section(i, j);
-        return !!g && g.wallW(i - lx * N, j - ly * N);
-      },
-      wallN: (i, j) => {
-        if (((j % N) + N) % N === 0) return !(floor(i, j - 1) && floor(i, j));
-        const g = section(i, j);
-        return !!g && g.wallN(i - lx * N, j - ly * N);
-      },
-      bounds: null,
-      // Whole runs of a row from each section.
-      fill: (x0, y0, w, h, out, elev) => {
-        elev.fill(NaN);
-        const row = new Uint8Array(N);
-        const dummy = new Float32Array(N);
-        for (let j = 0; j < h; j++) {
-          const gj = y0 + j;
-          for (let i = 0; i < w; ) {
-            const gi = x0 + i;
-            const sx = Math.floor(gi / N);
-            const run = Math.min(w - i, N - (gi - sx * N));
-            const g = this.sectionGrid(sewers, sx, Math.floor(gj / N));
-            const o = j * w + i;
-            if (g === undefined) out.fill(UNKNOWN, o, o + run);
-            else if (g === null) out.fill(SOLID | OPAQUE | BLOCKS, o, o + run);
-            else {
-              g.fill!(gi - sx * N, gj - Math.floor(gj / N) * N, run, 1, row, dummy);
-              out.set(row.subarray(0, run), o);
-            }
-            i += run;
-          }
-        }
-      },
-    };
-  }
-
-  /** A sewer section's grid (kept while its plan and the doors stay the same); null where no
-   * sewers run, undefined while not loaded. */
-  private sectionGrid(sewers: Sewers, sx: number, sy: number): TacticalGrid | null | undefined {
-    const it = sewers.interiorAt(sx, sy);
-    if (!it) return it;
-    const loc = locKey(it.id, it.entry_level);
-    const doors = this.doorChanges.get(loc) ?? 0;
-    const have = this.sewerGrids.get(it.id);
-    if (have && have.it === it && have.doors === doors) return have.grid;
-    const grid = interiorGrid(it, it.entry_level, (k) => !this.door(loc, k).open, (n) => this.hazardFound(loc, n));
-    this.sewerGrids.set(it.id, { it, grid, doors });
-    if (this.sewerGrids.size > 128) this.sewerGrids.delete(this.sewerGrids.keys().next().value!);
-    return grid;
-  }
-
-  /** The building, site or sewer section under a square of a place. */
-  private sectionAt(place: Place, gx: number, gy: number): Section | null {
-    if (place.sewers) {
-      const layer = place.sewers.layerAt(...place.toWorld(gx, gy));
-      if (!layer) return null;
-      const it = layer.interior;
-      return { it, level: it.entry_level, ox: Math.round(it.origin[0] / 5), oy: Math.round(it.origin[1] / 5), doorLoc: locKey(it.id, it.entry_level) };
-    }
-    return place.it ? { it: place.it, level: place.level, ox: 0, oy: 0, doorLoc: place.loc } : null;
+    return grids.gridOf(this, place);
   }
 
   measureRuler(r: Ruler) {
-    return measure(r.a, r.b, this.state.grid);
+    return grids.measureRuler(this, r);
   }
 
   /** What the ruler reads: the distance, and (where the ground is known at both ends and it
    * rises or falls a square or more) a short line for that. */
   rulerText(r: Ruler): string {
-    const g = this.state.grid;
-    const place = this.place;
-    const here = place?.loc === r.loc ? place : null;
-    // Zoomed out: straight-line distance, heights from the map's terrain at the two points.
-    const height = (p: [number, number]) => (!here ? null : r.free ? (here.it || here.sewers ? null : this.view.tiles?.heightAt(...here.toWorld(p[0], p[1])) ?? null) : this.elevationAt(here, p[0], p[1]));
-    const [za, zb] = [height(r.a), height(r.b)];
-    const [dx, dy] = [r.b[0] - r.a[0], r.b[1] - r.a[1]];
-    const dist = r.free ? Math.hypot(dx, dy) : gridDistance(dx, dy, g.measure);
-    const label = rulerLabel(dist, za === null || zb === null ? null : zb - za, g);
-    const crossed = here && !r.free ? this.rulerCrossed(here, r) : '';
-    return crossed ? `${label}\n${crossed}` : label;
+    return grids.rulerText(this, r);
   }
 
   /** The climbs and difficult squares along a ruler inside a site (`rulerTerrain`), kept while the ruler stays. */
-  private crossedMemo = { key: '', text: '' };
-  private rulerCrossed(here: Place, r: Ruler): string {
-    if (!here.sewers && !(here.it && isUnderground(here.it.id))) return '';
-    const key = `${r.loc}|${here.level}|${r.a}|${r.b}`;
-    if (this.crossedMemo.key !== key) {
-      const grid = this.gridOf(here);
-      const lv = here.it?.levels[here.level];
-      const floor = here.it && lv ? floorOf(lv, here.it.nx, here.it.ny) : null;
-      this.crossedMemo = { key, text: grid ? rulerTerrain(measure(r.a, r.b, this.state.grid).squares, grid, floor) : '' };
-    }
-    return this.crossedMemo.text;
-  }
+  crossedMemo = { key: '', text: '' };
 
   /** The height (ft above the sea) of the ground or floor under a square of the place in view:
    * terrain, a wall walk, a building's or site's floor; null where it isn't loaded or there
    * is no floor. */
   elevationAt(place: Place, i: number, j: number): number | null {
-    const [wx, wy] = place.toWorld(i + 0.5, j + 0.5);
-    if (place.sewers) return place.sewers.layerAt(wx, wy)?.inspect(wx, wy)?.elevationFt ?? null;
-    if (place.it) return place.layer?.inspect(wx, wy)?.elevationFt ?? null;
-    return this.view.battle?.inspect(wx, wy)?.elevationFt ?? null;
+    return grids.elevationAt(this, place, i, j);
   }
 
   /** The tokens to draw: those here; inside a building, those outside it (the players see
@@ -681,7 +511,7 @@ export class PlayController implements PointerTool {
       } else if (pins && t.kind === 'character' && roleOf(t) === 'pc' && !(player && t.hidden)) {
         // (The sewers are in world squares; a building or site shows at its way in.)
         const { interior } = parseLoc(t.loc);
-        const at = interior ? this.entranceOf(interior) : undefined;
+        const at = interior ? grids.entranceOf(this, interior) : undefined;
         if (at !== null) out.push({ t, place: SURFACE, where: 'entrance', at });
       } else if (!here.it && !here.sewers && !player && t.loc !== 'surface' && !isUnderground(t.loc)) {
         const place = this.placeOf(t.loc);
@@ -727,9 +557,9 @@ export class PlayController implements PointerTool {
       // (The sewer level is in world squares already.)
       if (!interior) at = [t.x * 5, t.y * 5];
       else {
-        const it = await this.fetchInterior(interior);
+        const it = await grids.fetchInterior(this, interior);
         const here = it ? interiorPlace(it, level, null).toWorld(t.x, t.y) : null;
-        at = (it && here && nearest(this.exitsOf(interiorPlace(it, it.entry_level, null)), here)) ?? here;
+        at = (it && here && nearest(grids.exitsOf(this, interiorPlace(it, it.entry_level, null)), here)) ?? here;
       }
       at ??= fallback(layoutOfId(t.loc) ?? -1) ?? [this.view.cam.cx, this.view.cam.cy];
       const [sq] = gather(null, [Math.floor(at[0] / 5), Math.floor(at[1] / 5)], 1, taken);
@@ -779,7 +609,7 @@ export class PlayController implements PointerTool {
       // The buildings tokens stand in, for the DM's markers.
       for (const t of Object.values(this.state.tokens)) {
         const id = parseLoc(t.loc).interior;
-        if (id) void this.fetchInterior(id);
+        if (id) void grids.fetchInterior(this, id);
       }
       this.hexesChanged();
       if (how === 'carried') this.onTable();
@@ -887,7 +717,7 @@ export class PlayController implements PointerTool {
     this.visionDirty = true;
     for (const t of Object.values(this.state.tokens)) {
       const id = parseLoc(t.loc).interior;
-      if (id) void this.fetchInterior(id);
+      if (id) void grids.fetchInterior(this, id);
     }
     this.hexesChanged();
   }
@@ -1508,7 +1338,7 @@ export class PlayController implements PointerTool {
     const r = Math.max(0.5, t.size) / 2 - 0.01;
     for (let j = Math.floor(t.y - r); j <= Math.floor(t.y + r); j++) {
       for (let i = Math.floor(t.x - r); i <= Math.floor(t.x + r); i++) {
-        const sec = this.sectionAt(here, i + 0.5, j + 0.5);
+        const sec = grids.sectionAt(this, here, i + 0.5, j + 0.5);
         if (!sec) continue;
         const k = sec.it.levels[sec.level]?.links?.find((k) => k.far && k.x === i - sec.ox && k.y === j - sec.oy);
         if (!k?.far) continue;
@@ -1528,7 +1358,7 @@ export class PlayController implements PointerTool {
     const was = this.state.tokens[id];
     if (!l || !here || !was) return this.notify('This token is not on a paired exit.');
     const at = here.toWorld(was.x, was.y);
-    const it = await this.fetchInterior(l.to);
+    const it = await grids.fetchInterior(this, l.to);
     const t = this.state.tokens[id];
     if (!t) return;
     if (!it || !it.levels[l.level]) return this.notify("The place on the other side couldn't be opened.");
@@ -1591,7 +1421,7 @@ export class PlayController implements PointerTool {
       return;
     }
     // (In the sewers, the section in the middle of the view.)
-    const sec = this.sectionAt(place, ...place.toGrid(this.view.cam.cx, this.view.cam.cy));
+    const sec = grids.sectionAt(this, place, ...place.toGrid(this.view.cam.cx, this.view.cam.cy));
     if (!sec) return;
     const { nx, ny } = sec.it;
     this.dispatch({ t: 'fogbits', loc: place.loc, reveal, x0: sec.ox, y0: sec.oy, w: nx, h: ny, bits: new Uint8Array(nx * ny).fill(1) });
@@ -1834,7 +1664,7 @@ export class PlayController implements PointerTool {
           return true;
         }
         if (e.pointerType !== 'mouse') this.startCtxHold(place, gx, gy, x, y, e);
-        const door = this.doorAt(place, gx, gy);
+        const door = grids.doorAt(this, place, gx, gy);
         if (door) {
           const d = door.sec.it.levels[door.sec.level].doors[door.k];
           this.press = { kind: 'door', x: gx, y: gy, door: { k: door.k, loc: door.sec.doorLoc, lock: d.lock ?? 0, secret: d.kind === 'secret' } };
@@ -2437,7 +2267,7 @@ export class PlayController implements PointerTool {
   private async enterAt(t: Token, wx: number, wy: number) {
     const hit = await this.view.gen.query(wx, wy);
     if (hit?.kind !== 'building') return;
-    const it = await this.fetchInterior(hit.id);
+    const it = await grids.fetchInterior(this, hit.id);
     const now = this.state.tokens[t.id];
     // Moved again (or removed) meanwhile: leave it.
     if (!it || !now || now.loc !== t.loc || now.x !== t.x || now.y !== t.y) return;
@@ -2547,7 +2377,7 @@ export class PlayController implements PointerTool {
       this.openTokenMenu({ id: hit.t.id, x: e.clientX, y: e.clientY });
       return true;
     }
-    const door = this.doorAt(place, gx, gy);
+    const door = grids.doorAt(this, place, gx, gy);
     const dd = door ? door.sec.it.levels[door.sec.level].doors[door.k] : null;
     if (door && dd?.lock) {
       // An unlocked, shut door locks again (a secret one once found; right click again hides it).
@@ -2620,33 +2450,9 @@ export class PlayController implements PointerTool {
     return best;
   }
 
-  /** The door near a grid point (inside): its square edge's middle, or the door as drawn (on a
-   * curved or slanted wall); and the section it is in. */
-  private doorAt(place: Place, gx: number, gy: number): { k: number; sec: Section } | null {
-    const sec = this.sectionAt(place, gx, gy);
-    if (!sec) return null;
-    const doors = sec.it.levels[sec.level]?.doors ?? [];
-    const drawn = sec.it.levels[sec.level] ? drawnDoorsOf(sec.it, sec.level) : null;
-    const [x, y] = [gx - sec.ox, gy - sec.oy];
-    // (From a point to a segment.)
-    const toSeg = (a: [number, number], b: [number, number]) => {
-      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
-      return Math.hypot(a[0] + dx * t - x, a[1] + dy * t - y);
-    };
-    let best = -1;
-    let bestD = 0.5;
-    doors.forEach((d, k) => {
-      const m = drawn?.[k];
-      const dist = Math.min(Math.hypot((d.a[0] + d.b[0]) / 2 - x, (d.a[1] + d.b[1]) / 2 - y), m?.moved ? toSeg(m.a, m.b) : Infinity);
-      if (dist < bestD) [best, bestD] = [k, dist];
-    });
-    return best >= 0 ? { k: best, sec } : null;
-  }
-
   /** Reveal or hide the room under a point, with its walls (in the sewers, within its section). */
   private fogRoom(place: Place, gx: number, gy: number, reveal: boolean) {
-    const sec = this.sectionAt(place, gx, gy);
+    const sec = grids.sectionAt(this, place, gx, gy);
     if (!sec) return;
     const { it, ox, oy } = sec;
     const lv = it.levels[sec.level];
@@ -2676,106 +2482,6 @@ export class PlayController implements PointerTool {
   // ---------------------------------------------------------------------------------------
   // Taking tokens along.
 
-  /**
-   * The DM went from one place to another: the selected tokens that were there come along.
-   * Through a way (a door, stairs, a grate, a trapdoor, an entrance clicked on the map) they
-   * gather round where it comes out; up or down a floor of the same building (the levels
-   * list) each keeps its spot; otherwise they gather at the nearest way in or out. Returns how
-   * many came.
-   */
-  private carry(from: Place, to: Place): number {
-    const going = [...this.selection].map((id) => this.state.tokens[id]).filter((t): t is Token => !!t && t.loc === from.loc);
-    if (!going.length) return 0;
-    const now = performance.now();
-    const way = this.view.lastWay && now - this.view.lastWay.t < 4000 ? this.view.lastWay : null;
-    const same = siteOf(from.loc) === siteOf(to.loc);
-    const grid = this.gridOf(to);
-    const taken = new Set(Object.values(this.state.tokens).filter((t) => t.loc === to.loc && !this.selection.has(t.id)).map((t) => `${Math.floor(t.x)},${Math.floor(t.y)}`));
-    const place = (t: Token, sq: [number, number]) => {
-      const [x, y] = snap(sq[0] + 0.5, sq[1] + 0.5, t.size);
-      this.dispatch({ t: 'token', token: { ...t, loc: to.loc, x, y } });
-    };
-    if (same && !way) {
-      for (const t of going) {
-        const [gx, gy] = to.toGrid(...from.toWorld(t.x, t.y));
-        const [sq] = gather(grid, [Math.floor(gx), Math.floor(gy)], 1, taken);
-        taken.add(`${sq[0]},${sq[1]}`);
-        place(t, sq);
-      }
-    } else {
-      let at: [number, number];
-      if (way?.kind === 'site' && this.view.lastArrival && now - this.view.lastArrival.t < 4000) at = this.view.lastArrival.at;
-      else if (way && (same || !to.it)) at = way.at;
-      else if (!to.it && !to.sewers) at = nearest(this.exitsOf(from), way?.at ?? [this.view.cam.cx, this.view.cam.cy]) ?? [this.view.cam.cx, this.view.cam.cy];
-      else at = nearest(this.entriesOf(to), way?.at ?? [this.view.cam.cx, this.view.cam.cy]) ?? way?.at ?? [this.view.cam.cx, this.view.cam.cy];
-      const [gx, gy] = to.toGrid(...at);
-      gather(grid, [Math.floor(gx), Math.floor(gy)], going.length, taken).forEach((sq, k) => place(going[k], sq));
-    }
-    this.selection.clear();
-    for (const t of going) this.selection.add(t.id);
-    this.onChange();
-    return going.length;
-  }
-
-  /** Ways in from the street to a place (world ft): its ways up to the surface and its front
-   * and back doors (inside them). */
-  private entriesOf(to: Place): [number, number][] {
-    if (to.sewers) return this.exitsOfSewers(to.sewers);
-    const it = to.it;
-    if (!it) return [];
-    const lv = it.levels[to.level];
-    const out: [number, number][] = lv.furniture.filter((f) => f.kind === 'exit').map((f) => to.toWorld(f.x + 0.5, f.y + 0.5));
-    for (const d of lv.doors) {
-      // (An arch to the outside: a carriage arch, not a gap a cave-in broke between rooms underground.)
-      if (d.kind !== 'front' && d.kind !== 'back' && !(d.kind === 'arch' && d.rooms.includes(-1))) continue;
-      const [ox, oy] = this.outsideOf(it, to.level, d);
-      const [mx, my] = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
-      out.push(to.toWorld(mx * 2 - ox, my * 2 - oy));
-    }
-    return out;
-  }
-
-  /** Ways out to the street from a place (world ft): its ways up and the street outside its
-   * front and back doors. */
-  private exitsOf(from: Place): [number, number][] {
-    if (from.sewers) return this.sewerExits;
-    const it = from.it;
-    if (!it) return [];
-    // Whichever floor the DM left from, the ways out are on the ground floor.
-    const level = it.entry_level;
-    const lv = it.levels[level];
-    const ground = interiorPlace(it, level, null);
-    const out: [number, number][] = lv.furniture.filter((f) => f.kind === 'exit').map((f) => ground.toWorld(f.x + 0.5, f.y + 0.5));
-    for (const d of lv.doors) if (d.kind === 'front' || d.kind === 'back' || (d.kind === 'arch' && d.rooms.includes(-1))) out.push(ground.toWorld(...this.outsideOf(it, level, d)));
-    return out;
-  }
-
-  /** The sewers' ways up to the street in the sections round the view (world ft). */
-  private exitsOfSewers(sewers: Sewers): [number, number][] {
-    const out: [number, number][] = [];
-    const [cx, cy] = [this.view.cam.cx, this.view.cam.cy];
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const layer = sewers.layerAt(cx + dx * 480, cy + dy * 480);
-        if (!layer) continue;
-        const it = layer.interior;
-        for (const f of it.levels[it.entry_level].furniture) if (f.kind === 'exit') out.push(layer.toWorld(f.x + 0.5, f.y + 0.5));
-      }
-    }
-    return out;
-  }
-
-  /** The middle of the square outside a door in a building's outer wall (grid units). */
-  private outsideOf(it: Interior, level: number, d: Interior['levels'][number]['doors'][number]): [number, number] {
-    const [mx, my] = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
-    const [nx, ny] = d.a[0] === d.b[0] ? [1, 0] : [0, 1];
-    const s = onFloor(it, level, mx + nx * 0.5, my + ny * 0.5) ? -1 : 1;
-    return [mx + nx * 0.5 * s, my + ny * 0.5 * s];
-  }
-
-  // ---------------------------------------------------------------------------------------
-  // Every frame.
-
   private frame(now: number) {
     if (this.pings.length) this.pings = this.pings.filter((p) => now - p.t < 1700);
     if (this.menuCam) {
@@ -2789,7 +2495,7 @@ export class PlayController implements PointerTool {
       if (loc !== this.lastLoc) {
         this.lastLoc = loc;
         // The selected tokens come along; any others are let go.
-        const carried = this.prevPlace && place ? this.carry(this.prevPlace, place) : 0;
+        const carried = this.prevPlace && place ? grids.carry(this, this.prevPlace, place) : 0;
         if (!carried) this.selection.clear();
         // (The place left keeps its vision with the others, if they still look there.)
         const v = this.vision;
@@ -2820,7 +2526,7 @@ export class PlayController implements PointerTool {
       // Where the sewers come up to the street, round the view (they are gone once left).
       if (place?.sewers && now - this.sewerExitsAt > 500) {
         this.sewerExitsAt = now;
-        this.sewerExits = this.exitsOfSewers(place.sewers);
+        this.sewerExits = grids.exitsOfSewers(this, place.sewers);
       }
       this.prevPlace = place;
     } else {
@@ -2930,7 +2636,7 @@ export class PlayController implements PointerTool {
     if (!grid) return;
     this.visionDirty = false;
     const eyes = eyesOf(here);
-    const lights: Eye[] = radius ? [] : [...this.lavaOf(place, eyes, dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
+    const lights: Eye[] = radius ? [] : [...grids.lavaOf(this, place, eyes, dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
     const v = computeVision(grid, eyes, lights, dark, pick ? [pick.x, pick.y] : undefined, radius);
     if (!radius && place.it && !place.sewers && v.w) showNiches(place.it.levels[place.level], place.it.nx, place.it.ny, v);
     this.vision = { loc: place.loc, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits };
@@ -3049,7 +2755,7 @@ export class PlayController implements PointerTool {
       const grid = this.gridOf(tp);
       if (!grid) continue;
       const eyes = eyesOf(here);
-      const lights: Eye[] = radius ? [] : [...this.lavaOf(tp, eyes, dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
+      const lights: Eye[] = radius ? [] : [...grids.lavaOf(this, tp, eyes, dark), ...here.filter((t) => (t.light ?? 0) > 0).map((t) => ({ x: t.x, y: t.y, above: 5, range: t.light! }))];
       const v = computeVision(grid, eyes, lights, dark, undefined, radius);
       if (!radius && tp.it && v.w) showNiches(tp.it.levels[tp.level], tp.it.nx, tp.it.ny, v);
       const vision = { loc, x0: v.x0, y0: v.y0, w: v.w, h: v.h, bits: v.bits };
@@ -3666,7 +3372,7 @@ export class PlayController implements PointerTool {
   /** DM: the hidden hazard under a point of `place` (grid squares; `wx`, `wy` world feet), if any. */
   private hazardAt(place: Place, gx: number, gy: number, wx: number, wy: number): string | null {
     if (!place.it && !place.sewers) return this.view.battle?.hiddenHazards(wx - 10, wy - 10, wx + 10, wy + 10, 1, [wx, wy])[0]?.key ?? null;
-    const sec = this.sectionAt(place, gx, gy);
+    const sec = grids.sectionAt(this, place, gx, gy);
     const [x, y] = sec ? [gx - sec.ox, gy - sec.oy] : [0, 0];
     const k = sec?.it.levels[sec.level]?.furniture.findIndex((f) => dmOnlyHazard(f.hazard) && x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h) ?? -1;
     return sec && k >= 0 ? hazardKey(sec.doorLoc, k) : null;
