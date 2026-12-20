@@ -241,16 +241,20 @@ impl Plan {
             _ => {}
         }
         // (An odd outline can leave a box all or most outside the house: the drawing room and the
-        // dining room taken then from the biggest of the lesser rooms.)
+        // dining room, where under 9 squares, change names with the biggest of the lesser rooms.)
+        const LESSER: [&str; 9] = ["parlor", "sitting room", "smoking room", "music room", "billiard room", "conservatory", "study", "library", "morning room"];
         for want in ["drawing room", "dining room"] {
-            if reception.iter().any(|&r| lay.rooms[r as usize].kind == want && lay.count(r) >= 6) {
+            let have = reception.iter().copied().filter(|&r| lay.rooms[r as usize].kind == want).max_by_key(|&r| (lay.count(r), -r));
+            let n = have.map_or(0, |r| lay.count(r));
+            if n >= 9 {
                 continue;
             }
-            const LESSER: [&str; 9] = ["parlor", "sitting room", "smoking room", "music room", "billiard room", "conservatory", "study", "library", "morning room"];
-            if let Some(&r) = reception.iter().filter(|&&r| LESSER.contains(&lay.rooms[r as usize].kind)).max_by_key(|&&r| (lay.count(r), -r)) {
-                if lay.count(r) >= 6 {
-                    lay.rooms[r as usize].kind = want;
+            let Some(&r) = reception.iter().filter(|&&r| LESSER.contains(&lay.rooms[r as usize].kind)).max_by_key(|&&r| (lay.count(r), -r)) else { continue };
+            if lay.count(r) >= 6 && lay.count(r) > n {
+                if let Some(h) = have {
+                    lay.rooms[h as usize].kind = lay.rooms[r as usize].kind;
                 }
+                lay.rooms[r as usize].kind = want;
             }
         }
         // The service range: the back passage on from the hall, a room or two either side of it (the
@@ -346,7 +350,9 @@ impl Plan {
     /// is deep enough, every room on the hall; else (a shallow house's side, 1.25 times as wide as deep
     /// or more) two across it, the first on the hall, the second off it beyond.
     fn reception_side(&self, lay: &mut Lay, d: usize, t0: usize, t1: usize, hall: usize, kinds: &Kinds) -> Vec<i16> {
-        if 4 * (t1 - t0) >= 5 * d {
+        // (Also where front to back would leave one room: too shallow for two.)
+        let least_s = (2 * (t1 - t0)).div_ceil(5).max(2);
+        if 4 * (t1 - t0) >= 5 * d || (d < 2 * least_s && t1 - t0 >= 4) {
             let mut k: Kinds = kinds.iter().copied().take(2).collect();
             if t1 <= hall {
                 k.reverse();
