@@ -138,7 +138,7 @@ pub(super) fn building_marks(world: &World, t0: &T0, l: &crate::town::Layout, b:
             whole.set(None);
             return;
         }
-        // A manor: its main range and its cross wing over the family end, each outlined
+        // A villa: its main range and its back wing over the service range, each outlined
         // (all in the tile holding its middle).
         if let Some((main, wing)) = crate::interior::cross_wing_of(world, t0, &l, b) {
             whole.set(Some(owns(crate::town::geom::centroid(&b.poly))));

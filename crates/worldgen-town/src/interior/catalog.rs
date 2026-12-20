@@ -72,6 +72,13 @@ pub const FURNITURE: &[(&str, &str, u8, bool, f32)] = &[
     ("harpsichord", "harpsichord", 1, true, 3.0),
     ("musicians_corner", "musicians' corner", 0, false, 3.0),
     ("refreshment_table", "refreshment table", 1, true, 3.0),
+    // A Victorian house's (`hub::villa`).
+    ("armchair", "armchair", 1, true, 3.5),
+    ("piano", "upright piano", 2, true, 4.5),
+    ("billiard_table", "billiard table", 1, true, 3.0),
+    ("washstand", "washstand", 1, true, 3.0),
+    ("long_clock", "long-case clock", 1, true, 7.0),
+    ("dresser", "kitchen dresser", 2, true, 6.5),
     // A palace court's gravel walks (laid on its lawn: walked over).
     ("garden_path", "gravel walk", 0, false, 0.0),
     // A low dais others stand on (`hall::is_platform`: the one piece another may overlap), climbed.
@@ -292,7 +299,7 @@ pub(super) fn furnishing(kind: &str) -> &'static [(&'static str, Place, u8, u16)
         "common room" | "taproom" => &[("bar", Wall(3, 1), 1, 0), ("table", Seated, 2, 12), ("booth_table", Booth, 0, 24), ("hearth", Wall(2, 1), 1, 0), ("barrel", Wall(1, 1), 1, 0)],
         "brewhouse" => &[("vat", Center(2, 2), 1, 16), ("barrel", Wall(1, 1), 2, 8), ("workbench", Wall(2, 1), 1, 0)],
         "battlements" => &[("crate", Wall(1, 1), 1, 0), ("barrel", Wall(1, 1), 1, 0)],
-        "kitchen" => &[("oven", Wall(2, 1), 1, 0), ("table", Center(2, 1), 1, 0), ("shelf", Wall(2, 1), 1, 0), ("barrel", Wall(1, 1), 1, 0)],
+        "kitchen" => &[("oven", Wall(2, 1), 1, 0), ("table", Center(2, 1), 1, 0), ("shelf", Wall(2, 1), 1, 0), ("barrel", Wall(1, 1), 1, 0), ("dresser", Wall(2, 1), 0, 14)],
         "storeroom" | "loft storage" => &[("crate", Wall(1, 1), 2, 6), ("barrel", Wall(1, 1), 1, 8), ("shelf", Wall(2, 1), 1, 0)],
         "keg cellar" | "wine cellar" => &[("keg_rack", Wall(2, 1), 2, 8), ("barrel", Wall(1, 1), 2, 6)],
         "bedroom" | "guest room" | "owner's quarters" | "chamber" => &[("bed", Wall(1, 2), 1, 0), ("chest", Wall(1, 1), 1, 0), ("wardrobe", Wall(1, 1), 1, 0)],
@@ -309,9 +316,9 @@ pub(super) fn furnishing(kind: &str) -> &'static [(&'static str, Place, u8, u16)
         "forge" => &[("forge", Wall(2, 2), 1, 0), ("anvil", Center(1, 1), 1, 0), ("barrel", Wall(1, 1), 1, 0), ("weapon_rack", Wall(2, 1), 1, 0), ("workbench", Wall(2, 1), 1, 0)],
         "warehouse floor" => &[("crate", Center(2, 2), 1, 10), ("shelf", Wall(2, 1), 1, 10), ("barrel", Wall(1, 1), 2, 0)],
         "office" | "archive" => &[("desk", Center(2, 1), 1, 0), ("bookcase", Wall(2, 1), 1, 8), ("chest", Wall(1, 1), 1, 0)],
-        "study" => &[("desk", Center(2, 1), 1, 0), ("bookcase", Wall(2, 1), 2, 0), ("rug", Center(2, 2), 1, 0)],
+        "study" => &[("desk", Center(2, 1), 1, 0), ("bookcase", Wall(2, 1), 2, 0), ("armchair", Wall(1, 1), 1, 0), ("rug", Center(2, 2), 1, 0)],
         "meeting room" => &[("long_table", Center(3, 1), 1, 0), ("bookcase", Wall(2, 1), 1, 0)],
-        "library" | "reading room" => &[("bookcase", Wall(2, 1), 2, 6), ("table", Center(2, 1), 1, 16)],
+        "library" | "reading room" => &[("bookcase", Wall(2, 1), 2, 6), ("table", Center(2, 1), 1, 16), ("armchair", Wall(1, 1), 1, 0)],
         "laboratory" => &[("alchemy_bench", Wall(2, 1), 2, 0), ("cauldron", Center(1, 1), 1, 0), ("shelf", Wall(2, 1), 1, 0)],
         "observatory" => &[("telescope", Center(2, 2), 1, 0), ("desk", Wall(2, 1), 1, 0), ("bookcase", Wall(1, 1), 1, 0)],
         // A lighthouse's (Roadmap 7 P8): its lamp put down by `builder` (the lamp room); the keeper's
@@ -331,7 +338,7 @@ pub(super) fn furnishing(kind: &str) -> &'static [(&'static str, Place, u8, u16)
         "bell loft" => &[("bell", Center(2, 2), 1, 0)],
         "monk's cell" | "cell" | "holding cell" => &[("cot", Wall(1, 2), 1, 0), ("bucket", Wall(1, 1), 1, 0)],
         "great hall" | "mess hall" => &[("long_table", Center(4, 1), 1, 18), ("hearth", Wall(2, 1), 1, 0), ("throne", Wall(1, 1), 1, 0), ("pillar", Wall(1, 1), 0, 16)],
-        "dining room" => &[("long_table", Center(3, 1), 1, 0), ("sideboard", Wall(2, 1), 1, 0), ("hearth", Wall(2, 1), 1, 0)],
+        "dining room" => &[("long_table", Center(3, 1), 1, 0), ("sideboard", Wall(2, 1), 1, 0), ("hearth", Wall(2, 1), 1, 0), ("long_clock", Wall(1, 1), 1, 0)],
         "parlor" => &[("couch", Wall(2, 1), 1, 0), ("rug", Center(2, 2), 1, 0), ("hearth", Wall(2, 1), 1, 0)],
         "gallery" => &[("statue", Wall(1, 1), 2, 8), ("bench", Center(2, 1), 1, 0)],
         "guardroom" | "armory" => &[("weapon_rack", Wall(2, 1), 1, 6), ("table", Center(2, 1), 1, 0), ("chest", Wall(1, 1), 1, 0)],
@@ -357,7 +364,7 @@ pub(super) fn furnishing(kind: &str) -> &'static [(&'static str, Place, u8, u16)
         "screens passage" | "mural passage" | "landing" | "gate passage" | "open to below" | "roof" => &[],
         // (A roof terrace furnished on its own, round its domes: `furnish_terrace`.)
         TERRACE => &[],
-        "entrance hall" => &[("bench", Wall(2, 1), 1, 0)],
+        "entrance hall" => &[("bench", Wall(2, 1), 1, 0), ("long_clock", Wall(1, 1), 1, 0), ("planter", Wall(1, 1), 1, 0)],
         "minstrels' gallery" => &[("bench", Wall(2, 1), 1, 0)],
         "keep yard" => &[("barrel", Wall(1, 1), 2, 0), ("crate", Wall(1, 1), 1, 0)],
         "great chamber" => &[("bed", Wall(2, 2), 1, 0), ("hearth", Wall(2, 1), 1, 0), ("wardrobe", Wall(2, 1), 1, 0), ("chest", Wall(1, 1), 1, 0), ("rug", Center(2, 2), 1, 0)],
@@ -418,6 +425,21 @@ pub(super) fn furnishing(kind: &str) -> &'static [(&'static str, Place, u8, u16)
         "snug" => &[("table", Seated, 1, 0), ("hearth", Wall(2, 1), 1, 0), ("bench", Wall(2, 1), 1, 0)],
         "private dining room" => &[("long_table", Center(3, 1), 1, 0), ("sideboard", Wall(2, 1), 1, 0), ("hearth", Wall(2, 1), 1, 0)],
         "scullery" => &[("bucket", Wall(1, 1), 2, 0), ("barrel", Wall(1, 1), 1, 0), ("shelf", Wall(2, 1), 1, 0)],
+        // A Victorian house's rooms (`hub::villa`).
+        "drawing room" => &[("couch", Wall(2, 1), 1, 0), ("armchair", Wall(1, 1), 2, 0), ("hearth", Wall(2, 1), 1, 0), ("piano", Wall(2, 1), 1, 0), ("rug", Center(2, 2), 1, 0), ("planter", Wall(1, 1), 1, 0)],
+        "morning room" => &[("table", Seated, 1, 0), ("armchair", Wall(1, 1), 1, 0), ("hearth", Wall(2, 1), 1, 0), ("bookcase", Wall(2, 1), 1, 0)],
+        "music room" => &[("piano", Wall(2, 1), 1, 0), ("harpsichord", Wall(2, 1), 0, 30), ("armchair", Wall(1, 1), 2, 0), ("couch", Wall(2, 1), 1, 0), ("rug", Center(2, 2), 1, 0)],
+        "smoking room" => &[("armchair", Wall(1, 1), 2, 8), ("table", Seated, 1, 0), ("hearth", Wall(2, 1), 1, 0), ("bookcase", Wall(2, 1), 1, 0)],
+        "boudoir" | "sitting room" => &[("couch", Wall(2, 1), 1, 0), ("armchair", Wall(1, 1), 1, 0), ("hearth", Wall(2, 1), 1, 0), ("desk", Wall(2, 1), 1, 0)],
+        "conservatory" => &[("planter", Wall(1, 1), 2, 4), ("planter", Wall(2, 1), 1, 0), ("table", Seated, 1, 0), ("armchair", Wall(1, 1), 1, 0)],
+        "billiard room" => &[("billiard_table", Center(3, 2), 1, 0), ("bench", Wall(2, 1), 1, 0), ("long_clock", Wall(1, 1), 1, 0), ("hearth", Wall(2, 1), 1, 0)],
+        "butler's pantry" => &[("dresser", Wall(2, 1), 1, 0), ("strongbox", Wall(1, 1), 1, 0), ("table", Center(1, 1), 1, 0)],
+        "larder" => &[("shelf", Wall(2, 1), 1, 6), ("crate", Wall(1, 1), 1, 0), ("barrel", Wall(1, 1), 1, 0)],
+        "dressing room" => &[("wardrobe", Wall(1, 1), 2, 0), ("washstand", Wall(1, 1), 1, 0), ("chair", Wall(1, 1), 1, 0)],
+        "bathroom" => &[("bath", Wall(1, 2), 1, 0), ("washstand", Wall(1, 1), 1, 0)],
+        "nursery" => &[("cot", Wall(1, 2), 2, 0), ("chest", Wall(1, 1), 1, 0), ("armchair", Wall(1, 1), 1, 0), ("rug", Center(2, 2), 1, 0), ("hearth", Wall(2, 1), 1, 0)],
+        "box room" => &[("chest", Wall(1, 1), 2, 4), ("crate", Wall(1, 1), 1, 0)],
+        "servants' bedroom" => &[("cot", Wall(1, 2), 1, 6), ("chest", Wall(1, 1), 1, 0), ("washstand", Wall(1, 1), 1, 0)],
         "best chamber" => &[("bed", Wall(2, 2), 1, 0), ("hearth", Wall(2, 1), 1, 0), ("wardrobe", Wall(1, 1), 1, 0), ("chest", Wall(1, 1), 1, 0), ("rug", Center(2, 2), 1, 0)],
         "innkeeper's quarters" => &[("bed", Wall(1, 2), 1, 0), ("desk", Wall(2, 1), 1, 0), ("strongbox", Wall(1, 1), 1, 0), ("wardrobe", Wall(1, 1), 1, 0)],
         _ => &[("chest", Wall(1, 1), 1, 0)],
@@ -448,6 +470,9 @@ pub const ROOM_KINDS: &[&str] = &[
     "tomb chamber", "felt hall", "felt sanctuary", "felt common room",
     // Roadmap 7 P8: a lighthouse's, its oil store's
     "lamp room", "lamp gallery", "watch room", "wick store", "oil store", "keeper's room",
+    // A Victorian house's (`hub::villa`)
+    "drawing room", "morning room", "music room", "smoking room", "boudoir", "sitting room", "conservatory", "billiard room", "butler's pantry",
+    "larder", "dressing room", "bathroom", "nursery", "box room", "servants' bedroom",
 ];
 
 /// A kind of room in a building, by name.

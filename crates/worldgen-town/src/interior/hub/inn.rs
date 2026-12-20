@@ -677,7 +677,7 @@ impl Plan {
 
     /// Each of `rooms` that meets room `to` given a door onto it at the middle of the wall they share
     /// (and opening onto it, not another, where `onto`: `to` is circulation).
-    fn open_onto(&self, lay: &mut Lay, rooms: &[i16], to: i16, onto: bool) {
+    pub(super) fn open_onto(&self, lay: &mut Lay, rooms: &[i16], to: i16, onto: bool) {
         let rooms: Vec<i16> = rooms.iter().copied().filter(|&r| lay.count(r) > 0).collect();
         for r in rooms {
             let mut pairs: Vec<((isize, isize), (isize, isize))> = Vec::new();

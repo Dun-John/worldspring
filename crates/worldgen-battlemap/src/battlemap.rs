@@ -240,6 +240,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // square (steps follow the slopes made by hand; empty when nothing is shaped here).
     let mut hand_st: Vec<Option<HandStreet>> = Vec::new();
     let mut refs: Vec<(u32, u32)> = Vec::new();
+    let mut wards: Vec<u8> = Vec::new();
     let mut polys: Vec<(Vec<[f32; 2]>, u8, u8, u8, [u8; 3])> = Vec::new();
     let mut poly_parts: Vec<Vec<(u8, Vec<[f32; 2]>)>> = Vec::new();
     let mut shapes: Vec<VectorShape> = Vec::new();
@@ -1181,6 +1182,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                                 pad += crate::ground::pad_shift(&world.file.edits, t0, &b.poly, b.pad_ft);
                             }
                             refs.push((l.index, b.id));
+                            wards.push(b.ward as u8);
                             let battlements = crate::interior::battlements(b);
                             // (A castle's keep with no pieces: its top in the high two bits.)
                             let top = if battlements.is_some() { crate::town::plain_keep_top(b, world.stream("keep.tops")) } else { 0 };
@@ -1196,7 +1198,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                             let mut parts: Vec<(u8, Vec<[f32; 2]>)> = b.parts.iter().zip(&tops).map(|(p, &top)| (part_code(p.kind) | top << 4, p.poly.iter().map(local).collect())).collect();
                             parts.extend(court.as_ref().map(|q| (COURT_PART, q.iter().map(local).collect())));
                             parts.extend(church.as_ref().map(|q| (CHURCH_PART, q.iter().map(local).collect())));
-                            // (A manor: its main range and its cross wing, roofed apart.)
+                            // (A villa: its main range and its back wing, roofed apart.)
                             if let Some((main, wing)) = crate::interior::cross_wing_of(world, t0, &l, b) {
                                 parts.push((MAIN_RANGE_PART, main.iter().map(local).collect()));
                                 parts.push((CROSS_WING_PART, wing.iter().map(local).collect()));
@@ -2151,7 +2153,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     } else {
         (0..n).map(|k| churchyards.iter().any(|y| crate::town::geom::contains(y, [ox + ((k % SQ) as f64 + 0.5) * SQUARE_FT, oy + ((k / SQ) as f64 + 0.5) * SQUARE_FT]))).collect()
     };
-    place_town_props(&mut chunk, seed, gsx, gsy, &rowless);
+    place_town_props(&mut chunk, seed, gsx, gsy, &rowless, &wards);
     crate::town::rural::objects(&rural, ox, oy, &mut chunk);
     crate::town::fence::objects(&rural, ox, oy, &mut chunk.objects);
     // v63 countryside: haystacks in stack yards and by field gates (`farm`), each in the chunk holding

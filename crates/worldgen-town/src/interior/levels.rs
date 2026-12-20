@@ -187,6 +187,9 @@ pub(super) fn program(arch: Arch, z: i8, top: bool, key: Option<&str>) -> LevelP
             };
             LevelProgram { name: "Upper floor", rooms: vec![("meeting room", 2.0), ("archive", 1.0), (filler, 1.0)], filler: Some(filler), corridor: true, cells: false, by_size: false }
         }
+        // (A noble estate as a Victorian house, `hub::villa`'s rooms: no great hall; a palace's its own.)
+        (Mansion, 0) if key.is_none() => p("Ground floor", &[("entrance hall", 1.6), ("drawing room", 2.0), ("dining room", 1.8), ("morning room", 1.2), ("kitchen", 1.5), ("scullery", 0.8)], Some("drawing room"), false),
+        (Mansion, _) if key.is_none() => p("Upper floor", &[("master bedroom", 2.0), ("dressing room", 0.7), ("bathroom", 0.7), ("nursery", 1.3), ("bedroom", 1.5)], Some("bedroom"), true),
         (Mansion, 0) => p("Ground floor", &[("great hall", 3.0), ("dining room", 2.0), ("foyer", 1.5), ("kitchen", 1.5), ("parlor", 1.5)], Some("parlor"), false),
         (Mansion, _) => p("Upper floor", &[("master bedroom", 2.0), ("study", 1.2), ("bedroom", 1.5), ("gallery", 1.5)], Some("bedroom"), true),
         (Prison, 0) => cells("Gaol", "guardroom"),

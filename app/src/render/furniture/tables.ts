@@ -72,6 +72,7 @@ export const ORIENTED = new Set([
   'god_statue', 'carved_screen', 'screen_gate', 'side_altar',
   'job_board', 'guild_arms', 'stable_stall',
   'yurt_hearth', 'yurt_pallet', 'painted_chest', 'floor_cushion',
+  'armchair', 'piano', 'washstand', 'long_clock', 'dresser',
 ]);
 
 /** Platforms other pieces stand on, drawn under them. */
@@ -127,6 +128,8 @@ export function lookName(kind: string, v: number): string {
   if (kind === 'job_board') return ['Notices', 'A wanted bill', 'A painted header', 'A map'][v % 4];
   if (kind === 'stable_stall') return ['Empty', 'A bay horse', 'A grey horse', 'A chestnut horse'][v % 4];
   if (kind === 'hearth') return ['Logs and flame', 'An ember bed', 'Banked', 'Laid ready, cold'][v % 4];
+  if (kind === 'piano' || kind === 'long_clock') return ['Ebonised', 'Rosewood', 'Walnut', 'Mahogany'][v % 4];
+  if (kind === 'billiard_table') return ['Mahogany, green baize', 'Oak, green baize', 'Walnut, green baize', 'Rosewood, blue baize'][v % 4];
   if (kind === 'council_table') return ['Oval, oak', 'Oak, green baize', 'Oval, walnut', 'Walnut, a blue runner'][v % 4];
   return `Look ${v + 1}`;
 }
@@ -147,6 +150,7 @@ export const VARIED = new Set([
   'strongbox', 'counting_desk', 'job_board', 'stable_stall', 'guild_arms', 'council_table',
   'roof_dome', 'water_jar', 'planter', 'washing_line',
   'yurt_hearth', 'yurt_pallet', 'painted_chest', 'floor_cushion',
+  'armchair', 'piano', 'billiard_table', 'washstand', 'long_clock', 'dresser',
 ]);
 
 /** A yurt's pieces, drawn inside its ring (`Fit`) when they stand in one. */

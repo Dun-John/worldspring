@@ -243,7 +243,8 @@ pub(crate) fn hub_rules(l: &Layout, b: &town::Building, kind: interior::hub::Kin
             Kind::Great | Kind::Plain => k == "entrance hall" || (b.floors < 2 && k == "great hall"),
             Kind::Barracks => k == "mess hall",
             Kind::ShellKeep => k == "gate passage",
-            Kind::Palace | Kind::OldPalace | Kind::HallHouse | Kind::Manor | Kind::Church | Kind::TempleHall | Kind::Monastery => true,
+            Kind::Townhouse | Kind::Villa => k == "entrance hall",
+            Kind::Palace | Kind::OldPalace | Kind::Church | Kind::TempleHall | Kind::Monastery => true,
             _ => true,
         };
         if !ok {
@@ -934,10 +935,13 @@ pub(crate) fn palace_rules(world: &World, t0: &T0, l: &Layout, li: usize, b: &to
             }
             w
         }
-        Kind::Manor => {
-            let mut w = vec!["great hall", "kitchen", "parlor", "stair hall", "great chamber", "solar"];
-            if squares >= 260 {
-                w.push("chapel");
+        Kind::Townhouse | Kind::Villa => {
+            let mut w = vec!["entrance hall", "drawing room", "dining room", "kitchen"];
+            if b.floors >= 2 {
+                w.push("master bedroom");
+            }
+            if kind == Kind::Villa && squares >= 160 {
+                w.push("servants' hall");
             }
             w
         }
@@ -1008,18 +1012,20 @@ pub(crate) fn palace_rules(world: &World, t0: &T0, l: &Layout, li: usize, b: &to
                 }
             }
         }
-        Kind::Manor => {
-            // A hall with a service wing: kitchen, buttery and pantry of sound size, the hall a third
-            // of the ground floor or so.
+        Kind::Townhouse | Kind::Villa => {
+            // A Victorian house: no great hall, no throne, no dais; a kitchen of sound size.
+            if has("great hall") || has("throne room") {
+                r.add("noble houses with a great hall or a throne room", 1.0, tag.clone());
+            }
+            for lv in &it.levels {
+                if let Some(f) = lv.furniture.iter().find(|f| matches!(f.kind, "throne" | "dais" | "high_table" | "chair_of_office")) {
+                    r.add("noble houses with a throne, a dais or a high table", 1.0, format!("{tag} {}: {}", lv.name, f.kind));
+                }
+            }
             if let Some(g) = it.levels.iter().find(|lv| lv.z == 0) {
                 let size = |k: &str| g.rooms.iter().filter(|ro| ro.kind == k).map(|ro| ro.squares as usize).max().unwrap_or(0);
-                if size("kitchen") < 12 || size("buttery") < 6 || size("pantry") < 6 {
-                    r.add("manors without a kitchen of 12 squares, a buttery and a pantry of 6", 1.0, format!("{tag}: kitchen {}, buttery {}, pantry {}", size("kitchen"), size("buttery"), size("pantry")));
-                }
-                let all: usize = g.rooms.iter().map(|ro| ro.squares as usize).sum();
-                let hall = size("great hall");
-                if hall * 100 > 35 * all {
-                    r.add("manors' great halls over 35% of the ground floor", hall as f64 / all as f64, format!("{tag}: {hall} of {all} squares"));
+                if size("kitchen") < 6 {
+                    r.add("noble houses with a kitchen under 6 squares", 1.0, format!("{tag}: kitchen {}", size("kitchen")));
                 }
             }
         }

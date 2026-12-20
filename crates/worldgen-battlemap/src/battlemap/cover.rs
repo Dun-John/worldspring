@@ -1,6 +1,7 @@
 //! Cover chosen per ground, town props, and the cover-gap checks.
 
 use super::*;
+use crate::town::catalog::Ward;
 
 /// The nearest square (within 8) at a park's gravel edge (`park` bit 8) that is off the buildings.
 pub(super) fn gravel_edge(c: &Chunk, k: usize, park: &[u8]) -> Option<usize> {
@@ -139,10 +140,12 @@ pub(super) fn field_cover(c: &Chunk, k: usize, b: Biome, feature: bool, rng: &mu
 }
 
 /// Street life: barrels and crates against walls (market stalls stand in blocks: `market_blocks`;
-/// haystacks in stack yards and by field gates: `farm`).
-/// Keyed by global square so the result does not depend on which chunk asks.
-/// `rowless`: graveyard squares whose headstones are laid otherwise (empty: none).
-pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, rowless: &[bool]) {
+/// haystacks in stack yards and by field gates: `farm`), and by a house's wall what its ward keeps
+/// there (`by_house`): water butts, flower tubs, handcarts, a kennel; in a noble's garden an urn, a
+/// sundial, a birdbath. Keyed by global square so the result does not depend on which chunk asks.
+/// `rowless`: graveyard squares whose headstones are laid otherwise (empty: none). `wards`: each
+/// building's ward (`Ward as u8`, by `Chunk::buildings`).
+pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, rowless: &[bool], wards: &[u8]) {
     let pseed = hash2(seed, 0x70e5, 3);
     for k in 0..SQ * SQ {
         let urb = c.urban[k];
@@ -152,10 +155,15 @@ pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, row
         let (i, j) = (k % SQ, k / SQ);
         let h = hash2(pseed, gsx + i as i64, gsy + j as i64);
         let r = unit(h);
-        let by_wall = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dy)| {
+        // The first wall beside it (its building), and the way out from it.
+        let wall = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].iter().find_map(|&(dx, dy)| {
             let (x, y) = (i as i64 + dx, j as i64 + dy);
-            x >= 0 && y >= 0 && x < SQ as i64 && y < SQ as i64 && c.building[y as usize * SQ + x as usize] != 0
+            (x >= 0 && y >= 0 && x < SQ as i64 && y < SQ as i64)
+                .then(|| c.building[y as usize * SQ + x as usize])
+                .filter(|&b| b != 0)
+                .map(|b| (b, [-dx as f32, -dy as f32]))
         });
+        let by_wall = wall.is_some();
         let kind = match urb {
             URBAN_STREET if by_wall && r < 0.035 => Some(if (h >> 20) & 1 == 0 { Kind::Barrel } else { Kind::Crate }),
             // Headstones in rows (every other square, most of them).
@@ -165,8 +173,71 @@ pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, row
         if let Some(kind) = kind {
             let mut rng = Pcg32::new(h, 7);
             push_at(c, kind, k, &mut rng);
+            continue;
+        }
+        let Some((b, away)) = wall else { continue };
+        let ward = wards.get(b as usize - 1).copied().unwrap_or(Ward::Common as u8);
+        if let Some(kind) = by_house(urb, ward, r, h) {
+            let mut rng = Pcg32::new(h, 9);
+            push_by_wall(c, kind, k, away, &mut rng);
         }
     }
+}
+
+/// What a house of `ward` keeps by its wall on ground `urb` (`r`, `h` the square's draw), if anything:
+/// on a street one square in 18 or so, in a village's toft or a noble's garden one in 10.
+fn by_house(urb: u8, ward: u8, r: f64, h: u64) -> Option<Kind> {
+    use Kind::*;
+    let noble = ward == Ward::Noble as u8;
+    let (p, opts): (f64, &[Kind]) = match urb {
+        URBAN_STREET => (
+            0.055,
+            match ward {
+                w if w == Ward::Noble as u8 => &[FlowerTub, GardenUrn, Topiary, FlowerTub, Bench],
+                w if w == Ward::Merchant as u8 => &[FlowerTub, Bench, Handcart, WaterButt, Crate],
+                w if w == Ward::Craft as u8 => &[WaterButt, Handcart, Firewood, WashTub, Crate],
+                w if w == Ward::Slum as u8 => &[RefuseHeap, WashTub, Crate, RefuseHeap, Barrel],
+                w if w == Ward::Docks as u8 => &[Crate, Barrel, Handcart, WaterButt, FishNets],
+                w if w == Ward::Temple as u8 => &[Bench, FlowerTub, GardenUrn],
+                w if w == Ward::Castle as u8 || w == Ward::Military as u8 => &[WaterButt, Barrel, Firewood, Handcart],
+                w if w == Ward::Farm as u8 || w == Ward::Rural as u8 => &[WaterButt, Firewood, Kennel, ChickenCoop, Handcart, Bench],
+                w if w == Ward::Plaza as u8 || w == Ward::Park as u8 => &[Bench, FlowerTub],
+                _ => &[WaterButt, FlowerTub, Bench, Firewood, WashTub, Kennel],
+            },
+        ),
+        URBAN_CROFT if noble => (0.1, &[GardenUrn, Sundial, Birdbath, Bench, FlowerTub]),
+        URBAN_CROFT => (0.1, &[WaterButt, Firewood, ChickenCoop, Kennel, WashTub, Handcart, Bench]),
+        URBAN_PARK if noble => (0.08, &[GardenUrn, Sundial, Birdbath, Bench]),
+        _ => return None,
+    };
+    if !(0.035..0.035 + p).contains(&r) {
+        return None;
+    }
+    Some(opts[((h >> 24) % opts.len() as u64) as usize])
+}
+
+/// Put a `kind` down against the wall square `k` has on its far side from `away`, its front turned
+/// out along `away` (as `push_at` else).
+fn push_by_wall(c: &mut Chunk, kind: Kind, k: usize, away: [f32; 2], rng: &mut Pcg32) -> bool {
+    let rad = info(kind as u16).radius;
+    let slide = rng.range(-0.15, 0.15) as f32;
+    let back = (0.5 - rad - 0.04).max(0.0);
+    let o = Object {
+        kind,
+        variant: rng.below(8) as u8,
+        x: (k % SQ) as f32 + 0.5 - away[0] * back + away[1] * slide,
+        y: (k / SQ) as f32 + 0.5 - away[1] * back + away[0] * slide,
+        rot: crate::park::facing([away[0] as f64, away[1] as f64]),
+        scale: rng.range(0.95, 1.05) as f32,
+        sprite: 0,
+        turned: false,
+    };
+    let fits = if info(kind as u16).height_ft >= 5.0 { clear_of_buildings(c, &o) } else { off_buildings(c, &o) };
+    if fits {
+        c.objects.push(o);
+        return true;
+    }
+    push_at(c, kind, k, rng)
 }
 
 /// Put a `kind` down in square `k`, unless no way of it fits off the buildings (false).

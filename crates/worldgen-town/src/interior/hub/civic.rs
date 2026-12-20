@@ -329,10 +329,16 @@ impl Plan {
     /// more (of `fill`) where a room would be over 2.5 times its depth long. The rooms.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run(&self, lay: &mut Lay, s0: usize, s1: usize, t0: usize, t1: usize, kinds: &[(&'static str, f64)], fill: &'static str) -> Vec<i16> {
+        self.run_dir(lay, s0, s1, t0, t1, kinds, fill, None)
+    }
+
+    /// `run`, cut along t (`Some(true)`), along s (`Some(false)`) or along the longer side (`None`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn run_dir(&self, lay: &mut Lay, s0: usize, s1: usize, t0: usize, t1: usize, kinds: &[(&'static str, f64)], fill: &'static str, dir: Option<bool>) -> Vec<i16> {
         if s1 <= s0 || t1 <= t0 {
             return Vec::new();
         }
-        let along_t = t1 - t0 >= s1 - s0;
+        let along_t = dir.unwrap_or(t1 - t0 >= s1 - s0);
         let (len, dep) = if along_t { (t1 - t0, s1 - s0) } else { (s1 - s0, t1 - t0) };
         let least = (2 * dep).div_ceil(5).max(2);
         let most = ((5 * dep) / 2).max(least);
@@ -343,9 +349,14 @@ impl Plan {
             let total: f64 = w.iter().sum();
             let spare = len.saturating_sub(n * least);
             let mut out: Vec<usize> = w.iter().map(|x| if n * least > len { len / n } else { least + crate::core::floor(spare as f64 * x / total) as usize }).collect();
+            // (The squares over: in turn from the first, or with a direction given from the biggest.)
+            let mut order: Vec<usize> = (0..n).collect();
+            if dir.is_some() {
+                order.sort_by(|&a, &b| w[b].total_cmp(&w[a]).then(a.cmp(&b)));
+            }
             let mut k = 0;
             while out.iter().sum::<usize>() < len {
-                out[k % n] += 1;
+                out[order[k % n]] += 1;
                 k += 1;
             }
             if n >= cap || out.iter().all(|&x| x <= most) {

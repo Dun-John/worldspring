@@ -83,12 +83,12 @@ pub struct Forecourt {
 pub const FORE_WALL_FT: f64 = 2.0;
 pub const FORE_PIER_FT: f64 = 7.0;
 
-/// A manor's outline cut across where its dais end begins (`hub::Plan::cross_wing`): its main
-/// range's part and its cross wing's over the family end (world ft), as the map and the battlemap roof
+/// A villa's outline cut across where its service range begins (`hub::Plan::cross_wing`): its main
+/// range's part and its back wing's over the service range (world ft), as the map and the battlemap roof
 /// them (the cross wing's ridge across the main range's: a cross gable). None for every other
 /// building.
 pub fn cross_wing_of(world: &World, t0: &T0, l: &Layout, b: &town::Building) -> Option<(Vec<P>, Vec<P>)> {
-    // (Cheap tests first: a noble estate big enough for a manor, `hub::kind_of`.)
+    // (Cheap tests first: a noble estate big enough for a villa, `hub::kind_of`.)
     if b.structure != Structure::Roofed || !b.parts.is_empty() || b.func.is_some() || b.keep.is_some() || town::catalog::RESIDENTIAL[b.residential as usize] != "noble estate" || geom::area(&b.poly).abs() < 120.0 * SQUARE_FT * SQUARE_FT {
         return None;
     }

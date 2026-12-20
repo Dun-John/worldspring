@@ -16,21 +16,6 @@ use crate::town::{self, PartKind, geom::{self, P}};
 /// tower keep), a barracks; its frame along the body, its zones, its tops, its wings and pieces.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn plan(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>, wing_of: Vec<usize>, tops: &[u8], seed: u64, near: &dyn Fn(P) -> f64, ground: &dyn Fn(isize, isize) -> bool, grid_p: &dyn Fn(P) -> P) -> Option<Plan> {
-    // (A manor turned from the street (`plan_as`) where its screens passage then opens onto the
-    // ground outside, else not.)
-    if kind == Kind::Manor
-        && let Some(p) = plan_as(b, sh, kind, piece.clone(), wing_of.clone(), tops, seed, near, ground, grid_p, true)
-    {
-        return Some(p);
-    }
-    plan_as(b, sh, kind, piece, wing_of, tops, seed, near, ground, grid_p, false)
-}
-
-/// `plan`; `turn`: a manor's service end at the end away from the street where the street's end of
-/// its lot is cut short and the other is whole (None where it is not, or where its screens passage
-/// would then open onto no open ground).
-#[allow(clippy::too_many_arguments)]
-fn plan_as(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>, wing_of: Vec<usize>, tops: &[u8], seed: u64, near: &dyn Fn(P) -> f64, ground: &dyn Fn(isize, isize) -> bool, grid_p: &dyn Fn(P) -> P, turn: bool) -> Option<Plan> {
     let (nx, ny) = (sh.nx, sh.ny);
     let mut rng = Pcg32::new(hash3(seed, 0x6b, 0x11, 0), 81);
     // The body's box.
@@ -83,25 +68,6 @@ fn plan_as(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>, wing_o
             let w = wing_at.unwrap_or(mid);
             (street_low, across(w) >= across(mid))
         }
-        // (A manor's service end by the street, unless that end of its lot is cut short (a slanted
-        // lot's, by a sixth or more: no room for a kitchen, a buttery and a pantry) and the other is
-        // whole: then at the other.)
-        Kind::Manor => {
-            let (lo_a, hi_a) = if long_x { (x0, x1) } else { (y0, y1) };
-            let end = |low: bool| {
-                body.iter()
-                    .filter(|&&k| {
-                        let a = if long_x { k % nx } else { k / nx };
-                        if low { a < lo_a + 3 } else { a + 3 > hi_a }
-                    })
-                    .count()
-            };
-            let (near, far) = if street_low { (end(true), end(false)) } else { (end(false), end(true)) };
-            if turn && !(6 * near < 5 * far && far + 1 >= 3 * wid) {
-                return None;
-            }
-            (street_low != turn, street_front)
-        }
         // (A barracks' mess hall on its front, else entered from an end: `barracks::ends`.)
         Kind::Barracks => {
             let (low, front, by_end) = barracks::ends(sh, [x0, x1, y0, y1], long_x, ground, street_low, street_front);
@@ -132,7 +98,7 @@ fn plan_as(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>, wing_o
     // below), along the axis, a square in from the end wall (clear of the outer wall as drawn), its
     // free side toward the hall's door.
     // (A narrow estate's landing against its far wall, its parlour all the rest of the end.)
-    let estate = matches!(kind, Kind::OldPalace | Kind::HallHouse | Kind::Manor);
+    let estate = kind == Kind::OldPalace;
     let (lw, tl0) = if estate && wid < 7 { (2, wid - 2) } else { (2 + wid % 2, (wid - 2 - wid % 2) / 2) };
     let (l, w) = (len as isize, wid as isize);
     let find = |back: isize| {
@@ -147,11 +113,8 @@ fn plan_as(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>, wing_o
         }
         None
     };
-    // (A manor's cross wing deeper: `estate::dais_back`.)
-    let back = estate::dais_back(kind, len);
-    // (A manor not turned whose dais end its lot cuts slant: its cross wing as far in as the landing
-    // finds whole squares, up to 3 rows more.)
-    let mut stair = find(back).or_else(|| find(back + 1)).or_else(|| (kind == Kind::Manor && !turn).then(|| (back + 2..=back + 4).find_map(find)).flatten());
+    let back = 1;
+    let mut stair = find(back).or_else(|| find(back + 1));
     // (A body too short for a hall of 3 rows behind its screens and a service end of 2: the stair
     // against the end wall.)
     if kind != Kind::Barracks && stair.is_some_and(|(s0, _)| s0 - 3 < 3) {
@@ -201,32 +164,7 @@ fn plan_as(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>, wing_o
     if (kind != Kind::Hall || (service as isize) < fore_hi) && screens && service >= 2 && held(service) < 10 && rows(service + 1, screens) >= hall_min {
         service += 1;
     }
-    // (A manor turned from the street: its screens passage open to the ground outside at an end.)
-    if turn && screens && ![-1, wid as isize].iter().any(|&t| {
-        let (i, j) = f.grid(service as isize, t);
-        ground(i, j)
-    }) {
-        return None;
-    }
     let mut hall_t = if wid <= 9 { (0, wid) } else { (0, (wid - 3).min(9).max(tl0 + lw)) };
-    // (A manor's service wing deep enough for a kitchen of 12 squares and a buttery and a pantry of
-    // 6, and for a near-square kitchen (3 to 5 rows), where the hall keeps its least rows; its hall
-    // 30% of its ground floor at most, the rows past that to its cross wing.)
-    let (mut ss, mut st, mut dz) = (ss, st, dz);
-    if kind == Kind::Manor && screens {
-        // (The hall no longer across than 2.5 times its length.)
-        let ht = hall_t.1 - hall_t.0;
-        let least = hall_min.max((2 * ht).div_ceil(5) as isize);
-        let deep = (27usize.div_ceil(wid)).max(crate::core::round(0.4 * wid as f64) as usize).clamp(3, 5);
-        while service < 6 && (service < deep || held(service) < 27) && dz as isize - service as isize - 2 >= least {
-            service += 1;
-        }
-        let most = ((0.3 * held(len) as f64) / ht as f64) as isize;
-        let over = dz as isize - service as isize - 1 - most.max(least);
-        if let Some((s0, t0)) = (1..=over).rev().find_map(|x| find(back + x)) {
-            (ss, st, dz) = (s0, t0, s0 as usize);
-        }
-    }
     let block = |s: isize, t: isize| {
         let (a, bq) = (f.grid(s, t), f.grid(s + 1, t));
         [a.0.min(bq.0) as usize, a.1.min(bq.1) as usize, (a.0 - bq.0).unsigned_abs() + 1, (a.1 - bq.1).unsigned_abs() + 1]
@@ -438,9 +376,9 @@ fn plan_as(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>, wing_o
         mon: None,
         civ: None,
         inn: None,
+        vil: None,
         dirt: false,
         spiral: None,
-        rich: kind == Kind::Manor && sh.inside.iter().filter(|&&i| i).count() >= estate::RICH,
     })
 }
 
@@ -964,25 +902,10 @@ impl Plan {
         let (tl0, tl1) = self.land_t;
         let landing = lay.room("landing");
         self.fill(lay, self.dz, l, tl0, tl1, landing);
-        // (A manor's cross wing deeper than 2.5 times a side's width: that side two rooms, the second
-        // beyond the first; its chapel whole.)
-        let manor = self.kind == Kind::Manor;
         let mut side = |kind: &'static str, t0: usize, t1: usize| {
             (t1 >= t0 + 2).then(|| {
                 let r = lay.room(kind);
-                let deep = l - self.dz;
-                if manor && kind != "chapel" && 2 * deep > 5 * (t1 - t0) {
-                    let mid = self.dz + deep / 2;
-                    self.fill(lay, self.dz, mid, t0, t1, r);
-                    let more = lay.room(match kind {
-                        "parlor" => "study",
-                        "study" => "chamber",
-                        _ => "storeroom",
-                    });
-                    self.fill(lay, mid, l, t0, t1, more);
-                } else {
-                    self.fill(lay, self.dz, l, t0, t1, r);
-                }
+                self.fill(lay, self.dz, l, t0, t1, r);
                 r
             })
         };

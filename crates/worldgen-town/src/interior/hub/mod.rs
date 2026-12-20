@@ -60,6 +60,7 @@ mod monastery;
 mod shell;
 mod small;
 mod temple;
+mod villa;
 
 use kit::Lay;
 
@@ -86,12 +87,12 @@ pub enum Kind {
     /// Any other city's palace: an older one round its great hall, a big keep without the defences
     /// (`keep`'s hall house, `estate`'s rooms).
     OldPalace,
-    /// A small noble estate: a hall house, its hall between a service end and a parlour, chambers
-    /// above.
-    HallHouse,
-    /// A big noble estate: the hall between a service wing and a cross wing for the family with its
-    /// stair hall (a chapel in the richest).
-    Manor,
+    /// A small noble estate: a Victorian townhouse, its entrance hall from the front door back past
+    /// the reception rooms to the service range, bedrooms above (`villa`).
+    Townhouse,
+    /// A big noble estate: a Victorian villa as the townhouse, with a billiard room, a conservatory,
+    /// the servants' hall and the butler's pantry (`villa`).
+    Villa,
     /// A big temple, a cross (`town::temple`): its nave with pillared aisles, the crossing, side
     /// chapels in the transept's arms, a vestry, the sanctuary in its apse (`temple`).
     Church,
@@ -127,8 +128,8 @@ impl Kind {
             Kind::Barracks => "barracks",
             Kind::Palace => "palace",
             Kind::OldPalace => "great-hall palace",
-            Kind::HallHouse => "hall house",
-            Kind::Manor => "manor",
+            Kind::Townhouse => "townhouse",
+            Kind::Villa => "villa",
             Kind::Church => "cross-plan temple",
             Kind::TempleHall => "hall temple",
             Kind::Monastery => "monastery",
@@ -145,7 +146,12 @@ impl Kind {
 
     /// A castle's keep or a barracks (the `hub` rules'), not a palace or a noble estate.
     pub fn is_keep(self) -> bool {
-        !matches!(self, Kind::Palace | Kind::OldPalace | Kind::HallHouse | Kind::Manor | Kind::Church | Kind::TempleHall | Kind::Monastery) && !self.is_civic() && !self.is_inn()
+        !matches!(self, Kind::Palace | Kind::OldPalace | Kind::Church | Kind::TempleHall | Kind::Monastery) && !self.is_civic() && !self.is_inn() && !self.is_villa()
+    }
+
+    /// A noble estate's (`villa`).
+    pub fn is_villa(self) -> bool {
+        matches!(self, Kind::Townhouse | Kind::Villa)
     }
 
     /// An inn's or a caravanserai's (`inn`).
@@ -184,8 +190,8 @@ pub fn keep_kind(b: &town::Building) -> Option<Kind> {
 /// What kind of building `plan` lays out by zones, if any (`sh`: its grid):
 /// a castle's keep (of pieces, else as a tower keep), a barracks of 150 squares or more, a palace (the
 /// capital's, `capital`, symmetric round a court; another an older one round its great hall) and a
-/// noble estate of `estate::LEAST` squares or more outside a castle (a hall house, a manor from
-/// `estate::MANOR`) on a lot near enough a rectangle (`estate::FILL` of its grid: zones run along it),
+/// noble estate of `villa::LEAST` squares or more outside a castle (a townhouse, a villa from
+/// `villa::BIG`) on a lot near enough a rectangle (`villa::FILL` of its grid) its zones fit,
 /// a temple in pieces (`town::temple`: a cross, else a hall with its apse; a town's shrine too) and a monastery on a
 /// rectangle big enough for its cloister (`monastery::fits`); a town hall or a guild big enough
 /// (`civic::kind`; `city`: in a city or a metropolis), an inn or a caravanserai big enough
@@ -216,13 +222,13 @@ pub fn kind_of(b: &town::Building, key: Option<&str>, sh: &Shell, capital: bool,
         let o = geom::obb(&b.poly);
         o.long >= 8.0 * super::SQUARE_FT - 1.0 && o.short >= 5.0 * super::SQUARE_FT - 1.0
     };
-    let estate = key.is_none() && town::catalog::RESIDENTIAL[b.residential as usize] == "noble estate" && b.ward != town::catalog::Ward::Castle && !castle && fits() && inside as f64 >= estate::FILL * n as f64;
+    let estate = key.is_none() && town::catalog::RESIDENTIAL[b.residential as usize] == "noble estate" && b.ward != town::catalog::Ward::Castle && !castle && fits() && inside as f64 >= villa::FILL * n as f64;
     match keep_kind(b) {
         Some(k) => Some(k),
         None if key == Some("barracks") && !castle && inside >= 150 => Some(Kind::Barracks),
         None if castle => Some(Kind::Plain),
         None if key == Some("palace") => Some(if capital { Kind::Palace } else { Kind::OldPalace }),
-        None if estate && inside >= estate::LEAST => Some(if inside >= estate::MANOR { Kind::Manor } else { Kind::HallHouse }),
+        None if estate && inside >= villa::LEAST => villa::kind(b, sh),
         None => None,
     }
 }
@@ -388,8 +394,6 @@ pub struct Plan {
     small: bool,
     /// The capital's palace's zones (`palace`).
     pal: Option<palace::Zones>,
-    /// A rich manor: its chapel in the cross wing.
-    rich: bool,
     /// A temple's zones (`temple`).
     tem: Option<temple::Zones>,
     /// A monastery's zones (`monastery`).
@@ -398,6 +402,8 @@ pub struct Plan {
     civ: Option<civic::Zones>,
     /// An inn's or a caravanserai's zones (`inn`).
     inn: Option<inn::Zones>,
+    /// A noble estate's zones (`villa`).
+    vil: Option<villa::Zones>,
     /// A coaching inn's yard is packed earth, as its street (a village's), not cobbles (`Yard`).
     pub dirt: bool,
     /// A town hall's belfry's spiral stair (`civic`; its squares `tower_sq`, its top `tower_top`).
@@ -423,6 +429,9 @@ pub fn plan(b: &town::Building, sh: &Shell, key: Option<&str>, corner: usize, to
     }
     if kind.is_inn() {
         return inn::plan(sh, kind, b.floors.max(1) as i8, seed, near, ground);
+    }
+    if kind.is_villa() {
+        return villa::plan(sh, kind, b.floors.max(1) as i8, seed, near, ground);
     }
     // Each square's piece.
     let mut piece = vec![Piece::Out; nx * ny];
@@ -506,10 +515,11 @@ impl Plan {
         super::hall::Frame { o: self.f.o, ds: self.f.ds, dt: self.f.dt, len: self.f.len, wid: self.f.wid }
     }
 
-    /// A manor's frame and the row its dais end (the family's cross wing) begins at; None for every
-    /// other kind.
+    /// A villa's frame and the row its service range (its back wing, roofed across the main range)
+    /// begins at; None for every other kind.
     pub fn cross_wing(&self) -> Option<(super::hall::Frame, usize)> {
-        (self.kind == Kind::Manor).then(|| (self.frame(), self.dz))
+        let z = self.vil.filter(|_| self.kind == Kind::Villa)?;
+        Some((self.frame(), z.front))
     }
 
     /// The capital's palace's zones in its frame: the front range's depth, the back range's first
@@ -559,11 +569,11 @@ impl Plan {
             bay: None,
             small: false,
             pal: None,
-            rich: false,
             tem: None,
             mon: None,
             civ: None,
             inn: None,
+            vil: None,
             dirt: false,
             spiral: None,
         }
@@ -614,6 +624,9 @@ impl Plan {
         }
         if self.inn.is_some() {
             return self.inn_level(z, blank, rng);
+        }
+        if self.vil.is_some() {
+            return self.villa_level(z, blank, rng);
         }
         self.hall_level(z, blank, rng)
     }

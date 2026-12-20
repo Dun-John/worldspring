@@ -10,6 +10,7 @@ import { type Light } from './common';
 import { alchemyBench, altar, barricade, bell, cage, cauldron, lighthouseLamp, linkDown, millstones, pillar, sarcophagus, spiralStair, spurWheel, stage, statue, telescope, throne, tortureRack, trapdoor, vat, weaponRack, winch } from './sacred';
 import { anvil, bar, barrel, bath, bed, bench, bookcase, boothSeat, boothTable, bucket, chair, chest, cot, couch, counter, crates, desk, display, forge, hearth, keg, oven, pew, planter, roofDome, roundTable, rug, shelf, sideboard, table, wardrobe, washingLine, waterJar, workbench } from './home';
 import { gravelWalk } from './under';
+import { armchair, billiardTable, dresser, longClock, piano, washstand } from './victorian';
 import { lifeSize } from './lifesize';
 import { VARIED } from './tables';
 import { barrels, cart } from '../atlas/yard';
@@ -329,6 +330,24 @@ function drawKind(g: Graphics, f: InteriorItem, light: Light, v: number, rnd: ()
       break;
     case 'council_table':
       councilTable(g, f, light, v, rnd);
+      break;
+    case 'armchair':
+      armchair(g, f, light, v, rnd, back ?? [0, -1]);
+      break;
+    case 'piano':
+      piano(g, f, light, v, rnd, back ?? [0, -1]);
+      break;
+    case 'billiard_table':
+      billiardTable(g, f, light, v, rnd);
+      break;
+    case 'washstand':
+      washstand(g, f, light, v, rnd, back ?? [0, -1]);
+      break;
+    case 'long_clock':
+      longClock(g, f, light, v, rnd, back ?? [0, -1]);
+      break;
+    case 'dresser':
+      dresser(g, f, light, v, rnd, back ?? [0, -1]);
       break;
   }
 }

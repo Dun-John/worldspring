@@ -1625,7 +1625,7 @@ function fallChunks(f: GenFall, ts: number): [number, number, number, number] {
 
 /** Props always drawn turned to their `rot` (by catalog name; also fallen logs, old bones and ruined
  * walls, by id). */
-const TURNED = new Set(['rowboat', 'fishing boat', 'dock crane', 'net rack', 'ballista', 'market stall', 'cart', 'tent', 'campfire', 'firewood stack', 'bedroll', 'water trough', 'bench', 'flowerbed', 'hedge', 'footbridge', 'vegetable row', 'wattle fence', 'anvil', 'water wheel', 'lychgate', 'tomb slab', 'horse', 'hitching rail', 'picket fence', 'iron railing', 'stockade', 'gate']);
+const TURNED = new Set(['rowboat', 'fishing boat', 'dock crane', 'net rack', 'ballista', 'market stall', 'cart', 'tent', 'campfire', 'firewood stack', 'bedroll', 'water trough', 'bench', 'flowerbed', 'hedge', 'footbridge', 'vegetable row', 'wattle fence', 'anvil', 'water wheel', 'lychgate', 'tomb slab', 'horse', 'hitching rail', 'picket fence', 'iron railing', 'stockade', 'gate', 'water butt', 'handcart', 'hen house', 'dog kennel', 'washtub']);
 /** Turned props that look the same after a half turn, by the start of the half turn (degrees) they are
  * drawn within: the turns that keep the side drawn lit within a quarter turn of the light in the NW. A hedge is
  * lit along its north side: -135° to 45°; a flowerbed on its north and west edges: -90° to 90°; a
@@ -1689,6 +1689,7 @@ export const LONG_SHADOW = new Map([
   ['vegetable row', [1.9, 0.7, 0.5]],
   ['horse', [1.5, 0.55, 1]],
   ['hitching rail', [2.0, 0.3, 0.6]],
+  ['handcart', [1.2, 0.7, 0.6]],
   ['headstone', [0.42, 0.13, 0.5]],
   ['notice board', [1.0, 0.2, 1.5]],
   ['stocks', [0.95, 0.5, 0.6]],

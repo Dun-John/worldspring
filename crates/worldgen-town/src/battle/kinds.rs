@@ -100,6 +100,17 @@ pub enum Kind {
     FishNets = 115,
     Flagpole = 116,
     ClothTable = 117,
+    /// Dressing by houses' walls and in their gardens (`battlemap::cover::place_town_props`).
+    WaterButt = 118,
+    FlowerTub = 119,
+    Handcart = 120,
+    ChickenCoop = 121,
+    Kennel = 122,
+    GardenUrn = 123,
+    Sundial = 124,
+    Birdbath = 125,
+    RefuseHeap = 126,
+    WashTub = 127,
     // R5 M20: a harbour's (`town::harbour`).
     Rowboat = 140,
     FishingBoat = 141,
@@ -276,7 +287,7 @@ const KINDS: [Kind; 63] = [
 ];
 
 /// Kinds past `CATALOG`, with explicit ids (each lane's range, `docs/lane-common.md`).
-static MORE: [&[(Kind, KindInfo)]; 8] = [
+static MORE: [&[(Kind, KindInfo)]; 9] = [
     // v63 castles
     &kitchen::KINDS,
     // R5 towns
@@ -290,6 +301,25 @@ static MORE: [&[(Kind, KindInfo)]; 8] = [
     &crate::town::fence::KINDS,
     // Biome dressing
     &DRESSING,
+    // Houses' dressing
+    &HOUSE,
+];
+
+/// What stands by houses' walls and in their gardens (`battlemap::cover::place_town_props`): ids
+/// 118-127, at their true size (a square 5 ft): a 3 ft water butt, a 2 1/2 ft half-barrel of flowers,
+/// a handcart 6 ft over its shafts, a hen house 5 ft by 4, a 3 ft by 4 kennel, an urn, sundial and
+/// birdbath on 2 ft pedestals, a heap of refuse, a washtub with its board.
+const HOUSE: [(Kind, KindInfo); 10] = [
+    (Kind::WaterButt, k(Kind::WaterButt, "water butt", 0.3, true, false, 1, false, 3.5, true)),
+    (Kind::FlowerTub, k(Kind::FlowerTub, "flower tub", 0.25, false, false, 0, true, 2.0, true)),
+    (Kind::Handcart, k(Kind::Handcart, "handcart", 0.62, true, false, 1, false, 3.0, true)),
+    (Kind::ChickenCoop, k(Kind::ChickenCoop, "hen house", 0.55, true, false, 1, false, 4.0, true)),
+    (Kind::Kennel, k(Kind::Kennel, "dog kennel", 0.4, true, false, 1, false, 3.0, true)),
+    (Kind::GardenUrn, k(Kind::GardenUrn, "garden urn", 0.22, true, false, 1, false, 4.0, true)),
+    (Kind::Sundial, k(Kind::Sundial, "sundial", 0.2, true, false, 0, false, 3.5, true)),
+    (Kind::Birdbath, k(Kind::Birdbath, "birdbath", 0.22, true, false, 0, false, 3.0, true)),
+    (Kind::RefuseHeap, k(Kind::RefuseHeap, "refuse heap", 0.4, false, false, 0, true, 1.5, true)),
+    (Kind::WashTub, k(Kind::WashTub, "washtub", 0.3, false, false, 0, true, 2.0, true)),
 ];
 
 /// The main squares' landmarks and the props of their kinds (cattle, fish and cloth markets, parade grounds):
