@@ -288,7 +288,7 @@ export function parseLoc(loc: string): { interior: string | null; level: number 
 }
 
 /** Underground sites (behind entrances, sewers, keeps' dungeons), not buildings. */
-export const isUnderground = (interior: string) => /^[uwk]:/.test(interior);
+export const isUnderground = (interior: string) => /^[uwky]:/.test(interior);
 
 /** Every place inside (buildings, underground sites) starts fogged, seen by line of sight with the
  * fog blurred, underground sites dark too; the surface in plain view, by radius vision once fogged. */

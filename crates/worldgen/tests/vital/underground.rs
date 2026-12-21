@@ -81,8 +81,7 @@ fn underground_guarantee() {
     // Every way to another site leads to one that has a way straight back.
     let links_back = |tag: &str, it: &interior::Interior| {
         for lv in &it.levels {
-            // (A sewer pocket's deep site, `y:`, is not built yet.)
-            for k in lv.links.iter().filter(|k| !k.to.starts_with("y:")) {
+            for k in &lv.links {
                 let there = interior::generate_id(&world, &t0, &k.to).unwrap_or_else(|| panic!("{tag}: a way to {} that doesn't exist", k.to));
                 assert!(there.levels.iter().any(|l2| l2.links.iter().any(|b| b.to == it.id)), "{tag}: {} has no way back", k.to);
             }
@@ -313,6 +312,22 @@ fn underground_guarantee() {
                 let top = &it.levels[it.levels.len() - 1];
                 let (nx, ny) = (it.nx, it.ny);
                 let rooms: Vec<usize> = (0..nx * ny).filter(|&q| top.cells[q] >= 0 && { let k = top.rooms[top.cells[q] as usize].kind; worldgen::under::is_pocket_room(k) && !k.ends_with("passage") }).collect();
+                // A deep pocket's site (`y:`): its way in on the threshold's stairs, held to every site's rules.
+                let yid = worldgen::under::pocket_id(li, sx, sy);
+                if let Some(down) = top.links.iter().find(|k| k.to == yid) {
+                    let t = std::time::Instant::now();
+                    let deep = interior::generate_id(&world, &t0, &yid).unwrap_or_else(|| panic!("{yid}: no deep site under the threshold"));
+                    worst_ms = worst_ms.max(t.elapsed().as_secs_f64() * 1e3);
+                    *kinds.entry("deep pockets").or_default() += 1;
+                    let at = interior::to_world(&it, down.x as f64 + 0.5, down.y as f64 + 0.5);
+                    check(&format!("{yid} (deep pocket)"), &deep, &l, Some(at));
+                    assert!((2..=4).contains(&deep.levels.len()), "{yid}: {} levels", deep.levels.len());
+                    // (Designed like any site: its generated plan read back as a design breaks no rule.)
+                    if kinds["deep pockets"] <= 3 {
+                        let v: serde_json::Value = serde_json::from_str(&worldgen::under::design::design_json(&world, &t0, &yid, None, None)).unwrap();
+                        assert!(v["error"].is_null() && v["problems"].as_array().is_some_and(|p| p.is_empty()), "{yid}: as a design: {} {}", v["error"], v["problems"]);
+                    }
+                }
                 if !rooms.is_empty() {
                     pockets += 1;
                     assert!(rooms.iter().all(|&q| (4..nx - 4).contains(&(q % nx)) && (4..ny - 4).contains(&(q / nx))), "{id}: a pocket within 4 squares of the section's edge");
@@ -346,13 +361,13 @@ fn underground_guarantee() {
             }
         }
     }
-    for kind in ["dungeon", "crypt", "cave", "mine", "lava tube", "sewer", "catacombs", "deep dungeons", "sewer cellars"] {
+    for kind in ["dungeon", "crypt", "cave", "mine", "lava tube", "sewer", "catacombs", "deep dungeons", "sewer cellars", "deep pockets"] {
         assert!(kinds.get(kind).copied().unwrap_or(0) > 0, "no {kind} in the world: {kinds:?}");
     }
     assert!(worst_ms < 300.0, "slowest underground site took {worst_ms:.1} ms");
     // About two sewer sections in five have a pocket (some roll one and find no room for it).
     let rate = pockets as f64 / sections.max(1) as f64;
-    eprintln!("sewer pockets: {pockets} of {sections} sections ({rate:.2})");
+    eprintln!("sewer pockets: {pockets} of {sections} sections ({rate:.2}), {} deep; slowest site {worst_ms:.1} ms", kinds.get("deep pockets").copied().unwrap_or(0));
     assert!((0.3..=0.5).contains(&rate), "sewer pockets in {pockets} of {sections} sections");
     assert!(designed > 0, "no site to design");
     assert!(shaped_rooms > 100, "too few shaped rooms built ({shaped_rooms})");
@@ -687,7 +702,7 @@ fn designed_site(world: &World, t0: &worldgen::t0::T0) {
     let w4 = World::new(f4).unwrap();
     assert!(!design::misplaced(&w2, t0, &id), "{id}: its own design is built");
     assert!(design::misplaced(&w4, t0, &other), "{other}: a design made for {id} is not set aside");
-    let (ol, _) = design::editable(world, t0, &other).unwrap();
+    let ol = design::editable(world, t0, &other).unwrap().layout();
     let generated = serde_json::to_value(worldgen::under::generate(world, t0, ol, 0).unwrap()).unwrap();
     assert_eq!(serde_json::to_value(worldgen::interior::generate_id(&w4, t0, &other).unwrap()).unwrap(), generated, "{other}: not built as generated");
     assert!(design::design_of(&w4, t0, &other, false).unwrap() == design::design_of(&w4, t0, &other, true).unwrap(), "{other}: the misplaced design is read back");

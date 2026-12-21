@@ -24,7 +24,7 @@ export interface AsideGroup {
 }
 
 /** A layout-local id's prefix and layout number. */
-const LOCAL = /^((?:[lrm]:)?[bdtukw]):(\d+)(?::|$)/;
+const LOCAL = /^((?:[lrm]:)?[bdtukwy]):(\d+)(?::|$)/;
 
 /** Whether an id names a place no longer on the map, with what was made on it kept. */
 export const isAside = (id: string) => setAside(id) || removedKind(id) !== null;
@@ -69,6 +69,7 @@ const LOCAL_KIND: Record<string, string> = {
   u: 'a site underground',
   k: 'a keep’s dungeons',
   w: 'the sewers',
+  y: 'the depths under a sewer pocket',
   'l:b': 'a building’s level',
   'l:u': 'a level underground',
   'r:b': 'a room',

@@ -551,6 +551,94 @@ pub fn keep_dungeon(world: &World, t0: &T0, layout: usize, bi: usize) -> Option<
     site(t0, &l, UnderKind::KeepDungeon, id, (layout as u32, bi as u32), frame, depth, Some(entry), surface, (&KEEP_DUNGEON, 1.0), caves, (&[], None), &mut rng)
 }
 
+/// The id of the deep site under section (`sx`, `sy`)'s pocket (`pocket_site`).
+pub fn pocket_id(layout: usize, sx: i64, sy: i64) -> String {
+    format!("y:{layout}:{sx}:{sy}")
+}
+
+/// Where section (`sx`, `sy`)'s deep pocket opens: the world point at the middle of its threshold's stairs down, the
+/// way the deep site runs from it (away from the nearest tunnel, else along the threshold room), the sewer level's
+/// floor height, and the pocket (its choice). None unless the section has a deep pocket that found room. (Lays out
+/// the section's sewers: the threshold's square is wherever `pockets::place` put it.)
+pub fn pocket_threshold(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64) -> Option<(P, P, f32, PocketChoice)> {
+    if layout >= town::layout_count(t0) {
+        return None;
+    }
+    let l = town::layout(world, t0, layout);
+    let choice = pocket_of(world, t0, &l, sx, sy).filter(|c| c.deep && c.theme.is_some())?;
+    let sewer = sewer_site(world, t0, layout, sx, sy)?;
+    let id = pocket_id(layout, sx, sy);
+    let (lv, link) = sewer.levels.iter().find_map(|lv| Some((lv, lv.links.iter().find(|k| k.to == id)?)))?;
+    let nx = sewer.nx;
+    let (tx, ty) = (link.x as i64, link.y as i64);
+    let room = lv.cells[ty as usize * nx + tx as usize];
+    // (The nearest square of a tunnel: floor that isn't the pocket's.)
+    let tunnel = (0..lv.cells.len())
+        .filter(|&k| lv.cells[k] >= 0 && !is_pocket_room(lv.rooms[lv.cells[k] as usize].kind))
+        .min_by_key(|&k| ((k % nx) as i64 - tx).pow(2) + ((k / nx) as i64 - ty).pow(2));
+    let (dx, dy) = tunnel.map(|k| (tx - (k % nx) as i64, ty - (k / nx) as i64)).unwrap_or((0, 0));
+    let axis = if dx == 0 && dy == 0 {
+        let sq: Vec<usize> = (0..lv.cells.len()).filter(|&k| lv.cells[k] == room).collect();
+        let span = |f: &dyn Fn(usize) -> usize| sq.iter().map(|&k| f(k)).max().unwrap_or(0) - sq.iter().map(|&k| f(k)).min().unwrap_or(0);
+        if span(&|k| k % nx) >= span(&|k| k / nx) { [1.0, 0.0] } else { [0.0, 1.0] }
+    } else if dx.abs() >= dy.abs() {
+        [dx.signum() as f64, 0.0]
+    } else {
+        [0.0, dy.signum() as f64]
+    };
+    let at = add(sewer.origin, [(tx as f64 + 0.5) * SQUARE_FT, (ty as f64 + 0.5) * SQUARE_FT]);
+    Some((at, axis, lv.elevation_ft, choice))
+}
+
+/// The deep site under section (`sx`, `sy`)'s pocket (id `y:<layout>:<sx>:<sy>`): down the threshold's stairs, its
+/// pocket's theme (`POCKETS`), as many levels as the pocket says (2-4), a living place of medium size; its way up
+/// links back to the section. A thieves' den's hideout and a rat nest's warren have their rooms renamed
+/// (`pockets::RENAMES`). Generated only when opened.
+pub fn pocket_site(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64) -> Option<Interior> {
+    let (at, axis, floor, choice) = pocket_threshold(world, t0, layout, sx, sy)?;
+    let l = town::layout(world, t0, layout);
+    let key = choice.theme?;
+    let key = if key == "temple" { SUNKEN_TEMPLE } else { key };
+    let theme = THEMES.iter().find(|t| t.key == key)?;
+    let pocket = POCKETS[choice.kind].key;
+    let ((bx, by), _, _) = ranges(theme.kind);
+    let s = SiteSize::Medium.scale();
+    let (nx, ny) = ((bx as f64 * s).round() as usize, (by as f64 * s).round() as usize);
+    let entry = (2usize, ny / 2);
+    let across = [-axis[1], axis[0]];
+    let origin = sub(at, add(mul(axis, (entry.0 as f64 + 0.5) * SQUARE_FT), mul(across, (entry.1 as f64 + 0.5) * SQUARE_FT)));
+    let frame = Frame { origin, axis, across, nx, ny };
+    let seed = hash3(world.stream("under.pocket"), town::rng_key(t0, layout), sx, sy ^ 0xdee9);
+    let mut rng = Pcg32::new(seed, 95);
+    let id = pocket_id(layout, sx, sy);
+    let depth = (choice.floors as usize).clamp(2, 4);
+    let caves = (Age::Living, hash3(seed, 0, 0, 0xb4ea));
+    let mut it = site(t0, &l, theme.kind, id, (layout as u32, 0), frame, depth, Some(entry.1 * nx + entry.0), floor, (theme, s * s), caves, (&[], None), &mut rng)?;
+    it.name = Some(pockets::deep_name(pocket, key).to_string());
+    for lv in it.levels.iter_mut() {
+        for r in lv.rooms.iter_mut() {
+            if let Some(&(_, _, to)) = pockets::RENAMES.iter().find(|x| x.0 == pocket && x.1 == r.kind) {
+                r.kind = to;
+            }
+        }
+    }
+    pocket_way_up(&mut it, layout, sx, sy);
+    Some(it)
+}
+
+/// A deep pocket site's way up (its `exit`, still an `exit` item: a design reads its entry from it): the stairs back
+/// to the threshold, linked to section (`sx`, `sy`).
+pub fn pocket_way_up(it: &mut Interior, layout: usize, sx: i64, sy: i64) {
+    for lv in it.levels.iter_mut().rev() {
+        if let Some(x) = lv.furniture.iter_mut().find(|f| f.kind == "exit") {
+            x.name = "stairs up to the sewers";
+            let link = Link { x: x.x, y: x.y, to: format!("w:{layout}:{sx}:{sy}"), id: String::new(), far: None };
+            lv.links.push(link);
+            return;
+        }
+    }
+}
+
 /// Where a site's grid lies: corner (world ft), unit axes, size in squares.
 #[derive(Clone, Copy)]
 struct Frame {

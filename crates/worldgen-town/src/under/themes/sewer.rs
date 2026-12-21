@@ -211,7 +211,7 @@ pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate:
     let mut tied: Option<(usize, i16)> = None;
     if let Some(c) = pocket {
         let mut wet_at = |k: usize| *is_wet[k].get_or_insert_with(|| wet(t0, centre(k)));
-        if let Some(main) = crate::under::pockets::place(&mut p, nx, ny, c, tunnel, &mut wet_at, format!("y:{}:{sx}:{sy}", l.index)) {
+        if let Some(main) = crate::under::pockets::place(&mut p, nx, ny, c, tunnel, &mut wet_at, crate::under::pocket_id(l.index as usize, sx, sy)) {
             let (bs, _) = crate::under::pockets::ties(l, c.kind, sx, sy);
             tied = bs.iter().find_map(|&bi| joins.iter().position(|j| j.1.to == format!("b:{}:{bi}", l.index))).map(|j| (j, main));
         }

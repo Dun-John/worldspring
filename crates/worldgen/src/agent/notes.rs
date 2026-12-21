@@ -200,6 +200,8 @@ pub fn position(world: &World, t0: &T0, id: &str) -> Option<P> {
         }
         ("u", [li, k]) if *li < town::layout_count(t0) => town::layout(world, t0, *li).entrance(*k).map(|e| e.at),
         ("k", [li, bi]) if *li < town::layout_count(t0) => town::layout(world, t0, *li).building(*bi).map(|b| geom::centroid(&b.poly)),
+        // (A sewer pocket's deep site at its threshold's stairs.)
+        ("y", [li, sx, sy]) if *li < town::layout_count(t0) => crate::under::pocket_threshold(world, t0, *li, *sx as i64, *sy as i64).map(|t| t.0),
         ("w", [li, sx, sy]) if town::is_settlement(t0, *li) => Some([(*sx as f64 + 0.5) * crate::under::SEWER_SECTION_FT, (*sy as f64 + 0.5) * crate::under::SEWER_SECTION_FT]),
         ("sq" | "gt", _) => town::places::find(world, t0, id).map(|x| x.1.at),
         _ => feature_spot(world, t0, id).map(|f| f.1),
@@ -389,7 +391,7 @@ fn generated_name(world: &World, t0: &T0, id: &str) -> Option<String> {
         (Some("u"), [li, k]) if *li < town::layout_count(t0) => town::layout(world, t0, *li).entrance(*k)
             .map(|e| crate::sitelinks::dungeon_name(world, t0, *li).unwrap_or_else(|| cap(e.kind.name()))),
         (Some("k"), [li, bi]) if *li < town::layout_count(t0) => town::layout(world, t0, *li).building(*bi).filter(|b| crate::interior::has_deep_dungeon(b)).map(|_| "Deep dungeons".into()),
-        (Some("w"), [li, ..]) if *li < town::layout_count(t0) => crate::interior::generate_id(world, t0, id).map(|it| it.name.unwrap_or_else(|| it.function.to_string())),
+        (Some("w" | "y"), [li, ..]) if *li < town::layout_count(t0) => crate::interior::generate_id(world, t0, id).map(|it| it.name.unwrap_or_else(|| it.function.to_string())),
         (Some("sq" | "gt"), _) => town::places::find(world, t0, id).map(|x| x.1.name),
         _ => match world.file.edits.created.iter().find(|c| c.id == id) {
             Some(c) => Some(c.name.clone()),
@@ -442,7 +444,7 @@ pub fn at_place(world: &World, t0: &T0, id: &str) -> impl Fn(&str) -> bool + use
             return true;
         }
         let mut parts = at.split(':');
-        matches!(parts.next(), Some("b" | "d" | "t" | "u" | "k" | "w" | "sq" | "gt")) && parts.next().and_then(|s| s.parse::<usize>().ok()).is_some_and(|li| layouts.contains(&li))
+        matches!(parts.next(), Some("b" | "d" | "t" | "u" | "k" | "w" | "y" | "sq" | "gt")) && parts.next().and_then(|s| s.parse::<usize>().ok()).is_some_and(|li| layouts.contains(&li))
     }
 }
 

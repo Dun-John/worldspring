@@ -17,7 +17,7 @@ export const SETTLEMENT_KINDS = ['metropolis', 'city', 'town', 'village'];
 /** A layout-local id set aside when the world was remade (`PARKED_LAYOUT` and up): it names no
  * place any more. */
 export function setAside(id: string): boolean {
-  const m = /^(?:[lrm]:)?[bdtukw]:(\d+)(?::|$)/.exec(id);
+  const m = /^(?:[lrm]:)?[bdtukwy]:(\d+)(?::|$)/.exec(id);
   return !!m && Number(m[1]) >= PARKED_LAYOUT;
 }
 

@@ -376,7 +376,7 @@
     {/if}
     {#if placeNow && placeNow.levels.length > 1 && !tools.held}
       <button aria-disabled={placeNow.level >= placeNow.levels.length - 1} onclick={() => (placeNow && placeNow.level >= placeNow.levels.length - 1 ? play.notify('This is the top floor') : view.levelBy(1))} aria-label="Floor up" title="Up a floor"><Icon name="chevron-up" size={22} /></button>
-      <span class="floor" title={placeNow.levels[placeNow.level]?.name}>{floorName(placeNow.levels[placeNow.level]?.z ?? 0, /^[uwk]:/.test(placeNow.id))}</span>
+      <span class="floor" title={placeNow.levels[placeNow.level]?.name}>{floorName(placeNow.levels[placeNow.level]?.z ?? 0, /^[uwky]:/.test(placeNow.id))}</span>
       <button aria-disabled={placeNow.level <= 0} onclick={() => (placeNow && placeNow.level <= 0 ? play.notify('This is the bottom floor') : view.levelBy(-1))} aria-label="Floor down" title="Down a floor"><Icon name="chevron-down" size={22} /></button>
     {/if}
     {#if inPlace && !tools.held}

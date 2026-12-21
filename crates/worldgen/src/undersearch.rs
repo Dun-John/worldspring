@@ -231,14 +231,14 @@ impl Attached {
     }
 }
 
-/// The site an id belongs to (`u:`/`k:` itself, a sewer section's city `w:<layout>`), for a
+/// The site an id belongs to (`u:`/`k:`/`y:` itself, a sewer section's city `w:<layout>`), for a
 /// site's id or one of its levels', rooms' or point notes'.
 fn site_key(id: &str) -> Option<String> {
     let base = crate::agent::site_level(id).map_or(id, |s| s.0);
     if let Some(rest) = base.strip_prefix("w:") {
         return Some(format!("w:{}", rest.split(':').next()?));
     }
-    (base.starts_with("u:") || base.starts_with("k:")).then(|| base.to_string())
+    (base.starts_with("u:") || base.starts_with("k:") || base.starts_with("y:")).then(|| base.to_string())
 }
 
 /// The middle of the sewer section an id names (`w:<layout>:<sx>:<sy>` or a level or room of it).

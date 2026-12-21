@@ -238,11 +238,11 @@ async fn run(app: &Shared, name: &str, a: &Value) -> Result<Vec<Value>, String> 
             let size = a["size_ft"].as_f64().unwrap_or(3000.0);
             let width = a["width_px"].as_u64().unwrap_or(1024);
             let png = a["format"].as_str() == Some("png");
-            // (An l: or r: id, or a b:, u: or k: one with a level, is looked at from inside.)
+            // (An l: or r: id, or a b:, u:, k: or y: one with a level, is looked at from inside.)
             let at = a["at"].as_str().unwrap_or("");
             let inside = match (agent::split_room_id(at), a["level"].as_u64()) {
                 (Some((site, lv, _)), _) => Some(json!({ "id": site, "level": lv })),
-                (None, Some(lv)) if matches!(at.get(..2), Some("b:" | "u:" | "k:")) => Some(json!({ "id": at, "level": lv })),
+                (None, Some(lv)) if matches!(at.get(..2), Some("b:" | "u:" | "k:" | "y:")) => Some(json!({ "id": at, "level": lv })),
                 (None, Some(_)) => return Err("level: needs at to be a building or site id (b:, u:, k:) or use an l: id".into()),
                 _ => None,
             };

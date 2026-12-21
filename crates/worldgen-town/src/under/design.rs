@@ -116,7 +116,7 @@ pub fn room_kinds() -> Vec<&'static str> {
             }
         }
     }
-    for k in EXTRA_ROOMS {
+    for k in EXTRA_ROOMS.iter().chain(super::pockets::RENAMES.iter().map(|r| &r.2)) {
         if !out.contains(k) {
             out.push(k);
         }
@@ -756,33 +756,80 @@ pub fn decode(runs: &[i32], n: usize) -> Option<Vec<i16>> {
     (out.len() == n).then_some(out)
 }
 
-/// The site `id` names, if it can be designed: (layout, entrance).
-pub fn editable(world: &World, t0: &T0, id: &str) -> Result<(usize, usize), String> {
-    let mut parts = id.split(':');
-    let (Some("u"), Some(l), Some(k), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
-        return Err(format!("{id}: only underground sites (u:<layout>:<k>) can be designed"));
-    };
-    let (Ok(l), Ok(k)) = (l.parse::<usize>(), k.parse::<usize>()) else {
-        return Err(format!("{id}: not a site id"));
-    };
-    if l >= town::layout_count(t0) {
-        return Err(format!("no such site: {id}"));
+/// A site that can be designed: the one behind entrance `k` of a layout (`u:<layout>:<k>`), or the deep site under a
+/// sewer section's pocket (`y:<layout>:<sx>:<sy>`, `super::pocket_site`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Way(usize, usize),
+    Pocket(usize, i64, i64),
+}
+
+impl Target {
+    /// Its layout.
+    pub fn layout(self) -> usize {
+        match self {
+            Target::Way(l, _) | Target::Pocket(l, _, _) => l,
+        }
     }
-    let layout = town::layout(world, t0, l);
-    match layout.entrance(k) {
-        None => Err(format!("no such site: {id}")),
-        Some(e) if e.kind == UnderKind::Sewer => Err(format!("{id}: a city's sewers can't be designed")),
-        Some(_) => Ok((l, k)),
+
+    /// The site as the generator makes it.
+    fn generate(self, world: &World, t0: &T0) -> Option<Interior> {
+        match self {
+            Target::Way(l, k) => super::generate(world, t0, l, k),
+            Target::Pocket(l, sx, sy) => super::pocket_site(world, t0, l, sx, sy),
+        }
+    }
+
+    /// Where its way in is (world ft).
+    fn way_in(self, world: &World, t0: &T0) -> Option<[f64; 2]> {
+        match self {
+            Target::Way(l, k) => town::layout(world, t0, l).entrance(k).map(|e| e.at),
+            Target::Pocket(l, sx, sy) => super::pocket_threshold(world, t0, l, sx, sy).map(|t| t.0),
+        }
     }
 }
 
-/// Whether design `d` was made for site `l`/`k` as the world has it: its grid holds the site's
-/// entrance (2 squares' margin). A key that came to name another site (edits kept for another
-/// sketch or generator) would build the design far from that site's way in: it is set aside.
-pub fn fits(world: &World, t0: &T0, l: usize, k: usize, d: &SiteDesign) -> bool {
-    let layout = town::layout(world, t0, l);
-    let Some(e) = layout.entrance(k) else { return false };
-    let (dx, dy) = (e.at[0] - d.origin[0], e.at[1] - d.origin[1]);
+/// The site `id` names, if it can be designed.
+pub fn editable(world: &World, t0: &T0, id: &str) -> Result<Target, String> {
+    let parts: Vec<&str> = id.split(':').collect();
+    match parts.as_slice() {
+        ["u", l, k] => {
+            let (Ok(l), Ok(k)) = (l.parse::<usize>(), k.parse::<usize>()) else {
+                return Err(format!("{id}: not a site id"));
+            };
+            if l >= town::layout_count(t0) {
+                return Err(format!("no such site: {id}"));
+            }
+            let layout = town::layout(world, t0, l);
+            match layout.entrance(k) {
+                None => Err(format!("no such site: {id}")),
+                Some(e) if e.kind == UnderKind::Sewer => Err(format!("{id}: a city's sewers can't be designed")),
+                Some(_) => Ok(Target::Way(l, k)),
+            }
+        }
+        ["y", l, sx, sy] => {
+            let (Ok(l), Ok(sx), Ok(sy)) = (l.parse::<usize>(), sx.parse::<i64>(), sy.parse::<i64>()) else {
+                return Err(format!("{id}: not a site id"));
+            };
+            if l >= town::layout_count(t0) {
+                return Err(format!("no such site: {id}"));
+            }
+            // (Only a pocket that leads down: a hash of the section; whether it found room is `fits`'s.)
+            match super::pocket_of(world, t0, &town::layout(world, t0, l), sx, sy) {
+                Some(c) if c.deep => Ok(Target::Pocket(l, sx, sy)),
+                _ => Err(format!("no such site: {id}")),
+            }
+        }
+        _ => Err(format!("{id}: only underground sites (u:<layout>:<k>, y:<layout>:<sx>:<sy>) can be designed")),
+    }
+}
+
+/// Whether design `d` was made for site `t` as the world has it: its grid holds the site's way in (2 squares'
+/// margin). A key that came to name another site (edits kept for another sketch or generator) would build the design
+/// far from that site's way in: it is set aside.
+pub fn fits(world: &World, t0: &T0, t: Target, d: &SiteDesign) -> bool {
+    let Some(at) = t.way_in(world, t0) else { return false };
+    let (dx, dy) = (at[0] - d.origin[0], at[1] - d.origin[1]);
     let (gx, gy) = ((dx * d.axis[0] + dy * d.axis[1]) / SQUARE_FT, (dy * d.axis[0] - dx * d.axis[1]) / SQUARE_FT);
     let m = 2.0;
     gx >= -m && gy >= -m && gx <= d.nx as f64 + m && gy <= d.ny as f64 + m
@@ -792,18 +839,25 @@ pub fn fits(world: &World, t0: &T0, l: usize, k: usize, d: &SiteDesign) -> bool 
 /// generated site stands in its place.
 pub fn misplaced(world: &World, t0: &T0, id: &str) -> bool {
     let Some(d) = world.file.edits.designs.get(id) else { return false };
-    editable(world, t0, id).is_ok_and(|(l, k)| !fits(world, t0, l, k, d))
+    editable(world, t0, id).is_ok_and(|t| !fits(world, t0, t, d))
 }
 
-/// The designed site `id`, if the world still has its entrance (the generated one when the
+/// The designed site `id`, if the world still has its way in (the generated one when the
 /// design was made for a site that stood elsewhere).
 pub fn site(world: &World, t0: &T0, id: &str, d: &SiteDesign) -> Option<Interior> {
-    let (l, k) = editable(world, t0, id).ok()?;
-    if !fits(world, t0, l, k, d) {
-        return super::generate(world, t0, l, k);
+    let t = editable(world, t0, id).ok()?;
+    if !fits(world, t0, t, d) {
+        return t.generate(world, t0);
     }
-    let mut it = d.build(id, l as u32, k as u32, &world.file.edits.sprites);
-    crate::sitelinks::dress(world, t0, l, &mut it);
+    let (l, b) = match t {
+        Target::Way(l, k) => (l, k),
+        Target::Pocket(l, _, _) => (l, 0),
+    };
+    let mut it = d.build(id, l as u32, b as u32, &world.file.edits.sprites);
+    match t {
+        Target::Way(..) => crate::sitelinks::dress(world, t0, l, &mut it),
+        Target::Pocket(l, sx, sy) => super::pocket_way_up(&mut it, l, sx, sy),
+    }
     Some(it)
 }
 
@@ -813,12 +867,10 @@ pub fn design_of(world: &World, t0: &T0, id: &str, original: bool) -> Result<Sit
     if id.starts_with("b:") {
         return crate::interior::design::design_of(world, t0, id, original).map(|d| d.0);
     }
-    let (l, k) = editable(world, t0, id)?;
+    let t = editable(world, t0, id)?;
     match world.file.edits.designs.get(id) {
-        Some(d) if !original && fits(world, t0, l, k, d) => Ok(d.clone()),
-        _ => super::generate(world, t0, l, k)
-            .map(|it| SiteDesign::from_interior(&it))
-            .ok_or_else(|| format!("no such site: {id}")),
+        Some(d) if !original && fits(world, t0, t, d) => Ok(d.clone()),
+        _ => t.generate(world, t0).map(|it| SiteDesign::from_interior(&it)).ok_or_else(|| format!("no such site: {id}")),
     }
 }
 
@@ -832,7 +884,11 @@ pub fn design_of(world: &World, t0: &T0, id: &str, original: bool) -> Result<Sit
 pub fn design_json(world: &World, t0: &T0, id: &str, design: Option<&str>, action: Option<&str>) -> String {
     let run = || -> Result<Value, String> {
         let building = id.starts_with("b:");
-        let (l, k) = if building { (0, 0) } else { editable(world, t0, id)? };
+        let (l, k) = match if building { None } else { Some(editable(world, t0, id)?) } {
+            Some(Target::Way(l, k)) => (l, k),
+            Some(Target::Pocket(l, ..)) => (l, 0),
+            None => (0, 0),
+        };
         let action: Value = action.map(serde_json::from_str).transpose().map_err(|e| format!("bad action: {e}"))?.unwrap_or(Value::Null);
         let original = action["original"].as_bool().unwrap_or(false);
         let mut set_aside = false;

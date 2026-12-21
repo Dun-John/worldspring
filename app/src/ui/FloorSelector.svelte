@@ -19,7 +19,7 @@
 
   const order = $derived(state.levels.map((l, i) => ({ ...l, i })).reverse());
   // Underground sites (`u:` ids) number their levels by depth.
-  const under = $derived(/^[uwk]:/.test(state.id));
+  const under = $derived(/^[uwky]:/.test(state.id));
   const label = (z: number) => (under ? (z === 0 ? '0' : `${z}`) : z < 0 ? `B${-z > 1 ? -z : ''}` : z === 0 ? 'G' : `${z}`);
   const current = $derived(state.levels[state.level]);
 </script>

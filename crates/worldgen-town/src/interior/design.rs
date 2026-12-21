@@ -833,7 +833,7 @@ pub fn set_aside(world: &World, t0: &T0) -> Vec<(String, String)> {
         }
     }
     // Sites underground: set aside with their layout, or made for a site that stood elsewhere.
-    for id in world.file.edits.designs.keys().filter(|id| id.starts_with("u:")) {
+    for id in world.file.edits.designs.keys().filter(|id| id.starts_with("u:") || id.starts_with("y:")) {
         if crate::world::layout_in_id(id).is_some_and(|li| li >= crate::world::PARKED_LAYOUT) {
             out.push((id.clone(), "set aside when the world was remade or upgraded".into()));
         } else if crate::under::design::misplaced(world, t0, id) {

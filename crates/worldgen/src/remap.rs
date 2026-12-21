@@ -187,11 +187,11 @@ pub fn fold(h: u64) -> u32 {
 }
 
 /// A layout-local id's parts: what comes before its layout number, the number, what follows
-/// (`^((?:[lrm]:)?[bdtukw]:)(\d+)((?::.*)?)$`).
+/// (`^((?:[lrm]:)?[bdtukwy]:)(\d+)((?::.*)?)$`).
 fn local_id(id: &str) -> Option<(&str, u64, &str)> {
     let lead = if id.starts_with("l:") || id.starts_with("r:") || id.starts_with("m:") { 2 } else { 0 };
     let b = id.as_bytes();
-    if b.len() < lead + 2 || !matches!(b[lead], b'b' | b'd' | b't' | b'u' | b'k' | b'w') || b[lead + 1] != b':' {
+    if b.len() < lead + 2 || !matches!(b[lead], b'b' | b'd' | b't' | b'u' | b'k' | b'w' | b'y') || b[lead + 1] != b':' {
         return None;
     }
     let head = lead + 2;
@@ -210,10 +210,10 @@ fn town_head(key: &str) -> Option<(&str, &str)> {
 }
 
 /// Ids of buildings, districts, wall towers, sites underground and created sites: never moved to
-/// another feature (`^[bdtuwkc]:`).
+/// another feature (`^[bdtuwkyc]:`).
 fn is_local(id: &str) -> bool {
     let b = id.as_bytes();
-    b.len() >= 2 && matches!(b[0], b'b' | b'd' | b't' | b'u' | b'w' | b'k' | b'c') && b[1] == b':'
+    b.len() >= 2 && matches!(b[0], b'b' | b'd' | b't' | b'u' | b'w' | b'k' | b'y' | b'c') && b[1] == b':'
 }
 
 /// Every id `edits` hold where a place is named (`LAYOUT_ID_FIELDS`, in its order; a town's bare

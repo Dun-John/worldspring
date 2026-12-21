@@ -438,6 +438,15 @@ pub fn to_grid(it: &Interior, p: P) -> [f64; 2] {
 }
 
 pub fn generated_id(world: &World, t0: &T0, id: &str) -> Option<Interior> {
+    // A sewer pocket's deep site: `y:<layout>:<sx>:<sy>` (as designed by hand, if it was).
+    if let Some(rest) = id.strip_prefix("y:") {
+        if let Some(d) = world.file.edits.designs.get(id) {
+            return crate::under::design::site(world, t0, id, d);
+        }
+        let n: Vec<&str> = rest.split(':').collect();
+        let [l, sx, sy] = n.as_slice() else { return None };
+        return crate::under::pocket_site(world, t0, l.parse().ok()?, sx.parse().ok()?, sy.parse().ok()?);
+    }
     let mut parts = id.split(':');
     let kind = parts.next()?;
     let s: usize = parts.next()?.parse().ok()?;

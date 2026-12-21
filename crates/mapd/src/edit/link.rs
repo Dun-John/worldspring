@@ -51,7 +51,7 @@ fn resolve(world: &worldgen::world::World, t0: &worldgen::t0::T0, field: &str, v
         Some((site, li, room)) => (site.to_string(), Some(li), room),
         None => (at.to_string(), None, None),
     };
-    if !matches!(site.as_bytes(), [b'u' | b'k' | b'w' | b'b', b':', ..]) {
+    if !matches!(site.as_bytes(), [b'u' | b'k' | b'w' | b'y' | b'b', b':', ..]) {
         return Err(format!("{field}.at: {at} is not below ground (a site underground u:/k:, a sewer section w:, a building's cellar b:, or one of their levels or rooms)"));
     }
     let it = worldgen::interior::generate_id(world, t0, &site).ok_or_else(|| format!("{field}.at: {site} has no inside"))?;

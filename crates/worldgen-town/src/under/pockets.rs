@@ -368,3 +368,32 @@ pub(crate) fn ladder_spot(p: &Plan, nx: usize, ny: usize, room: i16) -> Option<u
     let (cx, cy) = (2 * sx / sq.len().max(1), 2 * sy / sq.len().max(1));
     sq.iter().copied().filter(|&s| !p.taken[s] && neighbours(s, nx, ny).any(|m| p.cells[m] < 0)).min_by_key(|&s| ((2 * (s % nx)).abs_diff(cx).pow(2) + (2 * (s / nx)).abs_diff(cy).pow(2), s))
 }
+
+/// A deep pocket's rooms renamed after it has been laid out (its theme's planner names them for the theme's own site):
+/// a thieves' den's bandit hideout reads as a thieves' guildhall, a rat nest's goblin warren as a ratfolk warren.
+/// (pocket kind, from, to); their kits are the originals' (`kit`).
+pub const RENAMES: &[(&str, &str, &str)] = &[
+    ("thieves_den", "common room", "guild hall"),
+    ("thieves_den", "captain's quarters", "guildmaster's quarters"),
+    ("thieves_den", "loot store", "fence's vault"),
+    ("thieves_den", "hidden entry", "thieves' stair"),
+    ("rat_nest", "warren mouth", "ratfolk burrow"),
+    ("rat_nest", "wolf pen", "giant rat pen"),
+    ("rat_nest", "shaman's hut", "rat-priest's den"),
+    ("rat_nest", "nest", "ratfolk nest"),
+];
+
+/// A deep pocket's site name, by its kind and theme.
+pub fn deep_name(kind: &str, theme: &str) -> &'static str {
+    match (kind, theme) {
+        ("thieves_den", _) => "Thieves' guildhall",
+        ("smugglers_cache", _) => "Smugglers' vault",
+        ("cult_shrine", _) => "Cult sanctum",
+        ("rat_nest", _) => "Ratfolk warren",
+        ("old_ruin", "dungeon") => "Old-city dungeons",
+        ("old_ruin", _) => "Sunken temple of the old city",
+        ("forgotten_crypt", "catacombs") => "Forgotten catacombs",
+        ("forgotten_crypt", _) => "Forgotten crypt",
+        _ => "Depths",
+    }
+}

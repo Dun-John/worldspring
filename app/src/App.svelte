@@ -493,7 +493,7 @@
       const t = layoutFeature(townOf(layoutIndexOf(f.id)));
       return t && ids.has(t.id) ? t : null;
     };
-    const m = inside ? /^[bdtukw]:(\d+):/.exec(inside.id) : null;
+    const m = inside ? /^[bdtukwy]:(\d+):/.exec(inside.id) : null;
     const at = m && Number(m[1]) >= settlements.length ? layoutFeature(Number(m[1])) : null;
     return { list, townOf: townOfSite, inside: at && ids.has(at.id) ? at : null, insideOther: !!inside && !at, version: {} };
   });
@@ -1490,7 +1490,7 @@
   const townOn = $derived(shell.section === 'edit' && shell.tabs.edit === 'town');
   const groundOn = $derived(shell.section === 'edit' && shell.tabs.edit === 'ground');
   /** Sites underground can be designed, but not while playing. */
-  const canDesign = $derived(!!inside && /^[ub]:/.test(inside.id) && !playOn);
+  const canDesign = $derived(!!inside && /^[uby]:/.test(inside.id) && !playOn);
   /** Objects inside: where Rooms would take the user, if anywhere. */
   const scatterInside = $derived<'building' | 'site' | 'other' | null>(!inside ? null : !canDesign ? 'other' : inside.id.startsWith('b:') ? 'building' : 'site');
 
@@ -2342,7 +2342,7 @@
       const room = /^r:(.+):(\d+):\d+$/.exec(a) ?? /^l:(.+):(\d+)$/.exec(a);
       const at = room ? room[1] : a;
       if (ids.has(a) || ids.has(at) || (room && a.startsWith('r:') && ids.has(`l:${room[1]}:${room[2]}`))) return true;
-      const m = /^[bdtukw]:(\d+)(?::|$)/.exec(at);
+      const m = /^[bdtukwy]:(\d+)(?::|$)/.exec(at);
       return !!m && layouts.has(Number(m[1]));
     };
   }
@@ -2981,7 +2981,7 @@
     view.onInterior = (s) => {
       const net = s && !renames[s.id] && /^w:(\d+):/.exec(s.id);
       const netName = net ? renames[`w:${net[1]}`] : undefined;
-      inside = s && netName ? { ...s, name: netName } : s && /^[uwk]:/.test(s.id) && !renames[s.id] ? { ...s, name: `${settlementName(Number(s.id.split(':')[1]))} · ${s.name}` } : s;
+      inside = s && netName ? { ...s, name: netName } : s && /^[uwky]:/.test(s.id) && !renames[s.id] ? { ...s, name: `${settlementName(Number(s.id.split(':')[1]))} · ${s.name}` } : s;
       // Out of the site being designed: the designer shuts.
       if (D.designer && s?.id !== D.designer.id) D.closeDesigner();
       else if (D.designer) D.designer.levelShown();

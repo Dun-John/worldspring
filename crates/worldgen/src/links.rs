@@ -21,10 +21,10 @@ pub fn way_of(way: &str) -> (&'static str, usize) {
 }
 
 /// The site and level an end's level id names: `l:<site>:<level>` of a site underground, a sewer
-/// section or a building (`u:`, `k:`, `w:`, `b:`).
+/// section, a sewer pocket's deep site or a building (`u:`, `k:`, `w:`, `y:`, `b:`).
 pub fn site_of(level: &str) -> Option<(&str, usize)> {
     let (site, li, room) = crate::agent::split_room_id(level)?;
-    let ok = room.is_none() && level.starts_with("l:") && matches!(site.as_bytes(), [b'u' | b'k' | b'w' | b'b', b':', ..]);
+    let ok = room.is_none() && level.starts_with("l:") && matches!(site.as_bytes(), [b'u' | b'k' | b'w' | b'y' | b'b', b':', ..]);
     ok.then_some((site, li))
 }
 

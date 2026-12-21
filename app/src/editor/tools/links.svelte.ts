@@ -47,7 +47,7 @@ export function linkTools(host: LinkHost) {
   }
   let linkTool: LinkTool | null = null;
   /** In a place a way across can go: below ground, or a building with cellars (not while playing). */
-  const canLink = $derived(!!host.inside && !host.playOn && (/^[uwk]:/.test(host.inside.id) || (host.inside.id.startsWith('b:') && host.inside.levels.some((l) => l.z < 0))));
+  const canLink = $derived(!!host.inside && !host.playOn && (/^[uwky]:/.test(host.inside.id) || (host.inside.id.startsWith('b:') && host.inside.levels.some((l) => l.z < 0))));
 
   /** Rooms on its ways across (the host.designer shut first; unsaved rooms asked about). */
   function openLinks() {
@@ -156,7 +156,7 @@ export function linkTools(host: LinkHost) {
         // (As the title host.inside has them: a sewer section by its network, a site by its town.)
         const li = Number(site.split(':')[1]);
         const own = host.renames[site] ?? (site.startsWith('w:') ? (host.renames[`w:${li}`] ?? `Sewers of ${host.settlementName(li)}`) : null);
-        const siteName = own ?? (/^[uk]:/.test(site) && p?.name ? `${host.settlementName(li)} · ${p.name}` : (p?.name ?? 'a place below ground'));
+        const siteName = own ?? (/^[uky]:/.test(site) && p?.name ? `${host.settlementName(li)} · ${p.name}` : (p?.name ?? 'a place below ground'));
         linkNames[lv] = { site: siteName, level: q?.name ?? `level ${level + 1}` };
       })();
     }

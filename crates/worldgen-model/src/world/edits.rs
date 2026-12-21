@@ -296,12 +296,12 @@ enum Shape {
 /// (`t0::remap`). They stay in the file and resolve nowhere.
 pub const PARKED_LAYOUT: usize = 1_000_000;
 
-/// The layout number in a layout-local id (`b:<layout>:…`, `d:`, `t:`, `u:`, `k:`, `w:`, a
+/// The layout number in a layout-local id (`b:<layout>:…`, `d:`, `t:`, `u:`, `k:`, `w:`, `y:`, a
 /// level's, room's or point note's `l:`/`r:`/`m:` round one), if it has one.
 pub fn layout_in_id(id: &str) -> Option<usize> {
     let id = id.strip_prefix("l:").or_else(|| id.strip_prefix("r:")).or_else(|| id.strip_prefix("m:")).unwrap_or(id);
     let (head, rest) = id.split_once(':')?;
-    if !matches!(head, "b" | "d" | "t" | "u" | "k" | "w") {
+    if !matches!(head, "b" | "d" | "t" | "u" | "k" | "w" | "y") {
         return None;
     }
     rest.split(':').next()?.parse().ok()

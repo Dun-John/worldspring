@@ -474,7 +474,7 @@ pub fn get(world: &World, t0: &T0, id: &str) -> Option<Value> {
         // (R5 towns: a square, park or gate, `town::places`.)
         v.as_object_mut()?.extend(town::places::detail(world, t0, id)?.as_object()?.clone());
         set_whereabouts(world, t0, &mut v, nums[0]);
-    } else if matches!(head, "u" | "w" | "k" | "t") {
+    } else if matches!(head, "u" | "w" | "y" | "k" | "t") {
         let it = crate::interior::generate_id(world, t0, id)?;
         v["kind"] = json!(it.function);
         v["name"] = json!(site_name(world, &it));
@@ -686,7 +686,7 @@ pub fn children(world: &World, t0: &T0, id: &str) -> Option<Value> {
             .collect();
         return Some(json!({ "businesses": businesses }));
     }
-    if matches!(head, "b" | "u" | "w" | "k" | "t") {
+    if matches!(head, "b" | "u" | "w" | "y" | "k" | "t") {
         let it = crate::interior::generate_id(world, t0, id)?;
         return Some(interior_summary(world, &it));
     }

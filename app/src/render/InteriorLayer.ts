@@ -394,7 +394,7 @@ export class InteriorLayer {
   /** An underground site (rock all round, levels below the surface). */
   get underground(): boolean {
     // (`u:` sites behind entrances, `w:` sewer sections, `k:` keeps' deep dungeons.)
-    return /^[uwk]:/.test(this.interior.id);
+    return /^[uwky]:/.test(this.interior.id);
   }
 
   /** Entered underground (not a peek or ghost): rock all round, the map above not drawn at all

@@ -838,7 +838,7 @@ function planOf(it: Interior, level: number): { plan: ShapedPlan | null; doors: 
   let out = byLevel.get(level);
   if (out) return out;
   const lv = it.levels[level];
-  const underground = /^[uwk]:/.test(it.id);
+  const underground = /^[uwky]:/.test(it.id);
   if (underground) {
     // Underground, only a secret door in a shaped room's wall is drawn off its edge: on the curve
     // (the other doorways are drawn as squares, the way in reaching the shape).

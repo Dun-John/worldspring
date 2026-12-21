@@ -47,7 +47,7 @@ export function designTools(host: DesignHost) {
   let designerCode: typeof import('../site/designer') | null = null;
   async function openDesigner() {
     const id = host.inside?.id;
-    if (!id || !/^[ub]:/.test(id) || designer) return;
+    if (!id || !/^[uby]:/.test(id) || designer) return;
     if (!underCatalog) underCatalog = await host.view.gen.underCatalog();
     const { SiteDesigner } = designerCode ?? (designerCode = await import('../site/designer'));
     const d = new SiteDesigner(host.view, id, {
