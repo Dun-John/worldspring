@@ -2,9 +2,10 @@
 //! broken through the wall, an old-city ruin, a forgotten crypt…), after the side rooms and hidden ways of RPG sewers.
 //! About two sections in five roll one (`pocket_of`, a hash of the section alone: the section's own draws don't
 //! move); `place` lays it out once the tunnels are settled, in a block of rock between the runs (well clear of them
-//! and of the section's edge), inside that block's own outline: four to ten rooms off a corridor down its length, or
-//! a natural pocket's chambers grown like a cave's, with a second way in on a big one. Three in five of those that can
-//! lead down: a threshold deep in the pocket, whose stairs go down to a deep site (`y:<layout>:<sx>:<sy>`). A fitting
+//! and of the section's edge), inside that block's own outline: rooms filling the part of it nearest a tunnel either
+//! side of a corridor, or a natural pocket's chambers grown like a cave's (one cave, no walls between them), a short
+//! way in and a second on a big one. Three in five of those that can lead down: a threshold, its farthest room, whose
+//! stairs go down to a deep site (`y:<layout>:<sx>:<sy>`). A fitting
 //! building in the section (a thieves' guild over a thieves' den) makes its pocket likelier, and its cellar's ladder
 //! comes down into the pocket instead of the tunnel. Only `sewer_site` calls this: world, continent and layout
 //! generation never do.
@@ -15,7 +16,7 @@ use crate::interior::{Item, Link};
 use crate::t0::T0;
 use crate::town::{self, Layout};
 use crate::core::hash::FastSet;
-use crate::under::grow::{Grower, RESERVE, Side, Spec, Template};
+use crate::under::grow::Template;
 use crate::under::*;
 use crate::world::PocketEdit;
 use serde_json::{Value, json};
@@ -55,15 +56,15 @@ const L: usize = 13;
 
 /// The pocket catalogue.
 pub const POCKETS: &[PocketKind] = &[
-    PocketKind { key: "thieves_den", name: "thieves' den", rooms: &[("common room", Rect, L), ("fence's counter", Rect, S), ("loot store", Rect, M), ("bunk room", Rect, M), ("lookout", Rect, S), ("captain's quarters", Rect, M), ("kitchen", Rect, S), ("escape crawl", Rect, S)], hall: Some("back passage"), count: (5, 9), door: PocketDoor::Secret(15), deep: &["bandit_hideout"], surface: &["thieves_guild", "gambling_den", "black_market"], weight: 4 },
-    PocketKind { key: "smugglers_cache", name: "smugglers' cache", rooms: &[("smugglers' cache", Rect, L), ("culvert landing", Rect, M), ("contraband store", Rect, M), ("counting room", Rect, S), ("cistern dock", Rect, L), ("bunk room", Rect, M), ("contraband store", Rect, S)], hall: Some("smugglers' run"), count: (4, 8), door: PocketDoor::Secret(13), deep: &["flooded_vault"], surface: &["smugglers_den", "warehouse", "pawnbroker"], weight: 4 },
-    PocketKind { key: "cult_shrine", name: "cult shrine", rooms: &[("shrine", Octagon, L), ("vestibule", Rect, S), ("robing room", Rect, M), ("ritual chamber", Round, M), ("cultists' cells", Rect, S), ("ossuary", Apse, M), ("cultists' cells", Rect, S), ("summoning circle", Round, M)], hall: Some("processional way"), count: (4, 8), door: PocketDoor::Secret(15), deep: &["cult_sanctum"], surface: &["temple"], weight: 3 },
-    PocketKind { key: "rat_nest", name: "rat nest", rooms: &[("rat warren", Round, L), ("gnawed burrow", Rect, M), ("bone midden", Rect, M), ("rat warren", Rect, M), ("gnawed burrow", Rect, M), ("rat-king's nest", Rect, M)], hall: None, count: (4, 8), door: PocketDoor::Breach, deep: &["goblin_warren"], surface: &[], weight: 4 },
-    PocketKind { key: "old_ruin", name: "old-city ruin", rooms: &[("ruined hall", Rect, L), ("collapsed street", Rect, M), ("buried house", Rect, M), ("fallen shrine", Rect, M), ("collapsed street", Rect, M), ("buried house", Rect, M), ("old well", Rect, S)], hall: None, count: (4, 9), door: PocketDoor::Breach, deep: &["dungeon", "temple"], surface: &[], weight: 3 },
-    PocketKind { key: "forgotten_crypt", name: "forgotten crypt", rooms: &[("burial niches", Rect, L), ("ossuary", Rect, M), ("sealed tomb", Rect, S), ("charnel pit", Round, M), ("bone chapel", Apse, M), ("burial niches", Rect, M), ("embalming room", Rect, S)], hall: Some("crypt passage"), count: (4, 8), door: PocketDoor::Breach, deep: &["crypt", "catacombs"], surface: &["graveyard", "tomb"], weight: 3 },
-    PocketKind { key: "hidden_lab", name: "hidden laboratory", rooms: &[("laboratory", Rect, L), ("specimen store", Rect, M), ("study", Rect, S), ("still room", Rect, S), ("library", Rect, M), ("summoning circle", Round, M), ("menagerie", Rect, M)], hall: Some("back passage"), count: (4, 7), door: PocketDoor::Secret(14), deep: &["wizard_lair"], surface: &["alchemist"], weight: 2 },
-    PocketKind { key: "squatters_refuge", name: "squatters' refuge", rooms: &[("camp hall", Rect, L), ("sleeping nook", Rect, S), ("cook corner", Rect, S), ("sleeping nook", Rect, S), ("store nook", Rect, S), ("sick bay", Rect, M), ("sleeping nook", Rect, S), ("sleeping nook", Rect, S)], hall: Some("squatters' alley"), count: (5, 10), door: PocketDoor::Plain, deep: &["dungeon", "catacombs"], surface: &[], weight: 3 },
-    PocketKind { key: "dung_pit", name: "dung-pit lair", rooms: &[("dung pit", Round, L), ("carrion hollow", Rect, M), ("gnawed burrow", Rect, M), ("bone midden", Rect, M), ("carrion hollow", Rect, M)], hall: None, count: (4, 6), door: PocketDoor::Breach, deep: &["goblin_warren", "beast_den"], surface: &[], weight: 2 },
+    PocketKind { key: "thieves_den", name: "thieves' den", rooms: &[("common room", Rect, L), ("fence's counter", Rect, S), ("loot store", Rect, M), ("bunk room", Rect, M), ("lookout", Rect, S), ("captain's quarters", Rect, M), ("kitchen", Rect, S), ("escape crawl", Rect, S), ("counting room", Rect, S), ("storeroom", Rect, M)], hall: Some("back passage"), count: (5, 9), door: PocketDoor::Secret(15), deep: &["bandit_hideout"], surface: &["thieves_guild", "gambling_den", "black_market"], weight: 4 },
+    PocketKind { key: "smugglers_cache", name: "smugglers' cache", rooms: &[("smugglers' cache", Rect, L), ("culvert landing", Rect, M), ("contraband store", Rect, M), ("counting room", Rect, S), ("cistern dock", Rect, L), ("bunk room", Rect, M), ("storeroom", Rect, S), ("lookout", Rect, S), ("kitchen", Rect, S)], hall: Some("smugglers' run"), count: (4, 8), door: PocketDoor::Secret(13), deep: &["flooded_vault"], surface: &["smugglers_den", "warehouse", "pawnbroker"], weight: 4 },
+    PocketKind { key: "cult_shrine", name: "cult shrine", rooms: &[("shrine", Octagon, L), ("vestibule", Rect, S), ("robing room", Rect, M), ("ritual chamber", Round, M), ("cultists' cells", Rect, S), ("ossuary", Apse, M), ("summoning circle", Round, M), ("sacrifice pit", Rect, M), ("vestry", Rect, S)], hall: Some("processional way"), count: (4, 8), door: PocketDoor::Secret(15), deep: &["cult_sanctum"], surface: &["temple"], weight: 3 },
+    PocketKind { key: "rat_nest", name: "rat nest", rooms: &[("rat warren", Round, L), ("gnawed burrow", Rect, M), ("bone midden", Rect, M), ("rat-king's nest", Rect, M), ("carrion hollow", Rect, M), ("refuse pit", Rect, M), ("nest chamber", Rect, M), ("gnawing chamber", Rect, M), ("den", Rect, M), ("lair", Rect, M)], hall: None, count: (4, 8), door: PocketDoor::Breach, deep: &["goblin_warren"], surface: &[], weight: 4 },
+    PocketKind { key: "old_ruin", name: "old-city ruin", rooms: &[("ruined hall", Rect, L), ("collapsed street", Rect, M), ("buried house", Rect, M), ("fallen shrine", Rect, M), ("old well", Rect, S), ("cave-in", Rect, M), ("broken gatehouse", Rect, M), ("pillared hall", Rect, M), ("tower cellar", Rect, M), ("cellar", Rect, M)], hall: None, count: (4, 9), door: PocketDoor::Breach, deep: &["dungeon", "temple"], surface: &[], weight: 3 },
+    PocketKind { key: "forgotten_crypt", name: "forgotten crypt", rooms: &[("burial niches", Rect, L), ("ossuary", Rect, M), ("sealed tomb", Rect, S), ("charnel pit", Round, M), ("bone chapel", Apse, M), ("embalming room", Rect, S), ("tomb", Rect, S), ("reliquary", Rect, S), ("burial hall", Rect, M)], hall: Some("crypt passage"), count: (4, 8), door: PocketDoor::Breach, deep: &["crypt", "catacombs"], surface: &["graveyard", "tomb"], weight: 3 },
+    PocketKind { key: "hidden_lab", name: "hidden laboratory", rooms: &[("laboratory", Rect, L), ("specimen store", Rect, M), ("study", Rect, S), ("still room", Rect, S), ("library", Rect, M), ("summoning circle", Round, M), ("menagerie", Rect, M), ("scrying room", Rect, S)], hall: Some("back passage"), count: (4, 7), door: PocketDoor::Secret(14), deep: &["wizard_lair"], surface: &["alchemist"], weight: 2 },
+    PocketKind { key: "squatters_refuge", name: "squatters' refuge", rooms: &[("camp hall", Rect, L), ("sleeping nook", Rect, S), ("cook corner", Rect, S), ("store nook", Rect, S), ("sick bay", Rect, M), ("dormitory", Rect, M), ("cellar", Rect, S), ("well room", Rect, S), ("storeroom", Rect, S), ("lookout", Rect, S)], hall: Some("squatters' alley"), count: (5, 10), door: PocketDoor::Plain, deep: &["dungeon", "catacombs"], surface: &[], weight: 3 },
+    PocketKind { key: "dung_pit", name: "dung-pit lair", rooms: &[("dung pit", Round, L), ("carrion hollow", Rect, M), ("gnawed burrow", Rect, M), ("bone midden", Rect, M), ("lair", Rect, M), ("den", Rect, M), ("nest chamber", Rect, M), ("refuse pit", Rect, M), ("gnawing chamber", Rect, M), ("bat roost", Rect, M)], hall: None, count: (4, 6), door: PocketDoor::Breach, deep: &["goblin_warren", "beast_den"], surface: &[], weight: 2 },
 ];
 
 /// The room kind of a deep pocket's threshold (its stairs down) and of the passages dug to pockets.
@@ -244,31 +245,36 @@ fn secret_note(dc: u8) -> &'static str {
     }
 }
 
-/// The most of a block (squares a side) a pocket is laid out in, the share of it its rooms aim to fill, and the
+/// The most of a block (squares a side) a pocket is laid out in, the share of it a built pocket's rooms fill, and the
 /// fewest squares a block may have for one.
 const SPAN: usize = 48;
-const FILL: f64 = 0.45;
+const FILL: f64 = 0.6;
 const MIN_BLOCK: usize = 110;
 /// A pocket with this many squares of floor gets a second way in, where one can be dug to another stretch of tunnel
-/// this far (Chebyshev) from the first.
+/// this far (Chebyshev) from the first, in at most `SECOND` squares; the first way in is at most `FIRST`.
 const TWO_WAYS: usize = 450;
 const APART: usize = 16;
+const FIRST: i32 = 14;
+const SECOND: i32 = 8;
 
 /// Put pocket `c` in the rock of sewer level `p` (its tunnels settled, nothing furnished, no way down yet): in a block
 /// of rock between the runs (squares `CLEAR` from all floor, `INSET` in from the edge, on dry ground: `wet`), the
-/// biggest first, its rooms laid out inside the block's own outline (rooms off a corridor down its length, or a
-/// natural pocket's chambers grown like a cave's), a passage dug to the nearest `tunnel` with the pocket's door where it
-/// meets it, a second to another stretch of tunnel on a big one, and a deep pocket's threshold (stairs down, linked
-/// `to`) in its farthest room from the way in. The pocket's main room, or None (nothing changed) where none fits.
+/// biggest first, its rooms laid out inside the block's own outline (a built pocket's grown from the block's edge
+/// nearest a tunnel, a natural pocket's chambers grown like a cave's), a short passage dug to the nearest `tunnel` with
+/// the pocket's door where it meets it, a second to another stretch of tunnel on a big one, and a deep pocket's
+/// threshold (stairs down, linked `to`) in its farthest room from the way in. The pocket's main room, or None (nothing
+/// changed) where none fits.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn place(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, tunnel: i16, wet: &mut dyn FnMut(usize) -> bool, to: String) -> Option<i16> {
     let n = nx * ny;
-    // How far each square lies from floor (Chebyshev), up to CLEAR.
+    // How far each square lies from floor (Chebyshev), up to CLEAR, and whether that floor is the tunnel's.
     let mut d = vec![i32::MAX; n];
+    let mut by_tunnel = vec![false; n];
     let mut q = std::collections::VecDeque::new();
     for s in 0..n {
         if p.cells[s] >= 0 {
             d[s] = 0;
+            by_tunnel[s] = p.cells[s] == tunnel;
             q.push_back(s);
         }
     }
@@ -279,21 +285,28 @@ pub(crate) fn place(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, tunnel
         for m in around8(s, nx, ny) {
             if d[m] == i32::MAX {
                 d[m] = d[s] + 1;
+                by_tunnel[m] = by_tunnel[s];
                 q.push_back(m);
             }
         }
     }
     let ok: Vec<bool> = (0..n).map(|s| d[s] >= CLEAR && s % nx >= INSET && s / nx >= INSET && s % nx + INSET < nx && s / nx + INSET < ny).collect();
-    // The blocks: connected stretches of such rock, biggest first (ties by the pocket's seed).
+    // The blocks: connected stretches of such rock, those with a tunnel just beyond their edge first (a short way in),
+    // then the biggest (ties by the pocket's seed).
     let mut blocks = components(&ok, nx, ny);
     blocks.retain(|b| b.len() >= MIN_BLOCK);
-    blocks.sort_by_key(|b| (std::cmp::Reverse(b.len()), hash3(c.seed, b[0] as i64, 0, 0xb10c)));
+    blocks.sort_by_key(|b| (!b.iter().any(|&s| d[s] == CLEAR && by_tunnel[s]), std::cmp::Reverse(b.len()), hash3(c.seed, b[0] as i64, 0, 0xb10c)));
     let mut rng = Pcg32::new(c.seed, 95);
     for block in blocks.iter().take(3) {
-        // (A big block: the part of it within SPAN of its middle.)
+        // (A big block: the part of it within SPAN of its middle, moved toward its edge square nearest that middle of
+        // those a tunnel lies just beyond, to take that square in.)
         let (cx, cy) = block.iter().fold((0, 0), |a, &s| (a.0 + s % nx, a.1 + s / nx));
         let (cx, cy) = (cx / block.len(), cy / block.len());
         let half = SPAN / 2;
+        let (cx, cy) = match block.iter().copied().filter(|&s| d[s] == CLEAR && by_tunnel[s]).min_by_key(|&s| ((s % nx).abs_diff(cx).pow(2) + (s / nx).abs_diff(cy).pow(2), s)) {
+            Some(e) => (cx.clamp((e % nx).saturating_sub(half - 3), e % nx + half - 3), cy.clamp((e / nx).saturating_sub(half - 3), e / nx + half - 3)),
+            None => (cx, cy),
+        };
         let mut m = vec![false; n];
         for &s in block {
             m[s] = (s % nx).abs_diff(cx) < half && (s / nx).abs_diff(cy) < half;
@@ -317,7 +330,13 @@ pub(crate) fn place(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, tunnel
         for &s in &part {
             m[s] = true;
         }
-        if let Some(main) = lay_out(p, nx, ny, c, &m, part.len(), tunnel, &to, &mut rng) {
+        // Where a built pocket starts: the block's edge square nearest its middle of those a tunnel lies just beyond
+        // (else of any on its edge).
+        let (px, py) = part.iter().fold((0, 0), |a, &s| (a.0 + s % nx, a.1 + s / nx));
+        let (px, py) = (px / part.len(), py / part.len());
+        let off = |s: usize| (s % nx).abs_diff(px).pow(2) + (s / nx).abs_diff(py).pow(2);
+        let anchor = part.iter().copied().filter(|&s| d[s] == CLEAR && by_tunnel[s]).min_by_key(|&s| (off(s), s)).or_else(|| part.iter().copied().filter(|&s| d[s] == CLEAR).min_by_key(|&s| (off(s), s))).unwrap_or(part[0]);
+        if let Some(main) = lay_out(p, nx, ny, c, &m, part.len(), anchor, tunnel, &to, &mut rng) {
             return Some(main);
         }
     }
@@ -358,10 +377,10 @@ fn components(ok: &[bool], nx: usize, ny: usize) -> Vec<Vec<usize>> {
     out
 }
 
-/// Pocket `c` laid out in block `m` (`area` squares) with its ways in and threshold (`place`); None, the plan as it
-/// was, where it doesn't fit.
+/// Pocket `c` laid out in block `m` (`area` squares; a built one from its edge square `anchor`) with its ways in and
+/// threshold (`place`); None, the plan as it was, where it doesn't fit.
 #[allow(clippy::too_many_arguments)]
-fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], area: usize, tunnel: i16, to: &str, rng: &mut Pcg32) -> Option<i16> {
+fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], area: usize, anchor: usize, tunnel: i16, to: &str, rng: &mut Pcg32) -> Option<i16> {
     let k = &POCKETS[c.kind];
     let n = nx * ny;
     let saved = (p.cells.clone(), p.rooms.len(), p.doors.clone(), p.gaps.clone());
@@ -372,20 +391,12 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
         p.gaps.clone_from(&saved.3);
     };
     let first = p.rooms.len() as i16;
-    // How many rooms (fewer on a small block), and their side: enough to fill FILL of the block between them.
+    // How many rooms (fewer on a small block).
     let want = k.count.0 + rng.below((k.count.1 - k.count.0 + 1) as u32) as usize;
     let rooms = want.min(area / 40).max(3);
-    let side = crate::core::sqrt(FILL * area as f64 / (rooms as f64 + 1.0)).clamp(4.0, 9.0);
-    let mut g = Grower::new(nx, ny, -1, None);
     let main = match k.hall {
-        Some(hall) => {
-            // (Rock outside the block kept from the rooms while they grow.)
-            fence(p, m, true);
-            let laid = halls(p, nx, ny, &mut g, k, hall, m, rooms, side, rng);
-            fence(p, m, false);
-            laid
-        }
-        None => chambers(p, nx, ny, k, m, rooms, rng),
+        Some(hall) => built(p, nx, ny, k, hall, m, area, anchor, rooms, rng),
+        None => chambers(p, nx, ny, k, m, anchor, rooms, rng),
     };
     let Some(main) = main else {
         undo(p, &saved);
@@ -396,7 +407,7 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
         undo(p, &saved);
         return None;
     }
-    // The way in: a passage from the nearest room to the nearest tunnel.
+    // The way in: a passage from the nearest room to the nearest tunnel (two squares wide where it can be).
     let pass_kind = if c.hidden {
         PASSAGES[0]
     } else if k.door == PocketDoor::Breach {
@@ -405,7 +416,9 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
         PASSAGES[2]
     };
     let pass = p.room(pass_kind, 0.0);
-    let Some(way) = join(p, nx, ny, &|r| r >= first && r < made, &|_| true, tunnel, pass) else {
+    // (Short where it can be; else as long as it takes.)
+    let way = join(p, nx, ny, &|r| r >= first && r < made, &|_| true, tunnel, pass, FIRST, true).or_else(|| join(p, nx, ny, &|r| r >= first && r < made, &|_| true, tunnel, pass, i32::MAX, true));
+    let Some(way) = way else {
         undo(p, &saved);
         return None;
     };
@@ -430,7 +443,7 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
         let apart = move |s: usize| (s % nx).abs_diff(t % nx).max((s / nx).abs_diff(t / nx)) >= APART;
         let before = (p.cells.clone(), p.doors.clone());
         let pass2 = p.room(pass_kind, 0.0);
-        match join(p, nx, ny, &|r| r >= first && r < made && far_room[r as usize], &apart, tunnel, pass2) {
+        match join(p, nx, ny, &|r| r >= first && r < made && far_room[r as usize], &apart, tunnel, pass2, SECOND, false) {
             Some(w) => ways.push((w, pass2)),
             None => {
                 (p.cells, p.doors) = before;
@@ -459,37 +472,20 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
             p.put_all(spill);
         }
     }
-    if c.deep {
-        // The threshold, deep in the pocket: a room off its farthest room from the way in (else that room itself),
-        // its stairs down as near its middle as is free and off its doorways.
-        let far = (0..n).filter(|&s| pocket_sq(p, s) && (k.hall.is_none() || p.cells[s] != first)).max_by_key(|&s| (dist[s], std::cmp::Reverse(s))).map(|s| p.cells[s]);
-        let mut room = None;
-        if let Some(far) = far
-            && k.hall.is_some()
-        {
-            fence(p, m, true);
-            let open: Vec<bool> = g.pieces.iter().map(|f| f.open).collect();
-            let near: Vec<usize> = (0..g.pieces.len()).filter(|&i| g.pieces[i].room == far).collect();
-            for (i, f) in g.pieces.iter_mut().enumerate() {
-                f.open = near.contains(&i);
-            }
-            for (a, dp) in [(6, 6), (5, 5), (4, 4)] {
-                if let Some(r) = g.attach(p, &near, THRESHOLD, if rng.next_f64() < 0.4 { Apse } else { Rect }, (a, dp), 0, rng) {
-                    room = Some(g.pieces[r].room);
-                    break;
-                }
-            }
-            for (f, o) in g.pieces.iter_mut().zip(open) {
-                f.open = o;
-            }
-            fence(p, m, false);
+    // A cistern dock's water: shallow water off its walls and doorways, a dry quay round it.
+    if let Some(dock) = (first..made).find(|&r| p.rooms[r as usize].kind == "cistern dock") {
+        let doorway = |p: &Plan, s: usize| p.doors.iter().any(|&(a, b)| a == s || b == s);
+        let wet: Vec<usize> = (0..n).filter(|&s| p.cells[s] == dock && around8(s, nx, ny).all(|t| p.cells[t] == dock && !doorway(p, t))).collect();
+        for s in wet {
+            p.place(crate::under::kit::item("water_shallow", s % nx, s / nx, 1, 1), Some(dock), ny);
         }
-        let room = room.or_else(|| {
-            let far = far?;
-            p.rooms[far as usize].kind = THRESHOLD;
-            Some(far)
-        });
-        if let Some(room) = room {
+    }
+    if c.deep {
+        // The threshold, deep in the pocket: its farthest room from the way in (not the corridor nor the main room),
+        // its stairs down as near its middle as is free and off its doorways.
+        let far = (0..n).filter(|&s| pocket_sq(p, s) && p.cells[s] != main && (k.hall.is_none() || p.cells[s] != first)).max_by_key(|&s| (dist[s], std::cmp::Reverse(s))).map(|s| p.cells[s]);
+        if let Some(room) = far {
+            p.rooms[room as usize].kind = THRESHOLD;
             let sq: Vec<usize> = (0..n).filter(|&s| p.cells[s] == room).collect();
             let (sx, sy) = sq.iter().fold((0, 0), |a, &s| (a.0 + s % nx, a.1 + s / nx));
             let (cx, cy) = (2 * sx / sq.len().max(1) + 1, 2 * sy / sq.len().max(1) + 1);
@@ -505,188 +501,213 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
     Some(main)
 }
 
-/// Mark the rock outside block `m` kept (`RESERVE`: no room grows there), or make it rock again.
-fn fence(p: &mut Plan, m: &[bool], on: bool) {
-    for (s, cell) in p.cells.iter_mut().enumerate() {
-        if on && *cell == -1 && !m[s] {
-            *cell = RESERVE;
-        } else if !on && *cell == RESERVE {
-            *cell = -1;
-        }
-    }
-}
-
-/// A built pocket's rooms in block `m` (its outside fenced off): a corridor (`hall`) down the block's length where
-/// one fits, the main room at one end of it, the rest (`rooms` in all, about `side` squares a side) off both its
-/// walls in turn, then off each other where more fit. The main room.
+/// A built pocket's rooms in block `m` (`area` squares): the `FILL` of it nearest its edge square `anchor` (by
+/// Chebyshev steps inside it, so it keeps to the block's outline wherever it reaches it), split by a two-square
+/// corridor (`hall`) down its length where it is wide enough, into rooms (about `rooms`, the catalogue's names each
+/// once) in slices across it either side, each cut once more where deep: every room clipped to that outline, a door
+/// from each to the corridor or to a neighbour nearer it. The main room (the biggest).
 #[allow(clippy::too_many_arguments)]
-fn halls(p: &mut Plan, nx: usize, ny: usize, g: &mut Grower, k: &PocketKind, hall: &'static str, m: &[bool], rooms: usize, side: f64, rng: &mut Pcg32) -> Option<i16> {
-    let size = |scale: usize, rng: &mut Pcg32| {
-        let s = side * scale as f64 / 10.0;
-        let a = (s as usize).max(3) + rng.below(2) as usize;
-        let d = (s as usize).max(3) + rng.below(3) as usize;
-        (a, d)
-    };
-    let list = |i: usize| if i == 0 { k.rooms[0] } else { k.rooms[1 + (i - 1) % (k.rooms.len() - 1)] };
-    // A room off piece `from`'s side `sd`, `along` off its middle: sizes shrunk till it fits, round ones squared off.
-    let try_deck = |p: &mut Plan, g: &mut Grower, from: usize, sd: Side, along: isize, (name, t, _): (&'static str, Template, usize), (a, d): (usize, usize), least: usize| -> Option<usize> {
-        for (a, d) in [(a, d), (a, d.saturating_sub(2)), (a.saturating_sub(2), d), (a.saturating_sub(2), d.saturating_sub(2)), (3, 3)] {
-            if a < least || d < least {
-                continue;
-            }
-            for t in if t == Rect { [Rect, Rect] } else { [t, Rect] } {
-                if let Some(&r) = g.deck(p, from, sd, name, t, a, d, along, false).first() {
-                    return Some(r);
-                }
-            }
-        }
-        None
-    };
-    let pass = p.room(hall, 0.0);
-    g.passage = pass;
-    let cw = if side >= 8.0 { 3 } else { 2 };
-    let mut placed = 0;
-    let mut main = None;
-    if let Some((x, y, w, h)) = spine(m, nx, ny, cw, ((rooms / 2) * 8 + 4).min(36)) {
-        let spine = g.seed(p, hall, Template::Corridor, x, y, w, h)?;
-        let wide = w > h;
-        let len = if wide { w } else { h };
-        // The main room across one end.
-        let ends = if wide { [Side::E, Side::W] } else { [Side::S, Side::N] };
-        let e = rng.below(2) as usize;
-        for sd in [ends[e], ends[1 - e]] {
-            let sz = size(list(0).2, rng);
-            if let Some(r) = try_deck(p, g, spine, sd, 0, list(0), sz, 5) {
-                main = Some(g.pieces[r].room);
-                placed = 1;
-                break;
-            }
-        }
-        // The rest along both walls, the nearer-filled wall first: as wide as shares the corridor's length out
-        // between them, as deep as the block lets them (a small room less), so their far ends follow its outline.
-        let walls = if wide { [Side::N, Side::S] } else { [Side::W, Side::E] };
-        let share = (2 * len / (rooms - placed).max(1)).clamp(4, 10);
-        let mut at = [0usize, rng.below(3) as usize];
-        let mut done = [false, false];
-        while placed < rooms && !(done[0] && done[1]) {
-            let wi = if done[0] { 1 } else if done[1] { 0 } else if at[0] <= at[1] { 0 } else { 1 };
-            if at[wi] + 3 > len {
-                done[wi] = true;
-                continue;
-            }
-            let (name, t, scale) = list(placed);
-            let a = (share * scale.min(M) / M + rng.below(2) as usize).clamp(3, len - at[wi]);
-            let along = at[wi] as isize - (len as isize - a as isize).div_euclid(2);
-            let deepest = match scale { S => 6, M => 10, _ => 12 };
-            let mut laid = None;
-            'd: for d in (3..=deepest).rev() {
-                for t in if t == Rect { [Rect, Rect] } else { [t, Rect] } {
-                    if let Some(&r) = g.deck(p, spine, walls[wi], name, t, a, d, along, false).first() {
-                        laid = Some(r);
-                        break 'd;
-                    }
-                }
-            }
-            match laid {
-                Some(r) => {
-                    let f = g.pieces[r];
-                    at[wi] += if wide { f.w } else { f.h };
-                    if main.is_none() {
-                        main = Some(f.room);
-                    }
-                    placed += 1;
-                }
-                None => at[wi] += 1,
-            }
-        }
-    } else {
-        // No corridor fits: the main room at the block's deepest square, the rest grown off it.
-        let (x, y) = deepest(m, nx, ny)?;
-        let (a, d) = size(list(0).2, rng);
-        for (w, h) in [(a, d), (a - 1, d - 1), (4, 4), (3, 3)] {
-            let (x0, y0) = (x.saturating_sub(w / 2), y.saturating_sub(h / 2));
-            if let Some(r) = g.seed(p, list(0).0, list(0).1, x0, y0, w, h).or_else(|| g.seed(p, list(0).0, Rect, x0, y0, w, h)) {
-                main = Some(g.pieces[r].room);
-                placed = 1;
-                break;
-            }
-        }
-    }
-    let main = main?;
-    // More off the rooms (and short corridors on) where the block has room.
-    if placed < rooms {
-        let mut specs: Vec<Spec> = (placed..rooms)
-            .map(|i| {
-                let (name, t, scale) = list(i);
-                let s = ((side * scale as f64 / 10.0) as usize).max(3);
-                Spec { kind: name, t, across: (3.max(s - 1), s + 1), deep: (3.max(s - 1), s + 2) }
-            })
-            .collect();
-        specs.push(Spec { kind: "", t: Template::Corridor, across: (2, 2), deep: (3, 6) });
-        g.grow(p, &specs, rooms - placed, false, rng);
-    }
-    Some(main)
-}
-
-/// A corridor `cw` wide down block `m`'s length (along its longer side): the line with the longest straight run that
-/// keeps 3 squares of the block on either side, nearest the block's middle; at most `most` squares, at least 6. Its
-/// box.
-fn spine(m: &[bool], nx: usize, ny: usize, cw: usize, most: usize) -> Option<(usize, usize, usize, usize)> {
-    let sq: Vec<usize> = (0..nx * ny).filter(|&s| m[s]).collect();
-    let (x0, x1) = (sq.iter().map(|s| s % nx).min()?, sq.iter().map(|s| s % nx).max()?);
-    let (y0, y1) = (sq.iter().map(|s| s / nx).min()?, sq.iter().map(|s| s / nx).max()?);
-    let wide = x1 - x0 >= y1 - y0;
-    let at = |u: usize, v: usize| if wide { m[v * nx + u] } else { m[u * nx + v] };
-    let (u0, u1, v0, v1) = if wide { (x0, x1, y0, y1) } else { (y0, y1, x0, x1) };
-    let vc = 2 * sq.iter().map(|&s| if wide { s / nx } else { s % nx }).sum::<usize>() / sq.len();
-    let mut best: Option<(usize, usize, usize, usize)> = None;
-    for v in v0 + 3..=(v1 + 1).saturating_sub(cw + 3) {
-        let mut run = 0;
-        for u in u0..=u1 + 1 {
-            if u <= u1 && (v - 3..v + cw + 3).all(|t| at(u, t)) {
-                run += 1;
-                continue;
-            }
-            let len = run.min(most);
-            let off = (2 * v + cw).abs_diff(vc);
-            if len >= 6 && best.is_none_or(|b| (len, std::cmp::Reverse(off)) > (b.0, std::cmp::Reverse(b.1))) {
-                best = Some((len, off, u - run + (run - len) / 2, v));
-            }
-            run = 0;
-        }
-    }
-    let (len, _, u, v) = best?;
-    Some(if wide { (u, v, len, cw) } else { (v, u, cw, len) })
-}
-
-/// Block `m`'s square farthest from its edge (the first such).
-fn deepest(m: &[bool], nx: usize, ny: usize) -> Option<(usize, usize)> {
+fn built(p: &mut Plan, nx: usize, ny: usize, k: &PocketKind, hall: &'static str, m: &[bool], area: usize, anchor: usize, rooms: usize, rng: &mut Pcg32) -> Option<i16> {
     let n = nx * ny;
-    let mut d = vec![-1i32; n];
-    let mut q = std::collections::VecDeque::new();
-    for s in 0..n {
-        if m[s] && neighbours(s, nx, ny).any(|t| !m[t]) {
-            d[s] = 0;
-            q.push_back(s);
-        }
-    }
-    let mut last = None;
+    // The ground: grown from the anchor by Chebyshev rings inside the block, spurs trimmed, its biggest part.
+    // (At most about a hundred squares a name: rooms stay room-sized on a big block.)
+    let names = k.rooms.len();
+    let target = ((FILL * area as f64) as usize).min(95 * names + 60);
+    let mut r = vec![false; n];
+    let mut seen = vec![false; n];
+    let mut q = std::collections::VecDeque::from([anchor]);
+    seen[anchor] = true;
+    let mut got = 0;
     while let Some(s) = q.pop_front() {
-        last = Some(s);
-        for t in neighbours(s, nx, ny) {
-            if m[t] && d[t] < 0 {
-                d[t] = d[s] + 1;
+        r[s] = true;
+        got += 1;
+        if got >= target {
+            break;
+        }
+        for t in around8(s, nx, ny) {
+            if m[t] && !seen[t] {
+                seen[t] = true;
                 q.push_back(t);
             }
         }
     }
-    last.map(|s| (s % nx, s / nx))
+    for _ in 0..2 {
+        let spur: Vec<usize> = (0..n).filter(|&s| r[s] && neighbours(s, nx, ny).filter(|&t| r[t]).count() <= 1).collect();
+        for s in spur {
+            r[s] = false;
+        }
+    }
+    let ground = components(&r, nx, ny).into_iter().max_by_key(|b| b.len())?;
+    if ground.len() < 60 {
+        return None;
+    }
+    let (x0, x1) = (ground.iter().map(|s| s % nx).min()?, ground.iter().map(|s| s % nx).max()?);
+    let (y0, y1) = (ground.iter().map(|s| s / nx).min()?, ground.iter().map(|s| s / nx).max()?);
+    // Along (u) its longer side, across (v) the other.
+    let wide = x1 - x0 >= y1 - y0;
+    let uv = |s: usize| if wide { (s % nx, s / nx) } else { (s / nx, s % nx) };
+    let (u0, u1, v0, v1) = if wide { (x0, x1, y0, y1) } else { (y0, y1, x0, x1) };
+    let rooms = rooms.max(names.min(ground.len() / 70));
+    let side = crate::core::sqrt(ground.len() as f64 / (rooms as f64 + 1.0)).clamp(4.0, 9.0) as usize;
+    // The corridor: two squares across its middle (where at least 3 squares lie either side), short of its ends by a
+    // room's width.
+    let vh = (v0 + v1) / 2;
+    let corridor = v1 - v0 + 1 >= 8;
+    let (ha, hb) = (u0 + side, u1.saturating_sub(side));
+    let corridor = corridor && hb >= ha + 4;
+    // Cuts along it: every `side` squares or so.
+    let mut cuts = vec![u0];
+    while *cuts.last()? + side + 2 <= u1 {
+        let w = side - 1 + rng.below(3) as usize;
+        cuts.push(cuts.last()? + w);
+    }
+    let slice = |u: usize| cuts.iter().rposition(|&c| c <= u).unwrap_or(0);
+    // Each square's piece: the corridor (0), else (side, slice, layer) packed.
+    let deep_cut = side + 1;
+    let piece = |s: usize| -> u32 {
+        let (u, v) = uv(s);
+        if !corridor {
+            return 1 + slice(u) as u32 * 8;
+        }
+        if (v == vh || v == vh + 1) && u >= ha && u <= hb {
+            return 0;
+        }
+        if u < ha || u > hb {
+            // (An end: across the corridor's line, cut at the room depth.)
+            let end = if u < ha { 0 } else { 1 };
+            let band = if v >= vh { (v - vh) / deep_cut } else { (vh - v - 1) / deep_cut + 3 };
+            return 1 + (1000 + end * 10 + band.min(5)) as u32 * 8;
+        }
+        let (sd, dep) = if v < vh { (0, vh - 1 - v) } else { (1, v - vh - 2) };
+        1 + (slice(u) as u32 * 2 + sd) * 8 + (dep / deep_cut).min(2) as u32
+    };
+    // The pieces, each split into its 4-connected parts; parts under 8 squares go to the neighbour they share most with.
+    let mut key = vec![u32::MAX; n];
+    for &s in &ground {
+        key[s] = piece(s);
+    }
+    let mut id = vec![-1i32; n];
+    let mut parts: Vec<Vec<usize>> = Vec::new();
+    for &s in &ground {
+        if id[s] >= 0 {
+            continue;
+        }
+        let pi = parts.len() as i32;
+        id[s] = pi;
+        let mut part = vec![s];
+        let mut i = 0;
+        while i < part.len() {
+            for t in neighbours(part[i], nx, ny) {
+                if id[t] < 0 && key[t] == key[s] {
+                    id[t] = pi;
+                    part.push(t);
+                }
+            }
+            i += 1;
+        }
+        parts.push(part);
+    }
+    let hall_part = if corridor { ground.iter().find(|&&s| key[s] == 0).map(|&s| id[s] as usize) } else { None };
+    // (Merge part `a` into the neighbour it shares most edges with, never the corridor.)
+    let merge = |a: usize, parts: &mut Vec<Vec<usize>>, id: &mut Vec<i32>| -> bool {
+        let mut share: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+        for &s in &parts[a] {
+            for t in neighbours(s, nx, ny) {
+                if id[t] >= 0 && id[t] as usize != a && Some(id[t] as usize) != hall_part && !parts[id[t] as usize].is_empty() {
+                    *share.entry(id[t] as usize).or_default() += 1;
+                }
+            }
+        }
+        let Some((&b, _)) = share.iter().max_by_key(|&(&b, &c)| (c, std::cmp::Reverse(b))) else { return false };
+        let moved = std::mem::take(&mut parts[a]);
+        for &s in &moved {
+            id[s] = b as i32;
+        }
+        parts[b].extend(moved);
+        true
+    };
+    // Small parts merged; then the smallest merged while there are more rooms than names.
+    loop {
+        let live: Vec<usize> = (0..parts.len()).filter(|&i| !parts[i].is_empty() && Some(i) != hall_part).collect();
+        let small = live.iter().copied().filter(|&i| parts[i].len() < 8 || (live.len() > names)).min_by_key(|&i| (parts[i].len(), i));
+        let Some(a) = small else { break };
+        if !merge(a, &mut parts, &mut id) {
+            // (Cut off: back to rock.)
+            for s in std::mem::take(&mut parts[a]) {
+                id[s] = -1;
+            }
+        }
+    }
+    // Rooms: the corridor first, then the parts biggest first (the main room) and the catalogue's names in turn.
+    let mut order: Vec<usize> = (0..parts.len()).filter(|&i| !parts[i].is_empty() && Some(i) != hall_part).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(parts[i].len()), i));
+    let mut room_of = vec![-1i16; parts.len()];
+    if let Some(h) = hall_part {
+        room_of[h] = p.room(hall, 0.0);
+    }
+    // (The names by size, the main room's first: the biggest rooms get the large ones.)
+    let mut by_size: Vec<usize> = (1..names).collect();
+    by_size.sort_by_key(|&j| (std::cmp::Reverse(k.rooms[j].2), j));
+    by_size.insert(0, 0);
+    for (j, &i) in order.iter().enumerate() {
+        room_of[i] = p.room(k.rooms[by_size[j % names]].0, 0.0);
+    }
+    let main = room_of[*order.first()?];
+    for (i, part) in parts.iter().enumerate() {
+        for &s in part {
+            p.cells[s] = room_of[i];
+        }
+    }
+    // Doors: from the corridor (or the main room) out, room by room, at the middle of each shared wall.
+    let mut meet: std::collections::BTreeMap<(i16, i16), Vec<(usize, usize)>> = std::collections::BTreeMap::new();
+    for part in &parts {
+        for &s in part {
+            for t in [s + 1, s + nx] {
+                if t < n && p.cells[t] >= 0 && id[t] >= 0 && p.cells[t] != p.cells[s] {
+                    let (a, b) = (p.cells[s].min(p.cells[t]), p.cells[s].max(p.cells[t]));
+                    meet.entry((a, b)).or_default().push((s, t));
+                }
+            }
+        }
+    }
+    let hub = hall_part.map_or(main, |h| room_of[h]);
+    let lo = room_of.iter().copied().filter(|&r| r >= 0).min()?;
+    let count = room_of.iter().filter(|&&r| r >= 0).count();
+    let mut reached = vec![false; count];
+    reached[(hub - lo) as usize] = true;
+    let mut frontier = vec![hub];
+    while let Some(a) = frontier.pop() {
+        for (&(x, y), pairs) in &meet {
+            let b = if x == a { y } else if y == a { x } else { continue };
+            // (Off the corridor every room has its door; between rooms only where neither has one yet.)
+            if reached[(b - lo) as usize] {
+                continue;
+            }
+            reached[(b - lo) as usize] = true;
+            let (s, t) = pairs[pairs.len() / 2];
+            p.door(s, t);
+            frontier.insert(0, b);
+        }
+    }
+    if !reached[(main - lo) as usize] {
+        return None;
+    }
+    // (Rooms cut off from the rest: rock again.)
+    for (i, part) in parts.iter().enumerate() {
+        if room_of[i] >= 0 && !reached[(room_of[i] - lo) as usize] {
+            for &s in part {
+                p.cells[s] = -1;
+            }
+        }
+    }
+    Some(main)
 }
 
 /// A natural pocket's chambers in block `m`: open ground grown by cellular steps inside the block's outline (its
 /// biggest stretch), split into up to `rooms` chambers about seeds spread over it, open gaps between neighbours. The
 /// main (the one nearest its middle).
-fn chambers(p: &mut Plan, nx: usize, ny: usize, k: &PocketKind, m: &[bool], rooms: usize, rng: &mut Pcg32) -> Option<i16> {
+#[allow(clippy::too_many_arguments)]
+fn chambers(p: &mut Plan, nx: usize, ny: usize, k: &PocketKind, m: &[bool], anchor: usize, rooms: usize, rng: &mut Pcg32) -> Option<i16> {
     let n = nx * ny;
     let sq: Vec<usize> = (0..n).filter(|&s| m[s]).collect();
     let mut open: Vec<bool> = vec![false; n];
@@ -705,10 +726,11 @@ fn chambers(p: &mut Plan, nx: usize, ny: usize, k: &PocketKind, m: &[bool], room
             .collect();
         open = next;
     }
-    let part = components(&open, nx, ny).into_iter().max_by_key(|b| b.len())?;
-    if part.len() < 60 {
-        return None;
-    }
+    // (Of the stretches big enough, the one reaching nearest `anchor`, by the block's edge nearest a tunnel: a short
+    // way in; then the biggest.)
+    let (ax, ay) = (anchor % nx, anchor / nx);
+    let reach = |b: &Vec<usize>| b.iter().map(|&s| (s % nx).abs_diff(ax).max((s / nx).abs_diff(ay))).min().unwrap_or(usize::MAX);
+    let part = components(&open, nx, ny).into_iter().filter(|b| b.len() >= 60).min_by_key(|b| (reach(b) / 4, std::cmp::Reverse(b.len())))?;
     // Seeds spread over it: the square nearest its middle, then each the farthest on foot from those before.
     let (cx, cy) = part.iter().fold((0, 0), |a, &s| (a.0 + s % nx, a.1 + s / nx));
     let (cx, cy) = (cx / part.len(), cy / part.len());
@@ -773,10 +795,11 @@ fn chambers(p: &mut Plan, nx: usize, ny: usize, k: &PocketKind, m: &[bool], room
 }
 
 /// Dig a passage (room `pass`) through the rock from the nearest square of rooms `from` to the nearest square of
-/// `tunnel` that is `to` (the shortest way, running straight where it can; never through another room nor onto the
-/// ring of rock round the level), with a door at each end. Its doors (into the pocket, onto the tunnel; square pairs,
-/// smaller first), or None (nothing dug).
-fn join(p: &mut Plan, nx: usize, ny: usize, from: &dyn Fn(i16) -> bool, to: &dyn Fn(usize) -> bool, tunnel: i16, pass: i16) -> Option<[(usize, usize); 2]> {
+/// `tunnel` that is `to` (the shortest way, at most `most` squares, running straight where it can; never through another
+/// room nor onto the ring of rock round the level), with a door at each end; `wide`: two squares across where the rock
+/// beside it is free. Its doors (into the pocket, onto the tunnel; square pairs, smaller first), or None (nothing dug).
+#[allow(clippy::too_many_arguments)]
+fn join(p: &mut Plan, nx: usize, ny: usize, from: &dyn Fn(i16) -> bool, to: &dyn Fn(usize) -> bool, tunnel: i16, pass: i16, most: i32, wide: bool) -> Option<[(usize, usize); 2]> {
     let n = nx * ny;
     let mut dist = vec![-1i32; n];
     let mut q = std::collections::VecDeque::new();
@@ -794,7 +817,7 @@ fn join(p: &mut Plan, nx: usize, ny: usize, from: &dyn Fn(i16) -> bool, to: &dyn
                 goal = Some((s, m));
                 break 'bfs;
             }
-            if dist[m] < 0 && p.cells[m] < 0 && inner_ring(m) {
+            if dist[m] < 0 && p.cells[m] < 0 && inner_ring(m) && dist[s] < most {
                 dist[m] = dist[s] + 1;
                 q.push_back(m);
             }
@@ -812,8 +835,24 @@ fn join(p: &mut Plan, nx: usize, ny: usize, from: &dyn Fn(i16) -> bool, to: &dyn
         path.push(cur);
     }
     let into = neighbours(cur, nx, ny).filter(|&m| p.cells[m] >= 0 && from(p.cells[m])).min_by_key(|&m| (m as isize - cur as isize != step, m))?;
-    for s in path {
+    for &s in &path {
         p.cells[s] = pass;
+    }
+    if wide {
+        // (Beside each square, on its right going in: rock with no other floor round it but the passage, the tunnel
+        // and the pocket.)
+        for (w, &s) in path.iter().enumerate() {
+            let next = if w + 1 < path.len() { path[w + 1] } else { into };
+            let (dx, dy) = ((next % nx) as isize - (s % nx) as isize, (next / nx) as isize - (s / nx) as isize);
+            let (bx, by) = ((s % nx) as isize - dy, (s / nx) as isize + dx);
+            if bx < 1 || by < 1 || bx >= nx as isize - 1 || by >= ny as isize - 1 {
+                continue;
+            }
+            let b = by as usize * nx + bx as usize;
+            if p.cells[b] < 0 && around8(b, nx, ny).all(|t| p.cells[t] < 0 || p.cells[t] == pass || p.cells[t] == tunnel || from(p.cells[t])) {
+                p.cells[b] = pass;
+            }
+        }
     }
     let (a, b) = ((cur.min(into), cur.max(into)), (end.min(t), end.max(t)));
     p.door(a.0, a.1);

@@ -351,6 +351,7 @@ impl Plan {
         }
         // Walls on square edges: rock against floor (exterior), and between rooms where no
         // door is (built levels only). Unit edges, merged into runs.
+        let open_cave: Vec<bool> = self.rooms.iter().map(|r| r.shape == crate::interior::shape::CAVERN && super::pockets::is_pocket_room(r.kind)).collect();
         let cell = |i: isize, j: isize| {
             if i < 0 || j < 0 || i >= nx as isize || j >= ny as isize { -1 } else { self.cells[j as usize * nx + i as usize] }
         };
@@ -379,7 +380,8 @@ impl Plan {
                             doors.push(Door { a: p0, b: p1, kind, rooms: [ra, rb], lock });
                             continue;
                         }
-                        if self.natural {
+                        // (Nor between the chambers of a sewer's natural pocket: one cave, its parts named.)
+                        if self.natural || (open_cave[ra as usize] && open_cave[rb as usize]) {
                             continue;
                         }
                     }

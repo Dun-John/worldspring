@@ -1096,11 +1096,13 @@ export class InteriorLayer {
     if (this.underground) {
       // The shader draws walls against the rock; between rooms of a built level, masonry (where
       // shaped rooms meet, only along their shapes).
+      // (A sewer's pockets: their walls as plain against the flagstones as the tunnels' against the rock.)
       const masonry = undergroundWalls(lv, nx, ny);
+      const pocket = it.function === 'sewer';
       for (const [a, b] of masonry) g.moveTo(a[0], a[1]).lineTo(b[0], b[1]);
-      g.stroke({ width: 0.3, color: 0x6f6a61, cap: 'square' });
+      g.stroke({ width: pocket ? 0.42 : 0.3, color: pocket ? 0x55504a : 0x6f6a61, cap: 'square' });
       for (const [a, b] of masonry) g.moveTo(a[0], a[1]).lineTo(b[0], b[1]);
-      g.stroke({ width: 0.08, color: INK, alpha: 0.6, cap: 'square' });
+      g.stroke({ width: pocket ? 0.12 : 0.08, color: INK, alpha: pocket ? 0.9 : 0.6, cap: 'square' });
       // Built sites: the outer walls inked straight, square at the corners (but round shaped rooms
       // and caverns, which the shader draws).
       if (SQUARE_SITES.has(it.function)) {

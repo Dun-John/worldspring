@@ -351,7 +351,7 @@ pub(crate) fn kit(kind: &str) -> &'static [(&'static str, usize, usize, Spot, u3
         "cultists' cells" => &[("bedroll", 1, 2, Any, 1, 2), ("candles", 1, 1, Any, 0, 1), ("chest", 1, 1, Edge, 0, 1)],
         "contraband store" => &[("crate", 1, 1, Edge, 2, 5), ("barrel", 1, 1, Edge, 1, 3), ("sacks", 1, 1, Edge, 1, 2)],
         "counting room" => &[("desk", 2, 1, Edge, 1, 1), ("chest", 1, 1, Edge, 1, 2), ("lantern", 1, 1, Edge, 1, 1)],
-        "cistern dock" => &[("pillar", 1, 1, Any, 1, 3), ("barrel", 1, 1, Edge, 1, 2), ("crate", 1, 1, Edge, 1, 2), ("pipe", 1, 1, Edge, 0, 1)],
+        "cistern dock" => &[("winch", 1, 1, Edge, 1, 1), ("pillar", 1, 1, Any, 1, 3), ("barrel", 1, 1, Edge, 1, 2), ("crate", 1, 1, Edge, 1, 2), ("pipe", 1, 1, Edge, 0, 1)],
         "gnawed burrow" => &[("rat_nest", 1, 1, Any, 1, 3), ("bones", 1, 1, Any, 1, 3), ("debris", 1, 1, Any, 0, 2)],
         "bone midden" => &[("bones", 1, 1, Any, 3, 6), ("skeleton", 1, 2, Any, 0, 1), ("rubble", 1, 1, Any, 0, 2)],
         "rat-king's nest" => &[("nest", 1, 1, Any, 1, 1), ("rat_nest", 1, 1, Any, 2, 4), ("bones", 1, 1, Any, 1, 3), ("hoard", 1, 1, Any, 0, 1)],
@@ -577,6 +577,10 @@ pub(crate) fn furnish_room(p: &mut Plan, nx: usize, ny: usize, ri: i16, rkind: &
     for &(what, w, h, spot, lo, hi) in kit(rkind) {
         // Big rooms (a sewer's whole network, a great cavern) get a kit per 80 squares.
         let mut n = (lo + rng.below(hi - lo + 1)) * (squares.len() as u32 / 80).clamp(1, 12);
+        // (A sewer pocket's room has one pit, its own, however big.)
+        if what == "pit" && p.pocket.is_some_and(|(first, _)| ri >= first) {
+            n = n.min(1);
+        }
         // Crystals and sulfur grow in clusters of about four, and thinly: half as many, each cluster round a first one.
         // Ore veins follow a seam: a third as many (rounded at random), in groups along the wall.
         let clustered = what == "crystal" || what == "sulfur" || what == "ore_vein";
