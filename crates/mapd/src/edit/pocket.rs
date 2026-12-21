@@ -30,7 +30,7 @@ pub fn list() -> Vec<Value> {
             "near": crate::tools::args::point_schema("A place to sort by"),
             "limit": crate::tools::limit_prop(100, 1000),
         }), &["layout"]) }),
-        json!({ "name": "set_sewer_pocket", "title": "Set a sewer pocket", "description": "Set what lies in the rock of a sewer section by hand, over what the roll gave. kind: auto (the roll's), none (no pocket there) or a kind (a kind on a section with none, or another kind, comes with its defaults). deep: lead down to a deep site (only kinds that have deep themes); floors 2-4 and theme (a deep theme) set that site; hidden: a secret door (true) or the kind's open way (false); reroll: draw its shape and props anew. Fields left out keep what the edit or the roll has. A saved design of its y: site is dropped when the pocket's kind, depth or theme changes. Where no room fits the kind, the edit is kept and the problem is reported. Changes only that section's sewers and its y: site.", "inputSchema": schema(json!({
+        json!({ "name": "set_sewer_pocket", "title": "Set a sewer pocket", "description": "Set what lies in the rock of a sewer section by hand, over what the roll gave. kind: auto (the roll's), none (no pocket there) or a kind (a kind on a section with none, or another kind, comes with its defaults). deep: lead down to a deep site (only kinds that have deep themes); floors 2-4 and theme (a deep theme) set that site; hidden: a secret door (true) or the kind's open way (false); reroll: draw its shape and props anew. Fields left out keep what the edit or the roll has. (Another kind takes its own theme unless one is given.) A saved design of its y: site is dropped when the pocket's kind, depth or theme changes. Where no room fits the kind, the edit is kept and the problem is reported. Changes only that section's sewers and its y: site.", "inputSchema": schema(json!({
             "id": { "type": "string", "description": ID },
             "kind": { "type": "string", "enum": kinds() },
             "deep": { "type": "boolean" },
@@ -189,6 +189,10 @@ async fn set(app: &Shared, a: &Value) -> Result<Value, String> {
             if let Some(k) = a["kind"].as_str() {
                 if !kinds().contains(&k) {
                     return Err(format!("kind: {k} is not one of {}", kinds().join(", ")));
+                }
+                // (A theme chosen for another kind goes with it, as the app's card has it.)
+                if k != e.kind {
+                    e.theme = None;
                 }
                 e.kind = k.to_string();
             }

@@ -844,7 +844,7 @@ A city's sewer sections hold, about two in five, a pocket in the rock between th
 
 #### set_sewer_pocket
 
-*Set a sewer pocket* (edit). `id`; `kind` (`auto`: the roll's, `none`: no pocket, or `thieves_den`, `smugglers_cache`, `cult_shrine`, `rat_nest`, `old_ruin`, `forgotten_crypt`, `hidden_lab`, `squatters_refuge`, `dung_pit`; a kind on a section that had none, or another kind, comes with its defaults); `deep` (only kinds that have deep themes: thieves_den, smugglers_cache, cult_shrine, rat_nest, old_ruin, forgotten_crypt); `floors` 2-4; `theme` (a deep theme key); `hidden` (a secret door, or the kind's open way); `reroll` (draw its shape and props anew). Fields left out keep what the edit or the roll has. A design saved for its `y:` site is dropped when the kind, depth, floors or theme change. Returns the section as `get_sewer_pocket` gives it.
+*Set a sewer pocket* (edit). `id`; `kind` (`auto`: the roll's, `none`: no pocket, or `thieves_den`, `smugglers_cache`, `cult_shrine`, `rat_nest`, `old_ruin`, `forgotten_crypt`, `hidden_lab`, `squatters_refuge`, `dung_pit`; a kind on a section that had none, or another kind, comes with its defaults); `deep` (every kind has deep themes); `floors` 2-4; `theme` (a deep theme key); `hidden` (a secret door, or the kind's open way); `reroll` (draw its shape and props anew). Fields left out keep what the edit or the roll has. (Another kind takes its own theme unless one is given.) A design saved for its `y:` site is dropped when the kind, depth, floors or theme change. Returns the section as `get_sewer_pocket` gives it.
 
 ```json
 {"tool": "set_sewer_pocket", "arguments": {"id": "w:0:2:1", "kind": "old_ruin", "deep": true, "floors": 3}}
