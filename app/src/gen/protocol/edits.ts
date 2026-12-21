@@ -163,6 +163,20 @@ export interface LinkEdit {
   name?: string;
 }
 
+/** A sewer section's pocket by hand (`Edits.pockets`): `kind` "auto" (the roll's), "none" or a pocket kind's key
+ * (`worldgen::under::pockets::POCKETS`); fields left out keep what the roll gave. */
+export interface PocketEdit {
+  kind: string;
+  deep?: boolean;
+  /** Levels of the deep site below, 2-4. */
+  floors?: number;
+  hidden?: boolean;
+  /** The deep site's theme (a theme key the kind goes down into). */
+  theme?: string;
+  /** Rerolls the pocket's own draws. */
+  seed?: number;
+}
+
 export interface Edits {
   renames?: Record<string, string>;
   notes?: Record<string, Note>;
@@ -180,6 +194,8 @@ export interface Edits {
   sprites?: Record<string, SpriteMeta>;
   /** `u:<layout>:<k>` → an underground site designed by hand, built instead of generated. */
   designs?: Record<string, SiteDesign>;
+  /** `w:<layout>:<sx>:<sy>` → what lies in the rock of that sewer section, over the generated pocket. */
+  pockets?: Record<string, PocketEdit>;
   /** `v:<id>` → a bridge, ford or ferry put down by hand. */
   crossings?: Record<string, Crossing>;
   /** `b:<layout>:<id>` → one of the world's own buildings changed or taken away. */

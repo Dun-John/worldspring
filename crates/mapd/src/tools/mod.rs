@@ -88,6 +88,7 @@ pub(crate) enum Run {
     Scatter,
     Hexes,
     Links,
+    Pockets,
     Crossings,
     Ground,
     Waters,
@@ -169,6 +170,10 @@ pub(crate) const TOOLS: &[Tool] = &[
     t("set_crossing", Run::Sets, Hint::Write),
     t("set_wharf", Run::Sets, Hint::Write),
     t("set_link", Run::Sets, Hint::Write),
+    t("get_sewer_pocket", Run::Pockets, Hint::Read),
+    t("list_sewer_pockets", Run::Pockets, Hint::Read),
+    t("set_sewer_pocket", Run::Pockets, Hint::Same),
+    t("clear_sewer_pocket", Run::Pockets, Hint::Same),
     t("set_hex_grid", Run::Hexes, Hint::Same),
     t("set_sketch_stroke", Run::Sets, Hint::Write),
     t("set_design", Run::Sets, Hint::TakesSame),
@@ -191,7 +196,7 @@ pub fn list() -> Value {
     all.extend(own());
     for m in [
         crate::tools::sets::list(), crate::tools::route::list(), crate::edit::notebook::list(), crate::edit::site::list(), crate::edit::objects::list(), crate::edit::building::list(), crate::edit::lots::list(), crate::edit::fortify::list(), crate::edit::crossing::list(),
-        crate::edit::hex::list(), crate::edit::link::list(), crate::edit::ground::list(), crate::edit::water::list(), crate::edit::road::list(), crate::edit::fence::list(), crate::edit::wharf::list(),
+        crate::edit::hex::list(), crate::edit::link::list(), crate::edit::pocket::list(), crate::edit::ground::list(), crate::edit::water::list(), crate::edit::road::list(), crate::edit::fence::list(), crate::edit::wharf::list(),
         crate::edit::design::list(), crate::edit::town::list(), crate::edit::streets::list(), crate::edit::settlement::list(), crate::edit::sketch::list(), crate::tools::batch::list(),
     ] {
         all.extend(m);
@@ -318,6 +323,7 @@ pub(crate) async fn run(app: &Shared, run: Run, name: &str, a: &Value) -> Result
         Run::Scatter => crate::edit::objects::call(app, name, a).await,
         Run::Hexes => crate::edit::hex::call(app, name, a).await,
         Run::Links => crate::edit::link::call(app, name, a).await,
+        Run::Pockets => crate::edit::pocket::call(app, name, a).await,
         Run::Crossings => crate::edit::crossing::call(app, name, a).await,
         Run::Ground => crate::edit::ground::call(app, name, a).await,
         Run::Waters => crate::edit::water::call(app, name, a).await,

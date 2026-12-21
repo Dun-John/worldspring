@@ -42,7 +42,7 @@ pub use kit::{Ground, PROPS, SPANS, Span, TERRAIN, Wetness, blocked_squares, cha
 use kit::*;
 use plan::*;
 use themes::*;
-pub use pockets::{POCKETS, PocketChoice, is_pocket_room, pocket_of};
+pub use pockets::{POCKETS, PocketChoice, choice_for, choice_with, is_pocket_room, pocket_of};
 
 use crate::World;
 use crate::core::rng::{Pcg32, hash3};
@@ -388,7 +388,7 @@ pub fn sewer_site(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64) -> Op
     // (R3: and the cellars of the buildings drawn by hand part of the city: `member_links`.)
     let members = member_links(world, t0, &l);
     // (A pocket in the rock between the runs: a hash of the section alone, `pockets`.)
-    let pocket = pocket_of(world, t0, &l, sx, sy);
+    let pocket = choice_for(world, t0, &l, sx, sy);
     let mut it = site(t0, &l, UnderKind::Sewer, format!("w:{layout}:{sx}:{sy}"), (layout as u32, 0), frame, 2, grate, surface, (&UNDERCROFT, 1.0), caves, (&members, pocket.as_ref()), &mut rng)?;
     it.stone = sewer_stone(&l);
     Some(it)
@@ -565,7 +565,7 @@ pub fn pocket_threshold(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64)
         return None;
     }
     let l = town::layout(world, t0, layout);
-    let choice = pocket_of(world, t0, &l, sx, sy).filter(|c| c.deep && c.theme.is_some())?;
+    let choice = choice_for(world, t0, &l, sx, sy).filter(|c| c.deep && c.theme.is_some())?;
     let sewer = sewer_site(world, t0, layout, sx, sy)?;
     let id = pocket_id(layout, sx, sy);
     let (lv, link) = sewer.levels.iter().find_map(|lv| Some((lv, lv.links.iter().find(|k| k.to == id)?)))?;
@@ -609,6 +609,8 @@ pub fn pocket_site(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64) -> O
     let origin = sub(at, add(mul(axis, (entry.0 as f64 + 0.5) * SQUARE_FT), mul(across, (entry.1 as f64 + 0.5) * SQUARE_FT)));
     let frame = Frame { origin, axis, across, nx, ny };
     let seed = hash3(world.stream("under.pocket"), town::rng_key(t0, layout), sx, sy ^ 0xdee9);
+    // (A rerolled pocket's deep site is drawn anew too.)
+    let seed = if world.file.edits.pockets.get(&format!("w:{layout}:{sx}:{sy}")).is_some_and(|e| e.seed.is_some()) { hash3(seed, choice.seed as i64, 0, 0x5eed) } else { seed };
     let mut rng = Pcg32::new(seed, 95);
     let id = pocket_id(layout, sx, sy);
     let depth = (choice.floors as usize).clamp(2, 4);

@@ -59,6 +59,7 @@ pub const LAYOUT_ID_FIELDS: &[(&str, IdsIn)] = &[
     ("notes", IdsIn::Keys),
     ("hidden", IdsIn::Values),
     ("designs", IdsIn::Keys),
+    ("pockets", IdsIn::Keys),
     ("buildings", IdsIn::Keys),
     ("towns", IdsIn::Towns),
     ("cultures", IdsIn::Towns),
@@ -225,6 +226,7 @@ fn each_id(edits: &Edits, mut f: impl FnMut(&str)) {
             "notes" => edits.notes.keys().for_each(|k| f(k)),
             "hidden" => edits.hidden.iter().for_each(|k| f(k)),
             "designs" => edits.designs.keys().for_each(|k| f(k)),
+            "pockets" => edits.pockets.keys().for_each(|k| f(k)),
             "buildings" => edits.buildings.keys().for_each(|k| f(k)),
             "towns" => edits.towns.keys().for_each(|k| f(&format!("t:{k}"))),
             "cultures" => edits.cultures.keys().for_each(|k| f(&format!("t:{k}"))),
@@ -263,6 +265,7 @@ fn renamed(edits: &Edits, mut rename: impl FnMut(&str, bool) -> String) -> (Edit
     out.notes = rekey(&edits.notes, false, &mut to);
     out.hidden = edits.hidden.iter().map(|k| to(k, false)).collect();
     out.designs = rekey(&edits.designs, false, &mut to);
+    out.pockets = rekey(&edits.pockets, false, &mut to);
     out.buildings = rekey(&edits.buildings, false, &mut to);
     out.towns = rekey(&edits.towns, true, &mut to);
     out.cultures = rekey(&edits.cultures, true, &mut to);

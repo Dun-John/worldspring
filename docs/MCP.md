@@ -120,7 +120,8 @@ mapd only listens on 127.0.0.1. Keep it off the reverse proxy.
 | `gt:<layout>:<corner>` | `gt:0:243` | A gate in a town's wall (while the town is walled) |
 | `<layout>` | `0` | A town's entry in `towns` (the ward editor): its layout number; its patches and corners are numbered by `get {view: "town_plan"}` |
 | `u:<layout>:<k>` | `u:312:0` | An underground site: dungeon, crypt, cave, mine or lava tube |
-| `w:<layout>:<sx>:<sy>` | `w:0:2:1` | A sewer section |
+| `w:<layout>:<sx>:<sy>` | `w:0:2:1` | A sewer section (its pocket in the rock, if any: `get_sewer_pocket`) |
+| `y:<layout>:<sx>:<sy>` | `y:0:2:1` | The deep site under a sewer pocket's stairs down (2-4 levels, a living place; generated when opened; its way up links back to the `w:` section). Designed with `get_site_design`/`set_site_design`, linked and noted like a `u:` site |
 | `k:<layout>:…` | | A keep's dungeon |
 | `c:<n>` | `c:2` | A site created by you or an agent (a building drawn by hand too: one place with its building id `b:<layout>:0`; its notes and hidden mark are kept under `c:`, either id reads them, and NPCs and plots at either id are found under both) |
 | `l:<site>:<level>` | `l:u:312:0:1` | A building's or site's level (levels count from the bottom), for renaming |
@@ -824,6 +825,35 @@ Example:
 ```
 Errors: an end not on free floor: refused, naming the end.
 More: `set_link` below.
+
+### Sewer pockets
+
+A city's sewer sections hold, about two in five, a pocket in the rock between the runs: a thieves' den, smugglers' cache, cult shrine, rat nest, old-city ruin, forgotten crypt, hidden laboratory, squatters' refuge or dung-pit lair. Some are behind a hidden door (Perception DC 13-15), some broken through; one in four of those that can go down opens a deep site `y:<layout>:<sx>:<sy>`. The four tools set one by hand (`Edits.pockets`, key `w:<layout>:<sx>:<sy>`), changing only that section's sewers and its `y:` site.
+
+#### get_sewer_pocket
+
+*Sewer pocket* (read). `id` (a `w:` section, or a level or room of it). Gives `kind` (a pocket kind, or `none`), `name`, `source` (`generated` or `edited`), `deep`, `floors`, `theme`, `hidden`, `placed`, `y` (the deep site's id), `rooms` (each: `room` id, `level`, `kind`, `squares`, `at` a square in it), `door` (level, kind, the square on the pocket's side) , `edit` (the hand edit, if any) and `problems` (`no room for a pocket here`: a kind set by hand found no box in the rock; the edit is kept, nothing is placed).
+
+```json
+{"tool": "get_sewer_pocket", "arguments": {"id": "w:0:2:1"}}
+```
+
+#### list_sewer_pockets
+
+*Sewer pockets of a city* (read). `layout` (required), `near` (a place: sorted by distance), `limit`. The city's grate sections and the ring round them with a pocket or a hand edit, each as `get_sewer_pocket` gives it without rooms: `{items, found}`. Lays the sections out on demand (about 7 ms each).
+
+#### set_sewer_pocket
+
+*Set a sewer pocket* (edit). `id`; `kind` (`auto`: the roll's, `none`: no pocket, or `thieves_den`, `smugglers_cache`, `cult_shrine`, `rat_nest`, `old_ruin`, `forgotten_crypt`, `hidden_lab`, `squatters_refuge`, `dung_pit`; a kind on a section that had none, or another kind, comes with its defaults); `deep` (only kinds that have deep themes: thieves_den, smugglers_cache, cult_shrine, rat_nest, old_ruin, forgotten_crypt); `floors` 2-4; `theme` (a deep theme key); `hidden` (a secret door, or the kind's open way); `reroll` (draw its shape and props anew). Fields left out keep what the edit or the roll has. A design saved for its `y:` site is dropped when the kind, depth, floors or theme change. Returns the section as `get_sewer_pocket` gives it.
+
+```json
+{"tool": "set_sewer_pocket", "arguments": {"id": "w:0:2:1", "kind": "old_ruin", "deep": true, "floors": 3}}
+```
+Errors: `kind`/`theme` not one listed (the allowed values are named); `deep` on a kind with no deep site (kinds that have one are named).
+
+#### clear_sewer_pocket
+
+*Sewer pocket as generated* (edit). `id`: drops the hand edit; errors if the section has none.
 
 ### set_hex_grid
 

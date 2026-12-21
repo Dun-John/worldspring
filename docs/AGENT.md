@@ -69,6 +69,7 @@ pace.
 | `n:<id>`, `p:<id>` | An NPC, a plot point (the DM's notebook). |
 | `o:<id>`, `x:<id>`, `s:<asset>` | A battlemap object put down by hand; a clear (generated objects taken away); an uploaded sprite (an object kind). |
 | `v:<id>` | A crossing put down by hand: a bridge, ford or ferry; takes a name and notes like a feature. |
+| `y:<layout>:<sx>:<sy>` | The deep site under a sewer pocket (a `w:` section's stairs down). |
 | `j:<id>` | A link put down by hand: a way from a square below ground (a site, sewer section or cellar) to another. |
 | `q:<id>` | A quay, pier or breakwater put down by hand. |
 | `rw:<id>` | A road drawn by hand on the ground: a footpath, track, gravel road, paved road or cobbled street. |
@@ -118,6 +119,7 @@ lists come back as `{items, found}`): see [Conventions](MCP.md#conventions). The
 | `set_crossing` | A bridge, ford or ferry `from` one bank `to` the other, or change one (`v:`). |
 | `set_wharf` | A quay, pier or breakwater along a `path`, or change one (`q:`). |
 | `set_link` | Paired exits below ground between two places (`a`, `b`). |
+| `set_sewer_pocket` | What lies in the rock of a sewer section (`w:`): `kind` (auto, none, thieves_den, ...), `deep`, `floors`, `theme`, `hidden`, `reroll`; its deep site is `y:`. Read with `get_sewer_pocket` and `list_sewer_pockets {layout}`; `clear_sewer_pocket` goes back to generated. |
 | `set_hex_grid` | The overland hex grid: size, orientation, offset, numbers, look (`reset` for the default). |
 | `set_sketch_stroke` | Draw in the world's sketch, or change a stroke (`sk:`); `regenerate` applies it. |
 | `set_design` | Change a site or a building's interior from its text plan (`dry_run`), or `reset` it to as generated. |

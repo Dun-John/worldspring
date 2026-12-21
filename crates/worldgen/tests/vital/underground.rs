@@ -837,3 +837,151 @@ fn entrance_in_a_cellar_links_both_ways() {
 }
 
 // R5 world
+
+/// A hand-set sewer pocket (`Edits.pockets`) changes only its own section and its `y:` site: a neighbour section is
+/// the same, kind "none" takes the pocket away and leaves the tunnels as they were, and a deep pocket set on a bare
+/// section opens its `y:` site.
+#[test]
+fn sewer_pocket_edits() {
+    use worldgen::core::hash::fnv64;
+    use worldgen::interior;
+    use worldgen::under::{self, is_pocket_room};
+    use worldgen::world::PocketEdit;
+    let world = World::from_json(&world_json(1)).unwrap();
+    let t0 = worldgen::t0::T0::generate(&world);
+    let with = |id: &str, e: PocketEdit| {
+        let mut f = world.file.clone();
+        f.edits.pockets.insert(id.to_string(), e);
+        World::new(f).unwrap()
+    };
+    let hash = |w: &World, id: &str| {
+        interior::generate_id(w, &t0, id)
+            .map(|it| fnv64(serde_json::to_string(&it).unwrap().as_bytes()))
+    };
+    // Sections of the first sewered layout: one with a pocket that went down, one with none.
+    let (mut with_pocket, mut bare) = (None, None);
+    'l: for li in 0..worldgen::town::layout_count(&t0) {
+        let l = worldgen::town::layout(&world, &t0, li);
+        let Some(e) = l
+            .entrances
+            .iter()
+            .find(|e| e.kind == under::UnderKind::Sewer)
+        else {
+            continue;
+        };
+        let o = under::sewer_section(e.at);
+        let (cx, cy) = (
+            (o[0] / under::SEWER_SECTION_FT) as i64,
+            (o[1] / under::SEWER_SECTION_FT) as i64,
+        );
+        for sy in cy - 4..=cy + 4 {
+            for sx in cx - 4..=cx + 4 {
+                let Some(it) = under::sewer_site(&world, &t0, li, sx, sy) else {
+                    continue;
+                };
+                let placed = it
+                    .levels
+                    .last()
+                    .is_some_and(|lv| lv.rooms.iter().any(|r| is_pocket_room(r.kind)));
+                if placed && with_pocket.is_none() {
+                    with_pocket = Some((li, sx, sy));
+                } else if !placed
+                    && under::choice_for(&world, &t0, &l, sx, sy).is_none()
+                    && bare.is_none()
+                {
+                    bare = Some((li, sx, sy));
+                }
+                if with_pocket.is_some() && bare.is_some() {
+                    break 'l;
+                }
+            }
+        }
+    }
+    let (p, b) = (
+        with_pocket.expect("a section with a pocket"),
+        bare.expect("a bare section"),
+    );
+    let id = |s: (usize, i64, i64)| format!("w:{}:{}:{}", s.0, s.1, s.2);
+    // A neighbour that is not the edited section.
+    let nb = (p.0, p.1 + 1, p.2);
+    let before = (hash(&world, &id(p)), hash(&world, &id(nb)));
+    // None: the pocket's rooms go, the section's other floor stays.
+    let none = with(
+        &id(p),
+        PocketEdit {
+            kind: "none".into(),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        hash(&none, &id(nb)),
+        before.1,
+        "an edit on {} changed its neighbour",
+        id(p)
+    );
+    let (a, z) = (
+        interior::generate_id(&world, &t0, &id(p)).unwrap(),
+        interior::generate_id(&none, &t0, &id(p)).unwrap(),
+    );
+    assert!(
+        !z.levels
+            .last()
+            .unwrap()
+            .rooms
+            .iter()
+            .any(|r| is_pocket_room(r.kind)),
+        "{}: kind none left pocket rooms",
+        id(p)
+    );
+    for (la, lz) in a.levels.iter().zip(&z.levels) {
+        let tunnel = |lv: &interior::Level, k: usize| {
+            lv.cells[k] >= 0 && !is_pocket_room(lv.rooms[lv.cells[k] as usize].kind)
+        };
+        assert!(
+            (0..a.nx * a.ny).all(|k| tunnel(la, k) == tunnel(lz, k)),
+            "{}: the tunnels moved",
+            id(p)
+        );
+    }
+    // A deep pocket set by hand on a bare section opens its y: site (a kind that fits the box tried in turn).
+    let l = worldgen::town::layout(&world, &t0, b.0);
+    let mut opened = false;
+    for kind in [
+        "old_ruin",
+        "cult_shrine",
+        "thieves_den",
+        "forgotten_crypt",
+        "smugglers_cache",
+    ] {
+        let w = with(
+            &id(b),
+            PocketEdit {
+                kind: kind.into(),
+                deep: Some(true),
+                floors: Some(3),
+                ..Default::default()
+            },
+        );
+        assert!(
+            under::choice_for(&w, &t0, &l, b.1, b.2).is_some_and(|c| c.deep),
+            "{kind}: not deep"
+        );
+        let yid = under::pocket_id(b.0, b.1, b.2);
+        if let Some(y) = interior::generate_id(&w, &t0, &yid) {
+            assert_eq!(y.levels.len(), 3, "{yid}: floors");
+            assert!(
+                under::design::editable(&w, &t0, &yid).is_ok(),
+                "{yid}: not designable"
+            );
+            opened = true;
+            break;
+        }
+    }
+    assert!(
+        opened,
+        "no kind opened a deep site on bare section {}",
+        id(b)
+    );
+    // Section b alone changed: the first section's neighbour is as it was.
+    assert_eq!(hash(&world, &id(nb)), before.1);
+}

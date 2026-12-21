@@ -15,6 +15,7 @@ use crate::t0::T0;
 use crate::town::{self, Layout};
 use crate::under::grow::{Grower, Side, Template};
 use crate::under::*;
+use crate::world::PocketEdit;
 
 /// How a pocket opens on the tunnel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -138,6 +139,91 @@ pub fn pocket_of(world: &World, t0: &T0, l: &Layout, sx: i64, sy: i64) -> Option
     let deep = !k.deep.is_empty() && unit(hash3(h, 2, 0, 0x90c4)) < DEEP_SHARE;
     let theme = (!k.deep.is_empty()).then(|| k.deep[(hash3(h, 3, 0, 0x90c4) % k.deep.len() as u64) as usize]);
     Some(PocketChoice { kind, deep, floors: 2 + (hash3(h, 4, 0, 0x90c4) % 3) as u8, hidden: matches!(k.door, PocketDoor::Secret(_)), theme, seed: hash3(h, 5, 0, 0x90c4) })
+}
+
+/// Section (`sx`, `sy`) of layout `l`'s pocket as the world has it: the roll (`pocket_of`) with the hand edit
+/// (`Edits.pockets`, key `w:<layout>:<sx>:<sy>`) laid over it. Kind "none" is no pocket; a kind on a section that
+/// rolled none (or another kind) is that kind with its defaults; "auto" or a kind not in the catalogue keeps the
+/// roll; `deep`, `floors`, `hidden`, `theme` replace the choice's own (`deep` only on kinds that have deep themes);
+/// `seed` rerolls the pocket's draws. Nothing else reads the roll: every sewer interior and `y:` site goes through
+/// here. (Whether it found room is the section's: `place` may still return None.)
+pub fn choice_for(world: &World, t0: &T0, l: &Layout, sx: i64, sy: i64) -> Option<PocketChoice> {
+    let rolled = pocket_of(world, t0, l, sx, sy);
+    let Some(e) = world
+        .file
+        .edits
+        .pockets
+        .get(&format!("w:{}:{sx}:{sy}", l.index))
+    else {
+        return rolled;
+    };
+    choice_with(world, t0, l, sx, sy, e)
+}
+
+/// The section's pocket as edit `e` would make it (`choice_for`, for an edit not yet saved).
+pub fn choice_with(
+    world: &World,
+    t0: &T0,
+    l: &Layout,
+    sx: i64,
+    sy: i64,
+    e: &PocketEdit,
+) -> Option<PocketChoice> {
+    edited(
+        pocket_of(world, t0, l, sx, sy),
+        e,
+        hash3(
+            world.stream("under.pocket"),
+            town::rng_key(t0, l.index as usize),
+            sx,
+            sy ^ 0x4ed1,
+        ),
+    )
+}
+
+/// `rolled` with edit `e` laid over it (`choice_for`); `salt` seeds a kind set where none rolled.
+pub fn edited(rolled: Option<PocketChoice>, e: &PocketEdit, salt: u64) -> Option<PocketChoice> {
+    let mut c = match e.kind.as_str() {
+        "none" => return None,
+        key => match POCKETS.iter().position(|k| k.key == key) {
+            Some(kind) if rolled.is_none_or(|r| r.kind != kind) => {
+                let k = &POCKETS[kind];
+                PocketChoice {
+                    kind,
+                    deep: false,
+                    floors: 2,
+                    hidden: matches!(k.door, PocketDoor::Secret(_)),
+                    theme: k.deep.first().copied(),
+                    seed: hash3(salt, 1, 0, 0x90c4),
+                }
+            }
+            _ => rolled?,
+        },
+    };
+    let k = &POCKETS[c.kind];
+    if let Some(t) = e
+        .theme
+        .as_deref()
+        .and_then(|t| crate::under::THEMES.iter().find(|x| x.key == t))
+    {
+        c.theme = Some(t.key);
+    }
+    if let Some(d) = e.deep {
+        c.deep = d && !k.deep.is_empty();
+    }
+    if c.deep && c.theme.is_none() {
+        c.theme = k.deep.first().copied();
+    }
+    if let Some(f) = e.floors {
+        c.floors = f.clamp(2, 4);
+    }
+    if let Some(h) = e.hidden {
+        c.hidden = h;
+    }
+    if let Some(s) = e.seed {
+        c.seed = hash3(c.seed, s as i64, 0, 0x5eed);
+    }
+    Some(c)
 }
 
 /// The note on a hidden pocket door's tell-tale (static: an item's hazard).

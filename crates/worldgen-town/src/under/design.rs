@@ -815,7 +815,7 @@ pub fn editable(world: &World, t0: &T0, id: &str) -> Result<Target, String> {
                 return Err(format!("no such site: {id}"));
             }
             // (Only a pocket that leads down: a hash of the section; whether it found room is `fits`'s.)
-            match super::pocket_of(world, t0, &town::layout(world, t0, l), sx, sy) {
+            match super::choice_for(world, t0, &town::layout(world, t0, l), sx, sy) {
                 Some(c) if c.deep => Ok(Target::Pocket(l, sx, sy)),
                 _ => Err(format!("no such site: {id}")),
             }
@@ -829,6 +829,14 @@ pub fn editable(world: &World, t0: &T0, id: &str) -> Result<Target, String> {
 /// far from that site's way in: it is set aside.
 pub fn fits(world: &World, t0: &T0, t: Target, d: &SiteDesign) -> bool {
     let Some(at) = t.way_in(world, t0) else { return false };
+    // (A pocket whose hand edit changed what lies below it, its site's kind: the design was made for another.)
+    if let Target::Pocket(l, sx, sy) = t
+        && let Some(c) = super::choice_for(world, t0, &town::layout(world, t0, l), sx, sy)
+        && let Some(th) = c.theme.map(|k| if k == "temple" { super::SUNKEN_TEMPLE } else { k }).and_then(|k| THEMES.iter().find(|x| x.key == k))
+        && th.kind.key() != d.kind
+    {
+        return false;
+    }
     let (dx, dy) = (at[0] - d.origin[0], at[1] - d.origin[1]);
     let (gx, gy) = ((dx * d.axis[0] + dy * d.axis[1]) / SQUARE_FT, (dy * d.axis[0] - dx * d.axis[1]) / SQUARE_FT);
     let m = 2.0;
@@ -839,7 +847,11 @@ pub fn fits(world: &World, t0: &T0, t: Target, d: &SiteDesign) -> bool {
 /// generated site stands in its place.
 pub fn misplaced(world: &World, t0: &T0, id: &str) -> bool {
     let Some(d) = world.file.edits.designs.get(id) else { return false };
-    editable(world, t0, id).is_ok_and(|t| !fits(world, t0, t, d))
+    // (A pocket that no longer leads down, a hand edit having changed it: its design is set aside.)
+    match editable(world, t0, id) {
+        Ok(t) => !fits(world, t0, t, d),
+        Err(_) => id.starts_with("y:"),
+    }
 }
 
 /// The designed site `id`, if the world still has its way in (the generated one when the

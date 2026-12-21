@@ -411,6 +411,10 @@ pub struct Edits {
     /// generated (`under::design`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub designs: BTreeMap<String, crate::model::under::SiteDesign>,
+    /// Sewer pockets set by hand (`w:<layout>:<sx>:<sy>`): what lies in the rock of that section, applied over
+    /// the roll (`under::pockets::choice_for`). Changes only that section's interior and its `y:` site.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pockets: BTreeMap<String, PocketEdit>,
     /// Crossings put down by hand (`v:<id>`): a bridge, a ford or a ferry from one point to
     /// another, drawn on the battlemap over what is there.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -494,6 +498,29 @@ pub struct Edits {
     /// them, generated or drawn; kept through remakes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fence_gaps: BTreeMap<String, crate::model::fences::FenceGap>,
+}
+
+/// A sewer section's pocket by hand. `kind`: "auto" (the roll's), "none" (no pocket) or a pocket kind's key
+/// (`under::pockets::POCKETS`). Every other field left None keeps what the roll gave (or the kind's defaults).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct PocketEdit {
+    #[serde(default)]
+    pub kind: String,
+    /// Leads down to a deep site (only kinds that have deep themes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deep: Option<bool>,
+    /// Levels of the deep site, 2-4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floors: Option<u8>,
+    /// Its door hidden (a secret door) or not (the kind's own open way).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<bool>,
+    /// The deep site's theme (a `THEMES` key the kind goes down into).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    /// Rerolls the pocket's own draws (its box and props).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<u32>,
 }
 
 /// A town's members set by hand: ids joined to it (`add`: drawn things `c:<n>` from anywhere,

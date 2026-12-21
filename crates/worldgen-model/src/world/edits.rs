@@ -4,7 +4,7 @@ use super::*;
 /// each): `set_fields`, `patch_fields`, `apply` and `is_empty` take theirs from here.
 macro_rules! keyed_fields {
     ($m:ident) => {
-        $m!(renames notes npcs plots objects cleared sprites designs crossings buildings towns ground plateaus waters wharves cultures planning patterns hexes streets links paths members fences fence_gaps)
+        $m!(renames notes npcs plots objects cleared sprites designs pockets crossings buildings towns ground plateaus waters wharves cultures planning patterns hexes streets links paths members fences fence_gaps)
     };
 }
 
@@ -321,6 +321,7 @@ const EDIT_FIELDS: &[(&str, Shape)] = &[
     ("cleared", Shape::Map),
     ("sprites", Shape::Map),
     ("designs", Shape::Map),
+    ("pockets", Shape::Map),
     ("crossings", Shape::Map),
     ("buildings", Shape::Map),
     ("towns", Shape::Map),

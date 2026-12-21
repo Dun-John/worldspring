@@ -13,6 +13,7 @@ pub(crate) mod link;
 pub(crate) mod lots;
 pub(crate) mod notebook;
 pub(crate) mod objects;
+pub(crate) mod pocket;
 pub(crate) mod road;
 pub(crate) mod settlement;
 pub(crate) mod site;
