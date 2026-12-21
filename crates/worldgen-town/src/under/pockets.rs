@@ -598,7 +598,7 @@ pub fn pocket_info(world: &World, t0: &T0, l: usize, sx: i64, sy: i64, id: &str,
     v["name"] = json!(name_of(&c));
     v["deep"] = json!(c.deep);
     v["hidden"] = json!(c.hidden);
-    if c.deep || POCKETS[c.kind].deep.len() > 0 {
+    if c.deep || !POCKETS[c.kind].deep.is_empty() {
         v["theme"] = json!(c.theme);
     }
     if c.deep {

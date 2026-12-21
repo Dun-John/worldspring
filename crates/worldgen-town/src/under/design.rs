@@ -756,6 +756,13 @@ pub fn decode(runs: &[i32], n: usize) -> Option<Vec<i16>> {
     (out.len() == n).then_some(out)
 }
 
+/// A site's way in (`Target::way`), and for a pocket's site the threshold it was read from.
+#[derive(Clone, Copy)]
+struct Way {
+    at: [f64; 2],
+    threshold: Option<super::PocketThreshold>,
+}
+
 /// A site that can be designed: the one behind entrance `k` of a layout (`u:<layout>:<k>`), or the deep site under a
 /// sewer section's pocket (`y:<layout>:<sx>:<sy>`, `super::pocket_site`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -772,19 +779,20 @@ impl Target {
         }
     }
 
-    /// The site as the generator makes it.
-    fn generate(self, world: &World, t0: &T0) -> Option<Interior> {
-        match self {
-            Target::Way(l, k) => super::generate(world, t0, l, k),
-            Target::Pocket(l, sx, sy) => super::pocket_site(world, t0, l, sx, sy),
+    /// The site as the generator makes it, from its way in (`way`: a pocket's costs a section laid out).
+    fn generate_from(self, world: &World, t0: &T0, w: Way) -> Option<Interior> {
+        match (self, w.threshold) {
+            (Target::Way(l, k), _) => super::generate(world, t0, l, k),
+            (Target::Pocket(l, sx, sy), Some(th)) => super::pocket_site_at(world, t0, l, sx, sy, th),
+            _ => None,
         }
     }
 
-    /// Where its way in is (world ft).
-    fn way_in(self, world: &World, t0: &T0) -> Option<[f64; 2]> {
+    /// Where its way in is (world ft), with a pocket's threshold.
+    fn way(self, world: &World, t0: &T0) -> Option<Way> {
         match self {
-            Target::Way(l, k) => town::layout(world, t0, l).entrance(k).map(|e| e.at),
-            Target::Pocket(l, sx, sy) => super::pocket_threshold(world, t0, l, sx, sy).map(|t| t.0),
+            Target::Way(l, k) => town::layout(world, t0, l).entrance(k).map(|e| Way { at: e.at, threshold: None }),
+            Target::Pocket(l, sx, sy) => super::pocket_threshold(world, t0, l, sx, sy).map(|t| Way { at: t.0, threshold: Some(t) }),
         }
     }
 }
@@ -828,7 +836,11 @@ pub fn editable(world: &World, t0: &T0, id: &str) -> Result<Target, String> {
 /// margin). A key that came to name another site (edits kept for another sketch or generator) would build the design
 /// far from that site's way in: it is set aside.
 pub fn fits(world: &World, t0: &T0, t: Target, d: &SiteDesign) -> bool {
-    let Some(at) = t.way_in(world, t0) else { return false };
+    t.way(world, t0).is_some_and(|w| fits_at(world, t0, t, d, w))
+}
+
+fn fits_at(world: &World, t0: &T0, t: Target, d: &SiteDesign, w: Way) -> bool {
+    let at = w.at;
     // (A pocket whose hand edit changed what lies below it, its site's kind: the design was made for another.)
     if let Target::Pocket(l, sx, sy) = t
         && let Some(c) = super::choice_for(world, t0, &town::layout(world, t0, l), sx, sy)
@@ -858,8 +870,9 @@ pub fn misplaced(world: &World, t0: &T0, id: &str) -> bool {
 /// design was made for a site that stood elsewhere).
 pub fn site(world: &World, t0: &T0, id: &str, d: &SiteDesign) -> Option<Interior> {
     let t = editable(world, t0, id).ok()?;
-    if !fits(world, t0, t, d) {
-        return t.generate(world, t0);
+    let w = t.way(world, t0)?;
+    if !fits_at(world, t0, t, d, w) {
+        return t.generate_from(world, t0, w);
     }
     let (l, b) = match t {
         Target::Way(l, k) => (l, k),
@@ -880,9 +893,11 @@ pub fn design_of(world: &World, t0: &T0, id: &str, original: bool) -> Result<Sit
         return crate::interior::design::design_of(world, t0, id, original).map(|d| d.0);
     }
     let t = editable(world, t0, id)?;
+    let gone = || format!("no such site: {id}");
+    let w = t.way(world, t0).ok_or_else(gone)?;
     match world.file.edits.designs.get(id) {
-        Some(d) if !original && fits(world, t0, t, d) => Ok(d.clone()),
-        _ => t.generate(world, t0).map(|it| SiteDesign::from_interior(&it)).ok_or_else(|| format!("no such site: {id}")),
+        Some(d) if !original && fits_at(world, t0, t, d, w) => Ok(d.clone()),
+        _ => t.generate_from(world, t0, w).map(|it| SiteDesign::from_interior(&it)).ok_or_else(gone),
     }
 }
 

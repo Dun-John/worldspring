@@ -551,6 +551,9 @@ pub fn keep_dungeon(world: &World, t0: &T0, layout: usize, bi: usize) -> Option<
     site(t0, &l, UnderKind::KeepDungeon, id, (layout as u32, bi as u32), frame, depth, Some(entry), surface, (&KEEP_DUNGEON, 1.0), caves, (&[], None), &mut rng)
 }
 
+/// A pocket's threshold (`pocket_threshold`): where, the way down, the floor height, the pocket.
+pub type PocketThreshold = (P, P, f32, PocketChoice);
+
 /// The id of the deep site under section (`sx`, `sy`)'s pocket (`pocket_site`).
 pub fn pocket_id(layout: usize, sx: i64, sy: i64) -> String {
     format!("y:{layout}:{sx}:{sy}")
@@ -560,7 +563,7 @@ pub fn pocket_id(layout: usize, sx: i64, sy: i64) -> String {
 /// way the deep site runs from it (away from the nearest tunnel, else along the threshold room), the sewer level's
 /// floor height, and the pocket (its choice). None unless the section has a deep pocket that found room. (Lays out
 /// the section's sewers: the threshold's square is wherever `pockets::place` put it.)
-pub fn pocket_threshold(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64) -> Option<(P, P, f32, PocketChoice)> {
+pub fn pocket_threshold(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64) -> Option<PocketThreshold> {
     if layout >= town::layout_count(t0) {
         return None;
     }
@@ -595,7 +598,13 @@ pub fn pocket_threshold(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64)
 /// links back to the section. A thieves' den's hideout and a rat nest's warren have their rooms renamed
 /// (`pockets::RENAMES`). Generated only when opened.
 pub fn pocket_site(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64) -> Option<Interior> {
-    let (at, axis, floor, choice) = pocket_threshold(world, t0, layout, sx, sy)?;
+    pocket_site_at(world, t0, layout, sx, sy, pocket_threshold(world, t0, layout, sx, sy)?)
+}
+
+/// `pocket_site` from the section's threshold (`pocket_threshold`), for a caller that has it already (laying the
+/// section out is the cost).
+pub fn pocket_site_at(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64, th: PocketThreshold) -> Option<Interior> {
+    let (at, axis, floor, choice) = th;
     let l = town::layout(world, t0, layout);
     let key = choice.theme?;
     let key = if key == "temple" { SUNKEN_TEMPLE } else { key };

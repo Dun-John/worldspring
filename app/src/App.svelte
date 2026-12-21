@@ -16,6 +16,7 @@
   import { hasSession, parseLoc } from './play/state';
   import { SketchPreview } from './editor/sketchPreview';
   import { MapView, type HudState, type InteriorState, type PointerTool } from './render/MapView';
+  import { SECTION_FT } from './render/Sewers';
   import { HEX_KEY, hexGrid, type Hex } from './render/hex';
   import TopBar from './ui/shell/TopBar.svelte';
   import MainMenu from './ui/shell/MainMenu.svelte';
@@ -517,7 +518,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     const extra = mine.map(([id, e]): NameEntry => {
       const [, , sx, sy] = id.split(':').map(Number);
       const what = e.kind === 'none' ? 'No pocket' : e.kind === 'auto' ? 'Sewer pocket' : e.kind.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-      return { id, kind: 'underground', name: `${what} (sewers)`, generated: `${what} (sewers)`, x_ft: (sx + 0.5) * 480, y_ft: (sy + 0.5) * 480 };
+      return { id, kind: 'underground', name: `${what} (sewers)`, generated: `${what} (sewers)`, x_ft: (sx + 0.5) * SECTION_FT, y_ft: (sy + 0.5) * SECTION_FT };
     });
     return [...names.filter((n) => !mine.some(([id]) => id === n.id)), ...extra];
   }
@@ -1984,7 +1985,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     applyEdits,
   });
   // (Asked again when the view crosses into another section, or the pockets are edited, by hand or by an agent.)
-  const pocketKey = $derived(canPocket && shell.section === 'edit' && shell.tabs.edit === 'design' && hud ? `${Math.floor(hud.center.x / 480)},${Math.floor(hud.center.y / 480)}` : '');
+  const pocketKey = $derived(canPocket && shell.section === 'edit' && shell.tabs.edit === 'design' && hud ? `${Math.floor(hud.center.x / SECTION_FT)},${Math.floor(hud.center.y / SECTION_FT)}` : '');
   $effect(() => {
     void edits.pockets;
     if (pocketKey) void PK.refresh();
@@ -2460,7 +2461,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     if (t.loc === 'surface') {
       if (view.interior) view.exitBuilding();
     } else if (sewer) {
-      const [sx, sy] = [Math.floor((t.x * 5) / 480), Math.floor((t.y * 5) / 480)];
+      const [sx, sy] = [Math.floor((t.x * 5) / SECTION_FT), Math.floor((t.y * 5) / SECTION_FT)];
       if (await view.enterBuilding(`w:${sewer[1]}:${sx}:${sy}`)) at = [t.x * 5, t.y * 5];
       else toast("Couldn't open the sewers there");
     } else {

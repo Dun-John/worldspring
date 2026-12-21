@@ -228,6 +228,10 @@ async fn delete(app: &Shared, id: String, k: usize) -> Result<Value, String> {
         if e.designs.keys().any(|k| here(k)) {
             left.insert("design".into(), json!(true));
         }
+        let pockets = e.pockets.keys().filter(|k| here(k)).count();
+        if pockets > 0 {
+            left.insert("pockets".into(), json!(pockets));
+        }
         let renames = e.renames.keys().filter(|k| here(k)).count();
         if renames > 0 {
             left.insert("renames".into(), json!(renames));

@@ -840,5 +840,9 @@ pub fn set_aside(world: &World, t0: &T0) -> Vec<(String, String)> {
             out.push((id.clone(), "made for a site that stood elsewhere: the site's way in is not under it".into()));
         }
     }
+    // A sewer pocket set by hand: set aside with its layout.
+    for id in world.file.edits.pockets.keys().filter(|id| crate::world::layout_in_id(id).is_some_and(|li| li >= crate::world::PARKED_LAYOUT)) {
+        out.push((id.clone(), "set aside when the world was remade or upgraded".into()));
+    }
     out
 }

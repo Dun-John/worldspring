@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use worldgen::t0::T0;
-use worldgen::under::{self, POCKETS, PocketChoice, THEMES, is_pocket_room};
+use worldgen::under::{self, POCKETS, PocketChoice, THEMES};
 use worldgen::world::{PocketEdit, World};
 
 use crate::Shared;
@@ -136,14 +136,17 @@ async fn list_all(app: &Shared, a: &Value) -> Result<Value, String> {
                 };
                 secs.sort_by(|a, b| d(a).total_cmp(&d(b)).then(a.cmp(b)));
             }
+            // (The roll first, edit and all: only a section that has a pocket or an edit is laid out, once.)
+            let lay = worldgen::town::layout(w, t0, l);
             let mut out = Vec::new();
             for (sx, sy) in secs {
                 let id = format!("w:{l}:{sx}:{sy}");
-                if under::sewer_site(w, t0, l, sx, sy).is_none() {
+                let edited = w.file.edits.pockets.contains_key(&id);
+                if !edited && under::choice_for(w, t0, &lay, sx, sy).is_none() {
                     continue;
                 }
                 let v = under::pocket_info(w, t0, l, sx, sy, &id, false);
-                if v["kind"] != "none" || v["source"] == "edited" {
+                if edited || (v["kind"] != "none" && v["placed"] == true) {
                     out.push(v);
                 }
             }
@@ -161,6 +164,17 @@ async fn set(app: &Shared, a: &Value) -> Result<Value, String> {
         .with(move |ex| {
             let (w, t0) = (&ex.world, &ex.t0);
             let (l, sx, sy, id) = section(w, t0, &id)?;
+            for (k, ok) in [
+                ("kind", a["kind"].is_string()),
+                ("theme", a["theme"].is_string()),
+                ("deep", a["deep"].is_boolean()),
+                ("hidden", a["hidden"].is_boolean()),
+                ("reroll", a["reroll"].is_boolean()),
+            ] {
+                if !a[k].is_null() && !ok {
+                    return Err(format!("{k}: wrong type"));
+                }
+            }
             let lay = worldgen::town::layout(w, t0, l);
             let mut e: PocketEdit = w
                 .file
@@ -181,8 +195,11 @@ async fn set(app: &Shared, a: &Value) -> Result<Value, String> {
             if let Some(d) = a["deep"].as_bool() {
                 e.deep = Some(d);
             }
-            if let Some(f) = a["floors"].as_u64() {
-                e.floors = Some(f as u8);
+            if !a["floors"].is_null() {
+                match a["floors"].as_u64() {
+                    Some(f @ 2..=4) => e.floors = Some(f as u8),
+                    _ => return Err(format!("floors: {} is not a whole number from 2 to 4", a["floors"])),
+                }
             }
             if let Some(t) = a["theme"].as_str() {
                 if !themes().contains(&t) {

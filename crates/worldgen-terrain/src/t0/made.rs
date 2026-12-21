@@ -704,22 +704,22 @@ pub fn set_aside(edits: &mut crate::world::Edits, li: usize) -> usize {
 }
 
 /// `set_aside`, with how many entries moved in each field.
-pub fn set_aside_by_field(edits: &mut crate::world::Edits, li: usize) -> [(&'static str, usize); 8] {
+pub fn set_aside_by_field(edits: &mut crate::world::Edits, li: usize) -> [(&'static str, usize); 9] {
     set_aside_to(edits, li).1
 }
 
 /// `set_aside_by_field`, with the layout number they were moved to.
-fn set_aside_to(edits: &mut crate::world::Edits, li: usize) -> (usize, [(&'static str, usize); 8]) {
+fn set_aside_to(edits: &mut crate::world::Edits, li: usize) -> (usize, [(&'static str, usize); 9]) {
     use crate::world::{PARKED_LAYOUT, layout_in_id};
     let parked = |id: &str| layout_in_id(id).filter(|&l| l >= PARKED_LAYOUT);
-    let mut ids: Vec<&str> = edits.renames.keys().chain(edits.notes.keys()).chain(edits.designs.keys()).chain(edits.buildings.keys()).map(String::as_str).collect();
+    let mut ids: Vec<&str> = edits.renames.keys().chain(edits.notes.keys()).chain(edits.designs.keys()).chain(edits.buildings.keys()).chain(edits.pockets.keys()).map(String::as_str).collect();
     ids.extend(edits.hidden.iter().map(String::as_str));
     ids.extend(edits.npcs.values().filter_map(|n| n.location.as_ref().map(|l| l.id.as_str())));
     ids.extend(edits.plots.values().flat_map(|p| p.anchors.iter().map(String::as_str)));
     let heads = edits.streets.keys().filter_map(|k| k.split('/').next()).chain(edits.wharves.keys().filter_map(|k| hand_wharf(k).map(|x| x.0)));
     let towns = edits.towns.keys().map(String::as_str).chain(heads).filter_map(|k| k.parse::<usize>().ok()).filter(|&l| l >= PARKED_LAYOUT);
     let to = ids.into_iter().filter_map(parked).chain(towns).max().map_or(PARKED_LAYOUT, |m| m + 1);
-    let mut n = [0; 8];
+    let mut n = [0; 9];
     fn rekey<V>(m: &mut std::collections::BTreeMap<String, V>, li: usize, to: usize, n: &mut usize) {
         let keys: Vec<String> = m.keys().filter(|k| relaid(k, li, to).is_some()).cloned().collect();
         for k in keys {
@@ -732,6 +732,7 @@ fn set_aside_to(edits: &mut crate::world::Edits, li: usize) -> (usize, [(&'stati
     rekey(&mut edits.notes, li, to, &mut n[1]);
     rekey(&mut edits.designs, li, to, &mut n[3]);
     rekey(&mut edits.buildings, li, to, &mut n[4]);
+    rekey(&mut edits.pockets, li, to, &mut n[8]);
     if let Some(t) = edits.towns.remove(&li.to_string()) {
         edits.towns.insert(to.to_string(), t);
         n[5] += 1;
@@ -775,7 +776,7 @@ fn set_aside_to(edits: &mut crate::world::Edits, li: usize) -> (usize, [(&'stati
 }
 
 /// The fields `set_aside_by_field` counts, in its order.
-pub const ASIDE_FIELDS: [&str; 8] = ["renames", "notes", "hidden", "designs", "buildings", "towns", "npcs", "plots"];
+pub const ASIDE_FIELDS: [&str; 9] = ["renames", "notes", "hidden", "designs", "buildings", "towns", "npcs", "plots", "pockets"];
 
 /// After `edits.created` changed from `old` (`first`: the first created layout index), sets
 /// aside (`set_aside`) the edits of each village or town added by hand that was removed, moved
@@ -824,6 +825,7 @@ pub fn restore(edits: &mut crate::world::Edits, k: usize, first: usize) -> usize
     back(&mut edits.notes, from, li, &mut n);
     back(&mut edits.designs, from, li, &mut n);
     back(&mut edits.buildings, from, li, &mut n);
+    back(&mut edits.pockets, from, li, &mut n);
     if !edits.towns.contains_key(&li.to_string())
         && let Some(t) = edits.towns.remove(&from.to_string())
     {

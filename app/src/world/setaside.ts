@@ -6,7 +6,7 @@ import type { Edits } from '../gen/protocol';
 import { PARKED_LAYOUT } from '../sync/ops';
 import { removedKind, setAside } from '../ui/gazetteer';
 
-export type AsideField = 'renames' | 'notes' | 'hidden' | 'designs' | 'buildings' | 'towns' | 'cultures' | 'planning' | 'patterns' | 'npcs' | 'plots';
+export type AsideField = 'renames' | 'notes' | 'hidden' | 'designs' | 'pockets' | 'buildings' | 'towns' | 'cultures' | 'planning' | 'patterns' | 'npcs' | 'plots';
 
 /** One thing kept: its field and key (an NPC's or plot's own id), and the place id it names. */
 export interface AsideEntry {
@@ -48,6 +48,7 @@ export function asideList(e: Edits): AsideGroup[] {
   for (const k of Object.keys(e.notes ?? {})) if (isAside(k)) add('notes', k, k);
   for (const k of e.hidden ?? []) if (isAside(k)) add('hidden', k, k);
   for (const k of Object.keys(e.designs ?? {})) if (isAside(k)) add('designs', k, k);
+  for (const k of Object.keys(e.pockets ?? {})) if (isAside(k)) add('pockets', k, k);
   for (const k of Object.keys(e.buildings ?? {})) if (isAside(k)) add('buildings', k, k);
   for (const k of Object.keys(e.towns ?? {})) if (Number(k) >= PARKED_LAYOUT) add('towns', k, `t:${k}`);
   for (const k of Object.keys(e.cultures ?? {})) if (Number(k) >= PARKED_LAYOUT) add('cultures', k, `t:${k}`);
@@ -92,6 +93,8 @@ export function asideWhat(x: AsideEntry, e: Edits): string {
       return `Hidden${where}`;
     case 'designs':
       return x.id.startsWith('b:') ? 'Rooms of a building, designed' : 'A site underground, designed';
+    case 'pockets':
+      return 'A sewer pocket, set by hand';
     case 'buildings':
       return 'A building changed';
     case 'towns':
@@ -122,6 +125,7 @@ export function forgetAside(e: Edits, entries: AsideEntry[]): Edits {
   out.renames = drop(e.renames, keys('renames'));
   out.notes = drop(e.notes, keys('notes'));
   out.designs = drop(e.designs, keys('designs'));
+  out.pockets = drop(e.pockets, keys('pockets'));
   out.buildings = drop(e.buildings, keys('buildings'));
   out.towns = drop(e.towns, keys('towns'));
   out.cultures = drop(e.cultures, keys('cultures'));
