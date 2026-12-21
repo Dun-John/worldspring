@@ -942,8 +942,9 @@ export class MapView {
    * `keep`: on that level, the camera staying where it is; `from`: arriving at this site's way
    * back to that one (a trapdoor, stairs or ladder between sites), or at a level and square (a
    * paired exit's far end). A city's sewers open as one
-   * network (`Sewers`); a section's undercroft on its own. */
-  async enterBuilding(id: string, keep?: { level: number }, from?: string | LinkFar): Promise<boolean> {
+   * network (`Sewers`); a section's undercroft on its own. `stay`: stepping down into the sewers
+   * (a grate, a way in), the camera keeps its zoom and place, as between a building's levels. */
+  async enterBuilding(id: string, keep?: { level: number }, from?: string | LinkFar, stay = false): Promise<boolean> {
     this.unmarkUnless(id);
     const it = await this.gen.interior(id);
     if (it) await this.nameWays(it);
@@ -955,6 +956,7 @@ export class MapView {
     const back = typeof from === 'string' ? linkIn(it, from) : from && from.level < it.levels.length ? from : null;
     const level = back?.level ?? keep?.level ?? it.entry_level;
     const sewer = id.startsWith('w:') && level === it.entry_level;
+    stay &&= sewer;
     // Underground, the level one arrives on is shaded in a worker first (no stall here).
     const fields = /^[uwk]:/.test(id) && !(sewer && this.sewers?.layout === Number(id.split(':')[1])) ? new Map([[level, await prepareField(it, level)]]) : undefined;
     if (!this.geom) return false;
@@ -974,6 +976,7 @@ export class MapView {
         // Only the sections round the view are drawn: no further out than a few across.
         this.sewerMinZoom = this.cam.minZoom;
         this.cam.minZoom = Math.max(this.cam.minZoom, Math.log2(Math.max(this.cam.width, this.cam.height) / (SECTION_FT * 5)));
+        if (this.cam.zoom < this.cam.minZoom) this.cam.zoom = this.cam.minZoom;
         this.labels?.setPlaces(false);
       }
     } else {
@@ -991,11 +994,16 @@ export class MapView {
     if (back) {
       const [wx, wy] = layer.toWorld(back.x + 0.5, back.y + 0.5);
       this.lastArrival = { at: [wx, wy], t: performance.now() };
-      this.flyTo({ cx: wx, cy: wy, zoom: Math.max(this.cam.zoom, 1.5) });
+      if (!stay) this.flyTo({ cx: wx, cy: wy, zoom: Math.max(this.cam.zoom, 1.5) });
+      else {
+        // (Stepping down: the view stays put, unless the way in is off screen.)
+        const [sx, sy] = this.cam.worldToPage(wx, wy);
+        if (sx < 0 || sy < 0 || sx > this.cam.width || sy > this.cam.height) this.flyTo({ cx: wx, cy: wy, zoom: this.cam.zoom });
+      }
       this.emitInterior();
       return true;
     }
-    if (keep) {
+    if (keep || stay) {
       this.emitInterior();
       return true;
     }
@@ -1068,7 +1076,7 @@ export class MapView {
       if (m.from !== this.interior.interior.id) await this.enterBuilding(m.from, { level: m.level });
       else this.setInteriorLevel(m.level);
     } else if (m.kind === 'surface') this.exitBuilding();
-    else await this.enterBuilding(m.to, undefined, m.far ?? m.from);
+    else await this.enterBuilding(m.to, undefined, m.far ?? m.from, m.to.startsWith('w:'));
   }
 
   /** Outline a room picked from the search (`r:` id; null: none), on whichever layer shows it. */
@@ -2476,7 +2484,7 @@ export class MapView {
       const hit = await this.gen.query(x, y);
       if (hit?.kind === 'building') {
         this.lastWay = { at: [x, y], kind: 'enter', t: performance.now() };
-        if (await this.enterBuilding(hit.id)) return;
+        if (await this.enterBuilding(hit.id, undefined, undefined, hit.id.startsWith('w:'))) return;
       }
     }
     this.flyTo({ cx: x, cy: y, zoom: Math.min(this.cam.maxZoom, this.cam.zoom + (shift ? -1.5 : 1.5)) }, 1.5);

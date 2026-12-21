@@ -32,8 +32,8 @@ export async function applyScene(ctl: PlayController, sc: Scene) {
     return;
   }
   if (cur !== sc.interior) {
-    // Following the DM's camera: no framing flight of its own.
-    const ok = await v.enterBuilding(sc.interior, ctl.camTarget || ctl.followTarget ? { level: sc.level } : undefined);
+    // Following the DM's camera: no framing flight of its own (nor down into the sewers).
+    const ok = await v.enterBuilding(sc.interior, ctl.camTarget || ctl.followTarget ? { level: sc.level } : undefined, undefined, true);
     if (!ok || seq !== ctl.sceneSeq) return;
   }
   if (v.interior && v.interior.currentLevel !== sc.level) v.setInteriorLevel(sc.level);
