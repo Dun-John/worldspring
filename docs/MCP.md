@@ -2695,8 +2695,8 @@ says so (`set_aside`).
 
 **The reply says what changed, not the whole plan** (`get {view: "design"}` has that): `changes`, by level, with only what is
 there: `items_added`, `items_removed`, `squares_changed` (count and the rooms' letters), `rooms_changed` (a room's kind,
-raise or shape), `doors_added`, `doors_removed`, `heights_changed` (count and the first squares, `2,7: 0 -> 10 ft`),
-`renamed`, a building's `stairs`; `"no changes"` if none; and the check's `verdict` and `problems`. The same reply, brief,
+raise or shape), `rooms_renamed` (`old vault: "old vault" -> "The Hoard"`), `doors_added`, `doors_removed`,
+`heights_changed` (count and the first squares, `2,7: 0 -> 10 ft`), `renamed` (the level's name), a building's `stairs`; `"no changes"` if none; and the check's `verdict` and `problems`. The same reply, brief,
 when saved. With `dry_run` nothing is saved and the same diff comes wrapped: `{"dry_run": true, "would_save": {"changes": {…},
 "verdict": …, "problems": […]}}` (a saved reply is the bare object). A refused plan is an error with the reasons.
 

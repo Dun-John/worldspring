@@ -140,6 +140,24 @@ async fn get(app: &Shared, a: &Value) -> Result<Vec<Value>, String> {
         .await
 }
 
+/// Adds the rooms `names` names anew to `changes` (`design::diff`'s, by level: names are kept apart from the design, in
+/// `renames`, where the levels are still as they were before `shift`). A new level's say only that it is new.
+fn name_changes(changes: &mut Value, d: &SiteDesign, names: &[design::TextName], renames: &std::collections::BTreeMap<String, String>, id: &str, shift: isize) {
+    let Some(out) = changes.as_object_mut() else { return };
+    for (li, ri, name) in names {
+        let was = renames.get(&format!("r:{id}:{}:{ri}", *li as isize - shift));
+        if was == Some(name) {
+            continue;
+        }
+        let level = if d.is_building() { d.levels[*li].z as i64 } else { (d.levels.len() - li) as i64 };
+        let Some(c) = out.entry(format!("level {level}")).or_insert_with(|| json!({})).as_object_mut() else { continue };
+        let line = format!("{}: \"{}\" -> \"{name}\"", d.levels[*li].rooms[*ri].kind, was.unwrap_or(&d.levels[*li].rooms[*ri].kind));
+        if let Some(list) = c.entry("rooms_renamed").or_insert_with(|| json!([])).as_array_mut() {
+            list.push(json!(line));
+        }
+    }
+}
+
 async fn set(app: &Shared, a: &Value) -> Result<Vec<Value>, String> {
     let id = arg_str(a, "id")?;
     let src = arg_str(a, "text")?;
@@ -202,7 +220,8 @@ async fn set(app: &Shared, a: &Value) -> Result<Vec<Value>, String> {
             let (built, problems) = d.problems(&ex.world, &ex.t0, &id2)?;
             let shift = d.below_ground() as isize - base.below_ground() as isize;
             // (What changed, as the reply says it; only worked out for a design that will be kept.)
-            let changes = if problems.iter().any(|p| p.blocking) { Value::Null } else { design::diff(&base, &base.problems(&ex.world, &ex.t0, &id2)?.0, &d, &built) };
+            let mut changes = if problems.iter().any(|p| p.blocking) { Value::Null } else { design::diff(&base, &base.problems(&ex.world, &ex.t0, &id2)?.0, &d, &built) };
+            name_changes(&mut changes, &d, &names, &ex.world.file.edits.renames, &id2, shift);
             Ok((d, names, problems, shift, fitted, changes))
         })
         .await?;
