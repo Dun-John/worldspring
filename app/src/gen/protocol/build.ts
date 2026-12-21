@@ -87,6 +87,30 @@ export const STREET_PATTERNS = ['grid', 'rings', 'radial', 'linear'] as const;
 export type PatternNow = { pattern: string; set: string | null; auto: boolean };
 export type PatternChange = { from: string; to: string; unchanged?: boolean; set_aside?: number; set_aside_by?: Record<string, number>; edits?: Edits };
 
+/** A sewer section's pocket as the edit card shows it (`under::pockets::pocket_info_json`). */
+export type PocketInfo =
+  | { error: string }
+  | {
+      id: string;
+      source: 'generated' | 'edited';
+      /** 'none' when the section has no pocket. */
+      kind: string;
+      name?: string;
+      deep?: boolean;
+      hidden?: boolean;
+      floors?: number;
+      theme?: string | null;
+      placed?: boolean;
+      /** The deep site's id. */
+      y?: string;
+      /** The pocket's squares as a box in feet: [x0, y0, x1, y1]. */
+      box?: [number, number, number, number];
+      problems: string[];
+      edit?: { kind: string; deep?: boolean; floors?: number; hidden?: boolean; theme?: string; seed?: number };
+      kinds: { key: string; name: string; deep: boolean; themes: string[] }[];
+      themes: string[];
+    };
+
 export type DesignReply = { design: SiteDesign; interior: Interior; problems: DesignProblem[]; set_aside?: boolean } | { error: string };
 
 /** What the designer offers (`worldgen::under::design::catalog_json`). */

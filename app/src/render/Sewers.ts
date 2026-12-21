@@ -193,6 +193,15 @@ export class Sewers {
     }
   }
 
+  /** A section made again (its pocket was edited): its drawing and field go, and it is asked for anew while it is in view. */
+  forget(sx: number, sy: number) {
+    const key = `${sx},${sy}`;
+    this.sections.get(key)?.layer?.destroy();
+    this.sections.delete(key);
+    this.asked.delete(key);
+    this.ready.splice(0, this.ready.length, ...this.ready.filter((r) => Sewers.sectionOf(r.it.origin[0] + 1, r.it.origin[1] + 1).join() !== key));
+  }
+
   /** Draw the sections again (doors opened or shut, play mode on or off). */
   redraw() {
     for (const s of this.sections.values()) s.layer?.redraw();

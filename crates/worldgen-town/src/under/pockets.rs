@@ -16,6 +16,7 @@ use crate::town::{self, Layout};
 use crate::under::grow::{Grower, Side, Template};
 use crate::under::*;
 use crate::world::PocketEdit;
+use serde_json::{Value, json};
 
 /// How a pocket opens on the tunnel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -482,4 +483,154 @@ pub fn deep_name(kind: &str, theme: &str) -> &'static str {
         ("forgotten_crypt", _) => "Forgotten crypt",
         _ => "Depths",
     }
+}
+
+/// The kind keys a hand edit takes: "auto", "none", then each pocket kind.
+pub fn kind_keys() -> Vec<&'static str> {
+    ["auto", "none"].into_iter().chain(POCKETS.iter().map(|k| k.key)).collect()
+}
+
+pub fn name_of(c: &PocketChoice) -> &'static str {
+    POCKETS[c.kind].name
+}
+
+/// A section's pocket as the tools and the app give it (id `w:<l>:<sx>:<sy>`): what the roll or the hand edit gives, its
+/// rooms and door when `full`, its problems.
+pub fn pocket_info(world: &World, t0: &T0, l: usize, sx: i64, sy: i64, id: &str, full: bool) -> Value {
+    let lay = town::layout(world, t0, l);
+    let choice = choice_for(world, t0, &lay, sx, sy);
+    let edit = world.file.edits.pockets.get(id);
+    let mut v = json!({ "id": id, "source": if edit.is_some() { "edited" } else { "generated" }, "kind": choice.map_or("none", |c| POCKETS[c.kind].key) });
+    let mut problems: Vec<String> = Vec::new();
+    if let Some(e) = edit {
+        v["edit"] = serde_json::json!(e);
+        if e.kind != "none" && e.kind != "auto" && !POCKETS.iter().any(|k| k.key == e.kind) {
+            problems.push(format!(
+                "kind {}: not a pocket kind (allowed: {})",
+                e.kind,
+                kind_keys().join(", ")
+            ));
+        }
+        if e.deep == Some(true) && choice.is_some_and(|c| !c.deep) {
+            problems.push(format!(
+                "deep ignored: {} has no deep site",
+                choice.map_or("", |c| POCKETS[c.kind].key)
+            ));
+        }
+        if e.kind == "auto"
+            && pocket_of(world, t0, &lay, sx, sy).is_none()
+            && choice.is_none()
+        {
+            problems.push("auto: the roll gave this section no pocket".into());
+        }
+    }
+    let Some(c) = choice else {
+        v["problems"] = json!(problems);
+        return v;
+    };
+    let it = sewer_site(world, t0, l, sx, sy);
+    let mut rooms = Vec::new();
+    let mut door = Value::Null;
+    let mut bx: Option<[i64; 4]> = None;
+    if let Some(it) = &it {
+        for (li, lv) in it
+            .levels
+            .iter()
+            .enumerate()
+            .skip(it.levels.len().saturating_sub(1))
+        {
+            let is = |r: i16| {
+                r >= 0
+                    && lv
+                        .rooms
+                        .get(r as usize)
+                        .is_some_and(|r| is_pocket_room(r.kind))
+            };
+            for (ri, r) in lv
+                .rooms
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| is_pocket_room(r.kind))
+            {
+                let at = (0..lv.cells.len())
+                    .find(|&k| lv.cells[k] == ri as i16)
+                    .map(|k| json!([k % it.nx, k / it.nx]));
+                rooms.push(json!({ "room": format!("r:{id}:{li}:{ri}"), "level": li, "kind": r.kind, "squares": r.squares, "at": at }));
+            }
+            for (k, &c) in lv.cells.iter().enumerate() {
+                if is(c) {
+                    let (x, y) = ((k % it.nx) as i64, (k / it.nx) as i64);
+                    bx = Some(bx.map_or([x, y, x, y], |b: [i64; 4]| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]));
+                }
+            }
+            for d in &lv.doors {
+                if is(d.rooms[0]) == is(d.rooms[1]) {
+                    continue;
+                }
+                let inside = if is(d.rooms[0]) {
+                    d.rooms[0]
+                } else {
+                    d.rooms[1]
+                };
+                let (mx, my) = ((d.a[0] + d.b[0]) / 2.0, (d.a[1] + d.b[1]) / 2.0);
+                let cand = if (d.a[0] - d.b[0]).abs() < 1e-3 {
+                    [(mx - 1.0, my - 0.5), (mx, my - 0.5)]
+                } else {
+                    [(mx - 0.5, my - 1.0), (mx - 0.5, my)]
+                };
+                let sq = cand
+                    .iter()
+                    .map(|&(x, y)| (x.floor() as i64, y.floor() as i64))
+                    .find(|&(x, y)| {
+                        x >= 0
+                            && y >= 0
+                            && (x as usize) < it.nx
+                            && lv.cells.get(y as usize * it.nx + x as usize) == Some(&inside)
+                    });
+                door = json!({ "level": li, "kind": d.kind, "square": sq.map(|(x, y)| json!([x, y])) });
+            }
+        }
+    }
+    let placed = !rooms.is_empty();
+    if !placed {
+        problems.push("no room for a pocket here".into());
+    }
+    v["name"] = json!(name_of(&c));
+    v["deep"] = json!(c.deep);
+    v["hidden"] = json!(c.hidden);
+    if c.deep || POCKETS[c.kind].deep.len() > 0 {
+        v["theme"] = json!(c.theme);
+    }
+    if c.deep {
+        v["floors"] = json!(c.floors);
+        if placed {
+            v["y"] = json!(pocket_id(l, sx, sy));
+        }
+    }
+    v["placed"] = json!(placed);
+    if let Some(b) = bx {
+        // The pocket's squares as a box in feet on the map (for the app's "Go to pocket").
+        let (o, q) = ((sx as f64 * SEWER_SECTION_FT, sy as f64 * SEWER_SECTION_FT), SQUARE_FT);
+        v["box"] = json!([o.0 + b[0] as f64 * q, o.1 + b[1] as f64 * q, o.0 + (b[2] + 1) as f64 * q, o.1 + (b[3] + 1) as f64 * q]);
+    }
+    if full {
+        v["rooms"] = json!(rooms);
+        v["door"] = door;
+    }
+    v["problems"] = json!(problems);
+    v
+}
+/// What the app's pocket card shows for section `w:<l>:<sx>:<sy>`: `pocket_info`, plus the options (kinds with their
+/// names and whether they can go deep, the deep themes) and `{error}` when the id is no sewer section.
+pub fn pocket_info_json(world: &World, t0: &T0, id: &str) -> String {
+    let parts: Vec<&str> = id.split(':').collect();
+    let ["w", l, sx, sy] = parts.as_slice() else { return json!({ "error": "not a sewer section" }).to_string() };
+    let (Ok(l), Ok(sx), Ok(sy)) = (l.parse::<usize>(), sx.parse::<i64>(), sy.parse::<i64>()) else { return json!({ "error": "not a sewer section" }).to_string() };
+    if sewer_site(world, t0, l, sx, sy).is_none() {
+        return json!({ "error": "no sewers there" }).to_string();
+    }
+    let mut v = pocket_info(world, t0, l, sx, sy, id, false);
+    v["kinds"] = json!(POCKETS.iter().map(|k| json!({ "key": k.key, "name": k.name, "deep": !k.deep.is_empty(), "themes": k.deep })).collect::<Vec<_>>());
+    v["themes"] = json!(THEMES.iter().map(|t| t.key).collect::<Vec<_>>());
+    v.to_string()
 }

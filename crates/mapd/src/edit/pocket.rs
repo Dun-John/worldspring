@@ -83,130 +83,12 @@ fn section(world: &World, t0: &T0, id: &str) -> Result<(usize, i64, i64, String)
     Ok((l, sx, sy, format!("w:{l}:{sx}:{sy}")))
 }
 
-fn name_of(c: &PocketChoice) -> &'static str {
-    POCKETS[c.kind].name
-}
-
-/// A section as the tools give it.
-fn describe(world: &World, t0: &T0, l: usize, sx: i64, sy: i64, id: &str, full: bool) -> Value {
-    let lay = worldgen::town::layout(world, t0, l);
-    let choice = under::choice_for(world, t0, &lay, sx, sy);
-    let edit = world.file.edits.pockets.get(id);
-    let mut v = json!({ "id": id, "source": if edit.is_some() { "edited" } else { "generated" }, "kind": choice.map_or("none", |c| POCKETS[c.kind].key) });
-    let mut problems: Vec<String> = Vec::new();
-    if let Some(e) = edit {
-        v["edit"] = json!(e);
-        if e.kind != "none" && e.kind != "auto" && !POCKETS.iter().any(|k| k.key == e.kind) {
-            problems.push(format!(
-                "kind {}: not a pocket kind (allowed: {})",
-                e.kind,
-                kinds().join(", ")
-            ));
-        }
-        if e.deep == Some(true) && choice.is_some_and(|c| !c.deep) {
-            problems.push(format!(
-                "deep ignored: {} has no deep site",
-                choice.map_or("", |c| POCKETS[c.kind].key)
-            ));
-        }
-        if e.kind == "auto"
-            && under::pocket_of(world, t0, &lay, sx, sy).is_none()
-            && choice.is_none()
-        {
-            problems.push("auto: the roll gave this section no pocket".into());
-        }
-    }
-    let Some(c) = choice else {
-        v["problems"] = json!(problems);
-        return v;
-    };
-    let it = under::sewer_site(world, t0, l, sx, sy);
-    let mut rooms = Vec::new();
-    let mut door = Value::Null;
-    if let Some(it) = &it {
-        for (li, lv) in it
-            .levels
-            .iter()
-            .enumerate()
-            .skip(it.levels.len().saturating_sub(1))
-        {
-            let is = |r: i16| {
-                r >= 0
-                    && lv
-                        .rooms
-                        .get(r as usize)
-                        .is_some_and(|r| is_pocket_room(r.kind))
-            };
-            for (ri, r) in lv
-                .rooms
-                .iter()
-                .enumerate()
-                .filter(|(_, r)| is_pocket_room(r.kind))
-            {
-                let at = (0..lv.cells.len())
-                    .find(|&k| lv.cells[k] == ri as i16)
-                    .map(|k| json!([k % it.nx, k / it.nx]));
-                rooms.push(json!({ "room": format!("r:{id}:{li}:{ri}"), "level": li, "kind": r.kind, "squares": r.squares, "at": at }));
-            }
-            for d in &lv.doors {
-                if is(d.rooms[0]) == is(d.rooms[1]) {
-                    continue;
-                }
-                let inside = if is(d.rooms[0]) {
-                    d.rooms[0]
-                } else {
-                    d.rooms[1]
-                };
-                let (mx, my) = ((d.a[0] + d.b[0]) / 2.0, (d.a[1] + d.b[1]) / 2.0);
-                let cand = if (d.a[0] - d.b[0]).abs() < 1e-3 {
-                    [(mx - 1.0, my - 0.5), (mx, my - 0.5)]
-                } else {
-                    [(mx - 0.5, my - 1.0), (mx - 0.5, my)]
-                };
-                let sq = cand
-                    .iter()
-                    .map(|&(x, y)| (x.floor() as i64, y.floor() as i64))
-                    .find(|&(x, y)| {
-                        x >= 0
-                            && y >= 0
-                            && (x as usize) < it.nx
-                            && lv.cells.get(y as usize * it.nx + x as usize) == Some(&inside)
-                    });
-                door = json!({ "level": li, "kind": d.kind, "square": sq.map(|(x, y)| json!([x, y])) });
-            }
-        }
-    }
-    let placed = !rooms.is_empty();
-    if !placed {
-        problems.push("no room for a pocket here".into());
-    }
-    v["name"] = json!(name_of(&c));
-    v["deep"] = json!(c.deep);
-    v["hidden"] = json!(c.hidden);
-    if c.deep || POCKETS[c.kind].deep.len() > 0 {
-        v["theme"] = json!(c.theme);
-    }
-    if c.deep {
-        v["floors"] = json!(c.floors);
-        if placed {
-            v["y"] = json!(under::pocket_id(l, sx, sy));
-        }
-    }
-    v["placed"] = json!(placed);
-    if full {
-        v["rooms"] = json!(rooms);
-        v["door"] = door;
-    }
-    v["problems"] = json!(problems);
-    v
-}
-
 async fn get(app: &Shared, a: &Value) -> Result<Value, String> {
     let id = arg_str(a, "id")?;
     app.worker
         .with(move |ex| {
             let (l, sx, sy, id) = section(&ex.world, &ex.t0, &id)?;
-            Ok(describe(&ex.world, &ex.t0, l, sx, sy, &id, true))
+            Ok(under::pocket_info(&ex.world, &ex.t0, l, sx, sy, &id, true))
         })
         .await
 }
@@ -260,7 +142,7 @@ async fn list_all(app: &Shared, a: &Value) -> Result<Value, String> {
                 if under::sewer_site(w, t0, l, sx, sy).is_none() {
                     continue;
                 }
-                let v = describe(w, t0, l, sx, sy, &id, false);
+                let v = under::pocket_info(w, t0, l, sx, sy, &id, false);
                 if v["kind"] != "none" || v["source"] == "edited" {
                     out.push(v);
                 }
@@ -366,7 +248,7 @@ async fn set(app: &Shared, a: &Value) -> Result<Value, String> {
     .await?;
     let mut v = app
         .worker
-        .with(move |ex| Ok(describe(&ex.world, &ex.t0, l, sx, sy, &id, true)))
+        .with(move |ex| Ok(under::pocket_info(&ex.world, &ex.t0, l, sx, sy, &id, true)))
         .await?;
     if drop_design {
         v["design_dropped"] = json!(true);
@@ -422,7 +304,7 @@ async fn clear(app: &Shared, a: &Value) -> Result<Value, String> {
     .await?;
     let mut v = app
         .worker
-        .with(move |ex| Ok(describe(&ex.world, &ex.t0, l, sx, sy, &id, true)))
+        .with(move |ex| Ok(under::pocket_info(&ex.world, &ex.t0, l, sx, sy, &id, true)))
         .await?;
     if drop_design {
         v["design_dropped"] = json!(true);

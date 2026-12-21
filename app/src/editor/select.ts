@@ -163,6 +163,7 @@ export const KIND_WORDS: Record<Thing['kind'], [string, string]> = {
   road: ['road', 'roads'],
   drawn_road: ['road drawn by hand', 'roads drawn by hand'],
   crossing: ['crossing', 'crossings'],
+  pocket: ['sewer pocket', 'sewer pockets'],
   water: ['water drawn by hand', 'waters drawn by hand'],
   harbour: ['harbour piece', 'harbour pieces'],
   lane: ['lane', 'lanes'],

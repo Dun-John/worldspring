@@ -6,7 +6,7 @@ import type { UnderResult } from '../ui/gazetteer';
 
 /** Most entries of a field sent as a patch; beyond, the whole field. */
 const PATCH_MAX = 2000;
-import type { RoadCut, RemovedRoad, FenceCut, ChangedFences, Ask, Removal, StampAsk, StampAnswer, RowAsk, RowAnswer, CultureChange, PlanningNow, PlanningChange, PatternNow, PatternChange, Crossing, Plateau, Wharf, BuildingEdit, PieceEdit, BuildingFuncs, Created, DesignReply, EditsPatch, DistrictLabel, TownStandin, Edits, Interior, MadeSettlement, SettlementFacts, NamedPlaces, SiteDesign, UnderCatalog, FromCoordinator, NameEntry, Parents, MembersChange, GenStats, Geom, Hit, Thing, Overlay, PlaceInfo, Rect, Remade, RemakeInput, TileMsg, ToCoordinator, TownEdit, TownPlan, TownReport, TownRequest, StreetChange, StreetPlan, StreetReport, StreetRequest, WantTile, WorldFile, GenIslet, GenFall } from './protocol';
+import type { RoadCut, RemovedRoad, FenceCut, ChangedFences, Ask, Removal, StampAsk, StampAnswer, RowAsk, RowAnswer, CultureChange, PlanningNow, PlanningChange, PatternNow, PatternChange, Crossing, Plateau, Wharf, BuildingEdit, PieceEdit, BuildingFuncs, Created, DesignReply, PocketInfo, EditsPatch, DistrictLabel, TownStandin, Edits, Interior, MadeSettlement, SettlementFacts, NamedPlaces, SiteDesign, UnderCatalog, FromCoordinator, NameEntry, Parents, MembersChange, GenStats, Geom, Hit, Thing, Overlay, PlaceInfo, Rect, Remade, RemakeInput, TileMsg, ToCoordinator, TownEdit, TownPlan, TownReport, TownRequest, StreetChange, StreetPlan, StreetReport, StreetRequest, WantTile, WorldFile, GenIslet, GenFall } from './protocol';
 
 export interface Ready {
   geom: Geom;
@@ -257,6 +257,11 @@ export class GenClient {
     return this.ask({ op: 'design', id, design: design && JSON.stringify(design), action: action && JSON.stringify(action) }).then(
       (j) => (JSON.parse(j) as DesignReply | null) ?? { error: 'The map could not answer: try again' },
     );
+  }
+
+  /** A sewer section's pocket (`w:<layout>:<sx>:<sy>`) with the edit card's options. */
+  pocket(id: string): Promise<PocketInfo> {
+    return this.ask({ op: 'pocket', id }).then((j) => JSON.parse(j) as PocketInfo);
   }
 
   /** What the designer offers: props, room kinds, themes. */

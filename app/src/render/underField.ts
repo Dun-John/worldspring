@@ -91,6 +91,11 @@ export function roughness(site: string): number {
 export function materialOf(site: string, kind: string, theme?: string): number {
   if (kind === 'ring corridor') return 10;
   if (kind === 'sewer tunnel' || kind === 'service passage') return 3;
+  if (site === 'sewer') {
+    // The pockets in the rock between the runs (`under::pockets`): masonry of their own, not the tunnels' brick.
+    if (kind === 'ossuary' || kind === 'burial niches') return 11;
+    if (kind === 'collapsed street' || kind === 'ruined hall' || kind === 'threshold') return 8;
+  }
   if (theme === 'ice') return 9;
   if (site === 'cave') return 0;
   if (theme === 'goblin_warren' || theme === 'bandit_hideout') return 2;

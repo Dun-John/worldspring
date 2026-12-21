@@ -137,7 +137,7 @@ export interface RemovedRoad {
 export interface Thing {
   kind:
     | 'entrance' | 'building' | 'drawn_building' | 'tower' | 'castle' | 'plot' | 'wall' | 'settlement' | 'site' | 'district'
-    | 'road' | 'drawn_road' | 'crossing' | 'water' | 'harbour' | 'lane' | 'street' | 'path' | 'fence' | 'drawn_fence' | 'fence_gap';
+    | 'road' | 'drawn_road' | 'crossing' | 'water' | 'harbour' | 'lane' | 'street' | 'path' | 'fence' | 'drawn_fence' | 'fence_gap' | 'pocket';
   id: string | null;
   name: string | null;
   town: string | null;

@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import type { BenchResult } from './dev/bench';
   import { runUrlBench } from './dev/urlBench';
-  import type { Conflict, Created, Edits, Feature, NamedPlaces, Note, Npc, Overlay, Plateau, Plot, StreetRequest, Stroke, TownRequest, WorldFile, WorldParams, GenIslet, Thing, Water } from './gen/protocol';
+  import type { Conflict, Created, Edits, Feature, NamedPlaces, NameEntry, Note, Npc, Overlay, Plateau, Plot, StreetRequest, Stroke, TownRequest, WorldFile, WorldParams, GenIslet, Thing, Water } from './gen/protocol';
   import { townUnderlay, underlay } from './editor/trace/underlay.svelte';
   import { tracer } from './editor/trace/tracer.svelte';
   import { BUILD_FT_PER_PX, reachOf, type ReachKind } from './editor/reach';
@@ -49,6 +49,7 @@
   import { type TownMode } from './editor/town';
   import { type StreetPick } from './editor/streets';
   import { linkTools } from './editor/tools/links.svelte';
+import { pocketTools } from './editor/tools/pockets.svelte';
   import LinkPanel from './ui/LinkPanel.svelte';
   import { buildTools } from './editor/tools/build.svelte';
   import { groundTools } from './editor/tools/ground.svelte';
@@ -104,6 +105,7 @@
     sketch: lazy(() => import('./editor/SketchPanel.svelte')),
     town: lazy(() => import('./ui/TownPanel.svelte')),
     design: lazy(() => import('./ui/DesignPanel.svelte')),
+    pocket: lazy(() => import('./ui/PocketCard.svelte')),
     gazetteer: lazy(() => import('./ui/Gazetteer.svelte')),
     notebook: lazy(() => import('./ui/Notebook.svelte')),
     play: lazy(() => import('./play/PlayMenus.svelte')),
@@ -506,6 +508,19 @@
   const toasts = $derived(toastList.list);
   const toast = toastList.push;
   const dismiss = toastList.dismiss;
+
+  /** A city's names with the sewer pockets set by hand among its underground places (read off the edits: no section is laid out). */
+  function withPockets(scope: number | string, names: NameEntry[] | null): NameEntry[] | null {
+    if (!names || typeof scope !== 'number') return names;
+    const mine = Object.entries(edits.pockets ?? {}).filter(([id]) => id.startsWith(`w:${scope}:`));
+    if (!mine.length) return names;
+    const extra = mine.map(([id, e]): NameEntry => {
+      const [, , sx, sy] = id.split(':').map(Number);
+      const what = e.kind === 'none' ? 'No pocket' : e.kind === 'auto' ? 'Sewer pocket' : e.kind.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+      return { id, kind: 'underground', name: `${what} (sewers)`, generated: `${what} (sewers)`, x_ft: (sx + 0.5) * 480, y_ft: (sy + 0.5) * 480 };
+    });
+    return [...names.filter((n) => !mine.some(([id]) => id === n.id)), ...extra];
+  }
 
   function nameOf(id: string): string {
     if (removedKind(id)) return listedName(id, renames, () => unnamed(id));
@@ -1492,6 +1507,8 @@
   /** Sites underground can be designed, but not while playing. */
   const canDesign = $derived(!!inside && /^[uby]:/.test(inside.id) && !playOn);
   /** Objects inside: where Rooms would take the user, if anywhere. */
+  /** Down in a city's sewers: Rooms shows the section's pocket card (no rooms to design here). */
+  const canPocket = $derived(!!inside && inside.id.startsWith('w:') && !playOn);
   const scatterInside = $derived<'building' | 'site' | 'other' | null>(!inside ? null : !canDesign ? 'other' : inside.id.startsWith('b:') ? 'building' : 'site');
 
   /** From Objects inside a building or site: Rooms, on its Furniture (Props) tool. */
@@ -1518,7 +1535,7 @@
   function go(to: Section | null, tab?: string) {
     const t = to && to !== 'play' ? (tab ?? shell.tabs[to]) : tab;
     if (busy && (to === 'edit' || to === 'play')) return to === 'play' ? toast('The map is still being made') : undefined;
-    if (to === 'edit' && t === 'design' && !D.designer && !canDesign && !L.canLink && !L.linkOn) return toast(playOn ? 'Stop playing to design a site' : 'Go into a building, or down into a dungeon, cave or mine, to design it');
+    if (to === 'edit' && t === 'design' && !D.designer && !canDesign && !canPocket && !L.canLink && !L.linkOn) return toast(playOn ? 'Stop playing to design a site' : 'Go into a building, or down into a dungeon, cave or mine, to design it');
     const keepSketch = to === 'world';
     const keepDesign = to === 'edit' && t === 'design';
     if (sketchOn && !keepSketch && sketchDirty()) return ask('sketch', () => go(to, tab));
@@ -1535,7 +1552,7 @@
     if (editTab !== 'sites') P.disarmPlace();
     if (editTab !== 'design') L.disarmLinks();
     // (Where no rooms can be designed, Rooms puts ways across down.)
-    else if (!D.designer && !canDesign) L.linkOn = true;
+    else if (!D.designer && !canDesign && !canPocket) L.linkOn = true;
     pickTool = null;
     if (to && to !== shell.section) {
       shell.collapsed = false;
@@ -1551,7 +1568,7 @@
     if (editTab === 'build') B.armBuild();
     if (editTab === 'town') T.armTown();
     if (editTab === 'ground') G.armGround();
-    if (editTab === 'design' && !D.designer && !L.linkOn) void D.openDesigner();
+    if (editTab === 'design' && !D.designer && !L.linkOn && !canPocket) void D.openDesigner();
     if (editTab === 'design' && L.linkOn) L.armLinks();
     if (to === 'world' && t === 'sketch' && !sketchOn) enterSketch();
     if (to === 'play') void startPlay();
@@ -1824,6 +1841,11 @@
       return !!f && !!T.streetsCard(f)?.ok;
     },
     info: (t: Thing) => void thingInfo(t),
+    editPocket: (t: Thing) => {
+      const b = t.bbox;
+      view.flyTo({ cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, zoom: view.cam.zoom });
+      go('edit', 'design');
+    },
     townChoices: () =>
       (overlay?.features ?? [])
         .filter((f) => SETTLEMENT_KINDS.includes(f.kind))
@@ -1952,6 +1974,22 @@
     flyToSize,
   });
 
+  // The pocket under the view, in the sewers' Rooms (`editor/tools/pockets.svelte.ts`).
+  const PK = pocketTools({
+    view,
+    get edits() {
+      return edits;
+    },
+    go,
+    applyEdits,
+  });
+  // (Asked again when the view crosses into another section, or the pockets are edited, by hand or by an agent.)
+  const pocketKey = $derived(canPocket && shell.section === 'edit' && shell.tabs.edit === 'design' && hud ? `${Math.floor(hud.center.x / 480)},${Math.floor(hud.center.y / 480)}` : '');
+  $effect(() => {
+    void edits.pockets;
+    if (pocketKey) void PK.refresh();
+  });
+
   const L = linkTools({
     view,
     get edits() {
@@ -2056,7 +2094,7 @@
   });
   /** the tools that can't be used here, with why. */
   const toolsOff = $derived<Partial<Record<ToolKey, string>>>({
-    ...(!canDesign && !D.designer ? { rooms: playOn ? 'Stop playing to design a site' : 'Go into a building, or down into a dungeon, cave or mine, to design its rooms' } : {}),
+    ...(!canDesign && !canPocket && !D.designer ? { rooms: playOn ? 'Stop playing to design a site' : 'Go into a building, or down into a dungeon, cave or mine, to design its rooms' } : {}),
     ...(!townInView ? { townwall: 'Go to a town, city or metropolis to change its wall' } : {}),
     ...(!L.canLink && !L.linkOn ? { stairs: playOn ? 'Stop playing to put stairs and passages down' : 'Go down into a site, or a building’s cellar, to join it to another level or place' } : {}),
   });
@@ -3395,8 +3433,11 @@
             onChange={L.changeLink}
             onRemove={L.removeLink}
             onDrop={() => (L.linkFirst = null)}
-            onRooms={canDesign ? L.closeLinks : undefined}
+            onRooms={canDesign || canPocket ? L.closeLinks : undefined}
           />
+        {:else if canPocket && shell.tabs.edit === 'design'}
+          {@const PocketCard = Panels.pocket.c}
+          {#if PocketCard}<PocketCard pk={PK} {peek} onLinks={L.canLink ? L.openLinks : undefined} />{/if}
         {:else if D.designer}
           {@const DesignPanel = Panels.design.c}
           {#if DesignPanel}<DesignPanel
@@ -3463,7 +3504,7 @@
               }}
               what={siteWhat}
               version={namesVersion}
-              list={(scope) => view.gen.names(scope)}
+              list={async (scope) => withPockets(scope, await view.gen.names(scope))}
               resolve={resolvePlace}
               onRename={rename}
               onHide={N.setHidden}

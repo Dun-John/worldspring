@@ -1675,6 +1675,7 @@ export class MapView {
       this.refreshBridgeMarks(cutIds);
       if (madeChanged) this.refreshMade(false);
       if (relink) this.relinkHere();
+      this.pocketsChanged(prev, next);
       return;
     }
     if (rects.length || battleRects.length) {
@@ -1693,6 +1694,7 @@ export class MapView {
     if (madeChanged) this.refreshMade(true);
     if (cutIds.length) void this.redrawRoads(cutIds);
     if (fenceIds.length) void this.redrawFences(fenceIds);
+    this.pocketsChanged(prev, next);
     if (relink) this.relinkHere();
     else if (reenter && this.interior) void this.enterBuilding(this.interior.interior.id, { level: this.interior.currentLevel });
   }
@@ -1768,6 +1770,27 @@ export class MapView {
     this.tiles?.invalidate(groundRects, tileLevel, epoch, true);
     this.battle?.invalidate(battleRects, epoch);
     this.lastWantKey = '';
+  }
+
+  /** Sewer pockets edited: those sections' drawings (and a deep site open or peeked) go and are made again; no map tile or
+   * layout is touched (a pocket changes only its own section). */
+  private pocketsChanged(prev: Edits, next: Edits) {
+    if (prev.pockets === next.pockets) return;
+    const a = prev.pockets ?? {};
+    const b = next.pockets ?? {};
+    const ids = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+    const here = this.interior?.interior.id;
+    for (const id of ids) {
+      const [, l, sx, sy] = id.split(':');
+      const y = `y:${l}:${sx}:${sy}`;
+      this.peekCache.delete(id);
+      this.peekCache.delete(y);
+      if (here === y && y !== this.designing) void this.enterBuilding(y, { level: this.interior!.currentLevel });
+      else if (this.sewers && this.sewers.layout === Number(l)) {
+        if (here === id) this.relinkHere();
+        else this.sewers.forget(Number(sx), Number(sy));
+      }
+    }
   }
 
   /** The site in view made again for its paired exits (the sewers' sections all made again). */

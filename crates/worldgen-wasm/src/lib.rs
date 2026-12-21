@@ -213,6 +213,12 @@ impl Ctx {
         self.with_t0(r#"{"error":"the world is still being made"}"#, |t0| worldgen::under::design::design_json(&self.world, t0, id, design.as_deref(), action.as_deref()))
     }
 
+    /// The sewer pocket of a section `w:<layout>:<sx>:<sy>` for the edit card: kind, deep, floors, theme, hidden,
+    /// source, problems, its box in feet, and the options (`under::pockets::pocket_info_json`). `{error}` otherwise.
+    pub fn pocket_json(&self, id: &str) -> String {
+        self.with_t0(r#"{"error":"the world is still being made"}"#, |t0| worldgen::under::pockets::pocket_info_json(&self.world, t0, id))
+    }
+
     /// A place by id (any feature, building, district or site): `{id, name, x, y}` or `null`.
     pub fn place_json(&self, id: &str) -> String {
         let p = self.t0.as_ref().and_then(|t0| worldgen::agent::place(&self.world, t0, id));

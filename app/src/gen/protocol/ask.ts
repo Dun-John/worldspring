@@ -71,6 +71,8 @@ export type Ask =
   /** An underground site as a design (the one given, else its own), changed by `action`, with
    * what it builds and its problems (`under::design::design_json`). */
   | { op: 'design'; id: string; design?: string; action?: string }
+  /** A sewer section's pocket for the edit card (`under::pockets::pocket_info_json`). */
+  | { op: 'pocket'; id: string }
   /** What the designer offers (`under::design::catalog_json`). */
   | { op: 'undercat' }
   /** A town's plan for the ward editor (`town::wards::plan_json`). */

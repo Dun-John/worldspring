@@ -42,7 +42,7 @@ pub use kit::{Ground, PROPS, SPANS, Span, TERRAIN, Wetness, blocked_squares, cha
 use kit::*;
 use plan::*;
 use themes::*;
-pub use pockets::{POCKETS, PocketChoice, choice_for, choice_with, is_pocket_room, pocket_of};
+pub use pockets::{POCKETS, pocket_info, kind_keys, PocketChoice, choice_for, choice_with, is_pocket_room, pocket_of};
 
 use crate::World;
 use crate::core::rng::{Pcg32, hash3};

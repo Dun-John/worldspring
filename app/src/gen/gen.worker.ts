@@ -52,6 +52,7 @@ const ASK: { [K in Ask['op']]: (a: AskOf<K>, c: Ctx) => string } = {
   bin: (a, c) => c.buildings_in_json(JSON.stringify(a.poly)),
   works: (a, c) => c.works_spot_json(JSON.stringify(a.site)),
   design: (a, c) => c.design_json(a.id, a.design, a.action),
+  pocket: (a, c) => c.pocket_json(a.id),
   undercat: () => under_catalog_json(),
   townplan: (a, c) => c.town_plan_json(a.layout),
   townchange: (a, c) => c.town_change_json(a.layout, a.request),

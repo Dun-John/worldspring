@@ -28,6 +28,8 @@ export interface SelectApp {
   openTown?(t: Thing, tool: 'streets' | 'townwall'): void;
   hasStreets?(t: Thing): boolean;
   info?(t: Thing): void;
+  /** A sewer pocket's card (Rooms, with the view on it). */
+  editPocket?(t: Thing): void;
 }
 
 /** What `gen.reach` says of a thing: the towns within `OFFER_FT` of it (layout, gap ft) and why a generated building may not leave its town. */
@@ -106,11 +108,25 @@ export function selectTools(host: SelectApp) {
     return list.filter((t) => !seen.has(keyOf(t)) && !!seen.add(keyOf(t)));
   };
 
+  /** The pocket whose squares hold a point, in the sewers' section there (none above ground). */
+  async function pocketAt(p: Pt): Promise<Thing[]> {
+    const sw = host.view.sewers;
+    if (!sw) return [];
+    const [sx, sy] = [Math.floor(p[0] / 480), Math.floor(p[1] / 480)];
+    const info = await host.view.gen.pocket(sw.id(sx, sy));
+    if ('error' in info || info.kind === 'none' || !info.box || !info.placed) return [];
+    const b = info.box;
+    if (p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3]) return [];
+    return [{ kind: 'pocket', id: info.id, name: info.name ?? null, town: null, removable: false, bbox: b }];
+  }
+
   async function click(p: Pt) {
     const r = PICK_PX * ftPerPx();
     if (r > MAX_PICK_FT) return host.toast('Zoom in to select');
     const s = ++seq;
-    const found = underFirst(unique(await host.view.gen.pick(p[0], p[1], r)), p, r);
+    // (Down in a city's sewers, a click on a pocket's rooms names it first: Edit pocket opens its card.)
+    const pocket = await pocketAt(p);
+    const found = [...pocket, ...underFirst(unique(await host.view.gen.pick(p[0], p[1], r)), p, r)];
     if (s !== seq) return;
     notice = '';
     choosing = null;
@@ -338,7 +354,7 @@ export function selectTools(host: SelectApp) {
   }
 
   /** Whether `t` has a tool to change it in. */
-  const changeable = (t: Thing) => !['road', 'lane', 'path', 'fence', 'drawn_fence', 'fence_gap', 'entrance', 'tower'].includes(t.kind);
+  const changeable = (t: Thing) => !['road', 'lane', 'path', 'fence', 'drawn_fence', 'fence_gap', 'entrance', 'tower', 'pocket'].includes(t.kind);
   /** Whether `t` is a fence or hedge the card can give another kind or a gate (not a gap, not where it is not removable). */
   const fenced = (t: Thing) => (t.kind === 'fence' || t.kind === 'drawn_fence') && t.removable && !!t.id;
   /** Whether `t`'s kind can be changed (a generated garden wall keeps its own). */
@@ -525,7 +541,7 @@ export function selectTools(host: SelectApp) {
     removeKind: (kind: Thing['kind']) => void remove(shown.filter((t) => t.kind === kind)),
     /** The card's extra links (Select's Info and Change). */
     get links() {
-      return { info: host.info, openTown: host.openTown, hasStreets: host.hasStreets };
+      return { info: host.info, openTown: host.openTown, hasStreets: host.hasStreets, editPocket: host.editPocket };
     },
     townName: (t: Thing) => (t.town && t.town !== t.id ? host.nameOf(t.town) : null),
   };

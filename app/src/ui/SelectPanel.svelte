@@ -126,11 +126,12 @@
                 <div class="actions">
                   {#if can(t)}
                     <button class="ws-btn danger" disabled={sel.busy} onclick={() => void sel.remove([t])}><Icon name="trash" size={16} /> Delete</button>
-                  {:else}
+                  {:else if t.kind !== 'pocket'}
                     <span class="ws-muted">can't be removed yet</span>
                   {/if}
                   {#if sel.changeable(t)}<button class="ws-btn" onclick={() => void sel.change(t)}><Icon name="pencil" size={16} /> Change</button>{/if}
-                  {#if links.info}<button class="ws-btn quiet" onclick={() => links.info?.(t)} title="Its card, as a click outside Edit shows it"><Icon name="info" size={16} /> Info</button>{/if}
+                  {#if t.kind === 'pocket' && links.editPocket}<button class="ws-btn" onclick={() => links.editPocket?.(t)} title="Its card in Rooms: kind, hidden, deep site"><Icon name="pencil" size={16} /> Edit pocket</button>{/if}
+                  {#if links.info && t.kind !== 'pocket'}<button class="ws-btn quiet" onclick={() => links.info?.(t)} title="Its card, as a click outside Edit shows it"><Icon name="info" size={16} /> Info</button>{/if}
                 </div>
                 {#if links.openTown && links.hasStreets?.(t)}
                   <div class="actions">
