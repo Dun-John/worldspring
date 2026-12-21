@@ -24,9 +24,10 @@ fn dry_street_in(t0: &T0, c: P, a: P, b: P) -> bool {
 /// outside the section by service passages; a sewage channel down the runs, an outfall
 /// where a tunnel reaches water; the drain shaft down at the far end from the way in (the
 /// grate, else the run nearest the section's middle). None if no street runs here.
-/// (`members`: the cellars of drawn buildings part of the city, `under::member_links`.)
+/// (`members`: the cellars of drawn buildings part of the city, `under::member_links`; `pocket`: what lies in the
+/// rock between the runs, `pockets`.)
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate: Option<usize>, last: bool, members: &[(P, String)]) -> Option<Plan> {
+pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate: Option<usize>, last: bool, members: &[(P, String)], pocket: Option<&crate::under::PocketChoice>) -> Option<Plan> {
     let n = nx * ny;
     let mut p = Plan::new(nx, ny, 0, false);
     let tunnel = p.room("sewer tunnel", 0.0);
@@ -204,12 +205,24 @@ pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate:
             p.cells[k] = -1;
         }
     }
+    // A pocket in the rock between the runs (before the way down, which stays on a run), and the cellar of a
+    // building over it that fits it coming down into it rather than the tunnel.
+    let (sx, sy) = ((origin[0] / s_ft).round() as i64, (origin[1] / s_ft).round() as i64);
+    let mut tied: Option<(usize, i16)> = None;
+    if let Some(c) = pocket {
+        let mut wet_at = |k: usize| *is_wet[k].get_or_insert_with(|| wet(t0, centre(k)));
+        if let Some(main) = crate::under::pockets::place(&mut p, nx, ny, c, tunnel, &mut wet_at, format!("y:{}:{sx}:{sy}", l.index)) {
+            let (bs, _) = crate::under::pockets::ties(l, c.kind, sx, sy);
+            tied = bs.iter().find_map(|&bi| joins.iter().position(|j| j.1.to == format!("b:{}:{bi}", l.index))).map(|j| (j, main));
+        }
+    }
+    let in_pocket = |p: &Plan, k: usize| p.pocket.is_some_and(|(first, _)| p.cells[k] >= first);
     // The drain shaft down: the farthest run from the grate, clear of the section's edge.
     if !last {
         let inner = |k: usize| (3..nx - 3).contains(&(k % nx)) && (3..ny - 3).contains(&(k / nx));
         // (Never on a grate or where a cellar or keep joins.)
         let kept = |k: usize| grates.contains(&k) || joins.iter().any(|j| j.0 == k);
-        let far = |ok: &dyn Fn(usize) -> bool| (0..n).filter(|&k| dist[k] > 0 && p.cells[k] == tunnel && !kept(k) && ok(k)).max_by_key(|&k| dist[k]);
+        let far = |ok: &dyn Fn(usize) -> bool| (0..n).filter(|&k| dist[k] > 0 && p.cells[k] == tunnel && !p.taken[k] && !kept(k) && ok(k)).max_by_key(|&k| dist[k]);
         // (Never on the section's outermost squares: the level below keeps a ring of rock.)
         let margin1 = |k: usize| (1..nx - 1).contains(&(k % nx)) && (1..ny - 1).contains(&(k / nx));
         p.down = far(&inner).or_else(|| far(&margin1));
@@ -227,8 +240,15 @@ pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate:
     // The ladders and tunnels where the cellars and keeps join (one per square).
     // (Two cellars facing across a street can meet at one square: the second ladder takes the
     // nearest free square of tunnel.)
-    for (k, link, kind, name) in joins {
+    for (ji, (k, link, kind, name)) in joins.into_iter().enumerate() {
         if dist[k] < 0 {
+            continue;
+        }
+        if let Some((_, room)) = tied.filter(|t| t.0 == ji)
+            && let Some(m) = crate::under::pockets::ladder_spot(&p, nx, ny, room)
+        {
+            p.put(Item::new(kind, name, m % nx, m / nx, 1, 1, 0, false, 0.0, None));
+            p.links.push(Link { x: (m % nx) as u16, y: (m / nx) as u16, ..link });
             continue;
         }
         let mut seen = vec![false; n];
@@ -297,6 +317,7 @@ pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate:
     for (q, _) in drain_grates(t0, l, origin) {
         if let Some(k) = square_of(q)
             && p.cells[k] >= 0
+            && !in_pocket(&p, k)
             && !held[k]
             && !keep(&p, k)
         {

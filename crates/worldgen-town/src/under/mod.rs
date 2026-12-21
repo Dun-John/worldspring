@@ -29,6 +29,7 @@
 
 pub mod design;
 pub mod surface;
+pub mod pockets;
 mod boss;
 pub use boss::PERILS;
 mod fungi;
@@ -41,6 +42,7 @@ pub use kit::{Ground, PROPS, SPANS, Span, TERRAIN, Wetness, blocked_squares, cha
 use kit::*;
 use plan::*;
 use themes::*;
+pub use pockets::{POCKETS, PocketChoice, is_pocket_room, pocket_of};
 
 use crate::World;
 use crate::core::rng::{Pcg32, hash3};
@@ -336,7 +338,7 @@ pub fn generate(world: &World, t0: &T0, layout: usize, k: usize) -> Option<Inter
     let frame = Frame { origin, axis, across, nx, ny };
     let surface = t0.sample(e.at[0], e.at[1], 20.0) as f32;
     let caves = (age, hash3(world.stream("under"), town::rng_key(t0, layout), k as i64, 0xb4ea));
-    let mut it = site(t0, &l, e.kind, format!("u:{layout}:{k}"), (layout as u32, k as u32), frame, depth, Some(entry.1 * nx + entry.0), surface, (theme, s * s), caves, &[], &mut rng)?;
+    let mut it = site(t0, &l, e.kind, format!("u:{layout}:{k}"), (layout as u32, k as u32), frame, depth, Some(entry.1 * nx + entry.0), surface, (theme, s * s), caves, (&[], None), &mut rng)?;
     if e.kind == UnderKind::Cave {
         it.look = look_of(t0, e.at);
     }
@@ -385,7 +387,9 @@ pub fn sewer_site(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64) -> Op
     let caves = (Age::Living, hash3(world.stream("under.sewer"), town::rng_key(t0, layout), sx, sy ^ 0xb4ea));
     // (R3: and the cellars of the buildings drawn by hand part of the city: `member_links`.)
     let members = member_links(world, t0, &l);
-    let mut it = site(t0, &l, UnderKind::Sewer, format!("w:{layout}:{sx}:{sy}"), (layout as u32, 0), frame, 2, grate, surface, (&UNDERCROFT, 1.0), caves, &members, &mut rng)?;
+    // (A pocket in the rock between the runs: a hash of the section alone, `pockets`.)
+    let pocket = pocket_of(world, t0, &l, sx, sy);
+    let mut it = site(t0, &l, UnderKind::Sewer, format!("w:{layout}:{sx}:{sy}"), (layout as u32, 0), frame, 2, grate, surface, (&UNDERCROFT, 1.0), caves, (&members, pocket.as_ref()), &mut rng)?;
     it.stone = sewer_stone(&l);
     Some(it)
 }
@@ -544,7 +548,7 @@ pub fn keep_dungeon(world: &World, t0: &T0, layout: usize, bi: usize) -> Option<
     let depth = if nx * ny > 6000 { 3 } else { 2 };
     let surface = cellar.elevation_ft;
     let caves = (Age::Living, hash3(world.stream("under.keep"), town::rng_key(t0, layout), bi as i64, 0xb4ea));
-    site(t0, &l, UnderKind::KeepDungeon, id, (layout as u32, bi as u32), frame, depth, Some(entry), surface, (&KEEP_DUNGEON, 1.0), caves, &[], &mut rng)
+    site(t0, &l, UnderKind::KeepDungeon, id, (layout as u32, bi as u32), frame, depth, Some(entry), surface, (&KEEP_DUNGEON, 1.0), caves, (&[], None), &mut rng)
 }
 
 /// Where a site's grid lies: corner (world ft), unit axes, size in squares.
@@ -573,7 +577,7 @@ fn site(
     surface: f32,
     (theme, area): (&'static Theme, f64),
     (age, caves): (Age, u64),
-    members: &[(P, String)],
+    (members, pocket): (&[(P, String)], Option<&PocketChoice>),
     rng: &mut Pcg32,
 ) -> Option<Interior> {
     let (nx, ny) = (f.nx, f.ny);
@@ -587,7 +591,7 @@ fn site(
         let a = arrive.unwrap_or(0);
         let mut p = match theme.planner {
             // (A city's own sewers, not from a theme: its top level follows the streets.)
-            _ if kind == UnderKind::Sewer && d == 0 => sewer(t0, l, f.origin, nx, ny, arrive, last, members)?,
+            _ if kind == UnderKind::Sewer && d == 0 => sewer(t0, l, f.origin, nx, ny, arrive, last, members, pocket)?,
             Planner::Mixed => mixed(nx, ny, a, d, last, theme, area, rng),
             Planner::Dwarven => dwarven(nx, ny, a, d, last, theme, area, rng),
             Planner::Wizard => wizard(nx, ny, a, d, last, theme, area, rng),

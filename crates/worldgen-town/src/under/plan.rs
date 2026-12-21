@@ -75,6 +75,9 @@ pub(crate) struct Plan {
     /// The boss chamber's second way in (`boss::side_door`): its doorway square in the chamber, the square inside that,
     /// and the chamber's main way in.
     pub(crate) side_door: Option<(usize, usize, usize)>,
+    /// A sewer pocket's first room (its rooms and passage are that one and after) and the seed its props are drawn
+    /// from (`pockets::place`; furnished from its own draws, so the level's stay as they were).
+    pub(crate) pocket: Option<(i16, u64)>,
 }
 
 impl Plan {
@@ -110,6 +113,7 @@ impl Plan {
             lift: None,
             theme: "",
             side_door: None,
+            pocket: None,
         }
     }
 

@@ -50,6 +50,7 @@ fn underground_guarantee() {
     let t0 = t0;
     let (mut worst_ms, mut kinds) = (0.0f64, std::collections::BTreeMap::<&str, usize>::new());
     let (mut designed, mut shaped_rooms) = (0, 0);
+    let (mut pockets, mut sections) = (0usize, 0usize);
     // Squares reached from `start` over floor, stepping between rooms only through doors (any
     // step on a natural level), never onto `blocked`.
     let flood = |lv: &Level, nx: usize, ny: usize, start: usize, blocked: &dyn Fn(usize) -> bool| {
@@ -80,7 +81,8 @@ fn underground_guarantee() {
     // Every way to another site leads to one that has a way straight back.
     let links_back = |tag: &str, it: &interior::Interior| {
         for lv in &it.levels {
-            for k in &lv.links {
+            // (A sewer pocket's deep site, `y:`, is not built yet.)
+            for k in lv.links.iter().filter(|k| !k.to.starts_with("y:")) {
                 let there = interior::generate_id(&world, &t0, &k.to).unwrap_or_else(|| panic!("{tag}: a way to {} that doesn't exist", k.to));
                 assert!(there.levels.iter().any(|l2| l2.links.iter().any(|b| b.to == it.id)), "{tag}: {} has no way back", k.to);
             }
@@ -306,9 +308,24 @@ fn underground_guarantee() {
                 let grate = l.entrances.iter().find(|e| e.kind == worldgen::under::UnderKind::Sewer && worldgen::under::sewer_section(e.at) == [sx as f64 * s, sy as f64 * s]).map(|e| e.at);
                 check(&format!("{id} (sewer section)"), &it, &l, grate);
                 n_sec += 1;
+                // Its pocket (`under::pockets`), if any: reached with the rest (`check`), at least 4 squares inside
+                // the section, and the same whatever was generated before it.
+                let top = &it.levels[it.levels.len() - 1];
+                let (nx, ny) = (it.nx, it.ny);
+                let rooms: Vec<usize> = (0..nx * ny).filter(|&q| top.cells[q] >= 0 && { let k = top.rooms[top.cells[q] as usize].kind; worldgen::under::is_pocket_room(k) && !k.ends_with("passage") }).collect();
+                if !rooms.is_empty() {
+                    pockets += 1;
+                    assert!(rooms.iter().all(|&q| (4..nx - 4).contains(&(q % nx)) && (4..ny - 4).contains(&(q / nx))), "{id}: a pocket within 4 squares of the section's edge");
+                    if pockets % 4 == 1 {
+                        let _ = interior::generate_id(&world, &t0, &format!("w:{li}:{}:{sy}", sx + 1));
+                        let again = interior::generate_id(&world, &t0, &id).unwrap();
+                        assert_eq!(serde_json::to_string(&again).unwrap(), serde_json::to_string(&it).unwrap(), "{id}: its pocket differs a second time");
+                    }
+                }
             }
         }
         assert!(n_sec > 0, "layout {li}: no sewer sections");
+        sections += n_sec;
         // Keeps' deep dungeons, and the cellars that open into the sewers.
         for (k, b) in l.buildings.iter().enumerate() {
             let bi = b.id;
@@ -333,6 +350,10 @@ fn underground_guarantee() {
         assert!(kinds.get(kind).copied().unwrap_or(0) > 0, "no {kind} in the world: {kinds:?}");
     }
     assert!(worst_ms < 300.0, "slowest underground site took {worst_ms:.1} ms");
+    // About two sewer sections in five have a pocket (some roll one and find no room for it).
+    let rate = pockets as f64 / sections.max(1) as f64;
+    eprintln!("sewer pockets: {pockets} of {sections} sections ({rate:.2})");
+    assert!((0.3..=0.5).contains(&rate), "sewer pockets in {pockets} of {sections} sections");
     assert!(designed > 0, "no site to design");
     assert!(shaped_rooms > 100, "too few shaped rooms built ({shaped_rooms})");
     designed_site(&world, &t0);

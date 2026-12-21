@@ -332,6 +332,18 @@ pub(crate) fn kit(kind: &str) -> &'static [(&'static str, usize, usize, Spot, u3
         "rat warren" => &[("rat_nest", 1, 1, Any, 2, 4), ("bones", 1, 1, Any, 2, 5), ("rubble", 1, 1, Any, 1, 3), ("debris", 1, 1, Any, 0, 2)],
         "sewer tunnel" => &[("debris", 1, 1, Edge, 3, 7), ("pipe", 1, 1, Edge, 1, 1), ("rat_nest", 1, 1, Edge, 1, 3), ("rubble", 1, 1, Edge, 1, 4), ("bones", 1, 1, Edge, 1, 3), ("barrel", 1, 1, Edge, 0, 2)],
         "service passage" => &[("debris", 1, 1, Any, 0, 1), ("lantern", 1, 1, Edge, 0, 1)],
+        // Sewer pockets (`pockets`; their other rooms' kits are the dungeons' and crypts').
+        "culvert landing" => &[("crate", 1, 1, Edge, 1, 2), ("barrel", 1, 1, Edge, 1, 2), ("debris", 1, 1, Any, 0, 2), ("lantern", 1, 1, Edge, 0, 1)],
+        "vestibule" => &[("candles", 1, 1, Any, 1, 1), ("cobweb", 1, 1, Edge, 1, 2), ("statue", 1, 1, Edge, 0, 1)],
+        "collapsed street" => &[("rubble", 1, 1, Any, 2, 4), ("wall_stub", 1, 1, Edge, 1, 2), ("debris", 1, 1, Any, 0, 2), ("bones", 1, 1, Any, 0, 1)],
+        "ruined hall" => &[("pillar", 1, 1, Any, 1, 3), ("statue", 1, 1, Edge, 0, 1), ("rubble", 1, 1, Any, 1, 3), ("cobweb", 1, 1, Edge, 1, 2), ("chest", 1, 1, Edge, 0, 1)],
+        "specimen store" => &[("cage", 2, 2, Edge, 0, 1), ("vat", 1, 1, Edge, 1, 2), ("bookshelf", 1, 2, Edge, 0, 1), ("crate", 1, 1, Edge, 1, 2)],
+        "camp hall" => &[("campfire", 1, 1, Any, 1, 1), ("bedroll", 1, 2, Any, 1, 3), ("sacks", 1, 1, Edge, 1, 2), ("barrel", 1, 1, Edge, 0, 1), ("table", 1, 2, Any, 0, 1)],
+        "sleeping nook" => &[("bedroll", 1, 2, Any, 1, 2), ("sacks", 1, 1, Edge, 0, 1), ("candles", 1, 1, Any, 0, 1)],
+        "dung pit" => &[("pit", 2, 2, Any, 1, 1), ("nest", 1, 1, Any, 1, 1), ("bones", 1, 1, Any, 3, 6), ("debris", 1, 1, Any, 2, 4), ("skeleton", 1, 2, Any, 0, 1)],
+        "threshold" => &[("sconce", 1, 1, Edge, 1, 2), ("rubble", 1, 1, Any, 0, 2), ("cobweb", 1, 1, Edge, 0, 2)],
+        "hidden passage" | "side passage" => &[("cobweb", 1, 1, Edge, 0, 1)],
+        "broken passage" => &[("rubble", 1, 1, Any, 0, 1)],
         // Caves.
         "cavern" => &[("stalagmite", 1, 1, Any, 2, 6), ("boulder", 2, 2, Any, 0, 2), ("rock_column", 1, 1, Any, 0, 2), ("rubble", 1, 1, Any, 0, 2), ("skeleton", 1, 2, Any, 0, 1), ("web", 1, 1, Edge, 0, 1)],
         "grotto" => &[("stalagmite", 1, 1, Any, 2, 5), ("rock_column", 1, 1, Any, 0, 1), ("moss", 1, 1, Any, 1, 3), ("boulder", 2, 2, Any, 0, 1)],
@@ -488,8 +500,13 @@ pub(crate) fn furnish(p: &mut Plan, nx: usize, ny: usize, kind: UnderKind, rng: 
     super::boss::side_door(p, nx, ny, rng);
     // (A mine's rails and ore carts are its planner's, `themes::mine`.)
     let rooms: Vec<(i16, &'static str)> = p.rooms.iter().enumerate().map(|(i, r)| (i as i16, r.kind)).collect();
+    // (A sewer pocket's rooms from their own draws: `pockets`.)
+    let mut own = p.pocket.map(|(first, seed)| (first, Pcg32::new(seed ^ 0xf0a1, 95)));
     for (ri, rkind) in rooms {
-        furnish_room(p, nx, ny, ri, rkind, kind, rng);
+        match own.as_mut() {
+            Some((first, r)) if ri >= *first => furnish_room(p, nx, ny, ri, rkind, kind, r),
+            _ => furnish_room(p, nx, ny, ri, rkind, kind, rng),
+        }
     }
     super::fungi::grow_fungi(p, nx, ny, kind, rng);
     if p.niches {
