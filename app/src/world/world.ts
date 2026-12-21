@@ -6,7 +6,7 @@ import { assetIds, bundleAssets } from './assets';
 import { PINNED } from './versions';
 
 /** Must match `worldgen::world::GEN_VERSION`. */
-export const GEN_VERSION = 69;
+export const GEN_VERSION = 68;
 
 /** A generator version as people see it (0.NN); files, keys and site paths keep the integer. */
 export const versionLabel = (gen: number): string => `0.${gen}`;
