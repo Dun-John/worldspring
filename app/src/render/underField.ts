@@ -7,7 +7,7 @@ import { floorEdges, floorFt, floorOf } from '../gen/floor';
 import type { Interior, InteriorLevel } from '../gen/protocol';
 import { CAVERN, fromSquares, shapeIndex } from './roomShapes';
 import { rockDistance } from './rockDistance';
-import { HIDDEN_WALL, hiddenRooms, LINE_ROOM, offLine } from './hiddenWays';
+import { LINE_ROOM, offLine, roomsOffTunnels, tunnelDoor, TUNNEL_WALL } from './hiddenWays';
 
 /** Field texels per square. */
 export const FIELD_RES = 4;
@@ -605,24 +605,44 @@ export function underField(it: Interior, level: number): UnderField {
     liquidKind = 1;
     liquid.set(sewerChannel(paths, near, lined, nx, ny, rim, w, h));
     for (let k = 0; k < w * h; k++) if (lined[k]) floor[k] = 1;
-    // A hidden passage stops short of the tunnel, whose wall runs on unbroken across its mouth (`hiddenWays.ts`); a
+    // A passage stops short of the tunnel, whose wall runs on across its mouth (`hiddenWays.ts`); a
     // square of it that is mostly the tunnel's floor is the tunnel's brick.
-    const hidden = hiddenRooms(lv, nx, ny);
-    for (let k = 0; hidden.size && k < nx * ny; k++) {
-      if (!hidden.has(lv.cells[k])) continue;
+    const passages = roomsOffTunnels(lv, nx, ny);
+    for (let k = 0; passages.size && k < nx * ny; k++) {
+      if (!passages.has(lv.cells[k])) continue;
       const [i, j] = [k % nx, Math.floor(k / nx)];
-      const beside = paths.filter((l) => offLine(l, i + 0.5, j + 0.5)[0] < HIDDEN_WALL + 0.75);
+      const beside = paths.filter((l) => offLine(l, i + 0.5, j + 0.5)[0] < TUNNEL_WALL + 0.75);
       if (!beside.length) continue;
+      // (Thinner where a passage one square wide runs close along the tunnel: it keeps some 3 ft of floor.)
+      const clear = Math.max(...[0, 1, 2, 3].map((c) => Math.min(...beside.map((l) => offLine(l, i + (c & 1), j + (c >> 1))[0]))));
+      const wall = Math.max(0.15, Math.min(TUNNEL_WALL, clear - 0.6));
       let [brick, flags] = [0, 0];
       for (let y = j * R; y < (j + 1) * R; y++) {
         for (let x = i * R; x < (i + 1) * R; x++) {
           const o = (y + off) * w + off + x;
           if (lined[o]) brick++;
-          else if (beside.some((l) => offLine(l, (x + 0.5) / R, (y + 0.5) / R)[0] < HIDDEN_WALL)) floor[o] = 0;
+          else if (beside.some((l) => offLine(l, (x + 0.5) / R, (y + 0.5) / R)[0] < wall)) floor[o] = 0;
           else flags++;
         }
       }
       if (brick > flags) [cells[k * 4], cells[k * 4 + 2]] = [3, 0];
+    }
+    // The way cut through that wall at each door (a hidden one's is drawn once it is found: `InteriorLayer`).
+    for (const d of lv.doors) {
+      const q = d.kind === 'secret' ? null : tunnelDoor(lv, d, nx, ny)?.threshold;
+      if (!q) continue;
+      const [sx, sy] = [q[0][0] - q[1][0], q[0][1] - q[1][1]];
+      const [vx, vy] = [q[2][0] - q[1][0], q[2][1] - q[1][1]];
+      const [s2, v2] = [sx * sx + sy * sy, vx * vx + vy * vy];
+      const at = (v: number) => Math.floor((v + rim) * R);
+      const [xs, ys] = [q.map((p) => p[0]), q.map((p) => p[1])];
+      for (let ty = Math.max(0, at(Math.min(...ys))); ty <= Math.min(h - 1, at(Math.max(...ys))); ty++) {
+        for (let tx = Math.max(0, at(Math.min(...xs))); tx <= Math.min(w - 1, at(Math.max(...xs))); tx++) {
+          const [px, py] = [(tx + 0.5) / R - rim - q[1][0], (ty + 0.5) / R - rim - q[1][1]];
+          const [s, v] = [(px * sx + py * sy) / s2, (px * vx + py * vy) / v2];
+          if (s >= 0 && s <= 1 && v >= 0 && v <= 1) floor[ty * w + tx] = 1;
+        }
+      }
     }
     sewerFoam(lv, paths, nx, ny, cells, it.stone ?? 0);
   }

@@ -352,6 +352,8 @@ export class PlayLayer {
     const folding = ctl.pinFolded;
     for (const { t, place: tp, where, at: way } of ctl.tokensInView()) {
       if (player && where === 'here' && (t.hidden || (sight && !t.vision && !seen(t)))) continue;
+      // (Nor what stands in a part of the sewers they haven't found.)
+      if (player && tp.sewers && ctl.view.sewers?.layerAt(t.x * 5, t.y * 5)?.concealedAt(t.x * 5, t.y * 5)) continue;
       // (Crawling: only the PCs are seen in a hex not explored.)
       if (player && t.loc === 'surface' && !(t.kind === 'character' && roleOf(t) === 'pc') && ctl.unexplored(t.x * 5, t.y * 5)) continue;
       live.add(t.id);

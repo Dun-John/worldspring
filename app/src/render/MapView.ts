@@ -957,8 +957,10 @@ export class MapView {
     const level = back?.level ?? keep?.level ?? it.entry_level;
     const sewer = id.startsWith('w:') && level === it.entry_level;
     stay &&= sewer;
+    // (The players' window: a sewer section as they know it.)
+    const seen = sewer ? InteriorLayer.seenBy(it, this.interiorStyle).shown : it;
     // Underground, the level one arrives on is shaded in a worker first (no stall here).
-    const fields = /^[uwky]:/.test(id) && !(sewer && this.sewers?.layout === Number(id.split(':')[1])) ? new Map([[level, await prepareField(it, level)]]) : undefined;
+    const fields = /^[uwky]:/.test(id) && !(sewer && this.sewers?.layout === Number(id.split(':')[1])) ? new Map([[level, await prepareField(seen, level)]]) : undefined;
     if (!this.geom) return false;
     let layer: InteriorLayer;
     if (sewer) {
@@ -970,7 +972,7 @@ export class MapView {
       } else {
         this.exitBuilding(true);
         this.dropPeek();
-        this.sewers = new Sewers(layout, this.gen, this.geom.sea_level_ft, this.interiorStyle, it, fields?.get(level));
+        this.sewers = new Sewers(layout, this.gen, this.geom.sea_level_ft, this.interiorStyle, it, fields?.get(level), seen);
         this.app.stage.addChildAt(this.sewers.container, this.interiorIndex);
         layer = this.interior = this.sewers.layerOf(it);
         // Only the sections round the view are drawn: no further out than a few across.

@@ -22,6 +22,7 @@ import type { NoteMarker } from '../ui/notes';
 import { noiseSource } from './noise';
 import { DIST_PAD } from './rockDistance';
 import { underLook } from './underTheme';
+import { concealed } from './concealed';
 import { LINE_ROOM } from './hiddenWays';
 import { FIELD_RES, lineWall, nearFloor, roughness, SQUARE_SITES, TERRAIN_CHANNEL, underField, type UnderField } from './underField';
 import { nearestWall, wallDistance, type WallDistance } from './wallField';
@@ -144,6 +145,10 @@ export interface InteriorStyle {
   /** Whether the players have found the hidden hazard `index` of the level's furniture (play's
    * `hazardFound`); unset: none. */
   hazards?: ((loc: string, index: number) => boolean) | null;
+  /** Where the players' characters stand at a location (its squares), and the squares behind hidden doors they have
+   * been in (`concealed`): a sewer's hidden places are shown to them from then on. */
+  party?: (loc: string) => [number, number][];
+  entered?: Map<string, Set<number>>;
   /** Whether the players' view shows the rooms' names (unset: it does). */
   roomNames?: () => boolean;
 }
@@ -303,7 +308,11 @@ export class InteriorLayer {
   /** Rough walls by level (`roughAnchors`). */
   private readonly rough = new Map<number, RoughWalls>();
   /** Props on a curving wall, worked out once each (`wallAnchor`). */
-  private readonly anchors = new WeakMap<InteriorItem, WallAnchor | null>();
+  private anchors = new WeakMap<InteriorItem, WallAnchor | null>();
+  /** The plan as drawn: the players' window leaves out what lies behind hidden sewer doors they haven't found. */
+  private shown: Interior;
+  /** The squares left out of it (1), if any. */
+  private concealed: Uint8Array | null = null;
   /** Toward the light (screen NW) in grid axes, rounded to 45 degrees, for items' shading. */
   private light: [number, number] = [-Math.SQRT1_2, -Math.SQRT1_2];
   /** The building's walls' tone (`wallTone`), for a secret door drawn as wall. */
@@ -316,6 +325,7 @@ export class InteriorLayer {
    * labels). `ghost`: faint, floors only. `tile`: a section of a city's sewers drawn with the
    * others round it (`Sewers`: they dim the map; tunnels run to the edge). */
   constructor(
+    /** The true plan (`shown`: as drawn). */
     readonly interior: Interior,
     private readonly sea: number,
     readonly peek = false,
@@ -326,8 +336,13 @@ export class InteriorLayer {
     fields?: Map<number, UnderField>,
     /** The level shown first (else the one entered on). */
     start?: number,
+    /** The plan `fields` were worked out from (else `interior`). */
+    fieldsOf?: Interior,
   ) {
-    for (const [l, f] of fields ?? []) this.fields.set(l, f);
+    this.shown = interior;
+    this.conceal();
+    // (Worked out for another plan than the one drawn: made here instead.)
+    if (!fieldsOf || fieldsOf === this.shown) for (const [l, f] of fields ?? []) this.fields.set(l, f);
     this.dimmed = this.dim.visible = !peek && !ghost && !tile;
     // Underground (entered) the map above isn't drawn (`hidesSurface`): where the rock fades out
     // the ground shows as one flat tone, about the surface's dimmed land. Else the map dimmed.
@@ -352,10 +367,10 @@ export class InteriorLayer {
   private *warmLevels(): Generator<boolean> {
     const atlas = ItemAtlas.for(InteriorLayer.renderer!);
     const start = this.level;
-    const order = this.interior.levels.map((_, li) => li).filter((li) => li !== start).sort((a, b) => Math.abs(a - start) - Math.abs(b - start) || a - b);
+    const order = this.shown.levels.map((_, li) => li).filter((li) => li !== start).sort((a, b) => Math.abs(a - start) - Math.abs(b - start) || a - b);
     for (const li of order) {
       while (this.underground && !this.fields.has(li)) yield false;
-      for (const f of this.interior.levels[li].furniture) {
+      for (const f of this.shown.levels[li].furniture) {
         if (f.sprite || !this.drawnAsItem(f, li)) continue;
         const keep = this.level;
         this.level = li;
@@ -389,13 +404,13 @@ export class InteriorLayer {
 
   /** Whether `f` of level `li` is a hidden hazard the players haven't found. */
   private hiddenHazard(f: InteriorItem, li: number): boolean {
-    return dmOnlyHazard(f.hazard) && !this.style.hazards?.(locKey(this.interior.id, li), this.interior.levels[li].furniture.indexOf(f));
+    return dmOnlyHazard(f.hazard) && !this.style.hazards?.(locKey(this.shown.id, li), this.interior.levels[li].furniture.indexOf(f));
   }
 
   /** An underground site (rock all round, levels below the surface). */
   get underground(): boolean {
     // (`u:` sites behind entrances, `w:` sewer sections, `k:` keeps' deep dungeons.)
-    return /^[uwky]:/.test(this.interior.id);
+    return /^[uwky]:/.test(this.shown.id);
   }
 
   /** Entered underground (not a peek or ghost): rock all round, the map above not drawn at all
@@ -410,12 +425,12 @@ export class InteriorLayer {
   linkAt(wx: number, wy: number): string | null {
     const [gx, gy] = this.toGrid(wx, wy);
     const [i, j] = [Math.floor(gx), Math.floor(gy)];
-    return this.interior.levels[this.level].links?.find((k) => k.x === i && k.y === j)?.to ?? null;
+    return this.shown.levels[this.level].links?.find((k) => k.x === i && k.y === j)?.to ?? null;
   }
 
   /** The room under a world point on the level in view (`r:<site>:<level>:<room>`), if any. */
   roomAt(wx: number, wy: number): string | null {
-    const it = this.interior;
+    const it = this.shown;
     const [i, j] = this.toGrid(wx, wy).map(Math.floor);
     const ri = i >= 0 && j >= 0 && i < it.nx && j < it.ny ? (it.levels[this.level]?.cells[j * it.nx + i] ?? -1) : -1;
     return ri >= 0 ? `r:${it.id}:${this.level}:${ri}` : null;
@@ -430,7 +445,7 @@ export class InteriorLayer {
     const grid: [number, number] = [Math.round(g[0] * 100) / 100, Math.round(g[1] * 100) / 100];
     return [
       { kind: 'room', label: `Notes on ${this.roomName(this.level, ri)}`, id: room, at: [wx, wy] },
-      { kind: 'note', label: 'Add a note here', site: this.interior.id, level: this.level, grid, at: [wx, wy] },
+      { kind: 'note', label: 'Add a note here', site: this.shown.id, level: this.level, grid, at: [wx, wy] },
     ];
   }
 
@@ -438,7 +453,7 @@ export class InteriorLayer {
    * out, trapdoors and tunnels to other sites, a sewer run into the next section), first the
    * one a double-click takes. */
   movesAt(wx: number, wy: number): Move[] {
-    const it = this.interior;
+    const it = this.shown;
     const [gx, gy] = this.toGrid(wx, wy);
     const [i, j] = [Math.floor(gx), Math.floor(gy)];
     if (i < 0 || j < 0 || i >= it.nx || j >= it.ny) return [];
@@ -492,10 +507,10 @@ export class InteriorLayer {
     const [mx, my] = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
     // Across the door's edge, one side is a room and the other is out.
     const [nx, ny] = d.a[0] === d.b[0] ? [1, 0] : [0, 1];
-    const lv = this.interior.levels[this.level];
+    const lv = this.shown.levels[this.level];
     const inRoom = (x: number, y: number) => {
       const [i, j] = [Math.floor(x), Math.floor(y)];
-      return i >= 0 && j >= 0 && i < this.interior.nx && j < this.interior.ny && lv.cells[j * this.interior.nx + i] >= 0;
+      return i >= 0 && j >= 0 && i < this.shown.nx && j < this.shown.ny && lv.cells[j * this.shown.nx + i] >= 0;
     };
     const s = inRoom(mx + nx * 0.5, my + ny * 0.5) ? -1 : 1;
     return [mx + nx * 0.5 * s, my + ny * 0.5 * s];
@@ -503,8 +518,8 @@ export class InteriorLayer {
 
   /** Where this site's way back to `from` is: its level and grid square. */
   linkTo(from: string): { level: number; x: number; y: number } | null {
-    for (let li = 0; li < this.interior.levels.length; li++) {
-      const k = this.interior.levels[li].links?.find((l) => l.to === from);
+    for (let li = 0; li < this.shown.levels.length; li++) {
+      const k = this.shown.levels[li].links?.find((l) => l.to === from);
       if (k) return { level: li, x: k.x, y: k.y };
     }
     return null;
@@ -512,7 +527,7 @@ export class InteriorLayer {
 
   /** A section of a city's sewers (`w:<layout>:<sx>:<sy>`). */
   get sewer(): boolean {
-    return this.interior.id.startsWith('w:');
+    return this.shown.id.startsWith('w:');
   }
 
   get currentLevel(): number {
@@ -520,7 +535,7 @@ export class InteriorLayer {
   }
 
   setLevel(i: number) {
-    const n = this.interior.levels.length;
+    const n = this.shown.levels.length;
     this.level = Math.max(0, Math.min(n - 1, i));
     this.draw();
   }
@@ -528,9 +543,9 @@ export class InteriorLayer {
   /** Work out the other levels' textures in the background, so changing level doesn't stall. */
   prefetch(prepare: (it: Interior, level: number) => Promise<UnderField>) {
     if (!this.underground) return;
-    for (let l = 0; l < this.interior.levels.length; l++) {
+    for (let l = 0; l < this.shown.levels.length; l++) {
       if (this.fields.has(l)) continue;
-      void prepare(this.interior, l).then((f) => {
+      void prepare(this.shown, l).then((f) => {
         if (!this.dead && !this.fields.has(l)) this.fields.set(l, f);
       });
     }
@@ -538,13 +553,59 @@ export class InteriorLayer {
 
   /** Draw the level again (doors opened or shut, play mode on or off). */
   redraw() {
+    this.conceal();
     this.draw();
+  }
+
+  /** A sewer section as the players' window draws it (`concealed`); as it is, for the DM. */
+  static seenBy(it: Interior, style: InteriorStyle) {
+    if (!style.player) return { shown: it, hidden: null };
+    const loc = locKey(it.id, it.entry_level);
+    const found = (k: number) => {
+      const st = style.doors?.(loc, k);
+      return !!st && !!(st.found || st.open);
+    };
+    return concealed(it, found, InteriorLayer.partyIn(it, style), (style.entered ??= new Map()));
+  }
+
+  /** Where the party stands in a sewer section (its squares). */
+  private static partyIn(it: Interior, style: InteriorStyle): [number, number][] {
+    const [ox, oy] = [Math.round(it.origin[0] / SQUARE_FT), Math.round(it.origin[1] / SQUARE_FT)];
+    return (style.party?.(`w:${it.settlement}`) ?? []).map(([x, y]) => [x - ox, y - oy]);
+  }
+
+  /** Take up the plan to draw: the shader's textures and what was fitted to the walls go when it changes. */
+  private conceal() {
+    if (!this.tile) return;
+    const { shown, hidden } = InteriorLayer.seenBy(this.interior, this.style);
+    this.concealed = hidden;
+    if (shown === this.shown) return;
+    this.shown = shown;
+    this.fields.clear();
+    this.rough.clear();
+    this.anchors = new WeakMap();
+    this.wayItems = null;
+    this.freeUnder();
+  }
+
+  /** Whether a world point lies in a place the players don't know of (their window only). */
+  concealedAt(wx: number, wy: number): boolean {
+    if (!this.concealed) return false;
+    const [i, j] = this.toGrid(wx, wy).map(Math.floor);
+    return i >= 0 && j >= 0 && i < this.interior.nx && j < this.interior.ny && this.concealed[j * this.interior.nx + i] === 1;
+  }
+
+  /** The party moved: draw again if they now stand in such a place. */
+  partyMoved() {
+    const { nx, ny } = this.interior;
+    const hidden = this.concealed;
+    if (hidden && InteriorLayer.partyIn(this.interior, this.style).some(([x, y]) => x >= 0 && y >= 0 && x < nx && y < ny && hidden[Math.floor(y) * nx + Math.floor(x)])) this.redraw();
   }
 
   /** Position the plan for the camera (grid units → screen). */
   update(cam: Camera) {
     this.cam = cam;
-    const it = this.interior;
+    const it = this.shown;
     const [sx, sy] = cam.worldToScreen(it.origin[0], it.origin[1]);
     const s = SQUARE_FT * cam.ppf;
     for (const c of [this.plan, this.pickedRoom, this.ghostLayer]) {
@@ -581,8 +642,8 @@ export class InteriorLayer {
     this.dim.position.set((cam.width - span) / 2, (cam.height - span) / 2);
     this.dim.width = this.dim.height = span;
     // (Roadmap 7, 164: a yard the building stands round left undimmed, the ground as outside.)
-    const yard = this.interior.yard;
-    const open = this.dimmed && yard?.length === 4 && !this.underground && (this.interior.levels[this.level]?.z ?? -1) >= 0;
+    const yard = this.shown.yard;
+    const open = this.dimmed && yard?.length === 4 && !this.underground && (this.shown.levels[this.level]?.z ?? -1) >= 0;
     this.dim.visible = this.dimmed && !open;
     this.yardDim.visible = open;
     if (open) {
@@ -628,10 +689,10 @@ export class InteriorLayer {
   /** Where an NPC stands on its level (grid): their point, else the biggest room's middle. */
   npcSpot(m: NpcMarker): [number, number] {
     if (m.at) return this.toGrid(m.at[0], m.at[1]);
-    const lv = this.interior.levels[m.level];
+    const lv = this.shown.levels[m.level];
     const room = lv?.rooms.reduce((a, r) => (r.squares > a.squares && r.kind !== 'floor' ? r : a), lv.rooms[0]);
     // Just below the middle, clear of the room's name.
-    return room ? [room.center[0], room.center[1] + 1.2] : [this.interior.nx / 2, this.interior.ny / 2];
+    return room ? [room.center[0], room.center[1] + 1.2] : [this.shown.nx / 2, this.shown.ny / 2];
   }
 
   private drawMarks() {
@@ -657,7 +718,7 @@ export class InteriorLayer {
     }
     if (!InteriorLayer.notesOn) return;
     for (const m of InteriorLayer.notes) {
-      if (m.site !== this.interior.id || m.level !== this.level) continue;
+      if (m.site !== this.shown.id || m.level !== this.level) continue;
       const node = noteGlyph(m.glyph);
       this.marks.addChild(node);
       this.markSpots.push({ node, x: m.at[0], y: m.at[1], note: m.id });
@@ -692,10 +753,10 @@ export class InteriorLayer {
     this.pickedName.removeChildren().forEach((c) => c.destroy());
     [this.pickedSpot, this.pickedRi] = [null, -1];
     const m = /^r:(.+):(\d+):(\d+)$/.exec(InteriorLayer.picked ?? '');
-    if (!m || m[1] !== this.interior.id || Number(m[2]) !== this.level || this.peek || this.ghost || this.style.player) return;
+    if (!m || m[1] !== this.shown.id || Number(m[2]) !== this.level || this.peek || this.ghost || this.style.player) return;
     const ri = Number(m[3]);
-    const { nx, ny } = this.interior;
-    const lv = this.interior.levels[this.level];
+    const { nx, ny } = this.shown;
+    const lv = this.shown.levels[this.level];
     const cells = lv?.cells;
     if (!cells || !lv.rooms[ri]) return;
     const at = (i: number, j: number) => i >= 0 && j >= 0 && i < nx && j < ny && cells[j * nx + i] === ri;
@@ -732,13 +793,13 @@ export class InteriorLayer {
 
   /** World ft of a grid point. */
   toWorld(x: number, y: number): [number, number] {
-    const it = this.interior;
+    const it = this.shown;
     return [it.origin[0] + (it.axis[0] * x + it.across[0] * y) * SQUARE_FT, it.origin[1] + (it.axis[1] * x + it.across[1] * y) * SQUARE_FT];
   }
 
   /** Grid coordinates of a world point. */
   toGrid(wx: number, wy: number): [number, number] {
-    const it = this.interior;
+    const it = this.shown;
     const dx = wx - it.origin[0];
     const dy = wy - it.origin[1];
     return [(dx * it.axis[0] + dy * it.axis[1]) / SQUARE_FT, (dx * it.across[0] + dy * it.across[1]) / SQUARE_FT];
@@ -746,7 +807,7 @@ export class InteriorLayer {
 
   /** Tactical info for a world point inside the building (null outside it). */
   inspect(wx: number, wy: number): SquareInfo | null {
-    const it = this.interior;
+    const it = this.shown;
     const lv = it.levels[this.level];
     if (!lv) return null;
     const [gx, gy] = this.toGrid(wx, wy);
@@ -800,7 +861,7 @@ export class InteriorLayer {
 
   /** The level painted by the underground shader from its textures (`underField`). */
   private drawUnderground(lv: InteriorLevel) {
-    const it = this.interior;
+    const it = this.shown;
     const { nx, ny } = it;
     this.freeUnder();
     let f = this.fields.get(this.level);
@@ -861,7 +922,7 @@ export class InteriorLayer {
   }
 
   private draw() {
-    const it = this.interior;
+    const it = this.shown;
     const lv = it.levels[this.level];
     // (The underground shader and its textures stay while the level does: a door click redraws only the vector parts.)
     const keep = this.underground && this.under && this.under.level === this.level ? this.under.mesh : null;
@@ -1245,7 +1306,8 @@ export class InteriorLayer {
         // quarter open from its hinge, swung into the room.
         const len = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]);
         const [ux, uy] = [(d.b[0] - d.a[0]) / len, (d.b[1] - d.a[1]) / len];
-        const [vx, vy] = [-uy, ux];
+        // (In a sewer tunnel's wall: into the passage, clear of the tunnel.)
+        const [vx, vy] = this.underground ? [uy, -ux] : [-uy, ux];
         const th = Math.atan2(vy, vx);
         g.moveTo(d.a[0], d.a[1]).lineTo(d.b[0], d.b[1]).stroke({ width: 0.12, color: wood });
         g.moveTo(d.a[0], d.a[1]).lineTo(d.a[0] + (vx * 0.9 + ux * 0.1) * len, d.a[1] + (vy * 0.9 + uy * 0.1) * len).stroke({ width: 0.1, color: wood });
@@ -1299,7 +1361,7 @@ export class InteriorLayer {
    * floor there: its floors and furniture, dimmed, over this level's floors (`floors`), cut to the
    * open height (a round one's circle). */
   private drawBelow(floors: Graphics, sp: ShapedPlan | null) {
-    const it = this.interior;
+    const it = this.shown;
     const lv = it.levels[this.level];
     const { nx, ny } = it;
     const open = (l: InteriorLevel, k: number) => l.cells[k] >= 0 && l.rooms[l.cells[k]].kind === OPEN_BELOW;
@@ -1399,7 +1461,7 @@ export class InteriorLayer {
    * the players have not found is wall to them and a dashed line to the DM. */
   private drawPlayDoor(g: Graphics, d: InteriorLevel['doors'][number], st: DoorState, moved = false, through?: Pt[]) {
     if (d.kind === 'portcullis') return this.drawPortcullis(g, d, !!st.open);
-    const ring = d.kind === 'front' ? yurtRing(this.interior, this.level) : null;
+    const ring = d.kind === 'front' ? yurtRing(this.shown, this.level) : null;
     if (ring) return yurtDoor(g, d, !!st.open, ring);
     const [ax, ay] = d.a;
     const [bx, by] = d.b;
@@ -1422,7 +1484,7 @@ export class InteriorLayer {
     }
     const wood = secret ? 0x6b4f7a : d.kind === 'front' ? 0x5a3a1a : 0x7a5530;
     // (Once found, a hidden way through a tunnel's wall: the floor through it.)
-    if (through) drawOpening(g, through, 0x7d776a, INK);
+    if (secret && through) drawOpening(g, through, 0x7d776a, INK);
     if (!st.open) {
       g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 0.26, color: INK, cap: 'butt' });
       g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 0.16, color: wood, cap: 'butt' });
@@ -1572,13 +1634,13 @@ export class InteriorLayer {
 
   /** What an item is called (an uploaded picture by its own name). */
   itemName(f: InteriorItem): string {
-    return (f.sprite && this.interior.sprites?.[f.sprite - 1]?.name) || f.name;
+    return (f.sprite && this.shown.sprites?.[f.sprite - 1]?.name) || f.name;
   }
 
   /** An uploaded picture standing on the floor, fitted into its squares (its shape kept); null
    * while it loads (the level is drawn again once it has). */
   private pictureOf(f: InteriorItem): Sprite | null {
-    const asset = this.interior.sprites?.[(f.sprite ?? 0) - 1]?.asset;
+    const asset = this.shown.sprites?.[(f.sprite ?? 0) - 1]?.asset;
     if (!asset) return null;
     const tex = customTexture(asset);
     if (!tex) {
@@ -1629,9 +1691,9 @@ export class InteriorLayer {
    * nothing can be turned.) */
   private wallAnchor(f: InteriorItem): WallAnchor | null {
     if (!onWall(f) || !this.underground || !InteriorLayer.renderer || setBack(f)) return null;
-    const lv = this.interior.levels[this.level];
+    const lv = this.shown.levels[this.level];
     if (lv.paths?.length) return this.lineAnchor(f, lv);
-    if (f.kind === 'niche' || this.tile || SQUARE_SITES.has(this.interior.function)) return null;
+    if (f.kind === 'niche' || this.tile || SQUARE_SITES.has(this.shown.function)) return null;
     const walls = this.roughAnchors(lv);
     let a = this.anchors.get(f);
     if (a === undefined) this.anchors.set(f, (a = this.roughAnchor(f, lv, walls)));
@@ -1643,7 +1705,7 @@ export class InteriorLayer {
   private lineAnchor(f: InteriorItem, lv: InteriorLevel): WallAnchor | null {
     const hit = this.anchors.get(f);
     if (hit !== undefined) return hit;
-    const { nx, ny } = this.interior;
+    const { nx, ny } = this.shown;
     const room = f.x < nx && f.y < ny ? lv.cells[f.y * nx + f.x] : -1;
     let a: WallAnchor | null = null;
     if (room >= 0 && lv.rooms[room].kind === LINE_ROOM) {
@@ -1670,7 +1732,7 @@ export class InteriorLayer {
   private roughAnchors(lv: InteriorLevel): RoughWalls {
     const hit = this.rough.get(this.level);
     if (hit && hit.n === lv.furniture.length) return hit;
-    const it = this.interior;
+    const it = this.shown;
     let field = this.fields.get(this.level);
     if (!field) this.fields.set(this.level, (field = underField(it, this.level)));
     const placed = (g: InteriorItem) => onWall(g) && g.kind !== 'niche' && !setBack(g);
@@ -1694,7 +1756,7 @@ export class InteriorLayer {
   /** The wall a prop goes on: the nearest place that keeps it clear of other props, doors and what stands on the
    * floor, else the nearest. By a shaped room (its walls are drawn from its shape) none is known. */
   private roughAnchor(f: InteriorItem, lv: InteriorLevel, { dist, taken, solid, doors }: RoughWalls): WallAnchor | null {
-    const { nx, ny } = this.interior;
+    const { nx, ny } = this.shown;
     const shaped = (x: number, y: number) => {
       const [i, j] = [Math.floor(x), Math.floor(y)];
       return i >= 0 && j >= 0 && i < nx && j < ny && dist.shaped[j * nx + i] !== 0;
@@ -1719,20 +1781,20 @@ export class InteriorLayer {
   /** An item's look: the one set in its design, else picked by position (a banner: the building's house). */
   private lookOf(f: InteriorItem): number {
     if (f.variant !== undefined) return f.variant;
-    return BANNERS.has(f.kind) && !this.underground ? houseOf(this.interior.id) : itemVariant(f.x, f.y, looksOf(f.kind));
+    return BANNERS.has(f.kind) && !this.underground ? houseOf(this.shown.id) : itemVariant(f.x, f.y, looksOf(f.kind));
   }
 
   /** Everything an item's look depends on: what it is and its size; underground also the light, the
    * wall it is set against and its scatter variant. */
   /** A built site's columns' tones (`stoneColumn`), from its stone (`underLook`). */
   private columnTones(): number[] {
-    return sprites().columnTones(underLook(this.interior.function, this.interior.theme).stone);
+    return sprites().columnTones(underLook(this.shown.function, this.shown.theme).stone);
   }
 
   /** A hall's dais or high table: the floor of the room it stands in and the building's house (`HALL_TONED`). */
   private hallTone(f: InteriorItem): HallTone | undefined {
     if (this.underground || !HALL_TONED.has(f.kind)) return undefined;
-    const it = this.interior;
+    const it = this.shown;
     const lv = it.levels[this.level];
     const [i, j] = [Math.floor(f.x + f.w / 2), Math.floor(f.y + f.h / 2)];
     const r = lv && i >= 0 && j >= 0 && i < it.nx && j < it.ny ? lv.cells[j * it.nx + i] : -1;
@@ -1777,7 +1839,7 @@ export class InteriorLayer {
   private runOf(f: InteriorItem): { dir: [number, number]; at: [number, number]; span: [number, number] } {
     const hit = this.runs.get(f);
     if (hit) return hit;
-    const lines = this.interior.levels[this.level].paths ?? [];
+    const lines = this.shown.levels[this.level].paths ?? [];
     const [px, py] = [f.x + 0.5, f.y + 0.5];
     let best: [number, number] = [1, 0];
     let at: [number, number] = [px, py];
@@ -1801,7 +1863,7 @@ export class InteriorLayer {
     let span: [number, number] = [0.6, 0.6];
     if (f.kind === 'grille' && lines.length) {
       let field = this.fields.get(this.level);
-      if (!field) this.fields.set(this.level, (field = underField(this.interior, this.level)));
+      if (!field) this.fields.set(this.level, (field = underField(this.shown, this.level)));
       const fd = field;
       const wet = (x: number, y: number) => {
         const tx = Math.max(0, Math.min(fd.w - 1, Math.floor((x + fd.pad) * FIELD_RES)));
@@ -1825,9 +1887,9 @@ export class InteriorLayer {
    * rails already; a cart parked beside the line joins none). */
   private railLinks(f: InteriorItem): number {
     if (f.kind !== 'rail' && f.kind !== 'ore_cart') return 0;
-    const { nx, ny } = this.interior;
-    const here = this.interior.levels[this.level];
-    const items = here?.furniture.includes(f) ? here.furniture : (this.interior.levels.find((l) => l.furniture.includes(f))?.furniture ?? []);
+    const { nx, ny } = this.shown;
+    const here = this.shown.levels[this.level];
+    const items = here?.furniture.includes(f) ? here.furniture : (this.shown.levels.find((l) => l.furniture.includes(f))?.furniture ?? []);
     let on = RAIL_SQUARES.get(items);
     if (!on || on.n !== items.length) {
       const at = new Map<number, string>();
@@ -1853,8 +1915,8 @@ export class InteriorLayer {
   private rockBehind(f: InteriorItem): number {
     const [dx, dy] = this.wallSide(f);
     if (!dx && !dy) return 0;
-    const lv = this.interior.levels[this.level];
-    const { nx, ny } = this.interior;
+    const lv = this.shown.levels[this.level];
+    const { nx, ny } = this.shown;
     let n = 0;
     for (; n < 2; n++) {
       const [i, j] = [f.x + dx * (n + 1), f.y + dy * (n + 1)];
@@ -1868,8 +1930,8 @@ export class InteriorLayer {
   private wallSide(f: InteriorItem): [number, number] {
     const set = setBack(f);
     if (set) return set;
-    const lv = this.interior.levels[this.level];
-    const { nx, ny } = this.interior;
+    const lv = this.shown.levels[this.level];
+    const { nx, ny } = this.shown;
     for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
       const [i, j] = [f.x + dx, f.y + dy];
       if (i < 0 || j < 0 || i >= nx || j >= ny || lv.cells[j * nx + i] < 0) return [dx, dy];
@@ -1885,7 +1947,7 @@ export class InteriorLayer {
   private backSide(f: InteriorItem): [number, number] {
     const set = setBack(f);
     if (set) return set;
-    const lv = this.interior.levels[this.level];
+    const lv = this.shown.levels[this.level];
     const [cx, cy] = [f.x + f.w / 2, f.y + f.h / 2];
     if (f.kind === 'booth_seat') {
       const t = lv.furniture.find((o) => o.kind === 'booth_table' && Math.abs(o.x + o.w / 2 - cx) + Math.abs(o.y + o.h / 2 - cy) <= (o.w + f.w) / 2 + 0.01);
@@ -1899,7 +1961,7 @@ export class InteriorLayer {
     if (f.kind === 'pew') {
       // Every pew in a room faces the same way: measured from the room's middle to the nearest altar,
       // across the pews (when the altar lies along them, the same side for all).
-      const room = lv.rooms[lv.cells[f.y * this.interior.nx + f.x]];
+      const room = lv.rooms[lv.cells[f.y * this.shown.nx + f.x]];
       const [rx, ry] = room ? room.center : [cx, cy];
       let best: InteriorItem | null = null;
       for (const o of lv.furniture) if (o.kind === 'altar' && (!best || Math.hypot(o.x - rx, o.y - ry) < Math.hypot(best.x - rx, best.y - ry))) best = o;
@@ -1915,8 +1977,8 @@ export class InteriorLayer {
   private backWall(f: InteriorItem, ends = false): [number, number] {
     const set = setBack(f);
     if (set) return set;
-    const lv = this.interior.levels[this.level];
-    const { nx, ny } = this.interior;
+    const lv = this.shown.levels[this.level];
+    const { nx, ny } = this.shown;
     const wide = ends ? f.h > f.w : f.w > f.h;
     const tall = ends ? f.w > f.h : f.h > f.w;
     const sides: [number, number][] = wide ? [[0, -1], [0, 1]] : tall ? [[-1, 0], [1, 0]] : [[0, -1], [-1, 0], [1, 0], [0, 1]];
@@ -2110,7 +2172,7 @@ export class InteriorLayer {
   /** A yurt's ring for a piece that stands by its wall (`IN_RING`): drawn inside it. */
   private ringFit(f: InteriorItem): Fit | undefined {
     if (this.underground || !IN_RING.has(f.kind)) return undefined;
-    const ring = yurtRing(this.interior, this.level);
+    const ring = yurtRing(this.shown, this.level);
     return ring ? { c: ring.c, r: ring.r - KHANA / 2 } : undefined;
   }
 
@@ -2378,7 +2440,7 @@ export class InteriorLayer {
   }
 
   levelInfo(): { name: string; z: number; way?: string }[] {
-    return this.interior.levels.map((l: InteriorLevel, li) => ({ name: this.levelName(li), z: l.z, ...this.levelWay(l) }));
+    return this.shown.levels.map((l: InteriorLevel, li) => ({ name: this.levelName(li), z: l.z, ...this.levelWay(l) }));
   }
 
   /** A site's name for the ways to it: as renamed, else as `ways` has it. */
@@ -2398,9 +2460,9 @@ export class InteriorLayer {
   private wayScale(f: InteriorItem): number {
     if (!this.wayItems) {
       this.wayItems = new Map();
-      const { nx, ny } = this.interior;
+      const { nx, ny } = this.shown;
       const to = this.underground ? 'b:' : 'u:';
-      for (const lv of this.interior.levels) {
+      for (const lv of this.shown.levels) {
         for (const k of lv.links ?? []) {
           // (Paired exits put down by hand are drawn as their own way, labelled `linkText`.)
           if (!k.to.startsWith(to) || k.far) continue;
@@ -2420,7 +2482,7 @@ export class InteriorLayer {
    * site as renamed, or to the far level when both ends are in this site. */
   linkText(k: LevelLink): string {
     const far = k.far!;
-    const to = k.to === this.interior.id ? this.levelName(far.level) : (InteriorLayer.names[k.to] ?? far.name);
+    const to = k.to === this.shown.id ? this.levelName(far.level) : (InteriorLayer.names[k.to] ?? far.name);
     return `${cap(far.label || far.way)} to ${to}`;
   }
 
@@ -2428,10 +2490,10 @@ export class InteriorLayer {
    * of this site (else down). */
   private linkUp(f: InteriorItem): boolean {
     // (The level the item is on, not the one in view: levels are drawn ahead too.)
-    const li = this.interior.levels.findIndex((l) => l.furniture.includes(f));
-    const k = this.interior.levels[li]?.links?.find((k) => k.far && k.x === f.x && k.y === f.y);
+    const li = this.shown.levels.findIndex((l) => l.furniture.includes(f));
+    const k = this.shown.levels[li]?.links?.find((k) => k.far && k.x === f.x && k.y === f.y);
     if (!k?.far) return false;
-    return k.to.startsWith('b:') || (k.to === this.interior.id && k.far.level > li);
+    return k.to.startsWith('b:') || (k.to === this.shown.id && k.far.level > li);
   }
 
   /** A paired exit put down by hand (`link`, its way the variant): drawn as the way it goes. */
@@ -2533,9 +2595,9 @@ export class InteriorLayer {
     const ways = this.waySpots.length;
     for (const k of lv.links ?? []) if (k.far) add(this.linkText(k), [k.x, k.y, k.x + 1, k.y + 1]);
     for (const k of lv.links ?? []) if (!this.waySpots.some((w) => w.rect[0] < k.x + 0.5 && k.x + 0.5 < w.rect[2] && w.rect[1] < k.y + 0.5 && k.y + 0.5 < w.rect[3])) this.wayMarks.push([k.x, k.y, k.x + 1, k.y + 1]);
-    const [sx, sy, sw, sh] = this.interior.stairs;
+    const [sx, sy, sw, sh] = this.shown.stairs;
     if (!lv.has_stairs || this.underground) return;
-    const above = this.interior.levels[this.level + 1];
+    const above = this.shown.levels[this.level + 1];
     if (ways && lv.z < 0 && above?.has_stairs) add(above.z === 0 ? 'Up to the ground floor' : `Up to ${this.levelName(this.level + 1)}`, [sx, sy, sx + sw, sy + sh]);
     else this.wayMarks.push([sx, sy, sx + sw, sy + sh]);
   }
@@ -2596,7 +2658,7 @@ export class InteriorLayer {
   /** Quarter turns (0-3) that bring a way's drawn arrow (along its square's y) nearest the screen's up and down
    * (the world's y), with the view not turned. */
   private wayTurn(): number {
-    const it = this.interior;
+    const it = this.shown;
     const q = Math.round(Math.atan2(-it.axis[1], it.across[1]) / (Math.PI / 2));
     return ((q % 4) + 4) % 4;
   }
@@ -2610,7 +2672,7 @@ export class InteriorLayer {
 
   /** A level's name, as renamed (`l:<site>:<level>`). */
   levelName(li: number): string {
-    return InteriorLayer.names[`l:${this.interior.id}:${li}`] ?? this.interior.levels[li].name;
+    return InteriorLayer.names[`l:${this.shown.id}:${li}`] ?? this.shown.levels[li].name;
   }
 
   /** A room's name, as renamed (`r:<site>:<level>:<room>`), else what it is. */
@@ -2621,6 +2683,6 @@ export class InteriorLayer {
   }
 
   roomName(li: number, ri: number): string {
-    return InteriorLayer.names[`r:${this.interior.id}:${li}:${ri}`] ?? this.interior.levels[li].rooms[ri].kind;
+    return InteriorLayer.names[`r:${this.shown.id}:${li}:${ri}`] ?? this.shown.levels[li].rooms[ri].kind;
   }
 }

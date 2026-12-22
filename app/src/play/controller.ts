@@ -557,6 +557,7 @@ export class PlayController implements PointerTool {
     this.on = on;
     this.view.tool = on || this.role === 'player' ? this : null;
     this.view.interiorStyle.doors = on ? (loc, k) => this.door(loc, k) : null;
+    this.view.interiorStyle.party = (loc) => Object.values(this.state.tokens).filter((t) => t.loc === loc && !t.hidden && t.kind === 'character' && roleOf(t) === 'pc').map((t) => [t.x, t.y]);
     this.view.interiorStyle.hazards = on ? (loc, n) => this.hazardFound(loc, n) : null;
     this.view.hazardFound = on ? (key) => !!this.state.doors[key]?.found : null;
     this.view.redrawInterior();
@@ -592,6 +593,8 @@ export class PlayController implements PointerTool {
 
   applyOp(op: Op) {
     const keys = apply(this.state, op);
+    // (Places in the sewers the party had been in: not known any more.)
+    if (op.t === 'reset') this.view.interiorStyle.entered?.clear();
     this.layer.fogChanged(keys);
     this.extEmit({ t: 'op', op });
     if (op.t === 'door') {
@@ -601,6 +604,7 @@ export class PlayController implements PointerTool {
       else if (isHazardKey(op.key)) this.view.battle?.refreshHazards();
       else this.view.battle?.refreshBridges();
     }
+    if (op.t === 'token' && this.role === 'player') this.view.sewers?.partyMoved();
     if (op.t === 'reset') this.bridgesChanged();
     if ((op.t === 'roomnames' || op.t === 'reset') && this.view.interiorStyle.player) this.view.redrawInterior();
     if (op.t === 'reset') this.selection.clear();

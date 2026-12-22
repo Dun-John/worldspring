@@ -82,7 +82,7 @@ export class Sewers {
   private readonly sections = new Map<string, Section>();
   private readonly asked = new Set<string>();
   /** Sections arrived and prepared, not drawn yet (one is drawn a frame); `rock`: none there. */
-  private readonly ready: { it: Interior; field: UnderField; rock: boolean }[] = [];
+  private readonly ready: { it: Interior; field: UnderField; of: Interior; rock: boolean }[] = [];
   private dead = false;
   private inFlight = 0;
   /** Whether a section is round the view now (the last `update`). */
@@ -97,6 +97,8 @@ export class Sewers {
     private readonly style: InteriorStyle,
     first: Interior,
     firstField?: UnderField,
+    /** The plan `firstField` was worked out from. */
+    firstOf?: Interior,
   ) {
     // The street map is not drawn down here (MapView): solid rock behind the tunnels, the
     // hatched rock's own tone, where it fades out away from them.
@@ -104,7 +106,7 @@ export class Sewers {
     this.dim.tint = (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
     this.dim.alpha = 1;
     this.container.addChild(this.dim);
-    this.add(first, firstField);
+    this.add(first, firstField, false, firstOf);
   }
 
   /** The section holding a world point. */
@@ -161,8 +163,10 @@ export class Sewers {
         if (this.dead) return;
         if (this.near(sx, sy)) {
           const it = found ?? rockSection(this.layout, sx, sy);
-          const field = await prepareField(it, it.entry_level);
-          if (!this.dead) this.ready.push({ it, field, rock: !found });
+          // (The players' window: as they see it, if that hasn't changed by the time it is drawn.)
+          const of = InteriorLayer.seenBy(it, this.style).shown;
+          const field = await prepareField(of, it.entry_level);
+          if (!this.dead) this.ready.push({ it, field, of, rock: !found });
         } else this.asked.delete(key);
       }).catch(() => this.asked.delete(key)).finally(() => this.inFlight--);
     }
@@ -173,7 +177,7 @@ export class Sewers {
       if (near(sx, sy)) break;
       this.asked.delete(`${sx},${sy}`);
     }
-    if (next) this.add(next.it, next.field, next.rock);
+    if (next) this.add(next.it, next.field, next.rock, next.of);
     for (const [key, s] of this.sections) {
       const [sx, sy] = key.split(',').map(Number);
       const show = near(sx, sy);
@@ -207,6 +211,11 @@ export class Sewers {
     for (const s of this.sections.values()) s.layer?.redraw();
   }
 
+  /** Players' window: the party moved (`InteriorLayer.partyMoved`). */
+  partyMoved() {
+    for (const s of this.sections.values()) s.layer?.partyMoved();
+  }
+
   /** Redraw the search's picked room on every section (`InteriorLayer.drawPicked`). */
   drawPicked() {
     for (const s of this.sections.values()) s.layer?.drawPicked();
@@ -224,12 +233,12 @@ export class Sewers {
     this.container.destroy({ children: true });
   }
 
-  private add(it: Interior, field?: UnderField, rock = false): InteriorLayer {
+  private add(it: Interior, field?: UnderField, rock = false, of?: Interior): InteriorLayer {
     const [sx, sy] = Sewers.sectionOf(it.origin[0] + 1, it.origin[1] + 1);
     const key = `${sx},${sy}`;
     const have = this.sections.get(key);
     if (have?.layer) return have.layer;
-    const layer = new InteriorLayer(it, this.sea, false, false, this.style, true, field ? new Map([[it.entry_level, field]]) : undefined);
+    const layer = new InteriorLayer(it, this.sea, false, false, this.style, true, field ? new Map([[it.entry_level, field]]) : undefined, undefined, of);
     this.container.addChild(layer.container);
     this.sections.set(key, { it: rock ? null : it, layer, lastUsed: performance.now() });
     this.asked.add(key);
