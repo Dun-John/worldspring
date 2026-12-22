@@ -113,6 +113,7 @@ function createdDetail(c: Created): string {
     const keep = c.keep_shape ?? (c.keep_poly?.length ? 'drawn' : null);
     const opts = [
       c.structure === 'ruin' && 'ruined',
+      c.castle_type && `of the ${c.castle_type} kind`,
       c.keep === false && 'no keep',
       keep && `a ${keep} keep`,
       c.yard_buildings === false && 'an empty yard',

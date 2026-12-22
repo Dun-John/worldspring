@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use worldgen::agent;
 use worldgen::town::pieces;
-use worldgen::world::{BuildingEdit, CASTLE_MAX_FT, CASTLE_MAX_GATES, CASTLE_MIN_FT, CastlePiece, Created, CreatedChecks, KEEP_SHAPES, MOATS, STRUCTURES, WALL_MAX_FT, WALL_RING_MAX_FT};
+use worldgen::world::{BuildingEdit, CASTLE_MAX_FT, CASTLE_MAX_GATES, CASTLE_MIN_FT, CastlePiece, CASTLE_TYPES, Created, CreatedChecks, KEEP_SHAPES, MOATS, STRUCTURES, WALL_MAX_FT, WALL_RING_MAX_FT};
 
 use crate::tools::args::read_back;
 use crate::Shared;
@@ -21,6 +21,7 @@ pub fn props() -> Value {
         "rect": { "type": "object", "properties": { "x_ft": { "type": "number" }, "y_ft": { "type": "number" }, "width_ft": { "type": "number" }, "depth_ft": { "type": "number" }, "angle_deg": { "type": "number", "default": 0 } }, "required": ["x_ft", "y_ft", "width_ft", "depth_ft"], "description": "Instead of poly: a rectangle about its middle (angle_deg clockwise from east)" },
         "gate": { "type": "integer", "minimum": 0, "description": "A castle's gate: its side (corner gate to the next); else facing a road (several: gates)" },
         "keep": { "type": "boolean", "default": true, "description": "A castle's keep in the yard" },
+        "castle_type": { "type": "string", "enum": CASTLE_TYPES.iter().chain(&["plain"]).collect::<Vec<_>>(), "description": "What kind of castle: spire (gothic, crowded towers), ridge, twin (two great towers and a hall at the back), face (a hall at the back between two towers), water (a round great tower, a wet moat), ringed (a ring within a ring), abbey (temple and cloister), patched (old, mismatched towers, a fallen corner); its keep is that kind's. plain (default): a curtain, keep and ranges" },
         "keep_shape": { "type": "string", "enum": KEEP_SHAPES.iter().chain(&["auto"]).collect::<Vec<_>>(), "description": "A castle's keep: square (of pieces, never a shell keep), round (a great tower), drawn (keep_poly); auto: as rolled" },
         "keep_poly": { "type": "array", "items": pt, "minItems": 3, "maxItems": 32, "description": "A castle's keep drawn by hand: its outline, 12 ft or more inside the castle's" },
         "moat": { "type": "string", "enum": MOATS.iter().chain(&["auto"]).collect::<Vec<_>>(), "description": "A castle's moat: none, dry (a ditch) or wet; auto: by roll, wet by water on level ground (as shaped)" },
@@ -128,6 +129,14 @@ pub async fn place(app: &Shared, a: &Value, id: Option<String>, kind: Option<&st
                 let g = v.as_u64().filter(|g| *g < 1000).ok_or("gate: a side's index")? as u32;
                 c.gates.retain(|k| *k != g);
                 c.gate = Some(g);
+            }
+        }
+        match a["castle_type"].as_str() {
+            None => {}
+            Some("plain") => c.castle_type = None,
+            Some(k) => {
+                c.castle_type = Some(k.to_string());
+                (c.keep_shape, c.keep_poly) = (None, Vec::new());
             }
         }
         if let Some(k) = a["keep_poly"].as_array().map(|_| corners(a, "keep_poly")).transpose()?.flatten() {

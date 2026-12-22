@@ -193,7 +193,8 @@ pub(super) fn castle_works(world: &World, t0: &worldgen::t0::T0, l: &worldgen::t
     // (A temple's pieces are no keep's: `town::temple`.)
     for b in l.buildings.iter().filter(|b| b.func == Some(fi) || (!b.parts.is_empty() && !town::temple::shaped(b) && town::belfry::of(b).is_none())) {
         let tag = format!("#{si} b:{si}:{}", b.id);
-        assert!(!near_wall(&b.poly), "{tag}: the keep stands on a wall");
+        // (A lone castle's may be set in its curtain: a stronghold's great towers.)
+        assert!(l.site || !near_wall(&b.poly), "{tag}: the keep stands on a wall");
         assert!(towers.iter().all(|t| !geom::contains(&b.poly, t.0)), "{tag}: a tower stands in the keep");
         if b.parts.is_empty() {
             continue;
@@ -404,7 +405,8 @@ pub(super) fn castle_works(world: &World, t0: &worldgen::t0::T0, l: &worldgen::t
     let whole = l.buildings.iter().any(|b| b.func == Some(fi) && b.parts.is_empty() && b.keep.is_some());
     assert!(keeps >= 1 || whole || !l.buildings.iter().any(|b| b.func == Some(fi)), "#{si}: its keep is not made of pieces");
     for b in l.buildings.iter().filter(|b| b.parts.is_empty() && b.ward == town::catalog::Ward::Castle && geom_dist(geom::centroid(&b.poly), l.castles[0].0) < l.castles[0].1) {
-        assert!(!near_wall(&b.poly), "#{si} b:{si}:{}: a building stands on the curtain", b.id);
+        let tower = b.func.is_some_and(|f| town::catalog::CATALOG[f as usize].key == "castle_tower") || l.site && b.structure == Structure::Ruin;
+        assert!(tower || !near_wall(&b.poly), "#{si} b:{si}:{}: a building stands on the curtain", b.id);
     }
     castle_reach(l, si);
 }

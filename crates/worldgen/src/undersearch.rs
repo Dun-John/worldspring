@@ -112,7 +112,7 @@ pub fn sites(world: &World, t0: &T0) -> Vec<Site> {
                 ix.1[li] = None;
                 continue;
             }
-            let spec = li.checked_sub(n).and_then(|p| t0.created_site(p)).map(|c| c.spec);
+            let spec = li.checked_sub(n).map(|p| crate::lod::crags::spec_of(t0, p));
             let l = town::layout(world, t0, li);
             let fresh = ix.1[li].as_ref().is_some_and(|e| Rc::ptr_eq(&e.layout, &l) && e.spec == spec);
             if !fresh {

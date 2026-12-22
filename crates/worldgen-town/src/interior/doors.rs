@@ -33,6 +33,34 @@ pub(super) fn connect_with(cells: Vec<i16>, rooms: Vec<Room>, nx: usize, ny: usi
             }
         }
     }
+    // (Two rooms that meet only at a square kept clear, a private stair's: no door there, where the
+    // rooms all still reach each other without.)
+    if let Some(h) = hints.filter(|h| !h.clear.is_empty()) {
+        let on = |&(x, y, vert): &(usize, usize, bool)| h.clear.contains(&(y * nx + x)) || h.clear.contains(&if vert { y * nx + x + 1 } else { (y + 1) * nx + x });
+        let tight: Vec<(i16, i16)> = shared.iter().filter(|(k, e)| !h.link.contains(k) && e.iter().all(on)).map(|(k, _)| *k).collect();
+        let parts = |shared: &std::collections::BTreeMap<(i16, i16), Vec<(usize, usize, bool)>>| {
+            let mut of: Vec<usize> = (0..n).collect();
+            for _ in 0..n {
+                let mut same = true;
+                for &(a, b) in shared.keys() {
+                    let m = of[a as usize].min(of[b as usize]);
+                    same &= of[a as usize] == m && of[b as usize] == m;
+                    (of[a as usize], of[b as usize]) = (m, m);
+                }
+                if same {
+                    break;
+                }
+            }
+            of
+        };
+        let whole = if tight.is_empty() { Vec::new() } else { parts(&shared) };
+        for k in tight {
+            let e = shared.remove(&k);
+            if parts(&shared) != whole {
+                shared.insert(k, e.unwrap_or_default());
+            }
+        }
+    }
     let edge_seg = |x: usize, y: usize, vert: bool| -> ([f32; 2], [f32; 2]) {
         if vert { ([(x + 1) as f32, y as f32], [(x + 1) as f32, (y + 1) as f32]) } else { ([x as f32, (y + 1) as f32], [(x + 1) as f32, (y + 1) as f32]) }
     };

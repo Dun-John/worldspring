@@ -92,6 +92,8 @@ export interface PieceEdit {
 }
 export type CastlePiece = Omit<BuildingEdit, 'poly'> & { name?: string };
 /** A castle's keep's shapes and moats (`worldgen::world::KEEP_SHAPES`, `MOATS`). */
+/** What kind of castle one drawn by hand is (`CASTLE_TYPES` in Rust). */
+export type CastleType = 'spire' | 'ridge' | 'twin' | 'face' | 'water' | 'ringed' | 'abbey' | 'patched';
 export type KeepShape = 'square' | 'round' | 'drawn';
 export type Moat = 'none' | 'dry' | 'wet';
 

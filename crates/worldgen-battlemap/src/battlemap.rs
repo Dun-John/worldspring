@@ -824,7 +824,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             // v63 underground: a wild site's way down by its theme (`under::surface`), and the crag
             // a dwarven hall's gate is cut into.
             let style = crate::under::surface::entrance_style(world, t0, &l, e).unwrap_or(style);
+            // (A castle's is cut in its own cliff.)
             if style == crate::under::surface::STYLE_RUNE_GATE
+                && l.castles.is_empty()
                 && let Some(c) = crate::under::surface::Crag::new(t0, e)
                 && overlaps(c.bbox())
             {

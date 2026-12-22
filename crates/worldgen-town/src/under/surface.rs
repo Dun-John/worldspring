@@ -30,8 +30,7 @@ pub fn theme_in(world: &World, t0: &T0, layout: usize, k: usize, kind: UnderKind
     let mut rng = Pcg32::new(hash3(world.stream("under"), town::rng_key(t0, layout), k as i64, kind as i64), 91);
     let spec = layout
         .checked_sub(t0.settlements.len())
-        .and_then(|p| t0.created_site(p))
-        .map(|c| c.spec)
+        .map(|p| crate::lod::crags::spec_of(t0, p))
         .unwrap_or_default();
     resolve(kind, spec, ruin, cold, &mut rng).2
 }
@@ -46,6 +45,8 @@ pub fn entrance_style(world: &World, t0: &T0, l: &Layout, e: &Entrance) -> Optio
     match t.key {
         "dwarven_hall" => Some(STYLE_RUNE_GATE),
         "wizard_lair" => Some(STYLE_TOWER_STUMP),
+        // (An abbey's under a headhouse in its yard.)
+        _ if !l.castles.is_empty() && t.kind == UnderKind::Crypt => Some(2),
         _ if matches!(t.kind, UnderKind::Crypt | UnderKind::Catacombs) => Some(STYLE_BARROW),
         _ => None,
     }

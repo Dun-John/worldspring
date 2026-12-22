@@ -1107,7 +1107,12 @@ pub(super) fn rooms_whole(cells: &[i16], nx: usize, ny: usize) -> bool {
     true
 }
 
-pub(super) fn merge_fragments(mut cells: Vec<i16>, nx: usize, ny: usize) -> Vec<i16> {
+pub(super) fn merge_fragments(cells: Vec<i16>, nx: usize, ny: usize) -> Vec<i16> {
+    merge_fragments_off(cells, nx, ny, i16::MAX)
+}
+
+/// `merge_fragments`, the rooms from `towers` on (a keep's towers') last to be joined.
+pub(super) fn merge_fragments_off(mut cells: Vec<i16>, nx: usize, ny: usize, towers: i16) -> Vec<i16> {
     loop {
         // Connected pieces of every room.
         let mut piece = vec![usize::MAX; nx * ny];
@@ -1158,7 +1163,7 @@ pub(super) fn merge_fragments(mut cells: Vec<i16>, nx: usize, ny: usize) -> Vec<
                 }
             }
         }
-        let Some((&to, _)) = shared.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))) else {
+        let Some((&to, _)) = shared.iter().max_by(|a, b| (*a.0 < towers).cmp(&(*b.0 < towers)).then(a.1.cmp(b.1)).then(b.0.cmp(a.0))) else {
             // An isolated piece (the footprint itself is in pieces): leave it.
             return cells;
         };

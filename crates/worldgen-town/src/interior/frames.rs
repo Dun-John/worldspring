@@ -426,7 +426,7 @@ pub(super) fn hub_level(laid: hub::Laid, sh: &Shell, nx: usize, ny: usize, st: [
     // (A tower's room more than a room from a way about the floor, where the rooms beside it
     // stand: made part of the room beside it nearest one, as no door could bring it nearer.)
     tower_rooms_near_ways(&mut cells, &rooms, nx, ny, first_tower, towers.len());
-    let cells = merge_fragments(cells, nx, ny);
+    let cells = merge_fragments_off(cells, nx, ny, first_tower as i16);
     let (cells, mut rooms, map) = compact_map(cells, rooms);
     finish_rooms(&mut rooms, &cells, nx);
     let hints = hints.renumbered(&map);

@@ -21,12 +21,13 @@ mod bound;
 mod walls;
 mod keep;
 mod lone;
+use lone::lone_frame;
 mod yard;
 
 use bound::*;
 use walls::*;
 pub use keep::*;
-pub(super) use lone::lone;
+pub(super) use lone::{Drawn, lone};
 pub use lone::{YARD_WAY, is_lone_castle};
 pub(super) use yard::*;
 
@@ -638,7 +639,7 @@ pub(super) fn castle<G: Ground>(
     let shape = asked.map_or(KeepShape::Rolled, |a| a.keep.clone());
     let kept = if keep {
         let mut why = None;
-        let k = place_keep(site, court, &spots, &more, axis, square, &towers, &near, &own, &curtain, &gates, &lanes, court_gate, &room, (&shape, drawn), prng, &mut why);
+        let k = place_keep(site, court, &spots, &more, axis, square, &towers, &near, &own, &curtain, &gates, &lanes, court_gate, &room, (&shape, drawn), set.planned, prng, &mut why);
         if let Some(a) = asked {
             a.report.borrow_mut().keep = why;
         }

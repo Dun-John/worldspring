@@ -399,7 +399,8 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
                 let r = c.radius() + 60.0;
                 let open = Open::new(world, t0, center, &[[center[0] - r, center[1] - r], [center[0] + r, center[1] + r]]);
                 let foot = c.approach().last().map(|p| nearest_road(t0, *p, 3_000.0).map(|q| sub(q, center))).unwrap_or_default();
-                super::castle::lone(&open, c, foot, &mut rng, &mut works);
+                super::castle::lone(&open, c, center, foot, None, &mut rng, &mut works);
+                entrances.append(&mut works.entrances);
                 if crate::core::rng::unit(hash2(p.seed, 0x7215, 1)) < 0.25 {
                     ruin_works(&mut works, &mut rng);
                 }
@@ -709,7 +710,9 @@ impl<'a> Open<'a> {
     fn near_water(&self, q: P, margin: f64) -> bool {
         let w = add(q, self.center);
         if self.shore.wet(w) {
-            return true;
+            // (Not on the rock raised in it for a water castle: `lod::crags`.)
+            let up = self.over.at(w[0], w[1]);
+            return up <= 0.0 || self.shore.ground(w) + up < self.t0.sample_water(w[0], w[1]) as f64 + 1.0;
         }
         if self.shore.on_islet(w) {
             return false;
@@ -810,6 +813,8 @@ fn castle_site(world: &World, t0: &T0, c: &crate::world::Created, center: P, rng
     let moat = match c.moat.as_deref() {
         Some("none") => None,
         Some(k) => Some(super::moat::Plan { wet: Some(k == "wet"), ..super::moat::roll(0.0, roll(2), 1.0, false).expect("a moat at odds 1") }),
+        // (One of a kind has none unasked, but a water castle.)
+        None if c.castle_type.is_some() => (c.castle_type.as_deref() == Some("water")).then(|| super::moat::Plan { width: 32.0, wet: Some(true), level: None }),
         None => super::moat::roll(roll(1), roll(2), p, false).map(|m| super::moat::Plan { level: shaped_level(&ground, &block, m.width), ..m }),
     };
     let set = super::castle::Setting { follow: false, capital: false, wall_up: false, planned: false, inner: None, hall: false, moat };
@@ -827,6 +832,37 @@ fn castle_site(world: &World, t0: &T0, c: &crate::world::Created, center: P, rng
         (Some("drawn") | None, false) => super::castle::KeepShape::Drawn(c.keep_poly.iter().map(|q| sub(*q, center)).collect()),
         (k, _) => super::castle::KeepShape::of(k),
     };
+    // (One of a kind: laid out as the world's own of that kind are.)
+    if let Some(kind) = c.castle_type.as_deref().and_then(crate::lod::crags::CragKind::named) {
+        let e = (0..m).min_by(|&a, &b| seg_dist(toward, block[a], block[(a + 1) % m]).total_cmp(&seg_dist(toward, block[b], block[(b + 1) % m]))).unwrap_or(0);
+        let mut ring = inset(&block, &vec![super::castle::CURTAIN_IN; m]);
+        let e = if ring.len() == m { e } else { (0..ring.len()).min_by(|&a, &b| seg_dist(toward, ring[a], ring[(a + 1) % ring.len()]).total_cmp(&seg_dist(toward, ring[b], ring[(b + 1) % ring.len()]))).unwrap_or(0) };
+        if ring.len() < 3 {
+            return;
+        }
+        ring.rotate_left(e);
+        let n = ring.len();
+        let on = |g: P| (0..n).map(|k| lerp(ring[k], ring[(k + 1) % n], 0.5)).min_by(|a, b| dist(*a, g).total_cmp(&dist(*b, g)));
+        let ask = super::castle::Drawn { gates: gates.iter().skip(1).filter_map(|g| on(*g)).collect(), no_keep: !keep, no_yard: c.yard_buildings == Some(false), built: drawn };
+        let rock = crate::lod::crags::Crag::drawn(kind, &ring.iter().map(|q| add(*q, center)).collect::<Vec<_>>(), key);
+        super::castle::lone(&ground, &rock, center, None, Some(&ask), rng, l);
+        if let Some(mo) = set.moat {
+            let ways: Vec<(P, P)> = std::iter::once(lerp(ring[0], ring[1], 0.5)).chain(ask.gates.iter().copied()).map(|g| (g, sub(centroid(&ring), g))).collect();
+            super::moat::lay(&ground, l, mo, &ring, &vec![false; n], &[], &ways, true, false);
+        }
+        if let Some(b) = l.buildings.iter_mut().find(|b| b.keep.is_some()) {
+            b.name = Some(c.name.trim().to_string()).filter(|s| !s.is_empty());
+        }
+        for k in 0..l.buildings.len() {
+            if l.buildings[k].keep.is_none() && l.buildings[k].func.is_some_and(|f| !matches!(catalog::CATALOG[f as usize].key, "castle_tower" | "hall")) {
+                l.buildings[k].name = trade_name(l.buildings[k].func, rng, t0, center, []);
+            }
+        }
+        if c.structure.as_deref() == Some("ruin") {
+            ruin_works(l, rng);
+        }
+        return;
+    }
     let asked = super::castle::Asked { gates, keep: keep_shape, drawn, ..Default::default() };
     castle(&ground, &block, toward, Ward::Castle, &dp, set, &[], &[], (&[], &[]), rng, l, keep, c.yard_buildings.unwrap_or(true), Some(&asked));
     *report = asked.report.into_inner();

@@ -37,7 +37,7 @@ export interface EditDirty {
   createdChanged: boolean;
   /** The site tiles round created sites changed (not villages and towns added by hand: `made`). */
   createdRects: Rect[];
-  /** Indices into `created` of castles whose pieces changed. */
+  /** Indices into `created` of castles drawn, changed or taken away (their yards' labels too). */
   castles: number[];
   /** A village or town added by hand changed. */
   made: boolean;
@@ -91,7 +91,7 @@ export function editDirty(prev: Edits, next: Edits, changed?: Record<string, str
     const a = before[k];
     const b = after[k];
     if (a && b && siteKey(a) === siteKey(b)) continue;
-    if ((a?.kind === 'castle' || b?.kind === 'castle') && JSON.stringify(a?.pieces ?? null) !== JSON.stringify(b?.pieces ?? null)) castles.push(k);
+    if (a?.kind === 'castle' || b?.kind === 'castle') castles.push(k);
     for (const c of [a, b]) {
       if (!c) continue;
       // (A village or town added by hand: what it redraws comes from the generator, its pad and

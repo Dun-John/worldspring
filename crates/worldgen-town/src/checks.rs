@@ -36,10 +36,10 @@ impl CreatedChecks for Created {
         if self.culture.is_some() || self.lives_by.is_some() {
             return Err("culture and lives_by are for villages and towns".into());
         }
-                let works = self.gate.is_some() || self.keep.is_some() || self.keep_shape.is_some() || !self.keep_poly.is_empty() || self.moat.is_some() || self.yard_buildings.is_some() || !self.pts.is_empty() || !self.gates.is_empty() || self.closed || !self.pieces.is_empty();
+                let works = self.gate.is_some() || self.keep.is_some() || self.castle_type.is_some() || self.keep_shape.is_some() || !self.keep_poly.is_empty() || self.moat.is_some() || self.yard_buildings.is_some() || !self.pts.is_empty() || !self.gates.is_empty() || self.closed || !self.pieces.is_empty();
         match self.kind.as_str() {
             "plot" => return self.check_plot(),
-            "building" if works => return Err("gate, keep, keep_shape, keep_poly, moat, yard_buildings, pts, gates and closed are for castles and walls".into()),
+            "building" if works => return Err("gate, keep, castle_type, keep_shape, keep_poly, moat, yard_buildings, pts, gates and closed are for castles and walls".into()),
             "building" => return self.check_building(),
             "castle" => return self.check_castle(),
             "wall" => return self.check_wall(),
@@ -96,7 +96,7 @@ impl Parts for Created {
     fn check_settlement(&self) -> Result<(), String> {
         let shaped = !self.poly.is_empty() || !self.pts.is_empty() || !self.gates.is_empty() || self.closed;
         let built = self.floors.is_some() || self.func.is_some() || self.roof.is_some() || self.tint.is_some() || self.material.is_some() || self.shape.is_some() || self.shade.is_some() || self.structure.is_some();
-        let works = self.gate.is_some() || self.keep.is_some() || self.yard_buildings.is_some();
+        let works = self.gate.is_some() || self.keep.is_some() || self.castle_type.is_some() || self.yard_buildings.is_some();
         if shaped || built || works || self.under.is_some() || self.size.is_some() || self.levels.is_some() || self.theme.is_some() {
             return Err(format!("a {} takes only a name, culture and lives_by", self.kind));
         }
@@ -115,7 +115,7 @@ impl Parts for Created {
     /// A building's options: a simple footprint of 3–64 corners near its point, at least
     /// 10 ft across; storeys, function, roof, tint and structure from their lists.
     fn check_plot(&self) -> Result<(), String> {
-        let works = self.gate.is_some() || self.keep.is_some() || self.keep_shape.is_some() || !self.keep_poly.is_empty() || self.moat.is_some() || self.yard_buildings.is_some() || !self.pts.is_empty() || !self.gates.is_empty() || self.closed || !self.pieces.is_empty();
+        let works = self.gate.is_some() || self.keep.is_some() || self.castle_type.is_some() || self.keep_shape.is_some() || !self.keep_poly.is_empty() || self.moat.is_some() || self.yard_buildings.is_some() || !self.pts.is_empty() || !self.gates.is_empty() || self.closed || !self.pieces.is_empty();
         if works || self.under.is_some() || self.size.is_some() || self.levels.is_some() || self.theme.is_some() || self.floors.is_some() || self.func.is_some() || self.roof.is_some() || self.tint.is_some() || self.material.is_some() || self.shape.is_some() || self.shade.is_some() || self.structure.is_some() {
             return Err("a plot has an outline and a fill only".into());
         }
@@ -188,7 +188,7 @@ impl Parts for Created {
     fn check_castle(&self) -> Result<(), String> {
         use crate::core::geom::obb;
         if self.under.is_some() || self.size.is_some() || self.levels.is_some() || self.theme.is_some() || self.floors.is_some() || self.func.is_some() || self.roof.is_some() || self.tint.is_some() || self.material.is_some() || self.shape.is_some() || self.shade.is_some() {
-            return Err("a castle takes its outline (poly), gate or gates, keep, keep_shape, keep_poly, moat, yard_buildings and structure".into());
+            return Err("a castle takes its outline (poly), gate or gates, keep, castle_type, keep_shape, keep_poly, moat, yard_buildings and structure".into());
         }
         if !self.pts.is_empty() || self.closed {
             return Err("pts and closed are for walls: a castle has an outline (poly)".into());
@@ -233,6 +233,17 @@ impl Parts for Created {
             && !MOATS.contains(&s.as_str())
         {
             return Err(format!("moat must be one of {}", MOATS.join(", ")));
+        }
+        if let Some(s) = &self.castle_type {
+            if !CASTLE_TYPES.contains(&s.as_str()) {
+                return Err(format!("castle_type must be one of {}", CASTLE_TYPES.join(", ")));
+            }
+            if matches!(s.as_str(), "ringed" | "abbey") && obb(&self.poly).short < 220.0 {
+                return Err("a ringed fortress or an abbey is at least 220 ft across".into());
+            }
+            if self.keep_shape.is_some() || !self.keep_poly.is_empty() {
+                return Err("a castle with a castle_type has that kind's keep: no keep_shape or keep_poly".into());
+            }
         }
         if let Some(s) = &self.keep_shape
             && !KEEP_SHAPES.contains(&s.as_str())
@@ -285,7 +296,7 @@ impl Parts for Created {
         if self.under.is_some() || self.size.is_some() || self.levels.is_some() || self.theme.is_some() || self.floors.is_some() || self.func.is_some() || self.roof.is_some() || self.tint.is_some() || self.material.is_some() || self.shape.is_some() || self.shade.is_some() {
             return Err("a wall takes its line (pts), gates and closed".into());
         }
-        if !self.poly.is_empty() || self.gate.is_some() || self.keep.is_some() || self.keep_shape.is_some() || !self.keep_poly.is_empty() || self.moat.is_some() || self.yard_buildings.is_some() || self.structure.is_some() || !self.pieces.is_empty() {
+        if !self.poly.is_empty() || self.gate.is_some() || self.keep.is_some() || self.castle_type.is_some() || self.keep_shape.is_some() || !self.keep_poly.is_empty() || self.moat.is_some() || self.yard_buildings.is_some() || self.structure.is_some() || !self.pieces.is_empty() {
             return Err("poly, gate, keep, yard_buildings and structure are for castles: a wall has a line (pts) and gates".into());
         }
         let p = &self.pts;

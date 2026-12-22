@@ -8,7 +8,7 @@
 // generator (dry land, clear of walls and drawn buildings; the town's own buildings in the way
 // can go with it).
 import type { Graphics } from 'pixi.js';
-import { CASTLE_MAX_FT, CASTLE_MIN_FT, WALL_MAX_FT, WALL_RING_MAX_FT, type Created, type KeepShape, type Moat } from '../gen/protocol';
+import { CASTLE_MAX_FT, CASTLE_MIN_FT, WALL_MAX_FT, WALL_RING_MAX_FT, type CastleType, type Created, type KeepShape, type Moat } from '../gen/protocol';
 import type { Camera } from '../render/camera';
 import type { PointerTool } from '../render/MapView';
 import type { Pt } from './build';
@@ -19,6 +19,8 @@ export type CastleShape = 'rect' | 'poly';
 export interface WorksSettings {
   castleShape: CastleShape;
   keep: boolean;
+  /** The kind of castle ('plain': a curtain, a keep and ranges). */
+  castleType: CastleType | 'plain';
   /** The keep's shape ('auto': rolled). */
   keepShape: KeepShape | 'auto';
   /** The moat ('auto': by roll). */
@@ -34,7 +36,7 @@ export interface WorksSettings {
   hill: boolean;
 }
 
-export const defaultWorks = (): WorksSettings => ({ castleShape: 'rect', keep: true, keepShape: 'auto', moat: 'auto', yardBuildings: true, ruin: false, closed: false, name: '', hill: false });
+export const defaultWorks = (): WorksSettings => ({ castleShape: 'rect', keep: true, castleType: 'plain', keepShape: 'auto', moat: 'auto', yardBuildings: true, ruin: false, closed: false, name: '', hill: false });
 
 /** A castle's gates, its sides (`gate` first, then `gates`, as `Created::castle_gates`). */
 export function castleGates(c: Created): number[] {
@@ -85,7 +87,7 @@ export function simple(p: Pt[]): boolean {
 }
 
 /** A castle outline's problem, if any (as `Created::check_castle` has them). */
-export function castleProblem(p: Pt[]): string | null {
+export function castleProblem(p: Pt[], type: CastleType | 'plain' = 'plain'): string | null {
   if (p.length < 3) return 'A castle needs at least 3 corners';
   if (!simple(p)) return 'A castle’s outline must not cross itself';
   // Across: the long side of the box that fits it closest (`geom::obb`, as its width reads).
@@ -113,6 +115,8 @@ export function castleProblem(p: Pt[]): string | null {
     narrow = Math.min(narrow, Math.max(...ds) - Math.min(...ds));
   }
   if (narrow < CASTLE_MIN_FT) return `A castle is at least ${CASTLE_MIN_FT} ft across: room for its walls, a yard and a keep`;
+  // (As `check_castle` in Rust.)
+  if ((type === 'ringed' || type === 'abbey') && narrow < 220) return `${type === 'abbey' ? 'An abbey' : 'A ringed fortress'} is at least 220 ft across (this is ${Math.round(narrow)})`;
   return null;
 }
 
@@ -296,7 +300,7 @@ export class WorksTool implements PointerTool {
 
   /** A castle's outline is drawn: checked, then its gate side is asked for. */
   private outlined(poly: Pt[]) {
-    const problem = castleProblem(poly);
+    const problem = castleProblem(poly, this.host.settings().castleType);
     if (problem) return this.host.hint(problem);
     this.outline = poly;
     this.host.hint('Click the side the gate is in (Enter: the side facing the road)');

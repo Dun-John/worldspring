@@ -25,6 +25,7 @@ pub fn created_detail(c: &crate::world::Created) -> String {
         // "created castle (ruined, no keep, gate on side 2)"
         let opts: Vec<String> = [
             (c.structure.as_deref() == Some("ruin")).then(|| "ruined".to_string()),
+            c.castle_type.as_deref().map(|k| format!("of the {k} kind")),
             (c.keep == Some(false)).then(|| "no keep".to_string()),
             (c.yard_buildings == Some(false)).then(|| "an empty yard".to_string()),
             match c.castle_gates().as_slice() {

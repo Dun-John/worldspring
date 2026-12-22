@@ -258,6 +258,7 @@ pub(super) fn place_keep<G: Ground>(
     gate: P,
     room: &dyn Fn(&[P]) -> bool,
     (shape, drawn): (&KeepShape, &[Vec<P>]),
+    planned: bool,
     prng: &mut Pcg32,
     report: &mut Option<String>,
 ) -> Option<(Building, Option<Motte>)> {
@@ -351,9 +352,17 @@ pub(super) fn place_keep<G: Ground>(
     let world = |c: P, q: P| add(c, add(mul(axis, q[0]), mul(v, q[1])));
     // (Else a smaller great tower; in a court too small for one, a tower keep without corner towers,
     // last off the middle, between the curtain's towers: `more`.)
-    for (kind, clear_by, spots) in [(first, CLEAR, spots), (KeepKind::Great, CLEAR, spots), (KeepKind::Plain, 8.0, spots), (KeepKind::Plain, 8.0, more)] {
+    // (First, in half of a town's own castles, the keep of one of the lone castles' kinds.)
+    use crate::lod::crags::CragKind;
+    let own_kind = crate::core::rng::unit(crate::core::rng::hash2((rolls[0] * 1e9) as u64, 0x6b65_6570, 0));
+    let like = [CragKind::Spire, CragKind::Ringed, CragKind::Patched, CragKind::Ridge].get((own_kind * 8.0) as usize).copied().filter(|_| planned && *shape == KeepShape::Rolled);
+    let as_lone = like.map(|k| (Some(k), if k == CragKind::Spire { KeepKind::T } else { KeepKind::Great }, CLEAR, spots));
+    for (like, kind, clear_by, spots) in as_lone.into_iter().chain([(None, first, CLEAR, spots), (None, KeepKind::Great, CLEAR, spots), (None, KeepKind::Plain, 8.0, spots), (None, KeepKind::Plain, 8.0, more)]) {
         for f in KEEP_FITS {
-            let fr = keep_frame(kind, f, &rolls, round);
+            if like.is_some() && f < 0.6 {
+                break;
+            }
+            let fr = like.map_or_else(|| keep_frame(kind, f, &rolls, round), |k| lone_frame(k, 1.15 * f, &[rolls[1], rolls[2], rolls[3]]));
             for &(c, _) in spots {
                 let mut parts: Vec<Part> = fr
                     .parts

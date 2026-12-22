@@ -4,6 +4,10 @@
 //! A spire castle stands on a crag sheer on every side, with a gentle bank before it (an ordinary
 //! `Bluff`) whose cliff faces it across a chasm: its bridge spans that. A ridge castle stands on a
 //! long narrow ridge, its gate at the low end, where a tongue of land slopes down to the road.
+//! A twin-tower stronghold and an old patched castle stand on one-sided hills, sheer behind and gentle
+//! before the gate; a ringed fortress and an abbey on broad hills, gentle most of the way round (the
+//! fortress's inner ring on higher rock); a hold on a terrace built out from the foot of a cliff; a
+//! water castle on rock in a lake or the sea, its causeway's end on the shore.
 //!
 //! Its shape is a function of its point of interest alone (which way it faces, how high and how big
 //! it stands are in the seed's low bits: `pack`) and of the ground there; like the bluffs it is a
@@ -24,10 +28,43 @@ type P = [f64; 2];
 pub enum CragKind {
     Spire,
     Ridge,
+    /// Two great towers and the hall between them on the drop, over water or a valley.
+    Twin,
+    /// A terrace at the foot of a cliff.
+    Face,
+    /// Its walls out of the water.
+    Water,
+    /// One ring within another.
+    Ringed,
+    Abbey,
+    Patched,
+}
+
+impl CragKind {
+    pub const ALL: [CragKind; 8] = [Self::Spire, Self::Ridge, Self::Twin, Self::Face, Self::Water, Self::Ringed, Self::Abbey, Self::Patched];
+
+    /// Its name in a world file (`world::CASTLE_TYPES`, in `ALL`'s order).
+    pub fn named(name: &str) -> Option<CragKind> {
+        crate::world::CASTLE_TYPES.iter().position(|t| *t == name).map(|k| Self::ALL[k])
+    }
+
+    /// How its rock falls away: the way it is gentlest (radians off the gate's), and between which
+    /// cosines of the angle from there the slope gives way to the cliff, and the least share of slope.
+    fn lie(self, lean: f64) -> Option<(f64, f64, f64, f64)> {
+        match self {
+            Self::Twin => Some((0.0, -0.45, 0.35, 0.0)),
+            Self::Patched => Some((0.6 * lean, -0.35, 0.45, 0.0)),
+            Self::Ringed => Some((0.8 * lean, -1.0, 0.1, 0.35)),
+            Self::Abbey => Some((0.9 * lean, -1.0, -0.2, 0.45)),
+            _ => None,
+        }
+    }
 }
 
 /// From the curtain's line to the edge of the rock (ft): its towers stand on the rock.
 const LEDGE: f64 = 17.0;
+/// The same for an inner ring.
+const INNER_LEDGE: f64 = 16.0;
 /// The curtain's front side, where the gate is, half as long as this either way (ft).
 const FRONT: f64 = 48.0;
 /// The chasm under a spire castle's bridge, brow to rock (ft).
@@ -37,6 +74,14 @@ const SHEER: f64 = 0.8;
 /// A stair between two yards: its run for each foot it climbs, and its half width (ft).
 const STAIR_RUN: f64 = 2.0;
 pub const STAIR_HALF: f64 = 8.0;
+/// The hill over a hold runs back this many times its cliff's height.
+const CREST: f64 = 8.0;
+/// A water castle's causeway, shore to gate (ft): least and most. The radius of its gate islet.
+pub const CAUSEWAY: (f64, f64) = (150.0, 420.0);
+pub const ISLET: f64 = 27.0;
+/// The spacing of the ground sampled under a water castle, and how many a side.
+const BED: f64 = 24.0;
+const BED_N: usize = 65;
 /// How long the approach is for each foot it climbs.
 const APPROACH: f64 = 9.0;
 /// Sizes from here (of `SIZES`) are the world's few great ones.
@@ -66,6 +111,39 @@ impl Step {
     }
 }
 
+/// The inner ring of a ringed fortress, on rock of its own: its curtain's line, its first side its
+/// gate's, and how high it stands over the outer yard. A stair comes up to the gate.
+#[derive(Clone, Debug)]
+pub struct Inner {
+    pub ring: Vec<P>,
+    pub rise: f64,
+}
+
+impl Inner {
+    /// The middle of its gate and the way out of it (u, v).
+    pub fn gate(&self) -> (P, P) {
+        let (a, b) = (self.ring[0], self.ring[1]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = crate::core::sqrt(dx * dx + dy * dy);
+        ([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])], [dy / l, -dx / l])
+    }
+
+    /// How far out from the gate the stair starts, and where it ends (ft).
+    pub fn stair(&self) -> (f64, f64) {
+        (INNER_LEDGE + STAIR_RUN * self.rise, INNER_LEDGE)
+    }
+
+    fn height(&self, u: f64, v: f64, soft: f64) -> f64 {
+        let step = 1.0 - smoothstep(-0.5 * soft, 0.5 * soft, outside(&self.ring, u, v) - INNER_LEDGE);
+        let (g, n) = self.gate();
+        let (du, dv) = (u - g[0], v - g[1]);
+        let (along, aside) = (du * n[0] + dv * n[1], crate::core::fabs(dv * n[0] - du * n[1]));
+        let (from, to) = self.stair();
+        let stair = if aside <= STAIR_HALF + 1.0 && along > 0.0 { ((from - along) / (from - to)).clamp(0.0, 1.0) } else { 0.0 };
+        self.rise * step.max(stair)
+    }
+}
+
 /// A castle's rock. In its own frame `v` runs from the gate to the back of the castle and `u` across,
 /// from the castle's middle.
 #[derive(Clone, Debug)]
@@ -86,6 +164,16 @@ pub struct Crag {
     /// The land across a spire castle's chasm, and where its bridge leaves it (v).
     pub bank: Option<Bluff>,
     pub brow: f64,
+    pub inner: Option<Inner>,
+    /// How high the cliff over a hold's terrace is (ft; 0 for the others).
+    pub wall: f64,
+    /// The water a castle stands in, or over (ft above datum).
+    pub water: Option<f64>,
+    /// The ground under a castle in the water, every `BED` ft of its frame (`BED_N` a side, `BED_N / 2`
+    /// at its middle).
+    bed: Vec<f64>,
+    /// Which way its slope leans (-1..1: `CragKind::lie`).
+    lean: f64,
     /// How long the slope up to it is, and how far a ridge's bends aside.
     back: f64,
     bow: f64,
@@ -105,7 +193,7 @@ pub fn pack(seed: u64, kind: CragKind, size: u8, rise: f64, way: f64) -> u64 {
 
 /// The kind of a castle's rock, whether it is a great one, and how big for one (0..1).
 fn size_of(seed: u64) -> (CragKind, bool, f64) {
-    let kind = if seed >> 20 & 15 == 0 { CragKind::Spire } else { CragKind::Ridge };
+    let kind = CragKind::ALL[(seed >> 20 & 7) as usize];
     let size = (seed >> 16 & 15) as u8;
     let great = size >= GREAT;
     (kind, great, if great { (size - GREAT) as f64 / (SIZES - 1 - GREAT) as f64 } else { size as f64 / (GREAT - 1) as f64 })
@@ -118,14 +206,32 @@ fn half_of(kind: CragKind, great: bool, big: f64) -> f64 {
         (CragKind::Spire, true) => 235.0 + 115.0 * big,
         (CragKind::Ridge, false) => 170.0 + 85.0 * big,
         (CragKind::Ridge, true) => 330.0 + 140.0 * big,
+        (CragKind::Twin, false) => 155.0 + 45.0 * big,
+        (CragKind::Twin, true) => 270.0 + 80.0 * big,
+        (CragKind::Face, false) => 150.0 + 45.0 * big,
+        (CragKind::Face, true) => 260.0 + 70.0 * big,
+        (CragKind::Water, false) => 128.0 + 52.0 * big,
+        (CragKind::Water, true) => 240.0 + 70.0 * big,
+        (CragKind::Ringed, false) => 190.0 + 35.0 * big,
+        (CragKind::Ringed, true) => 340.0 + 140.0 * big,
+        (CragKind::Abbey, false) => 175.0 + 35.0 * big,
+        (CragKind::Abbey, true) => 270.0 + 60.0 * big,
+        (CragKind::Patched, false) => 140.0 + 60.0 * big,
+        (CragKind::Patched, true) => 260.0 + 90.0 * big,
     }
+}
+
+/// `half_of` a castle's seed.
+pub fn half(p: &Poi) -> f64 {
+    let (kind, great, big) = size_of(p.seed);
+    half_of(kind, great, big)
 }
 
 /// How far from a lone castle's middle its yards and its bridge reach (ft): the ground its layout is
 /// planned on (`radii::pads`).
 pub fn pad(p: &Poi) -> f64 {
     let (kind, great, big) = size_of(p.seed);
-    1.25 * half_of(kind, great, big) + 150.0
+    1.25 * half_of(kind, great, big) + if kind == CragKind::Water { CAUSEWAY.1 } else { 150.0 }
 }
 
 /// How far from its middle a site of the world's own reaches (ft), a lone castle's lane to the road
@@ -136,6 +242,13 @@ pub fn site_reach(p: &Poi) -> f64 {
     }
     let great = size_of(p.seed).1;
     pad(p) + if great { 3_400.0 } else { 2_800.0 }
+}
+
+/// How far off along `up` from `at` the water starts, looked for from `from` to `to` ft out; None: no
+/// water there.
+pub fn shore(t0: &T0, at: P, up: P, from: f64, to: f64, wet: bool) -> Option<f64> {
+    let n = ((to - from) / 5.0) as i64;
+    (0..=n).map(|k| from + 5.0 * k as f64).find(|d| (t0.sample_lake(at[0] + d * up[0], at[1] + d * up[1]).1 >= 0.5) == wet)
 }
 
 impl Crag {
@@ -154,6 +267,8 @@ impl Crag {
         let g = |x: f64, y: f64| t0.ground_at(x, y, lattice);
         let e = 200.0;
         let plane = [g(at[0], at[1]), (g(at[0] + e, at[1]) - g(at[0] - e, at[1])) / (2.0 * e), (g(at[0], at[1] + e) - g(at[0], at[1] - e)) / (2.0 * e)];
+        let (mut inner, mut wall, mut water, mut brow) = (None, 0.0, None, None);
+        let half = half_of(kind, great, big);
         let (ring, steps, rise, front) = match kind {
             CragKind::Spire => {
                 let r = half_of(kind, great, big);
@@ -177,8 +292,65 @@ impl Crag {
                 ];
                 (ring, steps, rise, half)
             }
+            CragKind::Twin => {
+                let deep = half * rng.range(0.66, 0.76);
+                let rise = if great { 80.0 + 50.0 * high } else { 60.0 + 40.0 * high };
+                let j = |rng: &mut Pcg32| rng.range(0.94, 1.06);
+                let ring = vec![[-FRONT, -deep], [FRONT, -deep], [0.74 * half * j(&mut rng), -0.82 * deep * j(&mut rng)], [half * j(&mut rng), -0.15 * deep], [0.95 * half * j(&mut rng), deep], [-0.95 * half * j(&mut rng), deep], [-half * j(&mut rng), -0.15 * deep], [-0.74 * half * j(&mut rng), -0.82 * deep * j(&mut rng)]];
+                (ring, Vec::new(), rise, deep)
+            }
+            CragKind::Face => {
+                let deep = half * rng.range(0.6, 0.68);
+                let rise = 26.0 + 14.0 * high;
+                wall = if great { 170.0 + 70.0 * high } else { 120.0 + 70.0 * high };
+                let j = |rng: &mut Pcg32| rng.range(0.93, 1.07);
+                let ring = vec![[-FRONT, -deep], [FRONT, -deep], [0.72 * half * j(&mut rng), -0.78 * deep * j(&mut rng)], [half * j(&mut rng), -0.1 * deep], [half * j(&mut rng), deep], [-half * j(&mut rng), deep], [-half * j(&mut rng), -0.1 * deep], [-0.72 * half * j(&mut rng), -0.78 * deep * j(&mut rng)]];
+                (ring, Vec::new(), rise, deep)
+            }
+            CragKind::Water => {
+                let rise = 9.0 + 3.0 * high;
+                let n = if great { 11 } else { 9 };
+                let ring = oval_ring(half, half * rng.range(0.84, 0.96), n, 0.05, &mut rng);
+                (ring, Vec::new(), rise, half)
+            }
+            CragKind::Ringed => {
+                let rise = if great { 70.0 + 40.0 * high } else { 45.0 + 35.0 * high };
+                let ring = oval_ring(half, half * rng.range(0.9, 1.0), if great { 13 } else { 9 }, 0.08, &mut rng);
+                // (Its gate well round from the outer one, never in line with it.)
+                let turn = rng.range(0.75, 1.1) * if rng.next_f64() < 0.5 { 1.0 } else { -1.0 };
+                let (ct, st) = (libm::cos(turn), libm::sin(turn));
+                let r = 0.53 * half;
+                let q = oval_ring(r, r * rng.range(0.88, 0.98), if great { 9 } else { 7 }, 0.05, &mut rng);
+                inner = Some(Inner { ring: q.iter().map(|p| [ct * p[0] - st * p[1], st * p[0] + ct * p[1] + 0.06 * half]).collect(), rise: if great { rng.range(16.0, 22.0) } else { rng.range(11.0, 15.0) } });
+                let front = -ring[0][1];
+                (ring, Vec::new(), rise, front)
+            }
+            CragKind::Abbey => {
+                let rise = 24.0 + 22.0 * high;
+                let ring = oval_ring(half, half * rng.range(0.88, 0.98), if great { 11 } else { 9 }, 0.05, &mut rng);
+                let front = -ring[0][1];
+                (ring, Vec::new(), rise, front)
+            }
+            CragKind::Patched => {
+                let rise = if great { 70.0 + 40.0 * high } else { 50.0 + 45.0 * high };
+                let ring = oval_ring(half, half * rng.range(0.84, 1.0), if great { 11 } else { 9 }, 0.16, &mut rng);
+                let front = -ring[0][1];
+                let steps = vec![Step { v: half * rng.range(0.0, 0.14), rise: rng.range(9.0, 14.0), u: 0.0, tilt: rng.range(-0.25, 0.25) }];
+                (ring, steps, rise, front)
+            }
         };
-        let mut c = Crag { poi: k, kind, at, up, ring, steps, level: 0.0, rise, great, bank: None, brow: -front - LEDGE, back: APPROACH * rise, bow: 0.0, plane, seed: rng::hash2(p.seed, 0x726f_636b, 0) };
+        let front = if kind == CragKind::Water { -ring[0][1] } else { front };
+        let lean = if matches!(kind, CragKind::Spire | CragKind::Ridge) { 0.0 } else { rng.range(-1.0, 1.0) };
+        if kind == CragKind::Water {
+            // Its causeway runs back to the shore, and its rock stands on the bed as it lies there.
+            let d = shore(t0, at, [-up[0], -up[1]], front, front + CAUSEWAY.1 + 60.0, false)?;
+            brow = Some(-d - 24.0);
+            water = Some(t0.sample_lake(at[0], at[1]).0 as f64);
+        } else if kind == CragKind::Twin {
+            let b = ring[4][1];
+            water = shore(t0, at, up, b, b + 200.0, true).map(|d| t0.sample_lake(at[0] + (d + 5.0) * up[0], at[1] + (d + 5.0) * up[1]).0 as f64);
+        }
+        let mut c = Crag { poi: k, kind, at, up, ring, steps, level: 0.0, rise, great, bank: None, brow: brow.unwrap_or(-front - LEDGE), back: APPROACH * rise, bow: 0.0, plane, inner, wall, water, bed: Vec::new(), lean, seed: rng::hash2(p.seed, 0x726f_636b, 0) };
         // The stairs to one side and the other, so the way up winds through the yards.
         let mut side = if rng.next_f64() < 0.5 { 1.0 } else { -1.0 };
         for k in 0..c.steps.len() {
@@ -208,12 +380,37 @@ impl Crag {
                 c.level = c.ground(q) + rise;
                 c.bow = rng.range(0.06, 0.13) * c.back * side;
             }
+            CragKind::Water => {
+                c.level = c.water.unwrap_or(0.0) + rise;
+                c.bed = (0..BED_N * BED_N)
+                    .map(|k| {
+                        let q = c.world(((k % BED_N) as f64 - (BED_N / 2) as f64) * BED, ((k / BED_N) as f64 - (BED_N / 2) as f64) * BED);
+                        g(q[0], q[1])
+                    })
+                    .collect();
+                c.back = APPROACH * (c.level - g(at[0] + c.brow * up[0], at[1] + c.brow * up[1])).max(4.0) + 60.0;
+            }
+            _ => {
+                let q = c.world(0.0, -front);
+                c.level = c.ground(q) + rise;
+                c.back = if kind == CragKind::Face { 8.0 } else { 7.5 } * rise + 60.0;
+                c.bow = 0.07 * c.back * lean;
+            }
         }
         Some(c)
     }
 
     /// The ground without it, near enough (ft).
     fn ground(&self, p: P) -> f64 {
+        if !self.bed.is_empty() {
+            let q = self.local(p);
+            let at = |v: f64| (v / BED + (BED_N / 2) as f64).clamp(0.0, (BED_N - 1) as f64 - 1e-9);
+            let (x, y) = (at(q[0]), at(q[1]));
+            let (i, j) = (x as usize, y as usize);
+            let (fx, fy) = (x - i as f64, y - j as f64);
+            let b = |i: usize, j: usize| self.bed[j * BED_N + i];
+            return (b(i, j) * (1.0 - fx) + b(i + 1, j) * fx) * (1.0 - fy) + (b(i, j + 1) * (1.0 - fx) + b(i + 1, j + 1) * fx) * fy;
+        }
         self.plane[0] + self.plane[1] * (p[0] - self.at[0]) + self.plane[2] * (p[1] - self.at[1])
     }
 
@@ -227,6 +424,39 @@ impl Crag {
     #[inline]
     pub fn world(&self, u: f64, v: f64) -> P {
         [self.at[0] + u * self.up[1] + v * self.up[0], self.at[1] - u * self.up[0] + v * self.up[1]]
+    }
+
+    /// How far toward its cliffs (from its slope) a point of its frame lies: the more the steeper there.
+    pub fn sheer(&self, q: P) -> f64 {
+        let way = self.kind.lie(self.lean).map_or(0.0, |l| l.0);
+        (q[1] * libm::cos(way) - q[0] * libm::sin(way)) / crate::core::sqrt(q[0] * q[0] + q[1] * q[1]).max(1.0)
+    }
+
+    /// A castle of a kind drawn by hand: its curtain on the outline drawn (`ring`, world ft,
+    /// anticlockwise, the main gate in its first side's middle), on the ground as it lies.
+    pub fn drawn(kind: CragKind, ring: &[P], seed: u64) -> Crag {
+        let n = ring.len() as f64;
+        let (a, b) = (ring[0], ring[1]);
+        let l = crate::core::sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])).max(1e-9);
+        let up = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+        let gate = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+        let deep = ring.iter().map(|q| (q[0] - gate[0]) * up[0] + (q[1] - gate[1]) * up[1]).sum::<f64>() / n;
+        let at = [gate[0] + deep * up[0], gate[1] + deep * up[1]];
+        let mut c = Crag { poi: usize::MAX, kind, at, up, ring: Vec::new(), steps: Vec::new(), level: 0.0, rise: 0.0, great: false, bank: None, brow: 0.0, inner: None, wall: 0.0, water: None, bed: Vec::new(), lean: 0.0, back: 0.0, bow: 0.0, plane: [0.0; 3], seed };
+        c.ring = ring.iter().map(|q| c.local(*q)).collect();
+        c.great = c.radius() >= 240.0;
+        // (An inner ring where the yard holds one: half as wide, its gate round from the outer one.)
+        if kind == CragKind::Ringed {
+            let least = (0..72).map(|k| k as f64 * std::f64::consts::TAU / 72.0).map(|t| (0..200).map(|k| 3.0 * k as f64).find(|r| outside(&c.ring, r * libm::cos(t), r * libm::sin(t)) >= 0.0).unwrap_or(600.0)).fold(f64::MAX, f64::min);
+            let r = 0.5 * least;
+            if r >= 70.0 {
+                let q = oval_ring(r, r, 7, 0.0, &mut Pcg32::new(seed, 5));
+                let t = if seed & 1 == 0 { 0.9 } else { -0.9 };
+                let (ct, st) = (libm::cos(t), libm::sin(t));
+                c.inner = Some(Inner { ring: q.iter().map(|p| [ct * p[0] - st * p[1], st * p[0] + ct * p[1]]).collect(), rise: 0.0 });
+            }
+        }
+        c
     }
 
     /// Where a step's line meets the curtain: least and most u.
@@ -254,13 +484,20 @@ impl Crag {
         let rock = self.radius() + LEDGE + 2.0 * self.rise;
         match &self.bank {
             Some(b) => rock.max(-self.brow + 1.5 * b.back).max(-self.brow + 0.9 * b.len),
+            None if self.kind == CragKind::Face => rock.max(self.radius() + 1.35 * self.back).max(self.ring[4][1] + 1.2 * CREST * self.wall).max(self.hill() + 60.0),
+            None if self.kind == CragKind::Water => rock.max(-self.brow + 1.2 * self.back),
             None => rock.max(self.radius() + 1.35 * self.back),
         }
     }
 
+    /// Half how long the hill over a hold is (ft).
+    fn hill(&self) -> f64 {
+        self.radius() + 3.0 * self.wall + 120.0
+    }
+
     /// How far from the road its middle stands (ft): the slope up to it starts a little off the road.
     pub fn from_road(&self) -> f64 {
-        -self.brow + 1.12 * self.back + 160.0
+        -self.brow + if self.kind.lie(0.0).is_some() { 1.35 } else { 1.12 } * self.back + 160.0
     }
 
     /// The middle of the way up to it from its gate or its bridge down to the foot of the slope
@@ -291,7 +528,13 @@ impl Crag {
                 let stair = if crate::core::fabs(u - s.u) <= STAIR_HALF + 1.0 { ((v - s.at(s.u) + s.run()) / s.run()).clamp(0.0, 1.0) } else { 0.0 };
                 s.rise * step.max(stair)
             })
-            .sum()
+            .sum::<f64>()
+            + self.inner.as_ref().map_or(0.0, |i| i.height(u, v, soft))
+    }
+
+    /// Where a water castle's gate islet stands (v).
+    pub fn islet(&self) -> f64 {
+        0.5 * (self.brow + self.ring[0][1] - LEDGE)
     }
 
     /// The yard's height at a point of the world, as laid out (ft above datum).
@@ -361,29 +604,58 @@ impl<'a> Raised<'a> {
         let off = outside(&c.ring, u, v);
         let top = c.level + c.yard(u, v, (2.0 * self.s).max(5.0) + 4.0 * off.max(0.0)) - ground;
         let (face, apron) = ((2.4 * self.s).max(0.2 * top), (3.0 * self.s).max(0.55 * top));
-        let mut d = off - LEDGE;
-        if d < face + apron + 48.0 {
+        // (A water castle's rock is trimmed close to its walls.)
+        let trim = if c.kind == CragKind::Water { 0.2 } else { 1.0 };
+        let mut d = off - if c.kind == CragKind::Water { 15.0 } else { LEDGE };
+        // (How much of its fall is slope rather than cliff, this way out from its middle.)
+        let gentle = c.kind.lie(c.lean).map_or(0.0, |(way, lo, hi, least)| {
+            let r = crate::core::sqrt(u * u + v * v).max(1.0);
+            least + (1.0 - least) * smoothstep(lo, hi, (u * libm::sin(way) - v * libm::cos(way)) / r)
+        });
+        if gentle > 0.0 {
+            let lump = 1.0 + 0.3 * self.bays.at(x / 340.0 + 11.3, y / 340.0) * smoothstep(0.0, 120.0, d);
+            let k = (1.0 - (d - 14.0).max(0.0) * lump / c.back.max(4.0 * self.s)).max(0.0);
+            h = top * gentle * k * k * (2.0 - k);
+        }
+        if gentle < 1.0 && d < face + apron + 48.0 {
             if d > 0.0 {
                 let nose = 0.5 + 0.9 * self.bays.at(x / 95.0, y / 95.0) + 0.45 * self.bays.at(x / 23.0 + 7.7, y / 23.0);
-                d = (d - 30.0 * nose.clamp(0.0, 1.0) * smoothstep(0.0, 12.0, d)).max(0.0);
+                d = (d - 30.0 * trim * nose.clamp(0.0, 1.0) * smoothstep(0.0, 12.0, d)).max(0.0);
             }
             let foot = (1.0 - d.max(0.0) / (face + apron)).max(0.0);
-            h = top * (SHEER * (1.0 - smoothstep(0.0, face, d)) + (1.0 - SHEER) * foot * foot);
+            h += (1.0 - gentle) * top * (SHEER * (1.0 - smoothstep(0.0, face, d)) + (1.0 - SHEER) * foot * foot);
+        }
+        // The cliff over a hold's terrace, its edge wandering back from it, and the hill behind.
+        if c.kind == CragKind::Face {
+            let past = (crate::core::fabs(u) - c.ring[3][0].max(-c.ring[6][0])).max(0.0);
+            let nose = 0.5 + 0.7 * self.bays.at(x / 150.0 + 5.1, y / 150.0) + 0.4 * self.bays.at(x / 31.0, y / 31.0 + 2.3);
+            let edge = c.ring[4][1].max(c.ring[5][1]) + 5.0 + 30.0 * nose.clamp(0.0, 1.0) * smoothstep(0.0, 60.0, past) + past * past / (1.6 * c.hill());
+            let ends = 1.0 - smoothstep(0.35 * c.hill(), c.hill(), crate::core::fabs(u));
+            let full = (c.level + c.wall - ground) * ends;
+            let on = smoothstep(0.0, (2.4 * self.s).max(0.22 * full), v - edge);
+            let k = (1.0 - (v - edge).max(0.0) / (CREST * c.wall)).max(0.0);
+            h = h.max(full * on * k * k * (3.0 - 2.0 * k));
         }
         // A ridge's tongue of land, down from the gate to the road.
         // (Level a little way past the ledge, then falling away.)
         let start = c.brow - 24.0;
-        if c.kind == CragKind::Ridge && v < c.brow + 4.0 {
+        if matches!(c.kind, CragKind::Ridge | CragKind::Face | CragKind::Water) && v < c.brow + 4.0 {
             let t = ((start - v) / c.back).max(0.0);
             if t < 1.0 {
                 let k = 1.0 - t;
                 let along = k * k * (2.0 - k);
                 let lump = self.bays.at(x / 260.0 + 3.1, y / 260.0);
-                let w = FRONT + LEDGE - 12.0 + (0.10 + 0.05 * lump) * c.back * t;
+                let w = if c.kind == CragKind::Water { 20.0 } else { FRONT + LEDGE - 12.0 } + (0.10 + 0.05 * lump) * c.back * t;
                 let side = crate::core::fabs(u - c.bend(t)) - w;
                 let fall = (2.4 * self.s).max((0.45 + 2.4 * t) * c.rise);
                 h = h.max((c.level - ground) * along * (1.0 - smoothstep(0.0, fall, side)));
             }
+        }
+        // The islet its causeway breaks at.
+        if c.kind == CragKind::Water {
+            let dv = v - c.islet();
+            let off = crate::core::sqrt(u * u + dv * dv) - ISLET;
+            h = h.max((c.level - ground) * (1.0 - smoothstep(0.0, (2.4 * self.s).max(14.0), off)));
         }
         self.share * h.max(0.0)
     }
@@ -404,6 +676,21 @@ fn spire_ring(r: f64, rng: &mut Pcg32) -> (Vec<P>, f64) {
         ring.push([q * libm::cos(a), q * long * libm::sin(a)]);
     }
     (ring, front)
+}
+
+/// An uneven oval curtain of `n` corners and a straight front, `a` across and `b` deep either way of its
+/// middle, each corner `wild` of that in or out.
+fn oval_ring(a: f64, b: f64, n: usize, wild: f64, rng: &mut Pcg32) -> Vec<P> {
+    let front = 0.95 * b;
+    let from = libm::atan2(-front, FRONT);
+    let turn = std::f64::consts::TAU - crate::core::fabs(libm::atan2(-front, -FRONT) - from);
+    let mut ring = vec![[-FRONT, -front], [FRONT, -front]];
+    for k in 1..=n {
+        let t = from + turn * (k as f64 + rng.range(-0.14, 0.14)) / (n + 1) as f64;
+        let q = 1.0 + rng.range(-wild, 0.75 * wild);
+        ring.push([a * q * libm::cos(t), b * q * libm::sin(t)]);
+    }
+    ring
 }
 
 /// A ridge castle's curtain: `half` ft from its middle to its front, about `wide` either side of the
@@ -437,4 +724,14 @@ pub fn all<'a>(world: &World, t0: &'a T0) -> &'a [Crag] {
 /// Point of interest `poi`'s rock, if it is a lone castle on one.
 pub fn of_poi<'a>(world: &World, t0: &'a T0, poi: usize) -> Option<&'a Crag> {
     all(world, t0).iter().find(|c| c.poi == poi)
+}
+
+/// What the way down at point of interest `poi` is asked to lead to: as its maker chose, or a hold's halls
+/// cut in its rock.
+pub fn spec_of(t0: &T0, poi: usize) -> crate::model::under::SiteSpec {
+    if let Some(c) = t0.created_site(poi) {
+        return c.spec;
+    }
+    let held = t0.pois.get(poi).is_some_and(|p| p.kind == PoiKind::Castle && p.stroke.is_none() && size_of(p.seed).0 == CragKind::Face);
+    crate::model::under::SiteSpec { theme: held.then(|| crate::model::under::theme("dwarven_hall")).flatten().map(|i| i as u8), ..Default::default() }
 }

@@ -58,6 +58,25 @@ pub fn place(world: &World, land: &T0, near: &Around) -> Vec<Poi> {
     }
     looked.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
     let mut out: Vec<Poi> = Vec::new();
+    // First those by water, up to one in five: lakes and the sea come near a road seldom.
+    let by_water = shores(world, land, near, stream);
+    let mut wet = 0;
+    for &(_, ri, s) in &by_water {
+        if wet >= want.div_ceil(5) {
+            break;
+        }
+        let r = &near.roads.roads[ri];
+        let q = along(r, s);
+        if out.iter().any(|c| dist([c.x, c.y], q) < APART[1]) {
+            continue;
+        }
+        let key = hash3(stream, (q[0] / 100.0) as i64, (q[1] / 100.0) as i64, 78);
+        // (The first one of the great ones.)
+        if let Some(c) = fit(world, land, near, r, s, wet == 0, true, key).or_else(|| fit(world, land, near, r, s, false, true, key)) {
+            out.push(c);
+            wet += 1;
+        }
+    }
     for (apart, &(_, ri, _, s)) in APART.iter().flat_map(|a| looked.iter().map(move |l| (*a, l))) {
         if out.len() >= want {
             break;
@@ -67,16 +86,42 @@ pub fn place(world: &World, land: &T0, near: &Around) -> Vec<Poi> {
         if out.iter().any(|c| dist([c.x, c.y], q) < apart) {
             continue;
         }
-        // The first few are the great ones; either kind of ground, whichever fits. (All rolled by
+        // The first few are the great ones; the kind of castle its ground suits. (All rolled by
         // where it stands, not by its road's number or the castles before it: a town added elsewhere
         // moves none.)
         let great = out.iter().filter(|c| c.seed >> 16 & 15 >= crags::GREAT as u64).count() < 1 + want / 7;
         let key = hash3(stream, (q[0] / 100.0) as i64, (q[1] / 100.0) as i64, 77);
-        let first = if unit(hash2(key, 2, 0)) < 0.5 { CragKind::Spire } else { CragKind::Ridge };
-        if let Some(c) = fit(world, land, near, r, s, first, great, key) {
+        if let Some(c) = fit(world, land, near, r, s, great, false, key) {
             out.push(c);
         }
     }
+    out
+}
+
+/// Places along the roads with a lake or the sea near, in no order but their own (roll, road, ft along).
+fn shores(world: &World, land: &T0, near: &Around, stream: u64) -> Vec<(f64, usize, f64)> {
+    const EVERY: f64 = 0.4 * MI;
+    let g = &world.geom;
+    let edge = 3.0 * MI;
+    let mut out: Vec<(f64, usize, f64)> = Vec::new();
+    for (ri, r) in near.roads.roads.iter().enumerate() {
+        let Some(&len) = r.s.last() else { continue };
+        for k in 1..(len / EVERY) as usize {
+            let s = k as f64 * EVERY;
+            let (q, b) = (along(r, s), along(r, s + 200.0));
+            if q[0] < edge || q[1] < edge || q[0] > g.map_w_ft - edge || q[1] > g.map_h_ft - edge {
+                continue;
+            }
+            let l = dist(q, b).max(1e-9);
+            let n = [-(b[1] - q[1]) / l, (b[0] - q[0]) / l];
+            let wet = |d: f64| land.sample_lake(q[0] + d * n[0], q[1] + d * n[1]).1 >= 0.5;
+            if !(1..=7).any(|k| wet(400.0 * k as f64) || wet(-400.0 * k as f64)) || near.settlements.iter().any(|t| dist([t.x, t.y], q) < FROM_TOWN + 0.5 * MI) {
+                continue;
+            }
+            out.push((unit(hash3(stream, (q[0] / 100.0) as i64, (q[1] / 100.0) as i64, 79)), ri, s));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2 as i64).cmp(&(b.1, b.2 as i64))));
     out
 }
 
@@ -133,36 +178,109 @@ fn worth(world: &World, land: &T0, near: &Around, r: &RoadCurve, s: f64, q: [f64
     0.8 * hilly + 0.8 * pass + 0.6 * ford + if wet { 0.4 } else { 0.0 } + if border { 0.4 } else { 0.0 }
 }
 
-/// A castle by the road `r` at `s` ft along it, on the side and of the size that fits.
-#[allow(clippy::too_many_arguments)]
-fn fit(world: &World, land: &T0, near: &Around, r: &RoadCurve, s: f64, first: CragKind, great: bool, key: u64) -> Option<Poi> {
+/// The kinds of castle the ground by a road suits, the first to try first: `relief` ft of it within a
+/// mile, `wet` a lake or the sea near the road, `drop` how far the land falls to its low side. A steep
+/// country's are its spires, ridges and holds, a gentle one's the ringed fortresses and abbeys; the old
+/// patched castles stand anywhere.
+fn suited(relief: f64, wet: bool, drop: f64, great: bool, key: u64) -> Vec<CragKind> {
+    let steep = smoothstep(120.0, 500.0, relief);
+    let gentle = 1.0 - smoothstep(150.0, 600.0, relief);
+    let weight = |k: CragKind| match k {
+        CragKind::Spire => 0.4 + 1.6 * steep,
+        CragKind::Ridge => 0.5 + 1.5 * steep,
+        CragKind::Twin => if wet { 7.0 } else { 2.2 * smoothstep(20.0, 160.0, drop) },
+        CragKind::Face => 0.3 + 2.6 * steep,
+        CragKind::Water => if wet { 9.0 } else { 0.0 },
+        CragKind::Ringed => 0.4 + 1.1 * gentle + if great { 1.5 } else { 0.0 },
+        CragKind::Abbey => 0.3 + 1.4 * gentle,
+        CragKind::Patched => 1.0,
+    };
+    let mut out: Vec<(f64, CragKind)> = CragKind::ALL
+        .into_iter()
+        .filter(|k| weight(*k) > 0.0)
+        // (Drawn without putting back, each as likely as its weight.)
+        .map(|k| (-libm::log(unit(hash2(key, 0x6b69, k as i64)).max(1e-12)) / weight(k), k))
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1 as u8).cmp(&(b.1 as u8))));
+    out.into_iter().map(|k| k.1).collect()
+}
+
+/// How far from the road a lake or the sea is looked for (ft).
+const SHORE: f64 = 2_600.0;
+
+/// A castle by the road `r` at `s` ft along it, of the kind, on the side and of the size that fits.
+fn fit(world: &World, land: &T0, near: &Around, r: &RoadCurve, s: f64, great: bool, by_water: bool, key: u64) -> Option<Poi> {
     let q = along(r, s);
     let len = *r.s.last()?;
     let (a, b) = (along(r, (s - 500.0).max(0.0)), along(r, (s + 500.0).min(len)));
     let l = dist(a, b).max(1e-9);
     let nrm = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
     let mut rng = Pcg32::new(key, 9);
-    let other = if first == CragKind::Spire { CragKind::Ridge } else { CragKind::Spire };
     let seed = rng.next_u32() as u64 | (rng.next_u32() as u64) << 32;
-    // The side the land falls to first: the castle looks out over it.
+    // The side the land falls to first: the castle looks out over it. (A hold's cliff stands on the
+    // other.)
+    let here = land.sample(q[0], q[1], 0.0);
     let drop = |side: f64| land.sample(q[0] + side * nrm[0] * MI, q[1] + side * nrm[1] * MI, 0.0);
     let low = if drop(1.0) <= drop(-1.0) { 1.0 } else { -1.0 };
+    let (mut lo, mut hi) = (here, here);
+    for k in 0..8 {
+        let a = std::f64::consts::TAU * k as f64 / 8.0;
+        let h = land.sample(q[0] + MI * libm::cos(a), q[1] + MI * libm::sin(a), 0.0);
+        (lo, hi) = (lo.min(h), hi.max(h));
+    }
+    // The ways to water near, the nearest first: how far off its shore is.
+    let mut shores: Vec<(f64, f64)> = [1.0, -1.0]
+        .iter()
+        .flat_map(|side| [-0.7, -0.35, 0.0, 0.35, 0.7].map(|t| libm::atan2(side * nrm[1], side * nrm[0]) + t))
+        .filter_map(|way| crags::shore(land, q, [libm::cos(way), libm::sin(way)], 0.0, SHORE, true).filter(|d| *d > 60.0).map(|d| (d, way)))
+        .collect();
+    shores.sort_by(|a, b| a.0.total_cmp(&b.0));
     let high = rng.next_f64();
     let small = rng.next_f64() * rng.next_f64();
-    for kind in [first, other] {
+    let causeway = crags::CAUSEWAY.0 + 150.0 * rng.next_f64();
+    for kind in suited(hi - lo, !shores.is_empty(), here - drop(low), great, key) {
+        if by_water && !matches!(kind, CragKind::Water | CragKind::Twin) {
+            continue;
+        }
+        let mut rng = Pcg32::new(hash2(key, 0x7761, kind as i64), 9);
         for k in 0..4 {
             let size = if great { crags::GREAT + ((1.0 - small) * 4.99) as u8 } else { (small * crags::GREAT as f64) as u8 };
             let size = if great { size } else { size.saturating_sub(k as u8 * 2) };
-            for side in [low, -low] {
-                let turn = rng.range(-0.3, 0.3);
-                let way = libm::atan2(side * nrm[1], side * nrm[0]) + turn;
-                let seed = crags::pack(seed, kind, size, high * (1.0 - 0.25 * k as f64), way);
+            let high = high * (1.0 - 0.25 * k as f64);
+            let mut ways: Vec<(Option<f64>, f64)> = Vec::new();
+            if matches!(kind, CragKind::Water | CragKind::Twin) {
+                ways.extend(shores.iter().map(|&(d, way)| (Some(d), way)));
+            }
+            if kind != CragKind::Water && !by_water {
+                let first = if kind == CragKind::Face { -low } else { low };
+                ways.extend([first, -first].map(|side| (None, libm::atan2(side * nrm[1], side * nrm[0]) + rng.range(-0.3, 0.3))));
+            }
+            for (shore, way) in ways {
+                let seed = crags::pack(seed, kind, size, high, way);
                 // (Its own rock says how far from the road it stands.)
                 let mut poi = Poi { kind: PoiKind::Castle, x: q[0], y: q[1], seed, stroke: None, fall: None };
-                let c = Crag::of(world, land, 0, &poi)?;
-                let off = c.from_road();
-                (poi.x, poi.y) = (crate::core::round(q[0] + c.up[0] * off), crate::core::round(q[1] + c.up[1] * off));
-                if fits(world, land, near, &Crag::of(world, land, 0, &poi)?) {
+                let off = if let (CragKind::Water, Some(d)) = (kind, shore) {
+                    d + causeway + 0.92 * crags::half(&poi)
+                } else {
+                    let Some(c) = Crag::of(world, land, 0, &poi) else { continue };
+                    let off = c.from_road();
+                    match shore {
+                        // (Its back on the shore: none where the road runs too near for the slope up.)
+                        Some(d) => {
+                            let at = d - c.ring[4][1] - 75.0;
+                            if at < off {
+                                continue;
+                            }
+                            at
+                        }
+                        None => off,
+                    }
+                };
+                // (The way as its seed holds it.)
+                let turn = std::f64::consts::TAU * (seed & 255) as f64 / 256.0;
+                let up = [libm::cos(turn), libm::sin(turn)];
+                (poi.x, poi.y) = (crate::core::round(q[0] + up[0] * off), crate::core::round(q[1] + up[1] * off));
+                if Crag::of(world, land, 0, &poi).is_some_and(|c| fits(world, land, near, &c)) {
                     return Some(poi);
                 }
             }
@@ -185,11 +303,13 @@ fn fits(world: &World, land: &T0, near: &Around, c: &Crag) -> bool {
     // The ground slopes little, and the rock stands well over it all round.
     let lattice = g.spacing_ft(g.first_refine_level.saturating_sub(1));
     let round = c.radius() + 60.0;
-    for k in 0..12 {
+    for k in 0..if c.kind == CragKind::Water { 0 } else { 12 } {
         let a = std::f64::consts::TAU * k as f64 / 12.0;
         let p = [c.at[0] + round * libm::cos(a), c.at[1] + round * libm::sin(a)];
         let up = c.level - land.ground_at(p[0], p[1], lattice);
-        if up < 0.55 * c.rise || up > 1.7 * c.rise {
+        // (A hold's terrace is low: the land rises to its cliff.)
+        let (least, most) = if c.kind == CragKind::Face { (0.3, 2.3) } else { (0.55, 1.7) };
+        if up < least * c.rise || up > most * c.rise {
             return false;
         }
     }
@@ -209,8 +329,36 @@ fn fits(world: &World, land: &T0, near: &Around, c: &Crag) -> bool {
     }
     let sea = world.params().sea_level_ft;
     let w = land.height.w;
+    // A water castle's walls stand in water all round, not too deep; a stronghold over water on the
+    // shore, all of its yards on dry land.
+    if c.kind == CragKind::Water {
+        let Some(level) = c.water else { return false };
+        let edge = c.radius() + 35.0;
+        return (-c.brow - c.radius()) <= crags::CAUSEWAY.1
+            && (0..32).all(|k| {
+                let a = std::f64::consts::TAU * k as f64 / 32.0;
+                [edge, 0.6 * edge].iter().all(|r| {
+                    let p = [c.at[0] + r * libm::cos(a), c.at[1] + r * libm::sin(a)];
+                    let (l, wet) = land.sample_lake(p[0], p[1]);
+                    // (Some way behind the wet line it is the shore's own bank.)
+                    wet >= 0.5 && (l as f64 - level).abs() < 0.5 && (1.0..70.0).contains(&(level - land.ground_at(p[0], p[1], lattice)))
+                })
+            });
+    }
+    let over_water = c.water.is_some();
+    if over_water && (0..32).any(|k| {
+        let (a, r) = (std::f64::consts::TAU * k as f64 / 32.0, c.radius() + 25.0);
+        let (u, v) = (r * libm::cos(a), r * libm::sin(a));
+        let p = c.world(u, v.min(c.ring[4][1] + 25.0));
+        land.sample_lake(p[0], p[1]).1 > 0.3
+    }) {
+        return false;
+    }
     (0..49).all(|k| {
         let p = [rect[0] + (k % 7) as f64 / 6.0 * 2.0 * r, rect[1] + (k / 7) as f64 / 6.0 * 2.0 * r];
+        if over_water {
+            return c.local(p)[1] > -c.radius() || land.sample_lake(p[0], p[1]).1 <= 0.02;
+        }
         let i = ((p[0] / cell).round().max(0.0) as usize).min(w - 1) + ((p[1] / cell).round().max(0.0) as usize).min(land.height.h - 1) * w;
         land.sample_lake(p[0], p[1]).1 <= 0.02 && land.sample(p[0], p[1], 0.0) > sea + 12.0 && near.stepped.get(i).is_none_or(|&m| m < 0.02)
     })

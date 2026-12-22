@@ -1,4 +1,4 @@
-import type { CastlePiece, Edits, KeepShape, Moat, RoofMaterial, RoofShape, RoofStyle, SiteSize, Tint } from './edits';
+import type { CastlePiece, CastleType, Edits, KeepShape, Moat, RoofMaterial, RoofShape, RoofStyle, SiteSize, Tint } from './edits';
 
 export type Wind = 'belts' | 'from_west' | 'from_east';
 
@@ -147,6 +147,7 @@ export interface Created {
    * yard (both by default), its moat (none, dry or wet; else rolled). */
   gate?: number;
   keep?: boolean;
+  castle_type?: CastleType;
   keep_shape?: KeepShape;
   keep_poly?: [number, number][];
   yard_buildings?: boolean;

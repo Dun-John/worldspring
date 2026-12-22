@@ -5,7 +5,7 @@ import { untrack } from 'svelte';
 import type { Created, Edits, BlockFill, RowRoadAnswer } from '../../gen/protocol';
 import { fillColour } from '../streets';
 import { buildOptions, type BuildSettings, type Pt } from '../build';
-import { WorksTool, defaultWorks, type WorksSettings } from '../works';
+import { castleProblem, WorksTool, defaultWorks, type WorksSettings } from '../works';
 import type { BuildMode, QuickInfo } from '../../ui/BuildPanel.svelte';
 import { PathTool, StampTool, defaultLasso, defaultRow, defaultStamp, type LassoSettings, type RowSettings, type StampSettings } from '../quick';
 import { newObjectId } from '../scatter';
@@ -363,7 +363,8 @@ export function quickTools(app: BuildHost, host: QuickHost) {
     if (!works.keep) o.keep = false;
     if (!works.yardBuildings) o.yard_buildings = false;
     if (works.ruin) o.structure = 'ruin';
-    if (works.keep && works.keepShape !== 'auto') o.keep_shape = works.keepShape;
+    if (works.castleType !== 'plain') o.castle_type = works.castleType;
+    else if (works.keep && works.keepShape !== 'auto') o.keep_shape = works.keepShape;
     if (works.moat !== 'auto') o.moat = works.moat;
     return o;
   }
@@ -381,7 +382,7 @@ export function quickTools(app: BuildHost, host: QuickHost) {
     const id = editing?.id ?? `c:${(app.edits.created ?? []).length}`;
     const opts: Partial<Created> =
       keepOpts && editing
-        ? { keep: editing.keep, keep_shape: editing.keep_shape, keep_poly: editing.keep_poly, yard_buildings: editing.yard_buildings, moat: editing.moat, structure: editing.structure, closed: editing.closed }
+        ? { keep: editing.keep, castle_type: editing.castle_type, keep_shape: editing.keep_shape, keep_poly: editing.keep_poly, yard_buildings: editing.yard_buildings, moat: editing.moat, structure: editing.structure, closed: editing.closed }
         : worksOptions(shape.kind);
     const draft = { id, x: 0, y: 0, name: '', ...opts, ...shape } as Created;
     for (const k of Object.keys(draft) as (keyof Created)[]) if (draft[k] === undefined) delete draft[k];
@@ -432,9 +433,11 @@ export function quickTools(app: BuildHost, host: QuickHost) {
   function saveWorks() {
     const c = worksSite(worksEditing);
     if (!c) return;
-    const { keep: _k, keep_shape: _ks, keep_poly: kp, yard_buildings: _y, moat: _m, structure: _s, closed: _c, ...rest } = c;
+    const problem = c.kind === 'castle' && c.poly ? castleProblem(c.poly, works.castleType) : null;
+    if (problem) return app.toast(problem);
+    const { keep: _k, castle_type: _ct, keep_shape: _ks, keep_poly: kp, yard_buildings: _y, moat: _m, structure: _s, closed: _c, ...rest } = c;
     // (A drawn keep keeps its outline while it stays drawn.)
-    const drawn = works.keep && works.keepShape === 'drawn' && kp?.length ? { keep_poly: kp } : {};
+    const drawn = works.castleType === 'plain' && works.keep && works.keepShape === 'drawn' && kp?.length ? { keep_poly: kp } : {};
     void placeWorks({ ...rest, ...drawn, ...worksOptions(c.kind), kind: c.kind as 'castle' | 'wall' });
   }
 
@@ -448,6 +451,7 @@ export function quickTools(app: BuildHost, host: QuickHost) {
     works = {
       castleShape: (c.poly?.length ?? 0) === 4 ? 'rect' : 'poly',
       keep: c.keep !== false,
+      castleType: c.castle_type ?? 'plain',
       keepShape: c.keep_shape ?? (c.keep_poly?.length ? 'drawn' : 'auto'),
       moat: c.moat ?? 'auto',
       yardBuildings: c.yard_buildings !== false,

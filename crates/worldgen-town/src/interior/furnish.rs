@@ -54,6 +54,10 @@ pub(crate) fn furnish_rooms(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4
                 taken[j * nx + i] = true;
             }
         }
+        // (No way over the open well above a run: a table beside it could shut the door off.)
+        if f.kind == "stair_well" {
+            blocked[f.y as usize * nx + f.x as usize] = true;
+        }
     }
     for (ri, room) in lvl.rooms.iter().enumerate() {
         let ri = ri as i16;

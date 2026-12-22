@@ -10,6 +10,9 @@ use worldgen::pipeline::Executor;
 use worldgen::{World, WorldFile, t0::T0};
 
 fn main() {
+    if std::env::var("DRAWN").is_ok() {
+        return drawn();
+    }
     let a: Vec<u32> = std::env::args().skip(1).filter_map(|s| s.parse().ok()).collect();
     for seed in if a.is_empty() { vec![1, 2, 3] } else { a } {
         let world = World::new(WorldFile { seed, ..Default::default() }).unwrap();
@@ -18,7 +21,7 @@ fn main() {
         let took = start.elapsed();
         let g = &world.geom;
         let all = crags::all(&world, &t0);
-        println!("seed {seed}: {} castles, {} spires, {} great; {} settlements; world in {took:.1?}", all.len(), all.iter().filter(|c| c.kind == CragKind::Spire).count(), all.iter().filter(|c| c.great).count(), t0.settlements.len());
+        println!("seed {seed}: {} castles, {:?}, {} great; {} settlements; world in {took:.1?}", all.len(), CragKind::ALL.map(|k| (k, all.iter().filter(|c| c.kind == k).count())), all.iter().filter(|c| c.great).count(), t0.settlements.len());
         let ex = t0.extra.as_ref().unwrap();
         for c in all {
             let f = ex.overlay.features.iter().filter(|f| f.kind == "castle").min_by(|a, b| {
@@ -39,7 +42,13 @@ fn main() {
                 c.at[0] / g.map_w_ft,
                 c.at[1] / g.map_h_ft
             );
+            if std::env::var("PLACES").is_ok() {
+                continue;
+            }
             faults(&world, &t0, c, t0.settlements.len() + c.poi);
+        }
+        if std::env::var("QUICK").is_ok() {
+            continue;
         }
         let some: Vec<[f64; 2]> = all.iter().step_by((all.len() / 3).max(1)).take(3).map(|c| c.at).collect();
         println!("  castle seam mismatches {}", seams(seed, &some));
@@ -72,6 +81,10 @@ fn faults(world: &World, t0: &T0, c: &crags::Crag, li: usize) {
     }
     for (i, b) in l.buildings.iter().enumerate() {
         let h: Vec<f64> = b.poly.iter().map(|p| ground(*p)).collect();
+        // (A hold's hall runs back into its cliff.)
+        if c.kind == CragKind::Face && b.keep.is_some() {
+            continue;
+        }
         let spread = h.iter().fold(f64::MIN, |a, v| a.max(*v)) - h.iter().fold(f64::MAX, |a, v| a.min(*v));
         if spread > 5.0 {
             println!("      {} on ground {spread:.1} ft uneven", b.label());
@@ -132,4 +145,38 @@ fn seams(seed: u32, at: &[[f64; 2]]) -> usize {
         }
     }
     bad
+}
+
+/// Every kind drawn by hand, on outlines of several shapes and sizes, by a lone castle's road (`DRAWN=1`).
+fn drawn() {
+    use worldgen::world::{CASTLE_TYPES, Created};
+    let world = World::new(WorldFile { seed: 3, ..Default::default() }).unwrap();
+    let t0 = T0::generate(&world);
+    let at: Vec<[f64; 2]> = t0.settlements.iter().map(|s| [s.x + 9_000.0, s.y + 9_000.0]).filter(|p| t0.sample_lake(p[0], p[1]).1 < 0.01 && (t0.sample(p[0] - 300.0, p[1], 0.0) - t0.sample(p[0] + 300.0, p[1], 0.0)).abs() < 12.0).collect();
+    let outline = |shape: usize, c: [f64; 2]| -> Vec<[f64; 2]> {
+        let ring = |n: usize, a: f64, b: f64| (0..n).map(|k| std::f64::consts::TAU * (k as f64 + 0.3) / n as f64).map(|t| [c[0] + a * t.cos(), c[1] + b * t.sin()]).collect();
+        match shape {
+            0 => vec![[c[0] - 65.0, c[1] - 60.0], [c[0] + 65.0, c[1] - 60.0], [c[0] + 65.0, c[1] + 60.0], [c[0] - 65.0, c[1] + 60.0]],
+            1 => vec![[c[0] - 150.0, c[1] - 125.0], [c[0] + 150.0, c[1] - 125.0], [c[0] + 150.0, c[1] + 125.0], [c[0] - 150.0, c[1] + 125.0]],
+            2 => ring(7, 190.0, 170.0),
+            _ => ring(10, 420.0, 380.0),
+        }
+    };
+    let mut made = Vec::new();
+    for (i, k) in CASTLE_TYPES.iter().enumerate() {
+        for shape in 0..4 {
+            let c = at[made.len() % at.len()];
+            made.push(Created { id: format!("c:{}", i * 4 + shape), kind: "castle".into(), x: c[0], y: c[1], poly: outline(shape, c), name: format!("{k} {shape}"), castle_type: Some(k.to_string()), ..Default::default() });
+        }
+    }
+    let mut file = WorldFile { seed: 3, ..Default::default() };
+    file.edits.created = made.clone();
+    let world = World::new(file).unwrap();
+    let mut t0 = t0;
+    t0.apply_edits(&world);
+    for (k, m) in made.iter().enumerate() {
+        println!("  {}", m.name);
+        let c = crags::Crag::drawn(CragKind::Twin, &m.poly, 1);
+        faults(&world, &t0, &c, t0.settlements.len() + t0.base_pois + k);
+    }
 }

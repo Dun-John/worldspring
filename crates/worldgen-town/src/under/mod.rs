@@ -320,7 +320,7 @@ pub fn generate(world: &World, t0: &T0, layout: usize, k: usize) -> Option<Inter
     let mut rng = Pcg32::new(hash3(world.stream("under"), town::rng_key(t0, layout), k as i64, e.kind as i64), 91);
     // A created site's own choices (size, levels, theme); the rest from the rng.
     let made = layout.checked_sub(t0.settlements.len()).and_then(|p| t0.created_site(p));
-    let spec = made.map(|c| c.spec).unwrap_or_default();
+    let spec = layout.checked_sub(t0.settlements.len()).map(|p| crate::lod::crags::spec_of(t0, p)).unwrap_or_default();
     // (A ruin: no roof standing over it, out in the wilds.)
     let ruin = !town::is_settlement(t0, layout) && l.buildings.iter().all(|b| b.structure == town::Structure::Ruin);
     let age = if made.is_some() { Age::Made } else if ruin { Age::Ruin } else { Age::Living };

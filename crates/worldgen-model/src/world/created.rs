@@ -176,6 +176,10 @@ pub struct Created {
     /// A castle's keep in the yard (default true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep: Option<bool>,
+    /// What kind of castle it is (`CASTLE_TYPES`): laid out as the world's own of that kind are, its keep
+    /// with it; none: a curtain, a keep and ranges, as `keep_shape` has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub castle_type: Option<String>,
     /// (Roadmap 6 P7) A castle's keep's shape (`KEEP_SHAPES`): `square` (a keep of pieces, its
     /// kind rolled, never a round shell), `round` (a round great tower), `drawn` (`keep_poly`);
     /// else as rolled (now and then a shell keep on a motte).
@@ -357,6 +361,8 @@ pub const CASTLE_MAX_FT: f64 = 1500.0;
 pub const CASTLE_NECK_FT: f64 = 15.0;
 /// Most gates a castle may have.
 pub const CASTLE_MAX_GATES: usize = 8;
+/// The kinds of castle (`Created::castle_type`; `lod::crags::CragKind::ALL`, in its order).
+pub const CASTLE_TYPES: [&str; 8] = ["spire", "ridge", "twin", "face", "water", "ringed", "abbey", "patched"];
 /// A castle's keep's shapes (`Created::keep_shape`).
 pub const KEEP_SHAPES: [&str; 3] = ["square", "round", "drawn"];
 /// A castle's moats (`Created::moat`).

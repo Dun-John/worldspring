@@ -66,7 +66,9 @@ pub(super) fn plan(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>
         }
         Kind::T => {
             let w = wing_at.unwrap_or(mid);
-            (street_low, across(w) >= across(mid))
+            // (Wings well off its middle: its low end the other one, its screens passage clear of them.)
+            let off = along(w) - along(mid);
+            (if off.abs() >= 1.0 { off > 0.0 } else { street_low }, across(w) >= across(mid))
         }
         // (A barracks' mess hall on its front, else entered from an end: `barracks::ends`.)
         Kind::Barracks => {
@@ -114,7 +116,8 @@ pub(super) fn plan(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>
         None
     };
     let back = 1;
-    let mut stair = find(back).or_else(|| find(back + 1));
+    // (A great tower over the dais end: before it, where the hall keeps its rows.)
+    let mut stair = find(back).or_else(|| find(back + 1)).or_else(|| (3..l - 8).find_map(&find));
     // (A body too short for a hall of 3 rows behind its screens and a service end of 2: the stair
     // against the end wall.)
     if kind != Kind::Barracks && stair.is_some_and(|(s0, _)| s0 - 3 < 3) {
@@ -259,7 +262,9 @@ pub(super) fn plan(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>
     let hall_z = if matches!(kind, Kind::Great | Kind::Plain) && floors >= 2 { 1 } else { 0 };
     // About half the keeps' halls rise two storeys (where there is a floor over the hall, and one
     // over that for the lord's rooms; not in a small keep).
-    let open = kind != Kind::Barracks && hall_z + 2 < floors && len * wid >= 80 && rng.next_f64() < 0.5;
+    // (Nor where a great tower or a second wing could only be reached across its open height.)
+    let cut_off = wing_of.len() > 1 || sh.towers.iter().any(|t| t.0.len() > 60);
+    let open = kind != Kind::Barracks && !cut_off && hall_z + 2 < floors && len * wid >= 80 && rng.next_f64() < 0.5;
     let pieces = !b.parts.is_empty();
     // The body's top: a long body is a donjon at one end (open or roofed) and a hall range roofed
     // inside its walk; a squarer one roofed all over (as the battlemap draws them).
@@ -1776,7 +1781,10 @@ impl Plan {
             if z > tt {
                 continue;
             }
-            let kind = if z == 0 {
+            let kind = if z == 0 && self.tower_sq.get(ti).is_some_and(|q| q.len() > 60) {
+                // (A great tower's: the guards' way through to what it cuts off from the rest.)
+                "guardroom"
+            } else if z == 0 {
                 a += 1;
                 low[(a - 1) % low.len()]
             } else if z == tt && great == Some(ti) {
