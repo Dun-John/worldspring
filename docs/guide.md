@@ -75,6 +75,7 @@ The tools are along the bottom and the selected tool's options sit just above th
 the right. The menus are top right: Players (what the players see, Follow me, the party and who is connected, with
 Find), Vision (this place: Fog of war, what Players see by, Darkness, Fog look; every place: Room names; Hidden items: hidden tokens, secret doors and caves in view, folded, each with Show), Grid (the battlemap grid's scale and diagonals; the hexes: Hexes on my map, what Players see (None, Every hex or Explored), and the hex grid's settings), Extensions and Online.
 Click a token that is selected, or its ⋯ button, to open its menu.
+Double-click a building, a way underground or stairs, and the selected tokens go with you.
 
 Fog is on by itself inside buildings and underground, blurred, and the players see by line of sight: walls block it,
 and in Darkness only what light reaches. Elsewhere it turns on at your first fog stroke, and Undo takes it back;

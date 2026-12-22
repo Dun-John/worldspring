@@ -224,6 +224,9 @@ export class PlayController implements PointerTool {
   lastLoc = '';
   /** The place of the frame before (left when the location changes). */
   prevPlace: Place | null = null;
+  /** The tokens a press on open ground let go of, and where (page px); `twice`: a second press there made it
+   * a double-click, so they come along if it takes a way in or out (`carry`). */
+  letGo: { ids: string[]; x: number; y: number; t: number; twice: boolean } | null = null;
   /** Ways out to the street from the sewers round the view (world ft), kept while there. */
   sewerExits: [number, number][] = [];
   sewerExitsAt = 0;

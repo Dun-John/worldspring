@@ -23,6 +23,11 @@ export function down(ctl: PlayController, x: number, y: number, e: PointerEvent)
   if (!ctl.on) return false;
   if (e.button === 2) return rightClick(ctl, place, gx, gy, x, y, e);
   if (e.button !== 0) return false;
+  // (The second press of a double-click keeps hold of what the first let go; any other forgets it.)
+  const let0 = ctl.letGo;
+  const second = !!let0 && !let0.twice && performance.now() - let0.t < 600 && Math.hypot(e.clientX - let0.x, e.clientY - let0.y) < (e.pointerType === 'mouse' ? 6 : 30);
+  if (second) let0.twice = true;
+  else ctl.letGo = null;
   // A PC's pin (zoomed out), or a party's: its PCs.
   const pin = ctl.tool === 'select' || ctl.tool === 'token' ? ctl.layer.pinAt(x, y) : null;
   if (pin) return pressPin(ctl, pin.ids, pin.entrance, gx, gy, x, y, e);
@@ -83,7 +88,10 @@ export function down(ctl: PlayController, x: number, y: number, e: PointerEvent)
         ctl.box = [x, y, x, y];
         return true;
       }
-      if (ctl.selection.size) ctl.select(null);
+      if (ctl.selection.size) {
+        ctl.letGo = { ids: [...ctl.selection], x: e.clientX, y: e.clientY, t: performance.now(), twice: false };
+        ctl.select(null);
+      }
       return false;
     }
     case 'token':

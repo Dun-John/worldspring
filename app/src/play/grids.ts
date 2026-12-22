@@ -211,13 +211,17 @@ export function elevationAt(ctl: PlayController, place: Place, i: number, j: num
  * many came.
  */
 export function carry(ctl: PlayController, from: Place, to: Place): number {
-  const going = [...ctl.selection].map((id) => ctl.state.tokens[id]).filter((t): t is Token => !!t && t.loc === from.loc);
-  if (!going.length) return 0;
   const now = performance.now();
   const way = ctl.view.lastWay && now - ctl.view.lastWay.t < 4000 ? ctl.view.lastWay : null;
+  // (A way taken by a double-click: its first press let the selection go.)
+  const let0 = ctl.letGo;
+  ctl.letGo = null;
+  const chosen = !ctl.selection.size && way && let0?.twice && way.t - let0.t < 2000 ? new Set(let0.ids) : ctl.selection;
+  const going = [...chosen].map((id) => ctl.state.tokens[id]).filter((t): t is Token => !!t && t.loc === from.loc);
+  if (!going.length) return 0;
   const same = siteOf(from.loc) === siteOf(to.loc);
   const grid = ctl.gridOf(to);
-  const taken = new Set(Object.values(ctl.state.tokens).filter((t) => t.loc === to.loc && !ctl.selection.has(t.id)).map((t) => `${Math.floor(t.x)},${Math.floor(t.y)}`));
+  const taken = new Set(Object.values(ctl.state.tokens).filter((t) => t.loc === to.loc && !chosen.has(t.id)).map((t) => `${Math.floor(t.x)},${Math.floor(t.y)}`));
   const place = (t: Token, sq: [number, number]) => {
     const [x, y] = snap(sq[0] + 0.5, sq[1] + 0.5, t.size);
     ctl.dispatch({ t: 'token', token: { ...t, loc: to.loc, x, y } });
