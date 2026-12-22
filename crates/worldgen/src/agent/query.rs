@@ -568,6 +568,10 @@ fn layout_summary(world: &World, t0: &T0, l: &town::Layout) -> Value {
         .map(|e| json!({ "id": format!("u:{}:{}", l.index, e.id), "kind": e.kind.name(), "x_ft": e.at[0].round(), "y_ft": e.at[1].round() }))
         .collect();
     let sewers = l.entrances.iter().filter(|e| e.kind == crate::under::UnderKind::Sewer).count();
+    let outfalls: Vec<Value> = crate::under::all_outfalls(world, t0, l)
+        .iter()
+        .map(|(id, o)| json!({ "id": id, "kind": o.look.name(), "into": o.into.name(), "x_ft": o.at[0].round(), "y_ft": o.at[1].round() }))
+        .collect();
     // Flights of steps: one entry each (at the middle of its pieces), the highest first.
     let mut flights: Vec<(f32, [f64; 2], f64)> = Vec::new();
     for (k, st) in l.stairs.iter().enumerate() {
@@ -581,7 +585,6 @@ fn layout_summary(world: &World, t0: &T0, l: &town::Layout) -> Value {
     }
     flights.sort_by(|a, b| b.0.total_cmp(&a.0));
     let stairs: Vec<Value> = flights.iter().take(40).map(|(rise, at, length)| json!({ "x_ft": at[0].round(), "y_ft": at[1].round(), "length_ft": length.round(), "rise_ft": (*rise as f64 * 10.0).round() / 10.0 })).collect();
-    let _ = t0;
     // (A town laid out by hand: the size class its people make, as its feature's kind.)
     let hand = town::hand::size(world, l.index as usize);
     let tier = hand.map_or(l.tier, |x| x.1);
@@ -595,6 +598,7 @@ fn layout_summary(world: &World, t0: &T0, l: &town::Layout) -> Value {
         "notable_buildings": notable,
         "underground": entrances,
         "sewer_grates": sewers,
+        "sewer_outfalls": outfalls,
         "stairs": stairs,
     });
     // (161: how planned its streets are, a town laid out by hand's not.)

@@ -828,7 +828,8 @@ More: `set_link` below.
 
 ### Sewer pockets
 
-A city's sewer sections hold, about two in five, a pocket in the rock between the runs: a thieves' den, smugglers' cache, cult shrine, rat nest, old-city ruin, forgotten crypt, hidden laboratory, squatters' refuge or dung-pit lair. Some are behind a hidden door (Perception DC 13-15), some broken through; one in four of those that can go down opens a deep site `y:<layout>:<sx>:<sy>`. The four tools set one by hand (`Edits.pockets`, key `w:<layout>:<sx>:<sy>`), changing only that section's sewers and its `y:` site.
+A city's sewers open to the street by grates and to its river banks, shores, quays and moats by outfalls (a
+settlement's `sewer_outfalls` in `describe`: each mouth's `w:` section, `kind`, what it empties `into`, where it is). Its sections hold, about two in five, a pocket in the rock between the runs: a thieves' den, smugglers' cache, cult shrine, rat nest, old-city ruin, forgotten crypt, hidden laboratory, squatters' refuge or dung-pit lair. Some are behind a hidden door (Perception DC 13-15), some broken through; one in four of those that can go down opens a deep site `y:<layout>:<sx>:<sy>`. The four tools set one by hand (`Edits.pockets`, key `w:<layout>:<sx>:<sy>`), changing only that section's sewers and its `y:` site.
 
 #### get_sewer_pocket
 
@@ -1222,7 +1223,7 @@ What is at a point:
   wall or fence, a road, street or lane, a hedge, water, a castle or plot, a district, a settlement or site), then
   nearest. Each is `{kind, id, name, town, removable, bbox}`: `town` the feature id of the settlement it belongs to
   (null where none), `bbox` its extent `[x0, y0, x1, y1]` in world ft, `removable` true where `remove` takes it.
-  Kinds and ids: `entrance` (`u:`, a sewer grate `w:`), `building` (`b:`; removable when it is the world's own,
+  Kinds and ids: `entrance` (`u:`, a sewer grate or outfall `w:`), `building` (`b:`; removable when it is the world's own,
   not a castle's or a plot's), `tower` (`t:`), `drawn_building`, `castle`, `plot`, `wall` (`c:`), `settlement`,
   `site` (their feature ids; removable when created), `district` (`d:`), `road` (a road stretch `rd:`, a track to
   a settlement added by hand `mt:`; removable), `street` / `lane` (a generated town's or village's `tr:`, one added

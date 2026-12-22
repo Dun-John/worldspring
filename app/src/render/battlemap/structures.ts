@@ -6,6 +6,7 @@ import { SQUARE_FT } from '../scale';
 import { drawBounds, drawSails, isBound, SAILS } from '../countryside';
 import { drawCaveMouth, drawThemedEntrance } from '../entrances';
 import { drawDrain, drawManhole } from './grates';
+import { drawOutfall } from './outfalls';
 import { apron, boxR, creep, dress, dressOf, drawPlazaCross, drawPlazaDais, drawPlazaFountain, drawPlazaMound, drawPlazaPlanter, edgeLight, groundShadow, mix, ruinRamp, type PlazaGround } from './plaza';
 import { INK, LINE, OUT } from '../pen';
 import { rngAt } from '../bridges';
@@ -127,7 +128,8 @@ function drawEntrance(g: Graphics, s: Shape, ground: PlazaGround) {
   };
   // `size` carries kind + 16 × style (scaled by PX like every shape size when the chunk was
   // decoded): style 1 a ruin's broken stair, 2 a graveyard mausoleum over the stair, 3 a drain
-  // grate, 4-6 a wild site's way down by theme (barrow, rune gate, tower stump: `entrances.ts`).
+  // grate, 4-6 a wild site's way down by theme (barrow, rune gate, tower stump: `entrances.ts`),
+  // 7-12 a sewer's mouth in a bank (`outfalls.ts`).
   const code = Math.round(s.size / PX);
   // A stable random per entrance.
   let seed = (Math.round(x * 7.1) * 73856093) ^ (Math.round(y * 3.3) * 19349663);
@@ -139,6 +141,7 @@ function drawEntrance(g: Graphics, s: Shape, ground: PlazaGround) {
   if (code >> 4 === 2) return drawMausoleum(g, at, quad, rnd, ground);
   if (code >> 4 === 3) return drawDrain(g, at, quad);
   if (code >> 4 >= 4 && code >> 4 <= 6) return drawThemedEntrance(g, code >> 4, at, rnd);
+  if (code >> 4 >= 7) return drawOutfall(g, at, (code >> 4) - 7, rnd);
   switch (code & 15) {
     case 0:
     case 1:

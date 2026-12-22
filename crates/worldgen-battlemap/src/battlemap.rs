@@ -874,6 +874,20 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                             shapes.push(VectorShape { kind: ShapeKind::Entrance, size: (crate::under::UnderKind::Sewer as u8 + 48) as f32, pts: vec![local(&at), local(&along)] });
                         }
                     }
+                    // The sewers' mouths in the banks (styles 7-12, facing out: `under::outfalls`), the
+                    // ground about them kept clear.
+                    for o in crate::under::outfalls(world, t0, &l, [si as f64 * s, sj as f64 * s]) {
+                        let clear = crate::town::geom::circle(o.at, 6.0, 12);
+                        if overlaps(bbox(&clear)) {
+                            for h in 0..HS * HS {
+                                ent_h[h] |= hw[h] <= hh[h] && crate::town::geom::contains(&clear, center(h % HS, h / HS));
+                            }
+                        }
+                        if owns(o.at) {
+                            let ahead = crate::town::geom::add(o.at, crate::town::geom::mul(o.out, SQUARE_FT));
+                            shapes.push(VectorShape { kind: ShapeKind::Entrance, size: (crate::under::UnderKind::Sewer as u8 + 16 * o.style()) as f32, pts: vec![local(&o.at), local(&ahead)] });
+                        }
+                    }
                 }
             }
         }

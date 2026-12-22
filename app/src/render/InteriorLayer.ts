@@ -473,6 +473,7 @@ export class InteriorLayer {
     if (link) out.push({ kind: 'site', label: wayLabel(item?.name ?? 'follow the way through', named), to: link.to, from: it.id, at });
     if (item && !link && !hand) {
       if (item.kind === 'exit') out.push({ kind: 'surface', label: `Up to the surface (${item.name.toLowerCase()})`, at });
+      else if (item.kind === 'outfall') out.push({ kind: 'surface', label: `Out into the open (${item.name.toLowerCase()})`, at });
       // Ways up and down within the site: the level above or below has its pair here.
       else if (item.kind === 'up' && this.level + 1 < n) out.push(level(this.level + 1, 'up', item.name));
       else if (item.kind === 'down' && this.level > 0) out.push(level(this.level - 1, 'down', item.name));

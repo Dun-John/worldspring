@@ -164,11 +164,20 @@ fn underground_guarantee() {
             let top = &it.levels[n - 1];
             let streets = worldgen::under::street_segments(l);
             let reach = worldgen::under::SEWER_REACH_FT + 0.01;
+            // (Or the tunnel out to an outfall: from a street to its mouth.)
+            let corner = interior::to_world(it, 0.0, 0.0);
+            let mouths = worldgen::under::outfalls(&world, &t0, l, worldgen::under::sewer_section([corner[0] + 1.0, corner[1] + 1.0]));
+            let out = |c: [f64; 2]| {
+                mouths.iter().any(|o| {
+                    let mid = |q: [usize; 2]| interior::to_world(it, q[0] as f64 + 0.5, q[1] as f64 + 0.5);
+                    geom::seg_dist(c, mid(o.from), mid(o.to)) <= worldgen::under::SEWER_REACH_FT * 1.42
+                })
+            };
             for q in 0..nx * ny {
                 let r = top.cells[q];
                 if r >= 0 && top.rooms[r as usize].kind == "sewer tunnel" {
                     let c = interior::to_world(it, (q % nx) as f64 + 0.5, (q / nx) as f64 + 0.5);
-                    assert!(streets.iter().any(|&(a, b, _)| geom::seg_dist(c, a, b) <= reach), "{tag}: a sewer tunnel under no street at {c:?}");
+                    assert!(streets.iter().any(|&(a, b, _)| geom::seg_dist(c, a, b) <= reach) || out(c), "{tag}: a sewer tunnel under no street at {c:?}");
                 }
             }
             let wet = |p: [f64; 2]| t0.sample_water(p[0], p[1]) as f64 > t0.sample(p[0], p[1], 5.0);
@@ -307,6 +316,21 @@ fn underground_guarantee() {
                 let grate = l.entrances.iter().find(|e| e.kind == worldgen::under::UnderKind::Sewer && worldgen::under::sewer_section(e.at) == [sx as f64 * s, sy as f64 * s]).map(|e| e.at);
                 check(&format!("{id} (sewer section)"), &it, &l, grate);
                 n_sec += 1;
+                // Its mouths in the banks (`under::outfalls`): each a way out standing at its tunnel's end, by
+                // its mouth on the surface, on dry ground; and no others.
+                let mouths = worldgen::under::outfalls(&world, &t0, &l, [sx as f64 * s, sy as f64 * s]);
+                let ends: Vec<_> = it.levels[it.levels.len() - 1].furniture.iter().filter(|f| f.kind == "outfall").collect();
+                assert_eq!(ends.len(), mouths.len(), "{id}: outfalls below and in the banks");
+                *kinds.entry("outfalls").or_default() += mouths.len();
+                for o in &mouths {
+                    let f = ends.iter().find(|f| [f.x as usize, f.y as usize] == o.to).unwrap_or_else(|| panic!("{id}: no outfall at {:?}", o.to));
+                    assert_eq!(f.back, Some(o.back()), "{id}: the outfall's wall");
+                    let at = interior::to_world(&it, f.x as f64 + 0.5, f.y as f64 + 0.5);
+                    assert!(town::geom::dist(at, o.at) <= 20.0, "{id}: {} ft from the outfall to its mouth", town::geom::dist(at, o.at));
+                    let q = f.y as usize * it.nx + f.x as usize;
+                    assert!(it.levels[it.levels.len() - 1].cells[q] >= 0, "{id}: an outfall in the rock");
+                    assert!(l.buildings.iter().all(|b| !town::geom::contains(&b.poly, o.at)), "{id}: a mouth under a building");
+                }
                 // Its pocket (`under::pockets`), if any: reached with the rest (`check`), at least 4 squares inside
                 // the section, and the same whatever was generated before it.
                 let top = &it.levels[it.levels.len() - 1];

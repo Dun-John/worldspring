@@ -41,7 +41,7 @@ export function drawUnderProp(
       grateLadder(g, f, light, rnd, w);
       break;
     case 'outfall':
-      outfall(g, f, light, rnd, w);
+      outfall(g, f, light, v, rnd, w);
       break;
     case 'up':
       stairsUp(g, f, rnd, false);

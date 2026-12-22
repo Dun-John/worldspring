@@ -244,6 +244,9 @@ export function carry(ctl: PlayController, from: Place, to: Place): number {
   return going.length;
 }
 
+/** Furniture that is a way to the surface: stairs and ladders up, a sewer's mouth in a bank. */
+const WAYS_OUT = new Set(['exit', 'outfall']);
+
 /** Ways in from the street to a place (world ft): its ways up to the surface and its front
  * and back doors (inside them). */
 export function entriesOf(ctl: PlayController, to: Place): [number, number][] {
@@ -251,7 +254,7 @@ export function entriesOf(ctl: PlayController, to: Place): [number, number][] {
   const it = to.it;
   if (!it) return [];
   const lv = it.levels[to.level];
-  const out: [number, number][] = lv.furniture.filter((f) => f.kind === 'exit').map((f) => to.toWorld(f.x + 0.5, f.y + 0.5));
+  const out: [number, number][] = lv.furniture.filter((f) => WAYS_OUT.has(f.kind)).map((f) => to.toWorld(f.x + 0.5, f.y + 0.5));
   for (const d of lv.doors) {
     // (An arch to the outside: a carriage arch, not a gap a cave-in broke between rooms underground.)
     if (d.kind !== 'front' && d.kind !== 'back' && !(d.kind === 'arch' && d.rooms.includes(-1))) continue;
@@ -272,7 +275,7 @@ export function exitsOf(ctl: PlayController, from: Place): [number, number][] {
   const level = it.entry_level;
   const lv = it.levels[level];
   const ground = interiorPlace(it, level, null);
-  const out: [number, number][] = lv.furniture.filter((f) => f.kind === 'exit').map((f) => ground.toWorld(f.x + 0.5, f.y + 0.5));
+  const out: [number, number][] = lv.furniture.filter((f) => WAYS_OUT.has(f.kind)).map((f) => ground.toWorld(f.x + 0.5, f.y + 0.5));
   for (const d of lv.doors) if (d.kind === 'front' || d.kind === 'back' || (d.kind === 'arch' && d.rooms.includes(-1))) out.push(ground.toWorld(...outsideOf(ctl, it, level, d)));
   return out;
 }
@@ -286,7 +289,7 @@ export function exitsOfSewers(ctl: PlayController, sewers: Sewers): [number, num
       const layer = sewers.layerAt(cx + dx * 480, cy + dy * 480);
       if (!layer) continue;
       const it = layer.interior;
-      for (const f of it.levels[it.entry_level].furniture) if (f.kind === 'exit') out.push(layer.toWorld(f.x + 0.5, f.y + 0.5));
+      for (const f of it.levels[it.entry_level].furniture) if (WAYS_OUT.has(f.kind)) out.push(layer.toWorld(f.x + 0.5, f.y + 0.5));
     }
   }
   return out;

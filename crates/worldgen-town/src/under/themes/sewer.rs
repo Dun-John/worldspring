@@ -21,13 +21,13 @@ fn dry_street_in(t0: &T0, c: P, a: P, b: P) -> bool {
 }
 
 /// The sewers of a section: the ground under the paved streets, joined where runs meet only
-/// outside the section by service passages; a sewage channel down the runs, an outfall
-/// where a tunnel reaches water; the drain shaft down at the far end from the way in (the
+/// outside the section by service passages; a sewage channel down the runs, tunnels out to
+/// its outfalls; the drain shaft down at the far end from the way in (the
 /// grate, else the run nearest the section's middle). None if no street runs here.
 /// (`members`: the cellars of drawn buildings part of the city, `under::member_links`; `pocket`: what lies in the
-/// rock between the runs, `pockets`.)
+/// rock between the runs, `pockets`; `mouths`: its ways out in a bank, `outfalls`.)
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate: Option<usize>, last: bool, members: &[(P, String)], pocket: Option<&crate::under::PocketChoice>) -> Option<Plan> {
+pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate: Option<usize>, last: bool, members: &[(P, String)], pocket: Option<&crate::under::PocketChoice>, mouths: &[crate::under::Outfall]) -> Option<Plan> {
     let n = nx * ny;
     let mut p = Plan::new(nx, ny, 0, false);
     let tunnel = p.room("sewer tunnel", 0.0);
@@ -128,6 +128,22 @@ pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate:
     for &k in &grates {
         p.cells[k] = tunnel;
     }
+    // The tunnels out to the open (`outfalls`), as wide as the runs.
+    let reach = (r / SQUARE_FT) as f32;
+    let last_of = |o: &crate::under::Outfall| o.to[1] * nx + o.to[0];
+    for o in mouths {
+        let (x0, x1, y0, y1) = (o.from[0].min(o.to[0]), o.from[0].max(o.to[0]), o.from[1].min(o.to[1]), o.from[1].max(o.to[1]));
+        let along = o.back() % 2 == 1;
+        let (pi, pj) = if along { (0, 1) } else { (1, 0) };
+        for j in y0 - pj..=y1 + pj {
+            for i in x0 - pi..=x1 + pi {
+                p.cells[j * nx + i] = tunnel;
+            }
+        }
+        let mid = |q: [usize; 2]| [q[0] as f32 + 0.5, q[1] as f32 + 0.5];
+        let (a, b) = (mid(o.from), mid(o.to));
+        p.paths.push([a[0], a[1], b[0], b[1], reach]);
+    }
     let arrive = match grate {
         Some(g) => {
             p.cells[g] = tunnel;
@@ -221,7 +237,7 @@ pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate:
     if !last {
         let inner = |k: usize| (3..nx - 3).contains(&(k % nx)) && (3..ny - 3).contains(&(k / nx));
         // (Never on a grate or where a cellar or keep joins.)
-        let kept = |k: usize| grates.contains(&k) || joins.iter().any(|j| j.0 == k);
+        let kept = |k: usize| grates.contains(&k) || joins.iter().any(|j| j.0 == k) || mouths.iter().any(|o| last_of(o) == k);
         let far = |ok: &dyn Fn(usize) -> bool| (0..n).filter(|&k| dist[k] > 0 && p.cells[k] == tunnel && !p.taken[k] && !kept(k) && ok(k)).max_by_key(|&k| dist[k]);
         // (Never on the section's outermost squares: the level below keeps a ring of rock.)
         let margin1 = |k: usize| (1..nx - 1).contains(&(k % nx)) && (1..ny - 1).contains(&(k / nx));
@@ -230,6 +246,31 @@ pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate:
         p.down?;
     }
     let keep = |p: &Plan, k: usize| k == p.up || Some(k) == p.down;
+    // The outfalls: ways out into the open.
+    for o in mouths {
+        let k = last_of(o);
+        if dist[k] < 0 || p.taken[k] || keep(&p, k) {
+            continue;
+        }
+        use crate::under::outfalls::Mouth;
+        let name = match o.look {
+            Mouth::Culvert => "open culvert out of the sewers",
+            Mouth::Grate => "grated outfall",
+            Mouth::Pipe => "outfall pipe",
+        };
+        let note = match (o.look, o.into.dry()) {
+            (Mouth::Culvert, true) => None,
+            (Mouth::Grate, true) => Some("locked grate: DC 15 Dex (thieves' tools) or DC 18 Str (Athletics)"),
+            (Mouth::Pipe, true) => Some("tight pipe: Medium creatures squeeze through"),
+            (Mouth::Culvert, false) => Some("strong current: DC 12 Str (Athletics) or swept 20 ft toward the water"),
+            (Mouth::Grate, false) => Some("locked grate: DC 15 Dex (thieves' tools) or DC 18 Str (Athletics); strong current: DC 12 Str (Athletics) or swept 20 ft toward the water"),
+            (Mouth::Pipe, false) => Some("tight pipe: Medium creatures squeeze through; strong current: DC 12 Str (Athletics) or swept 20 ft toward the water"),
+        };
+        let mut mouth = Item::new("outfall", name, k % nx, k / nx, 1, 1, 0, false, 0.0, note);
+        mouth.back = Some(o.back());
+        mouth.variant = Some(o.look as u8);
+        p.put(mouth);
+    }
     // The other grates: ladders up to the street.
     let up = p.up;
     for &k in grates.iter().filter(|&&k| k != up) {
@@ -270,22 +311,6 @@ pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate:
         if let Some(m) = spot {
             p.put(Item::new(kind, name, m % nx, m / nx, 1, 1, 0, false, 0.0, None));
             p.links.push(Link { x: (m % nx) as u16, y: (m / nx) as u16, ..link });
-        }
-    }
-    // An outfall where a run reaches water.
-    let mut outfalls = 0;
-    for k in 0..n {
-        if outfalls >= 2 || p.cells[k] != tunnel || p.taken[k] || keep(&p, k) {
-            continue;
-        }
-        let wet_side = neighbours(k, nx, ny).find(|&m| p.cells[m] < 0 && *is_wet[m].get_or_insert_with(|| wet(t0, centre(m))));
-        if let Some(m) = wet_side {
-            // Its back is against the wall that has the water behind it: 0 north 1 east 2 south 3 west.
-            let back = if m + nx == k { 0 } else if m == k + 1 { 1 } else if m == k + nx { 2 } else { 3 };
-            let mut grate = Item::new("outfall", "outfall grate", k % nx, k / nx, 1, 1, 0, false, 0.0, Some("strong current: DC 12 Str (Athletics) or swept 20 ft toward the water"));
-            grate.back = Some(back);
-            p.put(grate);
-            outfalls += 1;
         }
     }
     // Where runs leave the section (one mark per opening).

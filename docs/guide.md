@@ -13,7 +13,7 @@ How to get around a world, change it, play on it and keep it. In the app, `?` li
 | ![A dungeon under a ruin](media/dungeon.png) | ![A cave of grottoes and mycelium halls](media/cave.png) |
 | Dungeons under ruins, crypts and catacombs, level by level. | Caves with pools, ledges and grottoes. |
 | ![A mine along its haulage way](media/mine.png) | ![The sewers under a city](media/sewers.webp) |
-| Mines that follow their ore veins, with a station, a lift and break-ins. | Sewers under every city. |
+| Mines that follow their ore veins, with a station, a lift and break-ins. | Sewers under every city, entered by the grates in its streets or the outfalls in its river banks, quays and moats. |
 
 ## Getting around
 

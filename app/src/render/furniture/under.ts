@@ -267,8 +267,9 @@ export function grateLadder(g: Graphics, f: InteriorItem, light: Light, rnd: () 
  * wall under a deep band of arch stones (the voussoirs, seen from above, on the wall line) between two jamb
  * blocks, the mouth dark behind an iron grille (a rail, five round bar-tops), and the water running out through
  * it: a sheet as wide as the mouth at the grille, foaming against the bars, widening and fading into the floor,
- * a few flow lines; a faint wedge of daylight on the floor inside. */
-export function outfall(g: Graphics, f: InteriorItem, light: Light, rnd: () => number, wall: [number, number]) {
+ * a few flow lines; a faint wedge of daylight on the floor inside. `v`: 0 an open culvert, no grille; 1 the
+ * grille; 2 a wide iron pipe's end set in the wall, its flange bolted to it. */
+export function outfall(g: Graphics, f: InteriorItem, light: Light, v: number, rnd: () => number, wall: [number, number]) {
   const { at } = frame(f, wall);
   const pts = (...uv: number[]) => {
     const out: number[] = [];
@@ -307,20 +308,29 @@ export function outfall(g: Graphics, f: InteriorItem, light: Light, rnd: () => n
     const [a, b, c] = [at(u0, s0), at((u0 + u1) / 2 + bend, (s0 + 0.24) / 2), at(u1, 0.24)];
     g.moveTo(...a).quadraticCurveTo(...b, ...c).stroke({ width: 0.02, color: WATER[2], alpha: 0.75, cap: 'round' });
   }
-  // Foam against the bars.
+  // Foam in the mouth.
   for (let k = 0; k < 6; k++) {
     const [fx, fy] = at(0.27 + k * 0.092 + (rnd() - 0.5) * 0.03, 0.24 + rnd() * 0.04);
     g.poly(patch(fx, fy, 0.03 + rnd() * 0.02, 0.022 + rnd() * 0.012, rnd, 0.25, 8)).fill({ color: 0xeef2e8, alpha: 0.8 });
   }
-  // The grille across the mouth: its shadow away from the light, the rail, five round bar-tops (as `grille`).
-  const rail = pts(0.18, 0.15, 0.82, 0.15, 0.82, 0.2, 0.18, 0.2);
-  const bars = [0.27, 0.385, 0.5, 0.615, 0.73].map((u) => at(u, 0.175));
-  g.poly(rail.map((v, i) => v - (i % 2 ? ly : lx) * 0.06)).fill({ color: 0x000000, alpha: 0.22 });
-  for (const [bx, by] of bars) g.circle(bx - lx * 0.05, by - ly * 0.05, 0.045).fill({ color: 0x000000, alpha: 0.2 });
-  g.poly(rail).fill(IRON[0]).stroke({ width: LINE, color: INK, join: 'round' });
-  for (const [bx, by] of bars) {
-    g.circle(bx, by, 0.05).fill(IRON[1]).stroke({ width: LINE, color: INK });
-    g.circle(bx + lx * 0.014, by + ly * 0.014, 0.018).fill(IRON[2]);
+  if (v % 3 === 1) {
+    // The grille across the mouth: its shadow away from the light, the rail, five round bar-tops (as `grille`).
+    const rail = pts(0.18, 0.15, 0.82, 0.15, 0.82, 0.2, 0.18, 0.2);
+    const bars = [0.27, 0.385, 0.5, 0.615, 0.73].map((u) => at(u, 0.175));
+    g.poly(rail.map((v, i) => v - (i % 2 ? ly : lx) * 0.06)).fill({ color: 0x000000, alpha: 0.22 });
+    for (const [bx, by] of bars) g.circle(bx - lx * 0.05, by - ly * 0.05, 0.045).fill({ color: 0x000000, alpha: 0.2 });
+    g.poly(rail).fill(IRON[0]).stroke({ width: LINE, color: INK, join: 'round' });
+    for (const [bx, by] of bars) {
+      g.circle(bx, by, 0.05).fill(IRON[1]).stroke({ width: LINE, color: INK });
+      g.circle(bx + lx * 0.014, by + ly * 0.014, 0.018).fill(IRON[2]);
+    }
+  } else if (v % 3 === 2) {
+    // The pipe's flange, its bolts along it.
+    const lip = pts(0.16, 0.1, 0.84, 0.1, 0.84, 0.21, 0.16, 0.21);
+    g.poly(lip.map((q, i) => q - (i % 2 ? ly : lx) * 0.06)).fill({ color: 0x000000, alpha: 0.22 });
+    g.poly(lip).fill(IRON[1]).stroke({ width: LINE, color: INK, join: 'round' });
+    g.poly(pts(0.18, 0.12, 0.82, 0.12, 0.82, 0.15, 0.18, 0.15)).fill({ color: IRON[2], alpha: 0.8 });
+    for (const u of [0.24, 0.41, 0.59, 0.76]) g.circle(...at(u, 0.175), 0.022).fill(IRON[0]).stroke({ width: LINE * 0.7, color: INK });
   }
   // The jambs, and the arch stones over the mouth on the wall line, a short shadow under them.
   const [b0, b1] = [-0.44, -0.04];

@@ -178,6 +178,27 @@ pub fn query(world: &World, t0: &T0, x: f64, y: f64) -> Option<Hit> {
             }
         }
     }
+    // A sewer's mouth in a bank: into its section (which holds it, well inside its edge).
+    for l in &layouts {
+        for o in crate::under::outfalls(world, t0, l, crate::under::sewer_section([x, y])) {
+            if geom::dist(o.at, [x, y]) <= ENTRANCE_PICK_FT {
+                return Some(Hit::Building {
+                    id: sewer_id(l.index, o.at),
+                    settlement: l.index,
+                    name: None,
+                    function: o.look.name(),
+                    category: Some("underground"),
+                    ward: "underground",
+                    district: None,
+                    district_id: None,
+                    floors: 0,
+                    x: o.at[0],
+                    y: o.at[1],
+                    size_ft: 2.0 * ENTRANCE_PICK_FT,
+                });
+            }
+        }
+    }
     for l in &layouts {
         for b in &l.buildings {
             if geom::contains(&b.poly, [x, y]) {

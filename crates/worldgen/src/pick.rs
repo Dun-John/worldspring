@@ -231,6 +231,12 @@ pub fn pick(world: &World, t0: &T0, at: P, radius_ft: f64) -> Vec<Thing> {
             };
             put(d, "entrance", Some(id), name, home.clone(), false, bbox(&[e.at], ENTRANCE_FT));
         }
+        for o in crate::under::outfalls(world, t0, l, crate::under::sewer_section(at)) {
+            let d = geom::dist(o.at, at) - ENTRANCE_FT;
+            if d <= r {
+                put(d, "entrance", Some(crate::gazetteer::sewer_id(l.index, o.at)), Some(o.look.name().to_string()), home.clone(), false, bbox(&[o.at], ENTRANCE_FT));
+            }
+        }
         for b in &l.buildings {
             if !near_box(&b.poly, at, r) {
                 continue;
