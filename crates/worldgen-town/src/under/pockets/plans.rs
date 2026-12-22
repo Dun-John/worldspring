@@ -1,8 +1,9 @@
-//! Pockets laid out room by room: a kind with a plan of its own (a thieves' den, a forgotten crypt) has its main room
-//! put down first, then each other room in the plan's order, off the rooms it belongs with, by way of a door or a
+//! Pockets laid out room by room, each kind by a plan of its own (one of a few variants): its first room is put
+//! down, then each other room in the plan's order, off the rooms it belongs with, by way of a door or a
 //! short passage, wherever it fits best in the block (`Pull`): the entry toward the tunnel, the inner rooms away from
 //! it, the last behind a hidden door. Rock is left between rooms that don't open on each other, so the outline is the
-//! rooms'. A block too tight for the plan is laid out as the other kinds are (`built`).
+//! rooms'. Natural ones are caves joined by crawlways, a ruin's houses are broken. A block too tight for the plan is
+//! filled by its outline instead (`built`, `chambers`).
 
 use super::*;
 use crate::under::grow::{Side, mask};
@@ -15,6 +16,19 @@ enum Walls {
     Ends,
     /// The long ones.
     Flanks,
+}
+
+/// How a room is cut and opens.
+#[derive(Clone, Copy, PartialEq)]
+enum Cut {
+    /// Its template's outline, by a door.
+    Clean,
+    /// Its template's outline, its whole front open on the room it opens off.
+    Open,
+    /// Corners fallen in, half its front broken open.
+    Broken,
+    /// A cave: a ragged blob in its box, by open gaps.
+    Cave,
 }
 
 /// Where in the block a room leans.
@@ -40,19 +54,22 @@ struct Step {
     neck: (usize, usize),
     pull: Pull,
     secret: bool,
+    cut: Cut,
 }
 
-/// A plan: its first room (kind, template, sizes: long side first, rock kept free along its long walls for niches),
-/// its entry, and the rest in order; `back`: rooms its second way out leaves from, and that way's kind.
+/// A plan: its first room (kind, template, sizes: long side first, rock kept free along its long walls for niches,
+/// its cut), its entry, and the rest in order; `back`: rooms its second way out leaves from, and that way's kind;
+/// `ring`: a room given a second way to another, where one is near.
 struct Layout {
-    first: (&'static str, Template, &'static [(usize, usize)], usize),
+    first: (&'static str, Template, &'static [(usize, usize)], usize, Cut),
     entry: Step,
     rooms: &'static [Step],
     back: Option<(&'static [&'static str], &'static str)>,
+    ring: Option<&'static str>,
 }
 
 const fn step(kind: &'static str, t: Template, sizes: &'static [(usize, usize)], off: &'static [&'static str], neck: (usize, usize), pull: Pull) -> Step {
-    Step { kind, t, sizes, off, walls: Walls::Any, neck, pull, secret: false }
+    Step { kind, t, sizes, off, walls: Walls::Any, neck, pull, secret: false, cut: Cut::Clean }
 }
 const fn ends(s: Step) -> Step {
     Step { walls: Walls::Ends, ..s }
@@ -64,6 +81,14 @@ const fn secret(s: Step) -> Step {
     Step { secret: true, ..s }
 }
 
+const fn cut(cut: Cut, s: Step) -> Step {
+    Step { cut, ..s }
+}
+/// A cave of about these sizes.
+const fn cave(kind: &'static str, sizes: &'static [(usize, usize)], off: &'static [&'static str], neck: (usize, usize), pull: Pull) -> Step {
+    cut(Cut::Cave, step(kind, Rect, sizes, off, neck, pull))
+}
+
 const NICHES: &str = "burial niches";
 /// How long a niche gallery's bays reach into the rock.
 const BAY: usize = 2;
@@ -72,7 +97,7 @@ const BAY: usize = 2;
 /// the chapel; or an octagonal ossuary with galleries running off it.
 static CRYPT: [Layout; 2] = [
     Layout {
-        first: (NICHES, Rect, &[(23, 3), (19, 3), (15, 3), (11, 3), (9, 3)], BAY),
+        first: (NICHES, Rect, &[(23, 3), (19, 3), (15, 3), (11, 3), (9, 3)], BAY, Cut::Clean),
         entry: step("embalming room", Rect, &[(5, 4), (4, 4), (3, 3)], &[NICHES], (1, 5), Pull::Tunnel),
         rooms: &[
             ends(step("bone chapel", Apse, &[(9, 8), (7, 7), (7, 6), (5, 5)], &[NICHES], (0, 2), Pull::Away)),
@@ -83,9 +108,10 @@ static CRYPT: [Layout; 2] = [
             step("tomb", Rect, &[(5, 4), (3, 4)], &["charnel pit", "ossuary", "embalming room"], (1, 3), Pull::Free),
         ],
         back: None,
+        ring: None,
     },
     Layout {
-        first: ("ossuary", Octagon, &[(11, 11), (9, 9), (7, 7)], 0),
+        first: ("ossuary", Octagon, &[(11, 11), (9, 9), (7, 7)], 0, Cut::Clean),
         entry: step("embalming room", Rect, &[(5, 4), (4, 4), (3, 3)], &["ossuary"], (1, 5), Pull::Tunnel),
         rooms: &[
             step(NICHES, Rect, &[(3, 15), (3, 11), (3, 9), (3, 7)], &["ossuary"], (0, 1), Pull::Away),
@@ -97,6 +123,7 @@ static CRYPT: [Layout; 2] = [
             step("tomb", Rect, &[(5, 4), (3, 4)], &["ossuary", "charnel pit"], (1, 3), Pull::Free),
         ],
         back: None,
+        ring: None,
     },
 ];
 
@@ -105,16 +132,18 @@ static CRYPT: [Layout; 2] = [
 /// eight-sided.
 static DEN: [Layout; 2] = [
     Layout {
-        first: ("common room", Rect, &[(13, 10), (12, 9), (10, 8), (9, 7), (7, 6)], 0),
+        first: ("common room", Rect, &[(13, 10), (12, 9), (10, 8), (9, 7), (7, 6)], 0, Cut::Clean),
         entry: DEN_ENTRY,
         rooms: DEN_ROOMS,
         back: DEN_BACK,
+        ring: None,
     },
     Layout {
-        first: ("common room", Octagon, &[(13, 13), (11, 11), (9, 9), (7, 7)], 0),
+        first: ("common room", Octagon, &[(13, 13), (11, 11), (9, 9), (7, 7)], 0, Cut::Clean),
         entry: DEN_ENTRY,
         rooms: DEN_ROOMS,
         back: DEN_BACK,
+        ring: None,
     },
 ];
 const DEN_ENTRY: Step = step("lookout", Rect, &[(4, 3), (3, 3)], &["common room"], (2, 6), Pull::Tunnel);
@@ -129,10 +158,215 @@ static DEN_ROOMS: &[Step] = &[
 ];
 const DEN_BACK: Option<(&[&str], &str)> = Some((&["captain's quarters", "loot store"], "escape crawl"));
 
+/// Smugglers' cache: a cistern dock by the tunnel, a wide run hauled along to the stores at its far end, the
+/// contraband behind them hidden; or the stores right on the dock.
+static CACHE: [Layout; 2] = [
+    Layout {
+        first: ("cistern dock", Rect, &[(11, 9), (10, 8), (8, 7), (7, 6)], 0, Cut::Clean),
+        entry: step("culvert landing", Rect, &[(5, 4), (4, 3)], &["cistern dock"], (0, 3), Pull::Tunnel),
+        rooms: &[
+            step(RUN, Rect, &[(2, 15), (2, 12), (2, 9), (2, 6)], &["cistern dock"], (0, 0), Pull::Away),
+            ends(step("smugglers' cache", Rect, &[(10, 7), (8, 6), (6, 6), (5, 5)], &[RUN, "cistern dock"], (0, 2), Pull::Away)),
+            secret(step("contraband store", Rect, &[(6, 4), (4, 4), (3, 3)], &["smugglers' cache"], (0, 3), Pull::Away)),
+            flanks(step("storeroom", Rect, &[(5, 4), (4, 4), (3, 3)], &[RUN], (0, 2), Pull::Free)),
+            flanks(step("bunk room", Rect, &[(6, 4), (5, 4), (4, 4)], &[RUN], (0, 2), Pull::Free)),
+            step("counting room", Rect, &[(4, 4), (3, 3)], &["smugglers' cache"], (1, 3), Pull::Free),
+            step("kitchen", Rect, &[(4, 4), (3, 4)], &["bunk room", "cistern dock"], (0, 2), Pull::Free),
+            step("lookout", Rect, &[(3, 3)], &["culvert landing"], (1, 4), Pull::Tunnel),
+        ],
+        back: Some((&["contraband store", "smugglers' cache"], RUN)),
+        ring: None,
+    },
+    Layout {
+        first: ("smugglers' cache", Rect, &[(14, 9), (12, 8), (10, 7), (8, 6)], 0, Cut::Clean),
+        entry: step("culvert landing", Rect, &[(5, 4), (4, 3)], &["smugglers' cache"], (1, 5), Pull::Tunnel),
+        rooms: &[
+            step("cistern dock", Octagon, &[(9, 9), (7, 7)], &["smugglers' cache", "culvert landing"], (0, 2), Pull::Free),
+            secret(step("contraband store", Rect, &[(6, 4), (4, 4), (3, 3)], &["smugglers' cache"], (1, 4), Pull::Away)),
+            step("bunk room", Rect, &[(6, 4), (5, 4), (4, 4)], &["smugglers' cache"], (0, 3), Pull::Free),
+            step("counting room", Rect, &[(4, 4), (3, 3)], &["smugglers' cache", "bunk room"], (1, 3), Pull::Away),
+            step("kitchen", Rect, &[(4, 4), (3, 4)], &["bunk room"], (0, 2), Pull::Free),
+            step("lookout", Rect, &[(3, 3)], &["culvert landing", "cistern dock"], (1, 4), Pull::Tunnel),
+        ],
+        back: Some((&["contraband store", "counting room"], RUN)),
+        ring: None,
+    },
+];
+const RUN: &str = "smugglers' run";
+
+/// Cult shrine: a straight processional way from the vestibule to the shrine, cells and robing room to its sides, the
+/// summoning circle hidden behind the shrine. The way narrow to an eight-sided shrine, or a pillared nave to an apse.
+static SHRINE: [Layout; 2] = [
+    Layout {
+        first: (WAY, Rect, &[(15, 3), (12, 3), (9, 3), (7, 3)], 0, Cut::Clean),
+        entry: ends(step("vestibule", Rect, &[(5, 4), (5, 3), (3, 3)], &[WAY], (0, 1), Pull::Tunnel)),
+        rooms: &[
+            ends(step("shrine", Octagon, &[(11, 11), (9, 9), (7, 7)], &[WAY], (0, 1), Pull::Away)),
+            secret(step("summoning circle", Round, &[(7, 7), (5, 5)], &["shrine"], (1, 4), Pull::Away)),
+            step("sacrifice pit", Rect, &[(6, 5), (5, 4)], &["shrine"], (1, 3), Pull::Free),
+            flanks(step("cultists' cells", Rect, &[(3, 3)], &[WAY], (0, 1), Pull::Tunnel)),
+            flanks(step("cultists' cells", Rect, &[(3, 3)], &[WAY], (0, 1), Pull::Tunnel)),
+            flanks(step("robing room", Rect, &[(5, 4), (4, 4)], &[WAY], (0, 2), Pull::Free)),
+            flanks(step("cultists' cells", Rect, &[(3, 3)], &[WAY], (0, 1), Pull::Free)),
+            step("ossuary", Apse, &[(5, 6), (5, 5)], &["shrine", "sacrifice pit"], (1, 3), Pull::Free),
+            step("vestry", Rect, &[(4, 3), (3, 3)], &["robing room", "shrine"], (0, 2), Pull::Free),
+        ],
+        back: None,
+        ring: None,
+    },
+    Layout {
+        first: (WAY, Rect, &[(15, 7), (13, 7), (11, 5), (9, 5)], 0, Cut::Clean),
+        entry: ends(step("vestibule", Rect, &[(5, 4), (5, 3), (3, 3)], &[WAY], (0, 2), Pull::Tunnel)),
+        rooms: &[
+            ends(step("shrine", Apse, &[(9, 8), (7, 7), (7, 6), (5, 5)], &[WAY], (0, 1), Pull::Away)),
+            secret(step("summoning circle", Round, &[(7, 7), (5, 5)], &["shrine"], (1, 4), Pull::Away)),
+            flanks(step("ritual chamber", Round, &[(7, 7), (5, 5)], &[WAY], (1, 3), Pull::Free)),
+            flanks(step("robing room", Rect, &[(5, 4), (4, 4)], &[WAY], (0, 2), Pull::Free)),
+            flanks(step("cultists' cells", Rect, &[(3, 3)], &[WAY], (0, 1), Pull::Tunnel)),
+            flanks(step("cultists' cells", Rect, &[(3, 3)], &[WAY], (0, 1), Pull::Free)),
+            step("sacrifice pit", Rect, &[(6, 5), (5, 4)], &["ritual chamber", "shrine"], (1, 3), Pull::Away),
+            step("vestry", Rect, &[(4, 3), (3, 3)], &["robing room"], (0, 2), Pull::Free),
+        ],
+        back: None,
+        ring: None,
+    },
+];
+const WAY: &str = "processional way";
+
+/// Hidden laboratory: a round (or cross-shaped) workroom, small rooms off it on every side, the study's own circle
+/// hidden.
+static LAB: [Layout; 2] = [
+    Layout { first: ("laboratory", Round, &[(13, 13), (11, 11), (9, 9), (7, 7)], 0, Cut::Clean), entry: LAB_ENTRY, rooms: LAB_ROOMS, back: None, ring: None },
+    Layout { first: ("laboratory", Template::Cross, &[(15, 15), (13, 13), (11, 11), (9, 9)], 0, Cut::Clean), entry: LAB_ENTRY, rooms: LAB_ROOMS, back: None, ring: None },
+];
+const LAB_ENTRY: Step = step("still room", Rect, &[(5, 4), (4, 4), (3, 3)], &["laboratory"], (1, 5), Pull::Tunnel);
+static LAB_ROOMS: &[Step] = &[
+    step("study", Rect, &[(5, 5), (4, 4), (3, 3)], &["laboratory"], (1, 3), Pull::Away),
+    secret(step("summoning circle", Round, &[(7, 7), (5, 5)], &["study"], (1, 3), Pull::Away)),
+    step("library", Rect, &[(8, 4), (6, 4), (5, 4)], &["laboratory"], (1, 3), Pull::Free),
+    step("menagerie", Rect, &[(8, 5), (6, 5), (5, 5)], &["laboratory"], (1, 4), Pull::Free),
+    step("specimen store", Rect, &[(5, 5), (4, 4)], &["menagerie", "still room"], (0, 2), Pull::Free),
+    step("scrying room", Octagon, &[(5, 5)], &["library", "laboratory"], (1, 3), Pull::Free),
+];
+
+/// Squatters' refuge: a stretch of old tunnel people live in, nooks open along both sides; or a square hall and an
+/// alley of nooks off it.
+static REFUGE: [Layout; 2] = [
+    Layout {
+        first: ("camp hall", Rect, &[(23, 4), (19, 4), (15, 4), (11, 4), (9, 4)], 0, Cut::Broken),
+        entry: step("lookout", Rect, &[(3, 3)], &["camp hall"], (1, 5), Pull::Tunnel),
+        rooms: &[
+            ends(step("dormitory", Rect, &[(8, 6), (6, 5), (5, 4)], &["camp hall"], (0, 2), Pull::Away)),
+            flanks(nook("cook corner", &[(4, 3), (3, 3)], &["camp hall"])),
+            flanks(nook("sleeping nook", &[(3, 3)], &["camp hall"])),
+            flanks(nook("sleeping nook", &[(3, 2)], &["camp hall"])),
+            flanks(step("sick bay", Rect, &[(6, 4), (5, 4)], &["camp hall"], (0, 2), Pull::Free)),
+            flanks(nook("store nook", &[(3, 3), (3, 2)], &["camp hall"])),
+            flanks(nook("sleeping nook", &[(4, 3), (3, 3)], &["camp hall"])),
+            flanks(nook("sleeping nook", &[(3, 3), (3, 2)], &["camp hall"])),
+            step("well room", Octagon, &[(5, 5)], &["dormitory", "camp hall"], (1, 3), Pull::Free),
+        ],
+        back: Some((&["dormitory", "sick bay"], ALLEY)),
+        ring: None,
+    },
+    Layout {
+        first: ("camp hall", Rect, &[(11, 9), (9, 8), (8, 7), (7, 6)], 0, Cut::Broken),
+        entry: step("lookout", Rect, &[(3, 3)], &["camp hall"], (1, 5), Pull::Tunnel),
+        rooms: &[
+            step(ALLEY, Rect, &[(2, 15), (2, 11), (2, 8)], &["camp hall"], (0, 0), Pull::Away),
+            ends(step("dormitory", Rect, &[(8, 5), (6, 5), (5, 4)], &[ALLEY, "camp hall"], (0, 1), Pull::Away)),
+            flanks(nook("sleeping nook", &[(3, 3)], &[ALLEY])),
+            flanks(nook("sleeping nook", &[(3, 3), (3, 2)], &[ALLEY])),
+            flanks(nook("store nook", &[(3, 3), (3, 2)], &[ALLEY])),
+            flanks(nook("sleeping nook", &[(4, 3), (3, 2)], &[ALLEY])),
+            nook("cook corner", &[(4, 3), (3, 3)], &["camp hall"]),
+            step("sick bay", Rect, &[(6, 4), (5, 4)], &["camp hall"], (0, 2), Pull::Free),
+            step("well room", Octagon, &[(5, 5)], &["camp hall", "sick bay"], (1, 3), Pull::Free),
+        ],
+        back: Some((&["dormitory", "sick bay"], ALLEY)),
+        ring: None,
+    },
+];
+const ALLEY: &str = "squatters' alley";
+const fn nook(kind: &'static str, sizes: &'static [(usize, usize)], off: &'static [&'static str]) -> Step {
+    cut(Cut::Open, step(kind, Rect, sizes, off, (0, 0), Pull::Free))
+}
+
+/// Old-city ruin: a street of the city below this one, its houses standing broken along both sides, a hall at its end
+/// and the cave that swallowed the rest; or that hall with the street's stumps about it.
+static RUIN: [Layout; 2] = [
+    Layout {
+        first: (STREET, Rect, &[(25, 5), (21, 5), (17, 4), (13, 4), (10, 4)], 0, Cut::Broken),
+        entry: cave("cave-in", &[(8, 6), (6, 5), (5, 4)], &[STREET], (0, 3), Pull::Tunnel),
+        rooms: &[
+            ends(house("ruined hall", Rect, &[(11, 9), (9, 8), (8, 6), (6, 5)], &[STREET], (0, 1), Pull::Away)),
+            flanks(house("buried house", Rect, &[(7, 6), (6, 5), (5, 4)], &[STREET], (0, 0), Pull::Free)),
+            flanks(house("fallen shrine", Apse, &[(7, 7), (5, 6), (5, 5)], &[STREET], (0, 0), Pull::Free)),
+            flanks(house("buried house", Rect, &[(6, 5), (5, 5), (4, 4)], &[STREET], (0, 0), Pull::Free)),
+            flanks(step("tower cellar", Round, &[(7, 7), (5, 5)], &[STREET], (0, 1), Pull::Free)),
+            flanks(house("buried house", Rect, &[(5, 5), (4, 4)], &[STREET], (0, 0), Pull::Free)),
+            cave("old well", &[(6, 6), (5, 5)], &["buried house", "ruined hall"], (0, 3), Pull::Away),
+            step("cellar", Rect, &[(4, 4), (3, 3)], &["buried house", "fallen shrine"], (1, 2), Pull::Free),
+        ],
+        back: None,
+        ring: Some("old well"),
+    },
+    Layout {
+        first: ("ruined hall", Rect, &[(15, 9), (13, 9), (11, 8), (9, 7), (7, 6)], 0, Cut::Broken),
+        entry: house("broken gatehouse", Rect, &[(7, 4), (5, 4)], &["ruined hall"], (0, 3), Pull::Tunnel),
+        rooms: &[
+            house(STREET, Rect, &[(4, 14), (4, 11), (4, 8)], &["ruined hall", "broken gatehouse"], (0, 1), Pull::Away),
+            flanks(house("buried house", Rect, &[(7, 6), (6, 5), (5, 4)], &[STREET], (0, 0), Pull::Free)),
+            flanks(house("buried house", Rect, &[(6, 5), (5, 4), (4, 4)], &[STREET], (0, 0), Pull::Free)),
+            cave("cave-in", &[(9, 7), (7, 6), (5, 5)], &["ruined hall", STREET], (0, 2), Pull::Away),
+            step("pillared hall", Rect, &[(9, 6), (7, 5)], &["ruined hall"], (0, 2), Pull::Free),
+            step("tower cellar", Round, &[(7, 7), (5, 5)], &["ruined hall", "broken gatehouse"], (0, 2), Pull::Free),
+            cave("old well", &[(6, 6), (5, 5)], &["cave-in", "buried house"], (1, 3), Pull::Free),
+        ],
+        back: None,
+        ring: Some("cave-in"),
+    },
+];
+const STREET: &str = "collapsed street";
+const fn house(kind: &'static str, t: Template, sizes: &'static [(usize, usize)], off: &'static [&'static str], neck: (usize, usize), pull: Pull) -> Step {
+    cut(Cut::Broken, step(kind, t, sizes, off, neck, pull))
+}
+
+/// Rat nest: a warren of burrows strung on crawlways, the rat king's nest the farthest in.
+static NEST: [Layout; 1] = [Layout {
+    first: ("rat warren", Rect, &[(15, 12), (13, 10), (11, 9), (9, 8), (8, 6)], 0, Cut::Cave),
+    entry: cave("gnawed burrow", &[(7, 6), (6, 5), (5, 4)], &["rat warren"], (1, 5), Pull::Tunnel),
+    rooms: &[
+        cave("gnawing chamber", &[(9, 7), (7, 6), (6, 5)], &["rat warren"], (2, 6), Pull::Away),
+        cave("rat-king's nest", &[(11, 9), (9, 8), (7, 6)], &["gnawing chamber", "rat warren"], (2, 7), Pull::Away),
+        cave("nest chamber", &[(6, 5), (5, 5)], &["rat warren", "gnawed burrow"], (1, 5), Pull::Free),
+        cave("bone midden", &[(7, 6), (5, 5)], &["rat warren", "gnawing chamber"], (1, 5), Pull::Free),
+        cave("refuse pit", &[(7, 7), (6, 5)], &["rat warren", "gnawed burrow"], (1, 5), Pull::Free),
+        cave("nest chamber", &[(5, 5), (4, 4)], &["nest chamber", "bone midden", "rat-king's nest"], (1, 4), Pull::Free),
+        cave("carrion hollow", &[(6, 5), (5, 4)], &["refuse pit", "gnawed burrow"], (1, 4), Pull::Free),
+    ],
+    back: None,
+    ring: Some("rat-king's nest"),
+}];
+
+/// Dung-pit lair: one great cavern round its pit, and few rooms: the way in past the bones, the beast's lair behind.
+static DUNG: [Layout; 1] = [Layout {
+    first: ("dung pit", Rect, &[(19, 16), (16, 14), (14, 12), (12, 10), (9, 8)], 0, Cut::Cave),
+    entry: cave("carrion hollow", &[(8, 6), (6, 5), (5, 4)], &["dung pit"], (1, 5), Pull::Tunnel),
+    rooms: &[
+        cave("lair", &[(12, 9), (10, 8), (8, 6), (6, 5)], &["dung pit"], (1, 5), Pull::Away),
+        cave("bone midden", &[(8, 6), (6, 5)], &["lair", "dung pit"], (0, 3), Pull::Free),
+        cave("bat roost", &[(8, 7), (6, 6)], &["dung pit"], (0, 4), Pull::Free),
+        cave("gnawed burrow", &[(6, 5), (5, 4)], &["carrion hollow", "dung pit"], (1, 5), Pull::Free),
+    ],
+    back: None,
+    ring: Some("lair"),
+}];
+
 /// The stairs down of a deep pocket: behind its last hidden room, else off its innermost one.
 static STAIRS: [Step; 2] = [
-    step(THRESHOLD, Rect, &[(4, 4), (3, 4), (3, 3)], &["sealed tomb", "loot store"], (1, 5), Pull::Away),
-    step(THRESHOLD, Rect, &[(4, 4), (3, 3)], &["bone chapel", "captain's quarters", "ossuary", "bunk room"], (1, 5), Pull::Away),
+    step(THRESHOLD, Rect, &[(4, 4), (3, 4), (3, 3)], &["sealed tomb", "loot store", "contraband store", "summoning circle", "rat-king's nest", "lair", "old well", "well room"], (1, 5), Pull::Away),
+    step(THRESHOLD, Rect, &[(4, 4), (3, 3)], &["bone chapel", "captain's quarters", "ossuary", "bunk room", "smugglers' cache", "shrine", "study", "library", "dormitory", "sick bay", "ruined hall", "buried house", "cave-in", "gnawing chamber", "bone midden"], (1, 5), Pull::Away),
 ];
 
 /// A pocket laid out by its plan: the rooms `lay_out` digs its ways in from and out to.
@@ -141,6 +375,8 @@ pub(super) struct Composed {
     pub(super) entry: i16,
     /// Its back way: rooms it may leave from, and the passage's kind.
     pub(super) back: Option<(Vec<i16>, &'static str)>,
+    /// The room its short passages are.
+    pub(super) neck: Option<i16>,
 }
 
 /// A room put down: its box.
@@ -151,11 +387,70 @@ struct Put {
     y: usize,
     w: usize,
     h: usize,
+    cut: Cut,
+    /// The room it opens off (its own: none).
+    off: i16,
 }
 
 /// `near`: no room by this square, or several.
 const NONE: i16 = -1;
 const MANY: i16 = -2;
+/// The longest crawl a pocket's ring is closed by.
+const RING: i32 = 9;
+
+/// The lobes a cave's wall is drawn by, and which corners of a broken room are down (`shaped`).
+type Ragged = ([f64; 3], [usize; 4]);
+
+fn ragged(rng: &mut Pcg32) -> Ragged {
+    let turn = std::f64::consts::TAU;
+    ([rng.next_f64() * turn, rng.next_f64() * turn, rng.next_f64() * turn], [rng.below(4) as usize, rng.below(4) as usize, rng.below(4) as usize, rng.below(4) as usize])
+}
+
+/// The squares of a `w` by `h` box a room fills, and its shape: its template's, less its fallen corners (`Broken`), or
+/// a cave's blob, all one piece and reaching the middle of the wall it is come into by (`out` the side it grows to).
+fn shaped(t: Template, cut: Cut, w: usize, h: usize, out: Side, (lobes, down): &Ragged) -> (Vec<bool>, u8) {
+    if cut != Cut::Cave {
+        let (mut cells, shape) = mask(t, 0, 0, w, h, out);
+        if cut == Cut::Broken {
+            // (Never as far as a wall's middle.)
+            let most = (w.min(h) - 1) / 2;
+            for (c, &d) in down.iter().enumerate() {
+                let d = d.min(most);
+                for k in 0..w * h {
+                    let (x, y) = (if c % 2 == 0 { k % w } else { w - 1 - k % w }, if c < 2 { k / w } else { h - 1 - k / w });
+                    cells[k] &= x + y >= d;
+                }
+            }
+        }
+        return (cells, shape);
+    }
+    let (rx, ry) = (w as f64 / 2.0, h as f64 / 2.0);
+    let mut cells: Vec<bool> = (0..w * h)
+        .map(|k| {
+            let (x, y) = (((k % w) as f64 + 0.5 - rx) / rx, ((k / w) as f64 + 0.5 - ry) / ry);
+            let a = libm::atan2(y, x);
+            let r = 0.86 + 0.14 * libm::sin(2.0 * a + lobes[0]) + 0.13 * libm::sin(3.0 * a + lobes[1]) + 0.09 * libm::sin(5.0 * a + lobes[2]);
+            x * x + y * y <= r * r
+        })
+        .collect();
+    // (In from the way in to its middle.)
+    let (cx, cy) = (w / 2, h / 2);
+    let line: Vec<(usize, usize)> = match out {
+        Side::N => (cy..h).map(|y| (cx, y)).collect(),
+        Side::S => (0..=cy).map(|y| (cx, y)).collect(),
+        Side::W => (cx..w).map(|x| (x, cy)).collect(),
+        Side::E => (0..=cx).map(|x| (x, cy)).collect(),
+    };
+    for (x, y) in line {
+        cells[y * w + x] = true;
+    }
+    let part = components(&cells, w, h).into_iter().find(|c| c.contains(&(cy * w + cx))).unwrap_or_default();
+    let mut cells = vec![false; w * h];
+    for k in part {
+        cells[k] = true;
+    }
+    (cells, crate::interior::shape::CAVERN)
+}
 
 struct Composer<'a> {
     nx: usize,
@@ -171,21 +466,30 @@ struct Composer<'a> {
     anchor: (usize, usize),
 }
 
-/// Kind `k`'s plan (one of its variants) laid out in block `m`; None where it has none, or fits too little of it (the
+/// Kind `k`'s plan (its variant `pick`, the next one each of `tries`, and from the third a smaller first room) laid out
+/// in block `m`; None where it has none, or fits too little of it (the
 /// caller takes back what was put down).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn compose(p: &mut Plan, nx: usize, ny: usize, k: &PocketKind, m: &[bool], anchor: usize, deep: bool, rng: &mut Pcg32) -> Option<Composed> {
+pub(super) fn compose(p: &mut Plan, nx: usize, ny: usize, k: &PocketKind, m: &[bool], anchor: usize, deep: bool, (pick, tries): (usize, usize), rng: &mut Pcg32) -> Option<Composed> {
     let plans: &[Layout] = match k.key {
         "forgotten_crypt" => &CRYPT,
         "thieves_den" => &DEN,
+        "smugglers_cache" => &CACHE,
+        "cult_shrine" => &SHRINE,
+        "hidden_lab" => &LAB,
+        "squatters_refuge" => &REFUGE,
+        "old_ruin" => &RUIN,
+        "rat_nest" => &NEST,
+        "dung_pit" => &DUNG,
         _ => return None,
     };
-    let plan = &plans[rng.below(plans.len() as u32) as usize];
-    let mut c = Composer { nx, ny, m, near: vec![NONE; nx * ny], put: Vec::new(), neck: None, hall: k.hall.unwrap_or(PASSAGES[2]), anchor: (anchor % nx, anchor / nx) };
-    c.first(p, plan, rng)?;
+    let plan = &plans[(pick + tries) % plans.len()];
+    let mut c = Composer { nx, ny, m, near: vec![NONE; nx * ny], put: Vec::new(), neck: None, hall: k.hall.unwrap_or(if plan.first.4 == Cut::Cave { PASSAGES[3] } else { PASSAGES[2] }), anchor: (anchor % nx, anchor / nx) };
+    c.first(p, plan, tries / 2, rng)?;
     let entry = c.add(p, &plan.entry, rng)?;
-    // (The rooms of the way in to the last secret come first, then the stairs, then the rest where they fit.)
-    let hidden = plan.rooms.iter().position(|s| s.secret).map_or(0, |i| i + 1);
+    // (The rooms of the way in to the last secret come first, then the stairs, then the rest where they fit;
+    // with none hidden, its two innermost.)
+    let hidden = plan.rooms.iter().position(|s| s.secret).map_or(2, |i| i + 1);
     let mut made = 0;
     for s in &plan.rooms[..hidden] {
         made += c.add(p, s, rng).is_some() as usize;
@@ -200,17 +504,23 @@ pub(super) fn compose(p: &mut Plan, nx: usize, ny: usize, k: &PocketKind, m: &[b
     if made < 3 {
         return None;
     }
+    if let Some(from) = plan.ring {
+        c.ring(p, from);
+    }
+    if let (Some(neck), Cut::Cave) = (c.neck, plan.first.4) {
+        p.rooms[neck as usize].shape = crate::interior::shape::CAVERN;
+    }
     let of = |kind: &str| c.put.iter().find(|q| p.rooms[q.room as usize].kind == kind).map(|q| q.room);
     let main = of(k.rooms[0].0)?;
     let back = plan.back.map(|(kinds, way)| (kinds.iter().filter_map(|k| of(k)).collect(), way));
-    Some(Composed { main, entry, back })
+    Some(Composed { main, entry, back, neck: c.neck })
 }
 
 impl Composer<'_> {
     /// The plan's first room: the biggest of its sizes that fits and leaves the block room for the rest, a few squares
     /// in from the tunnel's side of it.
-    fn first(&mut self, p: &mut Plan, plan: &Layout, rng: &mut Pcg32) -> Option<()> {
-        let (kind, t, sizes, bay) = plan.first;
+    fn first(&mut self, p: &mut Plan, plan: &Layout, skip: usize, rng: &mut Pcg32) -> Option<()> {
+        let (kind, t, sizes, bay, cut) = plan.first;
         let (nx, ny) = (self.nx, self.ny);
         // (Squares of the block above and left of each corner: whether a box lies in it in one look.)
         let mut sum = vec![0u32; (nx + 1) * (ny + 1)];
@@ -223,7 +533,7 @@ impl Composer<'_> {
         let block: Vec<usize> = (0..nx * ny).filter(|&s| self.m[s]).collect();
         let (cx, cy) = block.iter().fold((0, 0), |a, &s| (a.0 + s % nx, a.1 + s / nx));
         let mid = ((cx / area.max(1)) as f64, (cy / area.max(1)) as f64);
-        for &(long, short) in sizes {
+        for &(long, short) in sizes.iter().skip(skip) {
             if long * (short + 2 * bay) * 3 > area {
                 continue;
             }
@@ -248,29 +558,46 @@ impl Composer<'_> {
                     let want = short as f64 / 2.0 + 9.0;
                     let score = -(off(self.anchor.0 as f64, self.anchor.1 as f64) - want).abs() - 0.6 * off(mid.0, mid.1) + 2.0 * rng.next_f64();
                     if best.as_ref().is_none_or(|b| score > b.0) {
-                        let put = if turned { Put { room: 0, x: x + bay, y, w: short, h: long } } else { Put { room: 0, x, y: y + bay, w: long, h: short } };
+                        let put = if turned { Put { room: 0, x: x + bay, y, w: short, h: long, cut, off: NONE } } else { Put { room: 0, x, y: y + bay, w: long, h: short, cut, off: NONE } };
                         best = Some((score, put));
                     }
                 }
             }
             if let Some((_, b)) = best {
-                self.lay(p, kind, t, b, Side::E);
+                let cells = shaped(t, cut, b.w, b.h, Side::E, &ragged(rng));
+                self.lay(p, kind, &cells.0, cells.1, b);
                 return Some(());
             }
         }
         None
     }
 
-    /// Put a room's squares down.
-    fn lay(&mut self, p: &mut Plan, kind: &'static str, t: Template, b: Put, out: Side) -> i16 {
+    /// Put a room's squares (`cells` of its box) down.
+    fn lay(&mut self, p: &mut Plan, kind: &'static str, cells: &[bool], shape: u8, b: Put) -> i16 {
         let room = p.room(kind, 0.0);
-        let (cells, shape) = mask(t, b.x, b.y, b.w, b.h, out);
         p.rooms[room as usize].shape = shape;
         for k in (0..b.w * b.h).filter(|&k| cells[k]) {
             self.dig(p, (b.y + k / b.w) * self.nx + b.x + k % b.w, room);
         }
         self.put.push(Put { room, ..b });
         room
+    }
+
+    /// A second way to room `from`: a short crawl from it to another it doesn't open on, inside the block.
+    fn ring(&mut self, p: &mut Plan, from: &str) {
+        let Some(&f) = self.put.iter().find(|q| p.rooms[q.room as usize].kind == from) else { return };
+        let others: Vec<i16> = self.put.iter().filter(|q| q.room != f.room && q.room != f.off && q.off != f.room && p.rooms[q.room as usize].kind != THRESHOLD).map(|q| q.room).collect();
+        for to in others {
+            let before = (p.cells.clone(), p.doors.clone());
+            let hall = *self.neck.get_or_insert_with(|| p.room(self.hall, 0.0));
+            if let Some(ways) = join(p, self.nx, self.ny, &|r| r == f.room, &|_| true, to, hall, RING, false)
+                && (0..p.cells.len()).all(|s| p.cells[s] == before.0[s] || self.m[s] && around8(s, self.nx, self.ny).all(|t| before.0[t] < 0 || before.0[t] == f.room || before.0[t] == to))
+            {
+                p.gaps.extend(ways);
+                return;
+            }
+            (p.cells, p.doors) = before;
+        }
     }
 
     fn dig(&mut self, p: &mut Plan, s: usize, room: i16) {
@@ -284,6 +611,7 @@ impl Composer<'_> {
     fn add(&mut self, p: &mut Plan, s: &Step, rng: &mut Pcg32) -> Option<i16> {
         let (nx, ny) = (self.nx as isize, self.ny as isize);
         let free = |c: &Self, p: &Plan, q: usize, by: i16| c.m[q] && p.cells[q] < 0 && (c.near[q] == NONE || c.near[q] == by);
+        let rough = ragged(rng);
         for &(across, deep) in s.sizes {
             // (Score, the parent, the side it grows out of, its box, the parent's doorway square, the passage's length.)
             let mut best: Option<(f64, i16, Side, Put, usize, usize)> = None;
@@ -296,7 +624,7 @@ impl Composer<'_> {
                         continue;
                     }
                     let (w, h) = if flat { (across, deep) } else { (deep, across) };
-                    let cells = mask(s.t, 0, 0, w, h, side).0;
+                    let cells = shaped(s.t, s.cut, w, h, side, &rough).0;
                     let (dx, dy): (isize, isize) = match side {
                         Side::N => (0, -1),
                         Side::E => (1, 0),
@@ -314,11 +642,21 @@ impl Composer<'_> {
                             Side::W => (f.x, f.y + along),
                             Side::E => (f.x + f.w - 1, f.y + along),
                         };
-                        let from = ay * self.nx + ax;
+                        let (mut ax, mut ay) = (ax as isize, ay as isize);
+                        // (A cave's or a broken room's wall lies in from its box.)
+                        if matches!(f.cut, Cut::Cave | Cut::Broken) {
+                            let deepest = if flat { f.h } else { f.w } / 2;
+                            for _ in 0..deepest {
+                                if p.cells[(ay * nx + ax) as usize] == f.room {
+                                    break;
+                                }
+                                (ax, ay) = (ax - dx, ay - dy);
+                            }
+                        }
+                        let from = (ay * nx + ax) as usize;
                         if p.cells[from] != f.room {
                             continue;
                         }
-                        let (ax, ay) = (ax as isize, ay as isize);
                         for neck in s.neck.0..=s.neck.1 {
                             let step = |i: usize| (ax + dx * (i as isize + 1), ay + dy * (i as isize + 1));
                             // (Its nearest square on the line of the door; the box centred on that line.)
@@ -350,7 +688,7 @@ impl Composer<'_> {
                                 Pull::Free => 0.0,
                             } + 3.0 * rng.next_f64();
                             if best.as_ref().is_none_or(|b| score > b.0) {
-                                best = Some((score, f.room, side, Put { room: 0, x, y, w, h }, from, neck));
+                                best = Some((score, f.room, side, Put { room: 0, x, y, w, h, cut: s.cut, off: f.room }, from, neck));
                             }
                         }
                     }
@@ -378,7 +716,30 @@ impl Composer<'_> {
             if s.secret {
                 p.secret.insert((from.min(at(1)), from.max(at(1))));
             }
-            return Some(self.lay(p, s.kind, s.t, b, side));
+            let (cells, shape) = shaped(s.t, s.cut, b.w, b.h, side, &rough);
+            let room = self.lay(p, s.kind, &cells, shape, b);
+            if s.cut == Cut::Clean || s.secret {
+                // (A cave has no door of its own to hang.)
+                if self.put.iter().any(|q| q.room == b.off && q.cut == Cut::Cave) && !s.secret {
+                    p.gaps.insert((from.min(at(1)), from.max(at(1))));
+                }
+                return Some(room);
+            }
+            // Open: every way through it a gap, and along its front the whole of it, or (broken) here and there.
+            for i in 0..=neck {
+                p.gaps.insert((at(i).min(at(i + 1)), at(i).max(at(i + 1))));
+            }
+            if neck == 0 {
+                let floor: Vec<usize> = (0..p.cells.len()).filter(|&q| p.cells[q] == room).collect();
+                for q in floor {
+                    let t = (q as isize - by) as usize;
+                    if p.cells[t] == b.off && (s.cut != Cut::Broken || rng.next_f64() < 0.45) {
+                        p.door(q, t);
+                        p.gaps.insert((q.min(t), q.max(t)));
+                    }
+                }
+            }
+            return Some(room);
         }
         None
     }
@@ -400,7 +761,7 @@ pub(super) fn dress(p: &mut Plan, nx: usize, ny: usize, m: &[bool], first: i16, 
     hidden.sort_unstable();
     for (a, b) in hidden {
         // (On the side one comes from: the lower room was put down first.)
-        let s = if p.cells[a] != p.cells[b] && matches!(p.rooms[p.cells[a] as usize].kind, "bone chapel" | "captain's quarters") { a } else { b };
+        let s = if p.cells[a] != p.cells[b] && matches!(p.rooms[p.cells[a] as usize].kind, "bone chapel" | "captain's quarters" | "smugglers' cache" | "shrine" | "study") { a } else { b };
         p.place(Item::new("cobweb", "draught through a crack in the wall", s % nx, s / nx, 1, 1, 0, false, 0.5, Some(secret_note(dc))), None, ny);
     }
     for r in first..made {
@@ -438,6 +799,91 @@ pub(super) fn dress(p: &mut Plan, nx: usize, ny: usize, m: &[bool], first: i16, 
                 }
                 for (x, y) in [(cx, cy), (cx - 1, cy), (cx, cy - 1), (cx + 1, cy), (cx, cy + 1)] {
                     set(p, if x == cx && y == cy { "statue" } else { "skulls" }, x, y, 1, 1);
+                }
+            }
+            // A cache's goods stacked in rows down its floor, lanes between.
+            "smugglers' cache" if w >= 6 && h >= 5 => {
+                for y in (y0 + 2..y1).step_by(3) {
+                    for x in (x0 + 1..x1).filter(|x| (x - x0) % 4 != 0) {
+                        set(p, if (x + y) % 3 == 0 { "barrel" } else { "crate" }, x, y, 1, 1);
+                    }
+                }
+            }
+            WAY => {
+                // Statues (a wide nave: pillars) facing across it, a pair every third square.
+                let (long, across) = if w >= h { (w, h) } else { (h, w) };
+                let (what, inset) = if across >= 5 { ("pillar", 1) } else { ("statue", 0) };
+                for t in (1..long).step_by(3) {
+                    for v in [inset, across - 1 - inset] {
+                        let (x, y) = if w >= h { (x0 + t, y0 + v) } else { (x0 + v, y0 + t) };
+                        set(p, what, x, y, 1, 1);
+                    }
+                }
+            }
+            "shrine" => {
+                // The altar in the middle, fires at its four corners.
+                set(p, "altar", cx - 1, cy, 2, 1);
+                for (x, y) in [(cx.saturating_sub(3), cy - 2), (cx + 2, cy - 2), (cx.saturating_sub(3), cy + 2), (cx + 2, cy + 2)] {
+                    set(p, "brazier", x, y, 1, 1);
+                }
+                for x in [cx - 1, cx] {
+                    set(p, "candles", x, cy - 1, 1, 1);
+                }
+            }
+            "laboratory" => {
+                // The great circle in the middle, benches and vats about it.
+                set(p, "glyph", cx - 1, cy - 1, 2, 2);
+                for (x, y) in [(cx - 2, cy - 2), (cx + 1, cy - 2), (cx - 2, cy + 1), (cx + 1, cy + 1)] {
+                    set(p, "candles", x, y, 1, 1);
+                }
+                for (kind, x, y, w, h) in [("table", cx - 1, cy.saturating_sub(4), 2, 1), ("table", cx - 1, cy + 3, 2, 1), ("vat", cx.saturating_sub(4), cy - 1, 1, 1), ("vat", cx.saturating_sub(4), cy, 1, 1), ("crystal", cx + 3, cy, 1, 1)] {
+                    set(p, kind, x, y, w, h);
+                }
+            }
+            "camp hall" => {
+                // Fires down its length, bedrolls drawn up to them.
+                let long = w.max(h);
+                for t in (3..long.saturating_sub(2)).step_by(6) {
+                    let (x, y) = if w >= h { (x0 + t, cy) } else { (cx, y0 + t) };
+                    if set(p, "campfire", x, y, 1, 1) {
+                        for d in [-2isize, 1] {
+                            let _ = if w >= h { set(p, "bedroll", (x as isize + d) as usize, y, 2, 1) } else { set(p, "bedroll", x, (y as isize + d) as usize, 1, 2) };
+                        }
+                    }
+                }
+            }
+            STREET => {
+                // Its gutter choked: rubble down the middle, the stumps of posts along it.
+                let long = w.max(h);
+                for t in (2..long.saturating_sub(1)).step_by(4) {
+                    let (x, y) = if w >= h { (x0 + t, cy) } else { (cx, y0 + t) };
+                    set(p, if t % 8 == 2 { "rubble" } else { "fallen_column" }, x, y, 1, 1);
+                }
+            }
+            "ruined hall" if w >= 7 && h >= 6 => {
+                // Two rows of pillars, one here and there fallen.
+                for (i, x) in (x0 + 1..x1).step_by(3).enumerate() {
+                    for (j, y) in [y0 + 1, y1 - 1].into_iter().enumerate() {
+                        set(p, if (i + 2 * j) % 4 == 1 { "fallen_column" } else { "pillar" }, x, y, 1, 1);
+                    }
+                }
+                set(p, "statue", cx, cy, 1, 1);
+            }
+            "dung pit" => {
+                // The pit itself, bones and filth round its lip.
+                let r = (w.min(h) / 5).max(1);
+                set(p, "pit", cx - r, cy - r, 2 * r, 2 * r);
+                for (i, &s) in sq.iter().filter(|&&s| (s % nx).abs_diff(cx).max((s / nx).abs_diff(cy)) == r + 1).enumerate() {
+                    if i % 3 == 0 {
+                        p.place(item(if i % 2 == 0 { "bones" } else { "debris" }, s % nx, s / nx, 1, 1), Some(p.cells[s]), ny);
+                    }
+                }
+            }
+            "rat-king's nest" => {
+                // The king's heap of bones and plunder, nests crowding it.
+                set(p, "hoard", cx, cy, 1, 1);
+                for (i, (x, y)) in [(cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1), (cx - 1, cy - 1), (cx + 1, cy + 1)].into_iter().enumerate() {
+                    set(p, if i % 2 == 0 { "nest" } else { "bones" }, x, y, 1, 1);
                 }
             }
             "common room" => {

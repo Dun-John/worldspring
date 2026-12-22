@@ -4,8 +4,8 @@
 //! move); `place` lays it out once the tunnels are settled, in a block of rock between the runs (well clear of them
 //! and of the section's edge), inside that block's own outline: rooms filling the part of it nearest a tunnel either
 //! side of a corridor, or a natural pocket's chambers grown like a cave's (one cave, no walls between them), a short
-//! way in and a second on a big one. A thieves' den and a forgotten crypt are laid out room by room instead, by plans
-//! of their own (`plans`), with rock between the rooms. Three in five of those that can lead down: a threshold, its farthest room, whose
+//! way in and a second on a big one. Where the block has room, though, each kind is laid out room by room by a plan of its
+//! own (`plans`), with rock between the rooms; the outline is the fallback. Three in five of those that can lead down: a threshold, its farthest room, whose
 //! stairs go down to a deep site (`y:<layout>:<sx>:<sy>`). A fitting
 //! building in the section (a thieves' guild over a thieves' den) makes its pocket likelier, and its cellar's ladder
 //! comes down into the pocket instead of the tunnel. Only `sewer_site` calls this: world, continent and layout
@@ -72,7 +72,8 @@ pub const POCKETS: &[PocketKind] = &[
 
 /// The room kind of a deep pocket's threshold (its stairs down) and of the passages dug to pockets.
 pub const THRESHOLD: &str = "threshold";
-const PASSAGES: [&str; 3] = ["hidden passage", "broken passage", "side passage"];
+/// (The last a natural pocket's crawlways, `plans`.)
+const PASSAGES: [&str; 4] = ["hidden passage", "broken passage", "side passage", "gnawed run"];
 
 /// Whether a room of this kind is part of a sewer pocket (its rooms, threshold or passage).
 pub fn is_pocket_room(kind: &str) -> bool {
@@ -261,6 +262,8 @@ const FIRST: i32 = 14;
 const SECOND: i32 = 8;
 /// The longest a planned pocket's own back way runs.
 const CRAWL: i32 = 22;
+/// How often a plan is tried on a block before its outline is filled instead.
+const TRIES: usize = 5;
 
 /// Put pocket `c` in the rock of sewer level `p` (its tunnels settled, nothing furnished, no way down yet): in a block
 /// of rock between the runs (squares `CLEAR` from all floor, `INSET` in from the edge, on dry ground: `wet`), the
@@ -401,10 +404,14 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
     let want = k.count.0 + rng.below((k.count.1 - k.count.0 + 1) as u32) as usize;
     let rooms = want.min(area / 40).max(3);
     // (A kind with a plan of its own by that, where the block has room for it.)
-    let composed = plans::compose(p, nx, ny, k, m, anchor, c.deep, rng);
-    if composed.is_none() {
-        undo(p, &saved);
-    }
+    let pick = rng.below(2) as usize;
+    let composed = (0..TRIES).find_map(|t| {
+        let made = plans::compose(p, nx, ny, k, m, anchor, c.deep, (pick, t), rng);
+        if made.is_none() {
+            undo(p, &saved);
+        }
+        made
+    });
     let main = match k.hall {
         _ if composed.is_some() => composed.as_ref().map(|c| c.main),
         Some(hall) => built(p, nx, ny, k, hall, m, area, anchor, rooms, rng),
@@ -507,7 +514,8 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
         // its stairs down as near its middle as is free and off its doorways.
         // (A planned pocket has one of its own, where it fitted.)
         let own = (first..made).find(|&r| p.rooms[r as usize].kind == THRESHOLD);
-        let room_ok = |p: &Plan, r: i16| r != main && k.hall.is_none_or(|h| p.rooms[r as usize].kind != h);
+        let neck = composed.as_ref().and_then(|c| c.neck);
+        let room_ok = |p: &Plan, r: i16| r != main && Some(r) != neck && k.hall.is_none_or(|h| p.rooms[r as usize].kind != h);
         let far = own.or_else(|| (0..n).filter(|&s| pocket_sq(p, s) && room_ok(p, p.cells[s])).max_by_key(|&s| (dist[s], std::cmp::Reverse(s))).map(|s| p.cells[s]));
         if let Some(room) = far {
             p.rooms[room as usize].kind = THRESHOLD;

@@ -576,7 +576,7 @@ pub(crate) fn furnish_room(p: &mut Plan, nx: usize, ny: usize, ri: i16, rkind: &
     let edge: Vec<usize> = squares.iter().copied().filter(|&k| neighbours(k, nx, ny).any(|m| p.cells[m] != ri) || k % nx == 0 || k / nx == 0).collect();
     // (A sewer pocket's room keeps to the one altar, fire or sarcophagus its plan gave it: `pockets::plans::dress`.)
     let has = |p: &Plan, what: &str| p.items.iter().any(|o| o.kind == what && p.cells[o.y as usize * nx + o.x as usize] == ri);
-    let planned: Vec<&str> = if p.pocket.is_some_and(|(first, _)| ri >= first) { ["altar", "campfire", "sarcophagus"].into_iter().filter(|w| has(p, w)).collect() } else { Vec::new() };
+    let planned: Vec<&str> = if p.pocket.is_some_and(|(first, _)| ri >= first) { ["altar", "campfire", "sarcophagus", "pit", "glyph", "hoard"].into_iter().filter(|w| has(p, w)).collect() } else { Vec::new() };
     for &(what, w, h, spot, lo, hi) in kit(rkind) {
         if planned.contains(&what) {
             continue;
