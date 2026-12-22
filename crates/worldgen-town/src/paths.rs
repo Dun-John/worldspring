@@ -210,7 +210,7 @@ pub fn beds(world: &World, t0: &T0, rect: [f64; 4], pad: f64) -> Vec<Bed> {
         if !line.windows(2).any(|s| hit(s[0], s[1])) {
             continue;
         }
-        let z = bed_profile(t0, &line, p.kind, lattice);
+        let z = bed_profile(world, t0, &line, p.kind, lattice);
         let segs: Vec<(P, P, f32, f32)> = (1..line.len()).filter(|&i| hit(line[i - 1], line[i])).map(|i| (line[i - 1], line[i], z[i - 1], z[i])).collect();
         out.push(Bed { kind: p.kind, half, segs });
     }
@@ -218,8 +218,9 @@ pub fn beds(world: &World, t0: &T0, rect: [f64; 4], pad: f64) -> Vec<Bed> {
 }
 
 /// The bed's surface at each point of a hand road's `line`.
-fn bed_profile(t0: &T0, line: &[P], kind: PathKind, lattice: f64) -> Vec<f32> {
-    let ground: Vec<f64> = line.iter().map(|p| t0.ground_at(p[0], p[1], lattice)).collect();
+fn bed_profile(world: &World, t0: &T0, line: &[P], kind: PathKind, lattice: f64) -> Vec<f32> {
+    let over = crate::lod::bluffs::Over::points(world, t0, line);
+    let ground: Vec<f64> = line.iter().map(|p| t0.ground_at(p[0], p[1], lattice) + over.at(p[0], p[1])).collect();
     let fit = crate::t0::roads::fit_profile(line, &ground, max_grade(kind));
     let mut z: Vec<f64> = fit.iter().zip(&ground).map(|(&f, &g)| (f as f64).clamp(g - BED_MAX_DEV_FT, g + BED_MAX_DEV_FT)).collect();
     // Eased where the clamp bites (a few passes of a three-point mean; the ends stay put).

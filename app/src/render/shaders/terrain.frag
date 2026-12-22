@@ -28,6 +28,8 @@ uniform vec2 uGrainOrigin;
 uniform float uTilePx;
 uniform vec4 uPat0;
 uniform vec4 uPat1;
+// The ground's patches (`groundTone`): the tile's corner in cells of TONE_FT, mod 1024, and cells a tile.
+uniform vec3 uTone;
 // Up to four active volcanoes' craters near the tile: [i] (x, y, lava radius, scorch radius) in tile
 // units (lava radius 0 ends the list), [4 + i] (edge phase, 0, 0, 0).
 uniform vec4 uCraters[8];
@@ -136,6 +138,16 @@ float pnoise(vec2 p, float period) {
     float c = hash21(mod(i + vec2(0.0, 1.0), period));
     float d = hash21(mod(i + vec2(1.0, 1.0), period));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+// The ground's own unevenness, fixed to the world: lush and dry patches a mile or more across,
+// broken by smaller ones (each octave left out where it would be a few pixels wide). -1 lush .. 1 dry.
+float groundTone(vec2 q, float ftPerPx) {
+    float mid = 1.0 - smoothstep(50.0, 160.0, ftPerPx), fine = 1.0 - smoothstep(12.0, 40.0, ftPerPx);
+    float v = 1.1 * (pnoise(q / 16.0, 64.0) - 0.5);
+    if (mid > 0.0) v += 0.8 * mid * (pnoise(q / 4.0 + 0.37, 256.0) - 0.5);
+    if (fine > 0.0) v += 0.45 * fine * (pnoise(q + 0.71, 1024.0) - 0.5);
+    return clamp(v * 1.5, -1.0, 1.0);
 }
 
 float segment(vec2 p, vec2 a, vec2 b) {
@@ -295,6 +307,12 @@ void main() {
         col = mix(vec3(0.70, 0.78, 0.77), vec3(0.52, 0.62, 0.66), sqrt(d));
     } else {
         col = mix(PALETTE[b1], PALETTE[b2], blend * 0.5);
+        // Lush hollows and dry, thin-soiled slopes (none on ice or salt; gone by region zoom).
+        float toned = 1.0 - smoothstep(110.0, 300.0, uFtPerPx);
+        if (toned > 0.0 && b1 != 2 && b1 != 16) {
+            float dry = clamp(groundTone(uTone.xy + vLocal * uTone.z, uFtPerPx) + 0.7 * smoothstep(0.1, 0.45, slope), -1.0, 1.0);
+            col *= mix(vec3(1.0), dry > 0.0 ? vec3(1.10, 1.03, 0.93) : vec3(0.88, 0.95, 0.91), toned * abs(dry));
+        }
         // Tundra: its painted grass (`tundraTone`).
         float moor = (b1 == 3 ? 1.0 - blend * 0.5 : 0.0) + (b2 == 3 ? blend * 0.5 : 0.0);
         if (moor > 0.0) {

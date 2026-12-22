@@ -184,6 +184,9 @@ export async function warmLeanTerrain(renderer: Renderer) {
 const UV0 = 0.5 / TILE_SAMPLES;
 const UV1 = (TILE_SAMPLES - 0.5) / TILE_SAMPLES;
 
+/** A cell of the ground's finest patches (ft; `groundTone` in terrain.frag). */
+const TONE_FT = 500;
+
 export class TileLayer {
   readonly container = new Container();
   readonly frameUniforms = new UniformGroup({
@@ -598,6 +601,8 @@ export class TileLayer {
         craters.set([ph, 0, 0, 0], 16 + 4 * nc++);
       }
     }
+    // The ground's patches, in cells of 500 ft wrapping every 1,024 (`groundTone`).
+    const tone = new Float32Array([((m.x * ts) / TONE_FT) % 1024, ((m.y * ts) / TONE_FT) % 1024, ts / TONE_FT]);
     const uniforms = new UniformGroup({
       uBase: { value: m.base, type: 'f32' },
       uAlpha: { value: 0, type: 'f32' },
@@ -606,6 +611,7 @@ export class TileLayer {
       uTilePx: { value: 256, type: 'f32' },
       uPat0: { value: pat0, type: 'vec4<f32>' },
       uPat1: { value: pat1, type: 'vec4<f32>' },
+      uTone: { value: tone, type: 'vec3<f32>' },
       uCraters: { value: craters, type: 'vec4<f32>', size: 8 },
     });
     const shader = new Shader({

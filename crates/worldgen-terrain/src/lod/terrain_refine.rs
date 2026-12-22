@@ -8,6 +8,7 @@
 //! lattice index at that level. Positions are always `global_index * spacing` (exact in
 //! f64), and every stencil reads only parent samples that exist in the parent's halo.
 
+use super::bluffs;
 use super::rivers::{self, Piece};
 use super::roads::{self, RoadPiece};
 use crate::World;
@@ -156,6 +157,23 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
     // stays close to the road's profile and the bed only cuts and fills where the grade
     // demands it (instead of a dike or a trench as deep as the detail beside it).
     let corridor = refined.then(|| road_corridor(&road_pieces, key, s));
+    // The local bluffs stand on the ground: taken off the parent, put back at the end.
+    // (Padded sample (0, 0) is lattice index -HALO: position = global index * spacing.)
+    let corner = |k: &TileKey, s: f64| [(k.x as i64 * TILE_N as i64 - HALO as i64) as f64 * s, (k.y as i64 * TILE_N as i64 - HALO as i64) as f64 * s];
+    let hills = if refined && s <= bluffs::MAX_SPACING_FT {
+        // (The parent's halo reaches past the tile's.)
+        let (up, o) = (TileKey { level: key.level - 1, x: key.x / 2, y: key.y / 2, ..*key }, 2.0 * s);
+        let from = corner(&up, o);
+        let to = PADDED as f64 * o;
+        Some((bluffs::in_rect(world, t0, [from[0], from[1], from[0] + to, from[1] + to], o), from, o))
+    } else {
+        None
+    };
+    let bare = hills.as_ref().and_then(|(list, from, o)| {
+        let over = bluffs::heights(list, *from, *o, PADDED)?;
+        Some(parent?.iter().zip(&over).map(|(h, b)| h - b).collect::<Vec<f32>>())
+    });
+    let parent = bare.as_deref().or(parent);
     let (mut padded, still) = if refined {
         refine(world, t0, parent.expect("refined levels need the parent tile"), key, corridor.as_deref())
     } else {
@@ -223,6 +241,9 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
                 }
             }
         }
+    }
+    if let Some(over) = hills.and_then(|(list, ..)| bluffs::heights(&list, origin, s, PADDED)) {
+        padded.iter_mut().zip(&over).for_each(|(h, b)| *h += b);
     }
     TerrainOut { padded, river_water, still, pieces, roads: road_pieces, road_mask }
 }

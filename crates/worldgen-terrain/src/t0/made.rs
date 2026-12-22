@@ -13,6 +13,7 @@ use crate::World;
 use crate::core::geom::dist;
 use crate::core::noise::{fbm, gradient2, smoothstep};
 use crate::core::rng::{hash3, unit};
+use crate::lod::bluffs::Over;
 use crate::world::Created;
 
 type P = [f64; 2];
@@ -175,7 +176,8 @@ pub fn lanes(world: &World, t0: &T0) -> Vec<Lane> {
             let m = (dist(q[0], q[1]) / 40.0).ceil().max(1.0) as usize;
             pts.extend((1..=m).map(|j| j as f64 / m as f64).map(|t| [q[0][0] + (q[1][0] - q[0][0]) * t, q[0][1] + (q[1][1] - q[0][1]) * t]));
         }
-        let mut terrain: Vec<f64> = pts.iter().map(|p| t0.ground_at(p[0], p[1], lattice)).collect();
+        let over = Over::points(world, t0, &pts);
+        let mut terrain: Vec<f64> = pts.iter().map(|p| t0.ground_at(p[0], p[1], lattice) + over.at(p[0], p[1])).collect();
         if let Some(z) = met[0] {
             terrain[0] = z;
         }
@@ -289,6 +291,10 @@ pub fn track(world: &World, t0: &T0, s: &Settlement) -> (Vec<P>, Vec<f32>) {
     let wet_at = |p: P| off_map(p) || t0.sample_water(p[0], p[1]) as f64 > t0.ground_at(p[0], p[1], lattice);
     let ground: Vec<f64> = (0..w * h).map(&at).map(|p| t0.ground_at(p[0], p[1], lattice)).collect();
     let wet: Vec<bool> = (0..w * h).map(|n| (at(n), ground[n])).map(|(p, g)| off_map(p) || t0.sample_water(p[0], p[1]) as f64 > g).collect();
+    // (Round the bluffs' cliffs, too: up their gentle side, or past them.)
+    let (lo, hi) = (at(0), at(w * h - 1));
+    let over = Over::rect(world, t0, [lo[0], lo[1], hi[0], hi[1]]);
+    let ground: Vec<f64> = ground.iter().enumerate().map(|(n, g)| g + over.at(at(n)[0], at(n)[1])).collect();
     let node = |p: P| {
         let i = (crate::core::round(p[0] / STEP_FT) as i64 - i0).clamp(0, w as i64 - 1) as usize;
         let j = (crate::core::round(p[1] / STEP_FT) as i64 - j0).clamp(0, h as i64 - 1) as usize;
@@ -393,7 +399,7 @@ pub fn track(world: &World, t0: &T0, s: &Settlement) -> (Vec<P>, Vec<f32>) {
     if pts.len() < 2 {
         return none;
     }
-    let mut terrain: Vec<f64> = pts.iter().map(|p| t0.ground_at(p[0], p[1], lattice)).collect();
+    let mut terrain: Vec<f64> = pts.iter().map(|p| t0.ground_at(p[0], p[1], lattice) + over.at(p[0], p[1])).collect();
     *terrain.last_mut().unwrap() = end_z;
     let mut z = super::roads::fit_profile(&pts, &terrain, gmax);
     // Meet the road at its level, easing in over the last 200 ft.
@@ -421,6 +427,7 @@ const LINK_MARGIN_FT: f64 = 400.0;
 pub struct Ground<'a> {
     t0: &'a T0,
     lattice: f64,
+    over: Over,
     pads: Vec<(P, f64)>,
     /// (Its line, surface, class, and drawn: not removed by hand, `track_ids`.)
     tracks: Vec<(&'a [P], &'a [f32], RoadClass, bool)>,
@@ -467,7 +474,8 @@ impl<'a> Ground<'a> {
         if pads.is_empty() && tracks.is_empty() {
             return None;
         }
-        Some(Ground { t0, lattice: world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1)), pads, tracks })
+        let over = if pads.is_empty() { Over::points(world, t0, &[]) } else { Over::rect(world, t0, rect) };
+        Some(Ground { t0, over, lattice: world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1)), pads, tracks })
     }
 
     /// The nearest link: (distance past its edge, negative on it; its surface there; its class).
@@ -498,7 +506,7 @@ impl<'a> Ground<'a> {
         let mut h = base as f64;
         let w = self.pads.iter().fold(0.0f64, |m, &(c, r)| m.max(crate::t0::radii::pad_weight(dist([x, y], c), r)));
         if w > 0.0 {
-            h += (self.t0.ground_at(x, y, self.lattice) - h) * w;
+            h += (self.t0.ground_at(x, y, self.lattice) + self.over.at(x, y) - h) * w;
         }
         if let Some((e, z, _)) = self.track_near([x, y], false) {
             let k = 1.0 - smoothstep(2.5, TRACK_EASE_FT, e);
@@ -622,7 +630,8 @@ pub fn spot(world: &World, t0: &T0, kind: &str, id: &str, at: P) -> Result<(), S
             return Err("a road runs through that place: put it beside the road (a track will join them)".to_string());
         }
     }
-    let g0 = t0.ground_at(x, y, lattice);
+    let over = Over::rect(world, t0, [x - holds, y - holds, x + holds, y + holds]);
+    let g0 = t0.ground_at(x, y, lattice) + over.at(x, y);
     for a in 0..16 {
         let t = std::f64::consts::TAU * a as f64 / 16.0;
         let p = [x + holds * libm::cos(t), y + holds * libm::sin(t)];
@@ -630,7 +639,7 @@ pub fn spot(world: &World, t0: &T0, kind: &str, id: &str, at: P) -> Result<(), S
         if wet(p) {
             continue;
         }
-        let g = t0.ground_at(p[0], p[1], lattice);
+        let g = t0.ground_at(p[0], p[1], lattice) + over.at(p[0], p[1]);
         if (g - g0).abs() / holds > SETTLEMENT_MAX_GRADE {
             return Err("that ground is too steep for a settlement".to_string());
         }

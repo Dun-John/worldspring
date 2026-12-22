@@ -566,7 +566,7 @@ pub fn tower(world: &World, t0: &T0, settlement: usize, k: usize) -> Option<Inte
     let (gx, gy) = (dot(di, u), dot(di, v));
     let front = if gx.abs() > gy.abs() { if gx > 0.0 { 1 } else { 3 } } else if gy > 0.0 { 2 } else { 0 };
     let lattice = world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1));
-    let pad = t0.ground_at(at[0], at[1], lattice) as f32;
+    let pad = (t0.ground_at(at[0], at[1], lattice) + crate::lod::bluffs::Over::points(world, t0, &[at]).at(at[0], at[1])) as f32;
     let pad = pad + crate::ground::shift_at(&world.file.edits, t0, at, pad);
     // The door opens onto open ground, never into a building built against the tower.
     let near: Vec<&Vec<P>> = l.buildings.iter().filter(|o| o.structure == town::Structure::Roofed && o.poly.iter().any(|p| geom::dist(*p, at) < r + 120.0)).map(|o| &o.poly).collect();
