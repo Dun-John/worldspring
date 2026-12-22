@@ -935,6 +935,7 @@ impl Builder<'_> {
             PoiKind::LavaTube => ("lava_tube", NameKind::LavaTube, 2.0),
             PoiKind::Entrance => ("entrance", NameKind::Ruin, 2.0),
             PoiKind::Building => ("building", NameKind::Settlement, 0.5),
+            PoiKind::Castle if p.stroke.is_none() => ("castle", NameKind::Castle, 3.0),
             PoiKind::Castle => ("castle", NameKind::Settlement, 1.0),
             PoiKind::Wall => ("wall", NameKind::Settlement, 1.0),
             PoiKind::Settlement => ("village", NameKind::Settlement, 3.0),

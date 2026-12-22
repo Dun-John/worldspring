@@ -741,7 +741,7 @@ pub fn indices_near(world: &World, t0: &T0, rect: [f64; 4]) -> Vec<usize> {
         .enumerate()
         .filter(|&(i, p)| {
             let c = t0.created_site(i);
-            (hit(p.x, p.y, c.map_or(sites::SITE_REACH_FT, |c| c.reach)) || by_added(n + i)) && !c.is_some_and(|c| c.removed)
+            (hit(p.x, p.y, c.map_or_else(|| crate::lod::crags::site_reach(p), |c| c.reach)) || by_added(n + i)) && !c.is_some_and(|c| c.removed)
         })
         .map(|(i, _)| n + i);
     towns.chain(pois).collect()

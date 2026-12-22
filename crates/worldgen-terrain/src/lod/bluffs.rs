@@ -12,6 +12,7 @@
 //! parent's bluffs off again before refining the ground under them. So every level has the same
 //! hills, sharper as the samples get finer, and nothing carved at a coarse level bites into them.
 
+use super::crags::Crag;
 use crate::World;
 use crate::core::hash::FastMap;
 use crate::core::noise::{Gradient, smoothstep};
@@ -55,6 +56,8 @@ pub struct Bluff {
     flat: f64,
     /// How much its edge wavers (1 the open country's; a town's own is steadier).
     waver: f64,
+    /// How far the slope's foot strays (`STRAY`, less behind a castle's bank: its lane runs down it).
+    stray: f64,
     seed: u64,
 }
 
@@ -118,6 +121,32 @@ impl Bluff {
             }
         }
         out
+    }
+
+    /// The land across the chasm from a spire castle (`lod::crags`): a cliff `rise` ft high facing it,
+    /// sloping gently back from there over `back` ft.
+    pub(super) fn bank(at: [f64; 2], up: [f64; 2], len: f64, back: f64, rise: f64, seed: u64) -> Bluff {
+        Bluff { at, up, len, back, rise, bend: 0.6, flat: 0.1, waver: 0.36, stray: 0.1, seed }
+    }
+
+    /// Where the top of its cliff is on its middle line (v), on the finest terrain.
+    pub(super) fn brow_at(&self) -> f64 {
+        let far = self.wild() + 0.3 * self.rise;
+        let mut v = far;
+        while v > -far && self.height_at(0.0, v) - self.height_at(0.0, v - 5.0) < 1.5 {
+            v -= 5.0;
+        }
+        v
+    }
+
+    fn height_at(&self, u: f64, v: f64) -> f64 {
+        let p = self.world(u, v);
+        self.height(p[0], p[1])
+    }
+
+    /// Its height over the ground at (x, y), as the finest terrain has it (ft).
+    pub(crate) fn height(&self, x: f64, y: f64) -> f64 {
+        Drawn::new(self, FINEST_SPACING_FT).map_or(0.0, |mut d| d.at(x, y))
     }
 
     /// How far below its top the cliff and the debris under it reach (ft).
@@ -199,7 +228,7 @@ impl<'a> Drawn<'a> {
         };
         let cliff = smoothstep(-half, half, d);
         let behind = rough + waver * (1.0 - smoothstep(0.0, 0.3 * b.back, rough));
-        let k = (1.0 - behind.max(0.0) / (b.back * (1.0 + STRAY * lump))).max(0.0);
+        let k = (1.0 - behind.max(0.0) / (b.back * (1.0 + b.stray * lump))).max(0.0);
         // An even slope down from the crest, easing out at its foot.
         let slope = k * k * (2.0 - k);
         self.share * b.rise * along * slope * ((1.0 - SHEER) * foot + SHEER * cliff)
@@ -209,7 +238,28 @@ impl<'a> Drawn<'a> {
 /// The bluffs settled so far, by lattice cell, and the towns' own (each a function of the
 /// generated world alone).
 #[derive(Default)]
-pub struct Settled(std::sync::Mutex<FastMap<(i32, i32), Option<Bluff>>>, std::sync::OnceLock<Vec<TownCliff>>);
+pub struct Settled(std::sync::Mutex<FastMap<(i32, i32), Option<Bluff>>>, std::sync::OnceLock<Vec<TownCliff>>, std::sync::OnceLock<Vec<Crag>>);
+
+impl Settled {
+    /// The lone castles' rock (`crags::all`), made by `make` the first time.
+    pub(super) fn crags(&self, make: impl FnOnce() -> Vec<Crag>) -> &[Crag] {
+        self.2.get_or_init(make)
+    }
+}
+
+/// The hills over a stretch of country: the bluffs, and the lone castles' rock.
+#[derive(Clone, Debug, Default)]
+pub struct Hills {
+    pub bluffs: Vec<Bluff>,
+    pub crags: Vec<Crag>,
+}
+
+/// The bluffs (`in_rect`) and the lone castles' rock that reach into `rect`, with samples `s` ft apart.
+pub fn hills(world: &World, t0: &T0, rect: [f64; 4], s: f64) -> Hills {
+    let mut out = Hills { bluffs: in_rect(world, t0, rect, s), crags: super::crags::all(world, t0).iter().filter(|c| c.meets(rect, s)).cloned().collect() };
+    out.bluffs.extend(out.crags.iter().filter_map(|c| c.bank.clone()));
+    out
+}
 
 /// The bluffs that reach into `rect` (x0, y0, x1, y1 ft) with samples `s` ft apart (their aprons
 /// widen with the samples), in lattice order.
@@ -248,22 +298,22 @@ pub fn in_rect(world: &World, t0: &T0, rect: [f64; 4], s: f64) -> Vec<Bluff> {
 
 /// The bluffs over a stretch of country, for what is laid on the ground by hand (lanes, links,
 /// created towns): `T0::ground_at` is the land without them.
-pub struct Over(Vec<Bluff>);
+pub struct Over(Hills);
 
 impl Over {
     pub fn rect(world: &World, t0: &T0, rect: [f64; 4]) -> Over {
-        Over(in_rect(world, t0, rect, FINEST_SPACING_FT))
+        Over(hills(world, t0, rect, FINEST_SPACING_FT))
     }
 
     /// Round some points (none, no bluffs).
     pub fn points(world: &World, t0: &T0, pts: &[[f64; 2]]) -> Over {
         let b = pts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
-        if pts.is_empty() { Over(Vec::new()) } else { Over::rect(world, t0, b) }
+        if pts.is_empty() { Over(Hills::default()) } else { Over::rect(world, t0, b) }
     }
 
     /// Their height over the ground at (x, y), as the finest terrain has it (ft).
     pub fn at(&self, x: f64, y: f64) -> f64 {
-        self.0.iter().filter_map(|b| Drawn::new(b, FINEST_SPACING_FT)).fold(0.0, |m, mut d| m.max(d.at(x, y)))
+        self.0.bluffs.iter().map(|b| b.height(x, y)).chain(self.0.crags.iter().map(|c| c.height(x, y))).fold(0.0, f64::max)
     }
 }
 
@@ -332,7 +382,7 @@ fn settle(world: &World, t0: &T0, ask: f64, i: i32, j: i32) -> Option<Bluff> {
     let seed = rng::hash2(key, 7, 0);
     let made = |f: f64| {
         let rise = (rise * (0.35 + 0.65 * f)).max(RISE.0);
-        Bluff { at, up, len: (len * f).max(0.8 * LEN.0), back: (back * f).max(8.0 * rise), rise, bend, flat: 0.1, waver: 1.0, seed }
+        Bluff { at, up, len: (len * f).max(0.8 * LEN.0), back: (back * f).max(8.0 * rise), rise, bend, flat: 0.1, waver: 1.0, stray: STRAY, seed }
     };
     // What it must stand clear of, looked up once for the biggest.
     let whole = made(FITS[0]);
@@ -354,6 +404,7 @@ fn settle(world: &World, t0: &T0, ask: f64, i: i32, j: i32) -> Option<Bluff> {
     lines.extend(crate::t0::radii::pads(t0).map(|(x, y, reach)| ([x, y], crate::t0::radii::pad_extent(reach))).filter(|&(p, e)| near(p[0], p[1], e)));
     lines.extend(t0.pois[..t0.base_pois.min(t0.pois.len())].iter().map(|p| ([p.x, p.y], POI_CLEAR)).filter(|&(p, e)| near(p[0], p[1], e)));
     lines.extend(towns(world, t0).iter().map(|c| (c.bluff.at, c.bluff.reach())).filter(|&(p, e)| near(p[0], p[1], e)));
+    lines.extend(super::crags::all(world, t0).iter().map(|c| (c.at, c.reach())).filter(|&(p, e)| near(p[0], p[1], e)));
     lines.extend(t0.craters.iter().map(|c| ([c.x, c.y], 3.0 * c.r)).filter(|&(p, e)| near(p[0], p[1], e)));
     FITS.iter().map(|&f| made(f)).find(|b| {
         lines.iter().all(|&(p, clear)| {
@@ -378,29 +429,37 @@ fn dry(world: &World, t0: &T0, b: &Bluff) -> bool {
     })
 }
 
-/// The bluffs' height over the ground at every sample of a `w` x `w` grid from `origin` (ft),
+/// The hills' height over the ground at every sample of a `w` x `w` grid from `origin` (ft),
 /// `s` ft apart: where two overlap, the higher.
-pub fn heights(bluffs: &[Bluff], origin: [f64; 2], s: f64, w: usize) -> Option<Vec<f32>> {
+pub fn heights(hills: &Hills, origin: [f64; 2], s: f64, w: usize) -> Option<Vec<f32>> {
     let mut out: Option<Vec<f32>> = None;
-    for b in bluffs {
-        let Some(mut d) = Drawn::new(b, s) else { continue };
-        let r = b.reach() + 3.0 * s;
+    let mut lay = |at: [f64; 2], r: f64, h: &mut dyn FnMut(f64, f64) -> f64| {
         let span = |c: f64, o: f64| {
             let last = w as f64 - 1.0;
             let (a, z) = (crate::core::floor((c - r - o) / s), crate::core::floor((c + r - o) / s) + 1.0);
             (z >= 0.0 && a <= last).then(|| (a.max(0.0) as usize, z.min(last) as usize))
         };
-        let (Some((i0, i1)), Some((j0, j1))) = (span(b.at[0], origin[0]), span(b.at[1], origin[1])) else { continue };
+        let (Some((i0, i1)), Some((j0, j1))) = (span(at[0], origin[0]), span(at[1], origin[1])) else { return };
         let grid = out.get_or_insert_with(|| vec![0.0; w * w]);
         for j in j0..=j1 {
             let y = origin[1] + j as f64 * s;
             for i in i0..=i1 {
-                let h = d.at(origin[0] + i as f64 * s, y) as f32;
+                let h = h(origin[0] + i as f64 * s, y) as f32;
                 let k = j * w + i;
                 if h > grid[k] {
                     grid[k] = h;
                 }
             }
+        }
+    };
+    for b in &hills.bluffs {
+        if let Some(mut d) = Drawn::new(b, s) {
+            lay(b.at, b.reach() + 3.0 * s, &mut |x, y| d.at(x, y));
+        }
+    }
+    for c in &hills.crags {
+        if let Some(mut d) = super::crags::Raised::new(c, s) {
+            lay(c.at, c.reach() + 3.0 * s, &mut |x, y| d.at(x, y));
         }
     }
     out
@@ -469,7 +528,7 @@ fn town_cliff(world: &World, t0: &T0, k: usize, key: u64) -> Option<Bluff> {
     let rivers: Vec<([f64; 2], f64)> =
         super::rivers::pieces(&t0.rivers, rect, &|w| 0.5 * w, 80.0, t0.cell_ft).iter().flat_map(|p| p.pts.iter().map(|q| (q.p, 0.5 * q.w + (2.0 * q.w).max(80.0))).collect::<Vec<_>>()).collect();
     let roads = super::roads::pieces(&t0.roads, rect, 0.0, 80.0);
-    let others: Vec<([f64; 2], f64)> = radii::pads(t0).filter(|p| p.0 != c[0] || p.1 != c[1]).map(|(x, y, e)| ([x, y], radii::pad_extent(e))).chain(t0.pois[..t0.base_pois.min(t0.pois.len())].iter().map(|p| ([p.x, p.y], POI_CLEAR))).collect();
+    let others: Vec<([f64; 2], f64)> = radii::pads(t0).filter(|p| p.0 != c[0] || p.1 != c[1]).map(|(x, y, e)| ([x, y], radii::pad_extent(e))).chain(t0.pois[..t0.base_pois.min(t0.pois.len())].iter().map(|p| ([p.x, p.y], POI_CLEAR))).chain(super::crags::all(world, t0).iter().map(|c| (c.at, c.reach()))).collect();
     // The land's own fall: a cliff looks out over it.
     let e = 3_000.0;
     let fall = [t0.sample(c[0] + e, c[1], 0.0) - t0.sample(c[0] - e, c[1], 0.0), t0.sample(c[0], c[1] + e, 0.0) - t0.sample(c[0], c[1] - e, 0.0)];
@@ -493,7 +552,7 @@ fn town_cliff(world: &World, t0: &T0, k: usize, key: u64) -> Option<Bluff> {
             continue;
         }
         for &(_, up) in &ways {
-            let b = Bluff { at: [c[0] - 0.93 * r * up[0], c[1] - 0.93 * r * up[1]], up, len: len * r, back: back * r, rise, bend, flat, waver: 0.3, seed };
+            let b = Bluff { at: [c[0] - 0.93 * r * up[0], c[1] - 0.93 * r * up[1]], up, len: len * r, back: back * r, rise, bend, flat, waver: 0.3, stray: STRAY, seed };
             if town_fits(world, t0, &b, c, &rivers, &roads, &others) {
                 return Some(b);
             }

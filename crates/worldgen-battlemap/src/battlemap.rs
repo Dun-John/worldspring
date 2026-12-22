@@ -310,6 +310,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // A bailey's dressing (`dress_bailey`: world ft, rotation, kind, look, scale).
     let mut bailey_props: Vec<([f64; 2], f32, Kind, u8, f32)> = Vec::new();
     let mut bailey_ways: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    // A lone castle's ways through its yards, stone-paved (empty: none here).
+    let mut way_h: Vec<bool> = Vec::new();
     // v63 countryside: the layouts here, for `town::rural` below.
     let mut rural_ls: Vec<std::rc::Rc<crate::town::Layout>> = Vec::new();
     // (The layouts round the chunk and its halo, once: the mottes, moats and walls below read them.)
@@ -456,6 +458,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             islet_decks.push((d.clone(), *top));
             lined_decks.push(d.clone());
         }
+        // (A lone castle's bridge over its chasm, flat at its level.)
+        islet_decks.extend(l.spans.iter().filter(|s| overlaps(bbox(&s.0))).cloned());
         for y in &l.yards {
             stamp(&y.0, URBAN_YARD, &mut urb_h);
             let built = l.buildings.iter().any(|b| crate::town::geom::contains(&y.0, crate::town::geom::centroid(&b.poly)));
@@ -542,11 +546,13 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 let (i0, j0, i1, j1) = range(bbox(p));
                 if overlaps(bbox(p)) && i1 >= 0.0 && j1 >= 0.0 {
                     let garden = dress_bailey(pl, &l, t0, seed, &mut bailey_props, &mut bailey_ways);
+                    // (Bit 8: a lone castle lived in, its yards kept fairly clear: `yard_ok`.)
+                    let tended = if yard_ways(&l).next().is_some() && l.buildings.iter().any(|b| b.structure != crate::town::Structure::Ruin) { 8 } else { 0 };
                     for j in j0..=j1 as usize {
                         for i in i0..=i1 as usize {
                             if crate::town::geom::contains(p, center(i, j)) {
                                 bailey_h[j * HS + i] = true;
-                                bailey_kind[j * HS + i] |= if garden { 2 } else { 1 };
+                                bailey_kind[j * HS + i] |= tended | if garden { 2 } else { 1 };
                             }
                         }
                     }
@@ -894,11 +900,12 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         // Streets drawn as roads (approaches to gates, main streets, bridge streets): street
         // ground wherever they run, inside the walls or out.
         let hand = shaper.is_some() && l.tier >= crate::town::stairs::STAIR_TIER;
-        for (ri, (pts, _, width)) in l.roads.iter().enumerate() {
+        for (ri, (pts, class, width)) in l.roads.iter().enumerate() {
             if cut.as_ref().is_some_and(|c| c.road(ri)) {
                 continue;
             }
             let half = 0.5 * width;
+            let stone = l.site && *class == YARD_WAY;
             for (si, seg) in pts.windows(2).enumerate() {
                 let b = (seg[0][0].min(seg[1][0]) - half, seg[0][1].min(seg[1][1]) - half, seg[0][0].max(seg[1][0]) + half, seg[0][1].max(seg[1][1]) + half);
                 if !overlaps(b) {
@@ -914,6 +921,12 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                         let d = crate::town::geom::seg_dist(center(i, j), seg[0], seg[1]);
                         if urb_h[h] != URBAN_DECK && d < half {
                             urb_h[h] = URBAN_STREET;
+                            if stone {
+                                if way_h.is_empty() {
+                                    way_h = vec![false; HS * HS];
+                                }
+                                way_h[h] = true;
+                            }
                             // An own square the shaping reaches (or its neighbours'), off the plazas.
                             if hand
                                 && (1..=SQ).contains(&i)
@@ -934,7 +947,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         }
         // Flights of steps: the squares of the street under them, square at their ends (a round
         // end would reach past the landing), never on a plaza (the street stamp paves over plazas).
-        for st in l.stairs.iter().filter(|_| l.tier >= crate::town::stairs::STAIR_TIER) {
+        for st in l.stairs.iter().filter(|_| l.site || l.tier >= crate::town::stairs::STAIR_TIER) {
             let half = 0.5 * st.width;
             let last = st.pts.len() - 2;
             for (k, seg) in st.pts.windows(2).enumerate() {
@@ -946,7 +959,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 if i1 < 0.0 || j1 < 0.0 {
                     continue;
                 }
-                let plazas: Vec<&Vec<[f64; 2]>> = l.plazas.iter().map(|p| &p.pts).filter(|p| {
+                let plazas: Vec<&Vec<[f64; 2]>> = l.plazas.iter().filter(|p| p.kind != crate::town::PlazaKind::Bailey).map(|p| &p.pts).filter(|p| {
                     let q = bbox(p);
                     q.0 <= b.2 && q.2 >= b.0 && q.1 <= b.3 && q.3 >= b.1
                 }).collect();
@@ -965,7 +978,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 }
             }
         }
-        if l.tier >= crate::town::stairs::STAIR_TIER && !l.stairs.is_empty() {
+        if (l.site || l.tier >= crate::town::stairs::STAIR_TIER) && !l.stairs.is_empty() {
             for ax in crate::town::stairs::axes(&l.stairs) {
                 let half = 0.5 * ax.width;
                 let b = (ax.a[0].min(ax.b[0]) - half, ax.a[1].min(ax.b[1]) - half, ax.a[0].max(ax.b[0]) + half, ax.a[1].max(ax.b[1]) + half);
@@ -1913,7 +1926,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 URBAN_PLAZA if !village => chunk.surface[k] = Surface::Cobble,
                 // (Not at the mouth of a way underground on the flight: it keeps the street.)
                 URBAN_STREET if chunk.urban[k] == URBAN_STREET && stair_h.as_ref().is_some_and(|s| s[(k / SQ + 1) * HS + k % SQ + 1]) => chunk.surface[k] = Surface::Stairs,
-                URBAN_STREET => chunk.surface[k] = if paved { Surface::Cobble } else { Surface::Road },
+                URBAN_STREET => chunk.surface[k] = if paved || way_h.get((k / SQ + 1) * HS + k % SQ + 1) == Some(&true) { Surface::Cobble } else { Surface::Road },
                 URBAN_FIELD => {
                     // Crops get their own surface; pasture keeps the biome's ground.
                     if crate::town::fields::is_crop(fld_h[(k / SQ + 1) * HS + k % SQ + 1]) {
@@ -2099,6 +2112,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 chunk.urban[k] == URBAN_PLAZA
                     && bailey_kind[h(0, 0)] & 3 != 0
                     && bailey_kind[h(0, 0)] & 4 == 0
+                    // (A castle lived in: only a clump here and there.)
+                    && (bailey_kind[h(0, 0)] & 8 == 0 || unit(hash3(seed ^ 0xba12, (gsx + x).div_euclid(8), (gsy + y).div_euclid(8), 1)) < 0.2)
                     && (-1..=1).all(|dy| (-1..=1).all(|dx| !matches!(urb_h[h(dx, dy)], URBAN_WALL | URBAN_TOWER | URBAN_TOWER_FLOOR) && bailey_kind[h(dx, dy)] & 4 == 0))
             })
             .collect()

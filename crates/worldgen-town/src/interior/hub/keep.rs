@@ -368,6 +368,7 @@ pub(super) fn plan(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>
         ends: [street_low == low_min, kind == Kind::Barracks || street_front == front_min],
         side: -1,
         oratory: false,
+        lone: false,
         last: Vec::new(),
         bay,
         small: false,
@@ -1769,6 +1770,7 @@ impl Plan {
         };
         let top = shuffled(&["garrison", "guardroom", "storeroom", "armory"]);
         let (mut a, mut b, mut c) = (0, 0, 0);
+        let great = if self.lone { (0..self.tower_sq.len()).max_by_key(|&k| self.tower_sq[k].len()) } else { None };
         let mut towers = Vec::new();
         for (ti, tt) in self.tower_top.clone().into_iter().enumerate() {
             if z > tt {
@@ -1777,6 +1779,8 @@ impl Plan {
             let kind = if z == 0 {
                 a += 1;
                 low[(a - 1) % low.len()]
+            } else if z == tt && great == Some(ti) {
+                "study"
             } else if z == tt {
                 c += 1;
                 top[(c - 1) % top.len()]

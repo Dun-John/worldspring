@@ -295,7 +295,7 @@ pub fn look(l: &Layout, b: &Building) -> Look {
     // stone or weatherboard.
     let (material, shape) = if key == "windmill" {
         (if matches!(culture, 2 | 3) { Whitewash } else { pick(u0, &[(Plank, 4), (Slate, 3), (Shingle, 3)]) }, Cone)
-    } else if matches!(key, "watchtower" | "lighthouse") {
+    } else if matches!(key, "watchtower" | "lighthouse" | "castle_tower") {
         // (R5 M20: an islet's watchtower and a breakwater's lighthouse round towers under a slate cone.)
         (Slate, Cone)
     } else {

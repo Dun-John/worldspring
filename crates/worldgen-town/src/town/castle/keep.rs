@@ -21,19 +21,19 @@ pub enum KeepKind {
 
 /// A keep's pieces in its own frame (ft, `s` along its axis, `t` across, its body about the
 /// middle), each convex and wound anticlockwise; towers last.
-struct Frame {
-    parts: Vec<(Vec<P>, PartKind)>,
+pub(super) struct Frame {
+    pub(super) parts: Vec<(Vec<P>, PartKind)>,
 }
 
 impl Frame {
-    fn rect(&mut self, s0: f64, s1: f64, t0: f64, t1: f64, kind: PartKind) {
+    pub(super) fn rect(&mut self, s0: f64, s1: f64, t0: f64, t1: f64, kind: PartKind) {
         self.parts.push((vec![[s0, t0], [s1, t0], [s1, t1], [s0, t1]], kind));
     }
 
     /// A tower `d` squares across on the corner (`s`, `t`) of a block, standing out from it along
     /// `ds`, `dt` (each 1 or -1): its middle on the corner (a whole number of squares across) or
     /// half a square out (an odd number), so its box lies on the block's squares.
-    fn tower(&mut self, s: f64, t: f64, ds: f64, dt: f64, d: u32, round: bool) {
+    pub(super) fn tower(&mut self, s: f64, t: f64, ds: f64, dt: f64, d: u32, round: bool) {
         let r = 2.5 * d as f64;
         let off = if d % 2 == 0 { 0.0 } else { 2.5 };
         let c = [s + ds * off, t + dt * off];

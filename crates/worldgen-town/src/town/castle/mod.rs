@@ -20,11 +20,14 @@ use super::wallstyle::{TowerShape, WallStyle};
 mod bound;
 mod walls;
 mod keep;
+mod lone;
 mod yard;
 
 use bound::*;
 use walls::*;
 pub use keep::*;
+pub(super) use lone::lone;
+pub use lone::{YARD_WAY, is_lone_castle};
 pub(super) use yard::*;
 
 /// The curtain stands this far in from the block's edge (ft).

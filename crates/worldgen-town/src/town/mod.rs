@@ -96,7 +96,7 @@ use std::collections::{BTreeMap, BinaryHeap};
 use std::rc::Rc;
 
 use castle::castle;
-pub use castle::{DONJON_LOW, KeepKind, keep_tops, plain_keep_top};
+pub use castle::{DONJON_LOW, KeepKind, YARD_WAY, is_lone_castle, keep_tops, plain_keep_top};
 use catalog::{CATALOG, Naming, RESIDENTIAL, Ward};
 use fill::{ALLEY_HALF_FT, Block, District, Fill, build_block, farm, fill_block, park, split_field};
 pub use fill::{Front, qa_fill};
@@ -294,6 +294,8 @@ pub struct Layout {
     pub buildings: Vec<Building>,
     /// Bridge decks over the river (plank rectangles).
     pub bridges: Vec<Vec<P>>,
+    /// Of `bridges`, those over no water: a lone castle's over its chasm, each with its deck's height (ft).
+    pub spans: Vec<(Vec<P>, f32)>,
     /// Piers at the docks.
     pub piers: Vec<Vec<P>>,
     /// Towers flanking the gates (larger than wall towers).
@@ -711,6 +713,7 @@ impl Layout {
             buildings: Vec::new(),
             bridges: Vec::new(),
             piers: Vec::new(),
+            spans: Vec::new(),
             gate_towers: Vec::new(),
             extra_towers: Vec::new(),
             monuments: Vec::new(),
@@ -1246,6 +1249,9 @@ fn to_world(l: &mut Layout, center: P) {
     }
     for c in &mut l.crofts {
         c.pts.iter_mut().for_each(tw);
+    }
+    for (d, _) in &mut l.spans {
+        d.iter_mut().for_each(tw);
     }
     if let Some((d, _)) = &mut l.lined {
         d.iter_mut().for_each(tw);

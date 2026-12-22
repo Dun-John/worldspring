@@ -349,6 +349,7 @@ pub(super) fn zone_plan(world: &World, t0: &T0, l: &Layout, settlement: usize, b
     let mut plan = hub::plan(b, sh, key, corner, &town::keep_tops(b, world.stream("keep.tops")), seed, &near, &ext_free, (capital_of(t0, settlement), city_of(t0, settlement)), front)?;
     // (A coaching inn's yard takes its street's surface: a village's is packed earth.)
     plan.dirt = l.tier < crate::t0::settle::Tier::Town;
+    plan.lone = town::is_lone_castle(l);
     Some(plan)
 }
 

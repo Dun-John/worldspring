@@ -36,7 +36,7 @@ pub(super) fn arch_of(b: &town::Building) -> Arch {
         // A tower mill: round floors up a round tower, its own on each (`program`), under a cap.
         Some("windmill") if round_ish(b) => Arch::Tower,
         // R5 M20: an islet's watchtower: a stair up a round tower to its top room.
-        Some("watchtower") => Arch::Tower,
+        Some("watchtower" | "castle_tower") => Arch::Tower,
         // R5 M20: a breakwater's lighthouse: the keeper below, the stair up to the lamp room.
         Some("lighthouse") => Arch::Tower,
         // (Roadmap 7 P8: its keeper's cottage a home of one storey, its oil store a shed.)
@@ -114,6 +114,11 @@ pub(super) fn program(arch: Arch, z: i8, top: bool, key: Option<&str>) -> LevelP
         (Tower, 1) if key == Some("windmill") => p("Stone floor", &[("stone floor", 1.0)], None, false),
         (Tower, _) if key == Some("windmill") => p("Bin floor", &[("bin floor", 1.0)], None, false),
         // R5 M20: an islet's watchtower: the guard below, stores between, the lookout at the top.
+        // (A lone castle's: the guard below, chambers up it, a study at its top.)
+        (Tower, 0) if key == Some("castle_tower") => p("Guardroom", &[("guardroom", 1.0)], None, false),
+        (Tower, 1) if key == Some("castle_tower") => p("Armoury", &[("armory", 1.0)], None, false),
+        (Tower, _) if key == Some("castle_tower") && top => p("Study", &[("study", 1.0)], None, false),
+        (Tower, _) if key == Some("castle_tower") => p("Chamber", &[("bedroom", 1.0)], None, false),
         (Tower, 0) if key == Some("watchtower") => p("Guardroom", &[("guardroom", 1.0)], None, false),
         (Tower, _) if key == Some("watchtower") && top => p("Lookout", &[("guardroom", 1.0)], None, false),
         (Tower, _) if key == Some("watchtower") => p("Store", &[("storeroom", 1.0)], None, false),

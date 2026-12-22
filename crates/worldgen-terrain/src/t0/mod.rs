@@ -5,6 +5,7 @@
 //! Tiles sample height, water surface, biome and coast distance from here at any level.
 
 pub mod biome;
+pub mod castles;
 pub mod climate;
 pub mod economy;
 pub mod ferries;
@@ -632,6 +633,12 @@ impl T0 {
             let mut ws = ws.clone();
             (ws.x, ws.y) = road_net.nearest_point(ws.x, ws.y, 1.5 * cell).unwrap_or((ws.x, ws.y));
             pois.push(ws);
+        }
+        // The lone castles, last of the world's own sites.
+        {
+            let crossings: Vec<[f64; 2]> = network.crossings.iter().map(|c| [c.x, c.y]).collect();
+            let near: Vec<settle::Poi> = pois.iter().chain(&drawn).cloned().collect();
+            pois.extend(castles::place(world, &base, &castles::Around { settlements: &settlements, pois: &near, roads: &road_net, rivers: &rivers, crossings: &crossings, stepped: &landform }));
         }
         pois.extend(drawn);
 

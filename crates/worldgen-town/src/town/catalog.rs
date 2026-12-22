@@ -208,6 +208,8 @@ pub const CATALOG: &[Func] = &[
     // the tower (`harbour`), set only by the layout: never on a lot.
     f("keepers_cottage", "Keeper's cottage", CIVIC, Metropolis, None, [0, 0, 0, 0], &[Docks], Institution, true, false, "Cottage"),
     f("oil_store", "Oil store", CIVIC, Metropolis, None, [0, 0, 0, 0], &[Docks], Institution, true, false, "Oil store"),
+    // (0.68) A round tower of rooms in a lone castle's curtain (`castle::lone`), set only by the layout.
+    f("castle_tower", "Castle tower", CIVIC, Metropolis, None, [0, 0, 0, 0], &[Castle], Institution, false, false, "Tower"),
 ];
 
 /// Residential building kinds by ward (index into `RESIDENTIAL`).
@@ -228,7 +230,7 @@ pub fn residential_for(ward: Ward, big: bool) -> usize {
 
 /// Copies of `func` this settlement is guaranteed.
 pub fn required_count(func: &Func, tier: Tier, on_water: bool) -> usize {
-    if matches!(func.key, "windmill" | "tomb" | "watchtower" | "lighthouse" | "keepers_cottage" | "oil_store" | "hall" | "chapel") {
+    if matches!(func.key, "windmill" | "tomb" | "watchtower" | "lighthouse" | "keepers_cottage" | "oil_store" | "castle_tower" | "hall" | "chapel") {
         return 0;
     }
     if func.water && !on_water {

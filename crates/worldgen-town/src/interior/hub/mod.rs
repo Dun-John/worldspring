@@ -384,6 +384,8 @@ pub struct Plan {
     side: isize,
     /// A tower room is the oratory.
     oratory: bool,
+    /// A lone castle's (`town::castle::lone`): a study at the top of its greatest tower.
+    pub lone: bool,
     /// The last upper storey's body squares by room (`layout_of`): the next is laid out otherwise.
     last: Vec<i16>,
     /// A barracks entered from its low end (its long sides shut in): the mess hall reaches the
@@ -565,6 +567,7 @@ impl Plan {
             ends: [true, true],
             side: -1,
             oratory: false,
+            lone: false,
             last: Vec::new(),
             bay: None,
             small: false,

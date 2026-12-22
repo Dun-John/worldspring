@@ -65,5 +65,7 @@ pub fn holds_radius(s: &Settlement) -> f64 {
 pub fn pads(t0: &crate::t0::T0) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
     use crate::t0::settle::PoiKind::*;
     let sites = t0.pois[..t0.base_pois.min(t0.pois.len())].iter().filter(|p| matches!(p.kind, Ruin | Tower | Mine | Waystation | Camp | HagHut | DruidGrove | Hideout | Mausoleum | Monastery | Hermitage)).map(|p| (p.x, p.y, crate::model::consts::SITE_REACH_FT));
-    t0.settlements.iter().map(|s| (s.x, s.y, reach(s))).chain(sites)
+    // (A lone castle's over its yards and its bridge; one drawn in the sketch none.)
+    let castles = t0.pois[..t0.base_pois.min(t0.pois.len())].iter().filter(|p| p.kind == Castle && p.stroke.is_none()).map(|p| (p.x, p.y, crate::lod::crags::pad(p)));
+    t0.settlements.iter().map(|s| (s.x, s.y, reach(s))).chain(sites).chain(castles)
 }

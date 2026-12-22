@@ -139,6 +139,10 @@ pub(super) fn sea_ferry_tracks(world: &World, t0: &T0, h0: [f64; 2], hh: &[f32],
 /// village or town's timber bridge, 2 a city's stone bridge, 3 an old stone bridge (some of either,
 /// by where the deck stands).
 pub fn bridge_style(seed: u64, l: &crate::town::Layout, d: &[[f64; 2]]) -> f32 {
+    // (A castle's over its chasm: old stone.)
+    if !l.spans.is_empty() {
+        return 3.0;
+    }
     let city = l.tier >= crate::t0::settle::Tier::City;
     let c = crate::town::geom::centroid(d);
     let old = unit(hash3(seed, crate::core::round(c[0]) as i64, crate::core::round(c[1]) as i64, 0x01d5)) < if city { 0.35 } else { 0.30 };

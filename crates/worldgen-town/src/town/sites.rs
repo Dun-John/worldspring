@@ -394,7 +394,18 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
             }
         }
         PoiKind::Castle => {
-            if let Some(c) = created {
+            if let Some(c) = crate::lod::crags::of_poi(world, t0, poi) {
+                // (One of the world's own, on its rock.)
+                let r = c.radius() + 60.0;
+                let open = Open::new(world, t0, center, &[[center[0] - r, center[1] - r], [center[0] + r, center[1] + r]]);
+                let foot = c.approach().last().map(|p| nearest_road(t0, *p, 3_000.0).map(|q| sub(q, center))).unwrap_or_default();
+                super::castle::lone(&open, c, foot, &mut rng, &mut works);
+                if crate::core::rng::unit(hash2(p.seed, 0x7215, 1)) < 0.25 {
+                    ruin_works(&mut works, &mut rng);
+                }
+                buildings = std::mem::take(&mut works.buildings);
+                baileys.extend(works.plazas.drain(..).map(|p| p.pts));
+            } else if let Some(c) = created {
                 castle_site(world, t0, c, center, &mut rng, &mut works, &mut Default::default());
                 buildings = std::mem::take(&mut works.buildings);
                 for p in works.plazas.drain(..) {
@@ -474,11 +485,11 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
         }
     }
     super::wallstyle::shape_rest(&mut works, [0.0, 0.0]);
-    let super::Layout { mut walls, mut towers, mut gate_towers, mut castles, mut square_towers, mut tower_forms, wall_style, mut mottes, mut moats, .. } = works;
+    let super::Layout { mut walls, mut towers, mut gate_towers, mut castles, mut square_towers, mut tower_forms, wall_style, mut mottes, mut moats, mut roads, mut bridges, mut spans, mut stairs, .. } = works;
     let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     let reach = |q: &P, r: f64| [[q[0] - r, q[1] - r], [q[0] + r, q[1] + r]];
     let tower_reach = towers.iter().flat_map(|t| reach(t, 11.0)).chain(gate_towers.iter().flat_map(|t| reach(t, 15.0)));
-    for q in buildings.iter().flat_map(|b| b.poly.iter()).chain(plazas.iter().flatten()).chain(baileys.iter().flatten()).chain(yards.iter().flat_map(|y| y.0.iter())).chain(walls.iter().flatten()).copied().chain(tower_reach) {
+    for q in buildings.iter().flat_map(|b| b.poly.iter()).chain(plazas.iter().flatten()).chain(baileys.iter().flatten()).chain(yards.iter().flat_map(|y| y.0.iter())).chain(walls.iter().flatten()).chain(roads.iter().flat_map(|r| r.0.iter())).copied().chain(tower_reach) {
         let q = &q;
         let w = add(*q, center);
         bb = [bb[0].min(w[0]), bb[1].min(w[1]), bb[2].max(w[0]), bb[3].max(w[1])];
@@ -508,6 +519,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
     for t in &mut tower_forms {
         t.0 = add(t.0, center);
     }
+    roads.iter_mut().flat_map(|r| &mut r.0).chain(bridges.iter_mut().flatten()).chain(spans.iter_mut().flat_map(|s| &mut s.0)).chain(stairs.iter_mut().flat_map(|s| &mut s.pts)).for_each(|q| *q = add(*q, center));
     for m in &mut mottes {
         m.at = add(m.at, center);
     }
@@ -517,7 +529,10 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
     }
     // A castle is picked anywhere in its walls; a wall on its line (`gazetteer::query`).
     let radius = match p.kind {
-        PoiKind::Castle => created.map_or(80.0, |c| c.poly.iter().map(|q| dist(*q, center)).fold(0.0, f64::max)),
+        PoiKind::Castle => match created {
+            Some(c) => c.poly.iter().map(|q| dist(*q, center)).fold(0.0, f64::max),
+            None => castles.first().map_or(80.0, |c| c.1),
+        },
         PoiKind::Wall => 30.0,
         _ => 80.0,
     };
@@ -533,6 +548,10 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
         wall_style,
         mottes,
         moats,
+        roads,
+        bridges,
+        spans,
+        stairs,
         bbox: if bb[0] <= bb[2] { bb } else { [center[0] - 40.0, center[1] - 40.0, center[0] + 40.0, center[1] + 40.0] },
         site: true,
         entrances,
@@ -724,10 +743,8 @@ impl Ground for Open<'_> {
     }
 }
 
-/// Where a castle's gate faces when none was chosen (local): the nearest road within half a
-/// mile, else the nearest settlement.
-fn gate_toward(t0: &T0, center: P) -> P {
-    let r = 2640.0;
+/// The nearest point of a road within `r` ft of `center`.
+fn nearest_road(t0: &T0, center: P, r: f64) -> Option<P> {
     let mut best: Option<(f64, P)> = None;
     for (ri, k) in t0.roads.segments_near([center[0] - r, center[1] - r, center[0] + r, center[1] + r], 0.0) {
         let rc = &t0.roads.roads[ri as usize];
@@ -739,7 +756,13 @@ fn gate_toward(t0: &T0, center: P) -> P {
             }
         }
     }
-    if let Some((_, q)) = best {
+    best.map(|b| b.1)
+}
+
+/// Where a castle's gate faces when none was chosen (local): the nearest road within half a
+/// mile, else the nearest settlement.
+fn gate_toward(t0: &T0, center: P) -> P {
+    if let Some(q) = nearest_road(t0, center, 2640.0) {
         return sub(q, center);
     }
     let town = t0.settlements.iter().min_by(|a, b| dist([a.x, a.y], center).total_cmp(&dist([b.x, b.y], center)));

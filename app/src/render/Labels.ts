@@ -331,6 +331,8 @@ export class Labels {
       if (this.placeHits.has(h.id) || !h.category) continue;
       // (A cemetery's tombs are seen as roofs, not pinned: a pin and a name would hide them.)
       if (/^tomb\b/i.test(h.function ?? '')) continue;
+      // (Nor a lone castle's towers.)
+      if (/^castle tower$/i.test(h.function ?? '')) continue;
       const [color, glyph, minPx, prio] = PLACE[h.category] ?? ['#57534e', '●', 14, 20];
       this.placeHits.set(h.id, h);
       // (A lone round tower, an islet's watchtower or a breakwater's lighthouse, is about a pin across at

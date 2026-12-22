@@ -67,6 +67,8 @@ pub enum NameKind {
     Tomb,
     Monastery,
     Hermitage,
+    /// A lone castle (0.68).
+    Castle,
 }
 
 /// A culture's letter model: how often each letter (1–26; 0 the word's edge) follows each pair.
@@ -138,7 +140,7 @@ fn noun_cap(kind: NameKind, h: &str) -> Option<u32> {
     if let Some(&(_, k)) = CAPPED.iter().find(|x| x.0 == h) {
         return Some(k);
     }
-    matches!(kind, Ruin | Tower | Camp | Cave | Mine | LavaTube | HagHut | Grove | Hideout | Tomb | Monastery | Hermitage).then_some(6)
+    matches!(kind, Ruin | Tower | Camp | Cave | Mine | LavaTube | HagHut | Grove | Hideout | Tomb | Monastery | Hermitage | Castle).then_some(6)
 }
 
 pub struct Namer {
@@ -314,7 +316,7 @@ impl Namer {
     /// stream there, when this namer gives them one (`with_sites`).
     pub fn name_at(&mut self, kind: NameKind, culture: usize, at: [i64; 2]) -> String {
         use NameKind::*;
-        let site = matches!(kind, Settlement | Ruin | Tower | Camp | Cave | Mine | LavaTube | HagHut | Grove | Hideout | Tomb | Monastery | Hermitage);
+        let site = matches!(kind, Settlement | Ruin | Tower | Camp | Cave | Mine | LavaTube | HagHut | Grove | Hideout | Tomb | Monastery | Hermitage | Castle);
         if site && let Some(seed) = self.sites {
             let mut own = Pcg32::new(crate::core::rng::hash2(seed, at[0], at[1]), 13);
             std::mem::swap(&mut self.rng, &mut own);
@@ -774,6 +776,9 @@ impl Namer {
             (Hermitage, _, 0) => format!("{short}'s {}", self.pick(&HERMIT_NOUNS)),
             (Hermitage, _, 1) => format!("The Hermit's {}", self.pick(&HERMIT_NOUNS)),
             (Hermitage, _, _) => format!("The {} {}", self.pick(&HERMIT_ADJ), self.pick(&HERMIT_NOUNS)),
+            (Castle, _, 0) => format!("Castle {short}"),
+            (Castle, _, 1..=4) => format!("{short} {}", self.pick(&CASTLE_NOUNS)),
+            (Castle, _, _) => format!("The {} {}", self.pick(&CASTLE_ADJ), self.pick(&CASTLE_NOUNS)),
         }
     }
 }

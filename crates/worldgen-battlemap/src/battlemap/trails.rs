@@ -82,6 +82,10 @@ pub(super) fn trails(t0: &T0, seed: u64, gsx: i64, gsy: i64) -> Trails {
                 if a[0].max(b[0]) + reach < x0 || a[0].min(b[0]) - reach > x1 || a[1].max(b[1]) + reach < y0 || a[1].min(b[1]) - reach > y1 {
                     continue;
                 }
+                // (None up a lone castle's rock.)
+                if t0.pois[..t0.base_pois.min(t0.pois.len())].iter().filter(|p| p.kind == crate::t0::settle::PoiKind::Castle).any(|p| crate::town::geom::seg_dist([p.x / SQUARE_FT, p.y / SQUARE_FT], a, b) < reach + crate::lod::crags::pad(p) / SQUARE_FT) {
+                    continue;
+                }
                 // A cubic leaning off the straight by the edge's own hash, with a slow wiggle.
                 let mut rng = Pcg32::new(h, 7);
                 let (nx, ny) = (-dy / len, dx / len);

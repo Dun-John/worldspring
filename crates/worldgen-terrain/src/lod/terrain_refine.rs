@@ -165,7 +165,7 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
         let (up, o) = (TileKey { level: key.level - 1, x: key.x / 2, y: key.y / 2, ..*key }, 2.0 * s);
         let from = corner(&up, o);
         let to = PADDED as f64 * o;
-        Some((bluffs::in_rect(world, t0, [from[0], from[1], from[0] + to, from[1] + to], o), from, o))
+        Some((bluffs::hills(world, t0, [from[0], from[1], from[0] + to, from[1] + to], o), from, o))
     } else {
         None
     };

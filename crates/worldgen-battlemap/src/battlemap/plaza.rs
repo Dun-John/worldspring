@@ -582,6 +582,13 @@ fn bailey_well(
     None
 }
 
+pub(super) use crate::town::YARD_WAY;
+
+/// A lone castle's ways through its yards (none in any other layout).
+pub(super) fn yard_ways(l: &crate::town::Layout) -> impl Iterator<Item = ([f64; 2], [f64; 2])> + '_ {
+    l.roads.iter().filter(|r| l.site && r.1 == YARD_WAY).flat_map(|r| r.0.windows(2).map(|s| (s[0], s[1])))
+}
+
 /// A castle's bailey: whether it is one of the castles with a garden yard (rolled per castle), and
 /// how it is dressed (world ft: place, turn, kind, look, scale), a pure function of its outer
 /// bailey (`pl`) and its castle in `l`, so every chunk sets out the same. Nothing stands in the
@@ -657,6 +664,10 @@ pub(super) fn dress_bailey(pl: &crate::town::Plaza, l: &crate::town::Layout, t0:
     let mut lanes: Vec<([f64; 2], [f64; 2])> = gates.windows(2).map(|g| (g[0].0, g[1].0)).collect();
     if let (Some(g), Some(k)) = (gates.last(), keep) {
         lanes.push((g.0, centroid(&k.poly)));
+    }
+    // (A lone castle's go by its stairs.)
+    if yard_ways(l).next().is_some() {
+        lanes = yard_ways(l).collect();
     }
     ways.extend(lanes.iter().copied());
     let inner_walls: Vec<([f64; 2], [f64; 2])> = walls.iter().copied().filter(|s| depth(s.0) > 20.0 && depth(s.1) > 20.0).collect();
