@@ -22,7 +22,8 @@ import type { NoteMarker } from '../ui/notes';
 import { noiseSource } from './noise';
 import { DIST_PAD } from './rockDistance';
 import { underLook } from './underTheme';
-import { FIELD_RES, LINE_ROOM, lineWall, nearFloor, roughness, SQUARE_SITES, TERRAIN_CHANNEL, underField, type UnderField } from './underField';
+import { LINE_ROOM } from './hiddenWays';
+import { FIELD_RES, lineWall, nearFloor, roughness, SQUARE_SITES, TERRAIN_CHANNEL, underField, type UnderField } from './underField';
 import { nearestWall, wallDistance, type WallDistance } from './wallField';
 import { drawMass, drawnDoorsOf, drawnWindows, drawOpening, drawShapedFloors, shapedWalls, massOf, WALL_OUT, fromSquares, insetParts, shapedPlanOf, shapeIndex, undergroundWalls, yurtRing, YURT_ROOMS, WALL_HALF, wallTangent, within, type Pt, type ShapedPlan } from './roomShapes';
 import { drawWinders, winderLinks } from './interior/winder';
@@ -1217,7 +1218,7 @@ export class InteriorLayer {
     const shown = lv.doors.map((d, k) => (drawn ? { ...d, a: drawn[k].a, b: drawn[k].b } : d));
     shown.forEach((d, k) => {
       // (A carriage arch an opening, no leaves.)
-      if (doorState && d.kind !== 'arch') this.drawPlayDoor(g, d, doorState(loc, k), !!drawn?.[k].moved);
+      if (doorState && d.kind !== 'arch') this.drawPlayDoor(g, d, doorState(loc, k), !!drawn?.[k].moved, this.underground ? drawn?.[k].threshold : undefined);
     });
     for (const [k, d] of (doorState ? [] : shown).entries()) {
       if (d.kind === 'arch') continue;
@@ -1396,7 +1397,7 @@ export class InteriorLayer {
 
   /** A door in play: shut (a slab across the gap) or open (the leaf swung back); a secret door
    * the players have not found is wall to them and a dashed line to the DM. */
-  private drawPlayDoor(g: Graphics, d: InteriorLevel['doors'][number], st: DoorState, moved = false) {
+  private drawPlayDoor(g: Graphics, d: InteriorLevel['doors'][number], st: DoorState, moved = false, through?: Pt[]) {
     if (d.kind === 'portcullis') return this.drawPortcullis(g, d, !!st.open);
     const ring = d.kind === 'front' ? yurtRing(this.interior, this.level) : null;
     if (ring) return yurtDoor(g, d, !!st.open, ring);
@@ -1420,6 +1421,8 @@ export class InteriorLayer {
       return;
     }
     const wood = secret ? 0x6b4f7a : d.kind === 'front' ? 0x5a3a1a : 0x7a5530;
+    // (Once found, a hidden way through a tunnel's wall: the floor through it.)
+    if (through) drawOpening(g, through, 0x7d776a, INK);
     if (!st.open) {
       g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 0.26, color: INK, cap: 'butt' });
       g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 0.16, color: wood, cap: 'butt' });

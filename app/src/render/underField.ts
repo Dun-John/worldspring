@@ -7,6 +7,7 @@ import { floorEdges, floorFt, floorOf } from '../gen/floor';
 import type { Interior, InteriorLevel } from '../gen/protocol';
 import { CAVERN, fromSquares, shapeIndex } from './roomShapes';
 import { rockDistance } from './rockDistance';
+import { HIDDEN_WALL, hiddenRooms, LINE_ROOM, offLine } from './hiddenWays';
 
 /** Field texels per square. */
 export const FIELD_RES = 4;
@@ -93,8 +94,8 @@ export function materialOf(site: string, kind: string, theme?: string): number {
   if (kind === 'sewer tunnel' || kind === 'service passage') return 3;
   if (site === 'sewer') {
     // The pockets in the rock between the runs (`under::pockets`): masonry of their own, not the tunnels' brick.
-    if (kind === 'ossuary' || kind === 'burial niches') return 11;
-    if (kind === 'collapsed street' || kind === 'ruined hall' || kind === 'threshold') return 8;
+    if (kind === 'ossuary' || kind === 'burial niches' || kind === 'grave stair') return 11;
+    if (kind === 'collapsed street' || kind === 'ruined hall' || kind === 'sunken stair') return 8;
   }
   if (theme === 'ice') return 9;
   if (site === 'cave') return 0;
@@ -185,9 +186,6 @@ export function blur(src: Float32Array, w: number, h: number, sigma: number): Fl
   return out;
 }
 
-/** The room whose floor follows the lines. */
-export const LINE_ROOM = 'sewer tunnel';
-
 /** The squares of a level with floor on or beside them: a line's floor is drawn only there (runs
  * dropped from the sewer stay rock). */
 export function nearFloor(lv: InteriorLevel, nx: number, ny: number, pad = 0): Uint8Array {
@@ -199,15 +197,6 @@ export function nearFloor(lv: InteriorLevel, nx: number, ny: number, pad = 0): U
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (lv.cells[j * nx + i] >= 0) mark(i, j);
   for (const [i, j] of lv.rim ?? []) mark(i, j);
   return near;
-}
-
-/** How far a point is past a line's reach (below 0 inside), and the unit step from the line out to it. */
-function offLine([x0, y0, x1, y1, r]: number[], px: number, py: number): [number, number, number] {
-  const [dx, dy] = [x1 - x0, y1 - y0];
-  const t = Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
-  const [ex, ey] = [px - x0 - t * dx, py - y0 - t * dy];
-  const e = Math.max(Math.hypot(ex, ey), 1e-9);
-  return [e - r, ex / e, ey / e];
 }
 
 /** `offLine(...)[0] <= 0` without the array (the same sums: called a great many times a section). */
@@ -616,6 +605,25 @@ export function underField(it: Interior, level: number): UnderField {
     liquidKind = 1;
     liquid.set(sewerChannel(paths, near, lined, nx, ny, rim, w, h));
     for (let k = 0; k < w * h; k++) if (lined[k]) floor[k] = 1;
+    // A hidden passage stops short of the tunnel, whose wall runs on unbroken across its mouth (`hiddenWays.ts`); a
+    // square of it that is mostly the tunnel's floor is the tunnel's brick.
+    const hidden = hiddenRooms(lv, nx, ny);
+    for (let k = 0; hidden.size && k < nx * ny; k++) {
+      if (!hidden.has(lv.cells[k])) continue;
+      const [i, j] = [k % nx, Math.floor(k / nx)];
+      const beside = paths.filter((l) => offLine(l, i + 0.5, j + 0.5)[0] < HIDDEN_WALL + 0.75);
+      if (!beside.length) continue;
+      let [brick, flags] = [0, 0];
+      for (let y = j * R; y < (j + 1) * R; y++) {
+        for (let x = i * R; x < (i + 1) * R; x++) {
+          const o = (y + off) * w + off + x;
+          if (lined[o]) brick++;
+          else if (beside.some((l) => offLine(l, (x + 0.5) / R, (y + 0.5) / R)[0] < HIDDEN_WALL)) floor[o] = 0;
+          else flags++;
+        }
+      }
+      if (brick > flags) [cells[k * 4], cells[k * 4 + 2]] = [3, 0];
+    }
     sewerFoam(lv, paths, nx, ny, cells, it.stone ?? 0);
   }
   // Natural rock is rounded; sewers follow their streets; built sites keep square corners

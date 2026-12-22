@@ -5,6 +5,7 @@
 // a square off them. Geometry here is in grid units, polygons wound clockwise on screen (y down).
 import type { Graphics } from 'pixi.js';
 import { OPEN_BELOW, ROOF_SLOPE, type Interior, type InteriorLevel } from '../gen/protocol';
+import { hiddenDoor, hiddenRooms, LINE_ROOM } from './hiddenWays';
 import { area2, wound, dedupe, clipConvex, segOutside, entryPoint, boundaryPieces, keptRuns, doorSquares, insetIn, insetParts, clipParts, spansIn, onWall, nearestPart, normalOut, depthTo, upTo, within, subtractConvex, offsetPart, roundIsh, WALL_HALF, type Pt, type Box } from './roomGeom';
 export { wallTangent, boundaryPieces, keptRuns, insetIn, insetParts, onWall, within, WALL_HALF } from './roomGeom';
 export type { Pt, Box } from './roomGeom';
@@ -843,10 +844,12 @@ function planOf(it: Interior, level: number): { plan: ShapedPlan | null; doors: 
     // Underground, only a secret door in a shaped room's wall is drawn off its edge: on the curve
     // (the other doorways are drawn as squares, the way in reaching the shape).
     const { polys } = shapeIndex(lv, it.nx, it.ny);
-    const moved = polys.some((p) => p) ? lv.doors.map((d) => (d.kind === 'secret' ? onShape(polys, lv, d, it.nx, it.ny) : null)) : [];
+    // (One in a sewer tunnel's wall: in the wall as drawn along the tunnel's line, `hiddenWays.ts`.)
+    const shaped = polys.some((p) => p);
+    const moved = lv.doors.map((d): { a: Pt; b: Pt; threshold?: Pt[] } | null => (d.kind === 'secret' ? hiddenDoor(lv, d, it.nx, it.ny) ?? (shaped ? onShape(polys, lv, d, it.nx, it.ny) : null) : null));
     const doors = moved.some((m) => m) ? lv.doors.map((d, k): DrawnDoor => {
           const m = moved[k];
-          return m ? { a: m.a, b: m.b, rooms: d.rooms, out: false, moved: true, inner: [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2] } : { a: d.a, b: d.b, rooms: d.rooms, out: false, moved: false };
+          return m ? { a: m.a, b: m.b, rooms: d.rooms, out: false, moved: true, inner: [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2], threshold: m.threshold } : { a: d.a, b: d.b, rooms: d.rooms, out: false, moved: false };
         }) : null;
     out = { plan: null, doors };
   } else {
@@ -921,7 +924,26 @@ export const drawnDoorsOf = (it: Interior, level: number) => planOf(it, level).d
 /** An underground level's walls between rooms (masonry), as segments: where two shaped rooms
  * meet, only the stretch along their shapes (not on into the rock round them). */
 export function undergroundWalls(lv: InteriorLevel, nx: number, ny: number): [Pt, Pt][] {
-  const inner = lv.walls.filter((w) => !w.exterior);
+  // (None between a tunnel and a hidden passage: rock is left there, `hiddenWays.ts`.)
+  const hidden = hiddenRooms(lv, nx, ny);
+  const besideHidden = (w: { a: [number, number]; b: [number, number] }): { a: Pt; b: Pt }[] => {
+    if (!hidden.size) return [w];
+    const n = Math.round(Math.abs(w.b[0] - w.a[0]) + Math.abs(w.b[1] - w.a[1]));
+    const [dx, dy] = [Math.sign(w.b[0] - w.a[0]), Math.sign(w.b[1] - w.a[1])];
+    const out: { a: Pt; b: Pt }[] = [];
+    let from = 0;
+    for (let t = 0; t <= n; t++) {
+      const a: Pt = [w.a[0] + dx * t, w.a[1] + dy * t];
+      const [p, q] = doorSquares({ a, b: [a[0] + dx, a[1] + dy] });
+      const [rp, rq] = [lv.cells[p[1] * nx + p[0]], lv.cells[q[1] * nx + q[0]]];
+      const gone = t < n && ((hidden.has(rp) && lv.rooms[rq]?.kind === LINE_ROOM) || (hidden.has(rq) && lv.rooms[rp]?.kind === LINE_ROOM));
+      if (t < n && !gone) continue;
+      if (t > from) out.push({ a: [w.a[0] + dx * from, w.a[1] + dy * from], b: a });
+      from = t + 1;
+    }
+    return out;
+  };
+  const inner = lv.walls.filter((w) => !w.exterior).flatMap((w) => besideHidden(w));
   if (!lv.rooms.some((r) => geometric(r.shape))) return inner.map((w) => [w.a, w.b]);
   const { index, polys } = shapeIndex(lv, nx, ny);
   const shapedAt = (i: number, j: number) => (i >= 0 && j >= 0 && i < nx && j < ny && !fromSquares(index[j * nx + i]) && index[j * nx + i] !== CAVERN ? polys[lv.cells[j * nx + i]] : null);
