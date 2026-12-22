@@ -120,7 +120,9 @@ pub(super) fn check_interior(world: &World, t0: &worldgen::t0::T0, l: &worldgen:
         let (d, _) = interior::design::design_of(world, t0, id, false).unwrap();
         let (built, problems) = interior::design::problems(world, t0, id, &d).unwrap();
         assert!(problems.is_empty(), "{tag}: as a design: {problems:?}");
-        assert_eq!(serde_json::to_string(&built).unwrap(), serde_json::to_string(&it).unwrap(), "{tag}: built again from its design, it differs");
+        // (As generated: a planned dungeon's hidden stair is put in afterwards, on either.)
+        let plain = interior::generated_id(world, t0, id).unwrap();
+        assert_eq!(serde_json::to_string(&built).unwrap(), serde_json::to_string(&plain).unwrap(), "{tag}: built again from its design, it differs");
     }
     // One chapel per building; each spiral stair on the same square on a run of two levels or more
     // (a keep's tower rises as high as the piece it stands on, and a storey more).

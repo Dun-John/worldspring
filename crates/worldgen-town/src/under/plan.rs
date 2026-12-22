@@ -64,6 +64,11 @@ pub(crate) struct Plan {
     /// Doors its planner would have locked first (a bandit captain's): `kit::guard` takes them before any other while
     /// the site has locks to give, even with one room beyond.
     pub(crate) lock_first: Vec<(usize, usize)>,
+    /// A planned level's locks (`themes::castle`): each door and the room its key lies in. `kit::guard` puts these and
+    /// no others, and opens no loop into a key's room.
+    pub(crate) wants: Vec<((usize, usize), i16)>,
+    /// Laid out by `themes::castle`: no locks but `wants`.
+    pub(crate) planned: bool,
     /// Open gaps (square pairs, also in `doors`): where a cave-in broke through a wall (`themes::breach`), drawn as
     /// openings with no leaves (`Door` kind "arch"), never locked nor hidden.
     pub(crate) gaps: FastSet<(usize, usize)>,
@@ -109,6 +114,8 @@ impl Plan {
             chasm: None,
             bridge: Vec::new(),
             lock_first: Vec::new(),
+            wants: Vec::new(),
+            planned: false,
             gaps: FastSet::default(),
             lift: None,
             theme: "",
@@ -120,6 +127,11 @@ impl Plan {
     pub(crate) fn room(&mut self, kind: &'static str, raise: f32) -> i16 {
         self.rooms.push(RoomDef { kind, raise, shape: 0 });
         (self.rooms.len() - 1) as i16
+    }
+
+    /// Whether no loop may open into room `r`: a planned key's, a vault, the hidden stair's.
+    pub(crate) fn kept(&self, r: i16) -> bool {
+        self.planned && (self.wants.iter().any(|w| w.1 == r) || matches!(self.rooms[r as usize].kind, HIDDEN | "secret vault" | "treasury"))
     }
 
     pub(crate) fn door(&mut self, a: usize, b: usize) {

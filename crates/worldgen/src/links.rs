@@ -183,7 +183,131 @@ pub fn generate_id(world: &World, t0: &T0, id: &str) -> Option<Interior> {
     if !world.file.edits.links.is_empty() {
         crate::links::dress(world, t0, id, &mut it);
     }
+    hidden(world, t0, id, &mut it);
     Some(it)
+}
+
+/// The hidden stair of a planned dungeon (`under::planned`), at whichever end `it` (site `id`) is: from its foot past
+/// the climax's lock up to the keep's top floor, barred from below. Only while both ends are there and free (a keep
+/// redrawn by hand may have neither).
+fn hidden(world: &World, t0: &T0, id: &str, it: &mut Interior) {
+    // (Behind an entrance of its own, no keep over it: up to the landing on its first level.)
+    if let Some((li, k)) = id.strip_prefix("u:").and_then(|s| s.split_once(':')).and_then(|(l, k)| Some((l.parse::<usize>().ok()?, k.parse::<usize>().ok()?))) {
+        let wild = li >= t0.settlements.len() && li < crate::town::layout_count(t0) && crate::lod::crags::of_poi(world, t0, li - t0.settlements.len()).is_some_and(|c| c.great);
+        if wild
+            && crate::under::landmark(world, t0, &crate::town::layout(world, t0, li), k).is_some()
+            && let (Some(foot), Some(head)) = (foot_end(it), landing_end(it))
+        {
+            for (here, there, label) in [(foot, head, "Hidden stair"), (head, foot, "Hidden stair (barred from below)")] {
+                let name = it.levels[there.0].name.clone();
+                stair(it, here, there, id.into(), &name, label);
+            }
+        }
+        return;
+    }
+    let Some((keep, li, bi)) = id.strip_prefix("b:").map(|s| (true, s)).or_else(|| id.strip_prefix("k:").map(|s| (false, s))).and_then(|(keep, s)| {
+        let (l, b) = s.split_once(':')?;
+        Some((keep, l.parse::<usize>().ok()?, b.parse::<usize>().ok()?))
+    }) else {
+        return;
+    };
+    // (Most buildings stand in no such place: told without laying one out.)
+    let may = match t0.settlements.get(li) {
+        Some(s) => s.capital,
+        None => li < crate::town::layout_count(t0) && crate::lod::crags::of_poi(world, t0, li - t0.settlements.len()).is_some_and(|c| c.great),
+    };
+    if !may {
+        return;
+    }
+    let l = crate::town::layout(world, t0, li);
+    if l.building(bi).is_none_or(|b| crate::under::planned(world, t0, &l, b).is_none()) {
+        return;
+    }
+    let other = format!("{}:{li}:{bi}", if keep { "k" } else { "b" });
+    let Some(far) = generated_id(world, t0, &other) else { return };
+    let (Some(here), Some(there)) = (if keep { (top_end(it), foot_end(&far)) } else { (foot_end(it), top_end(&far)) }) else { return };
+    let (name, label) = if keep { ("the deep dungeons", "Hidden stair (barred from below)") } else { ("the keep's top floor", "Hidden stair") };
+    stair(it, here, there, other, name, label);
+}
+
+/// One end of the hidden stair on `it`, leading to square `there` of site `to`.
+fn stair(it: &mut Interior, here: (usize, u16, u16), there: (usize, u16, u16), to: String, name: &str, label: &str) {
+    let (way, look) = way_of("stairs");
+    let far = Far { level: there.0, x: there.1, y: there.2, name: name.into(), label: Some(label.into()), way };
+    put(&mut it.levels[here.0], here.1, here.2, way, look, Way { x: here.1, y: here.2, to, id: String::new(), far: Some(far) });
+    // (The DM's alone until found, as an escape tunnel is; its foot is behind a secret door already.)
+    if let Some(f) = it.levels[here.0].furniture.last_mut() {
+        f.name = "hidden stair";
+        f.hazard = Some("hidden: DC 17 Perception to find");
+    }
+}
+
+/// A square by a wall of the room one comes in by (its way in stays clear).
+fn landing_end(it: &Interior) -> Option<(usize, u16, u16)> {
+    let li = it.entry_level;
+    let lv = it.levels.get(li)?;
+    let e = lv.furniture.iter().find(|f| f.kind == "exit")?;
+    let ri = lv.cells[e.y as usize * it.nx + e.x as usize];
+    let away = |q: &(u16, u16)| q.0.abs_diff(e.x) + q.1.abs_diff(e.y);
+    free_floor(it, li, ri.max(0) as usize).into_iter().filter(|q| away(q) >= 2).max_by_key(|q| (away(q), *q)).map(|(x, y)| (li, x, y))
+}
+
+/// Free floor of room `ri` on `lv`: nothing on it, no way, and off its doorways.
+fn free_floor(it: &Interior, li: usize, ri: usize) -> Vec<(u16, u16)> {
+    let lv = &it.levels[li];
+    let s = it.stairs;
+    let on_stair = |x: usize, y: usize| x >= s[0] && x < s[0] + s[2] && y >= s[1] && y < s[1] + s[3];
+    (0..it.nx * it.ny)
+        .filter(|&k| lv.cells[k] == ri as i16)
+        .map(|k| (k % it.nx, k / it.nx))
+        .filter(|&(x, y)| {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let door = |d: &crate::interior::Door| {
+                let m = [(d.a[0] + d.b[0]) / 2.0, (d.a[1] + d.b[1]) / 2.0];
+                (m[0] - px).abs() + (m[1] - py).abs() < 0.8
+            };
+            !on_stair(x, y) && !lv.doors.iter().any(door) && !lv.furniture.iter().any(|f| covers(f, x as u16, y as u16)) && !lv.links.iter().any(|w| (w.x, w.y) == (x as u16, y as u16))
+        })
+        .map(|(x, y)| (x as u16, y as u16))
+        .collect()
+}
+
+/// The hidden stair's foot: the middle of its room on the deepest level.
+fn foot_end(it: &Interior) -> Option<(usize, u16, u16)> {
+    let ri = it.levels.first()?.rooms.iter().position(|r| r.kind == crate::under::HIDDEN && r.squares > 0)?;
+    let c = it.levels[0].rooms[ri].center;
+    let off = |q: &(u16, u16)| ((q.0 as f32 + 0.5 - c[0]).abs() * 100.0) as i32 + ((q.1 as f32 + 0.5 - c[1]).abs() * 100.0) as i32;
+    free_floor(it, 0, ri).into_iter().min_by_key(|q| (off(q), *q)).map(|(x, y)| (0, x, y))
+}
+
+/// Its head: against a wall of the highest room fit to hide one (a study or library first), on the floor that has one.
+fn top_end(it: &Interior) -> Option<(usize, u16, u16)> {
+    const FIT: [&str; 12] = ["study", "library", "map room", "oratory", "solar", "great chamber", "treasury", "chamber", "wardrobe", "guest chamber", "chapel", "garrison"];
+    // Whether an outer wall drawn off the grid (a round tower's) runs through the square: only with no other.
+    let cut = |q: &(u16, u16)| {
+        let p = [q.0 as f64 + 0.5, q.1 as f64 + 0.5];
+        let at = |v: &[f32; 2]| [v[0] as f64, v[1] as f64];
+        it.outlines.iter().any(|o| (0..o.len()).any(|k| crate::town::geom::seg_dist(p, at(&o[k]), at(&o[(k + 1) % o.len()])) < 0.6))
+    };
+    for li in (0..it.levels.len()).rev().filter(|&li| it.levels[li].z > 0) {
+        let lv = &it.levels[li];
+        for kind in FIT {
+            for ri in (0..lv.rooms.len()).filter(|&r| lv.rooms[r].kind == kind && lv.rooms[r].squares > 0) {
+                let free = free_floor(it, li, ri);
+                let floor = |x: i32, y: i32| x >= 0 && y >= 0 && x < it.nx as i32 && y < it.ny as i32 && lv.cells[y as usize * it.nx + x as usize] == ri as i16;
+                let sides = |q: &(u16, u16)| [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (q.0 as i32 + d.0, q.1 as i32 + d.1));
+                // (A free square beside it to step on from; a corner before a side, against a wall before out on the floor.)
+                let best = free
+                    .iter()
+                    .filter(|q| sides(q).iter().any(|&(x, y)| x >= 0 && y >= 0 && free.contains(&(x as u16, y as u16))))
+                    .min_by_key(|q| (cut(q), sides(q).iter().filter(|&&(x, y)| floor(x, y)).count(), **q));
+                if let Some(&(x, y)) = best {
+                    return Some((li, x, y));
+                }
+            }
+        }
+    }
+    None
 }
 
 pub fn interior_json(world: &World, t0: &T0, id: &str) -> String {

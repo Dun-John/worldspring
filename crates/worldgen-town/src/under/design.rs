@@ -109,7 +109,7 @@ pub const WAYS: [&str; 3] = ["exit", "up", "down"];
 /// Every room kind a site can hold, each once.
 pub fn room_kinds() -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
-    for t in THEMES.iter().chain([&KEEP_DUNGEON, &UNDERCROFT]) {
+    for t in THEMES.iter().chain([&KEEP_DUNGEON, &UNDERCROFT]).chain(&super::CASTLES) {
         for k in [t.first, t.passage, t.ledge].into_iter().chain(t.kinds.iter().copied()) {
             if !k.is_empty() && !out.contains(&k) {
                 out.push(k);

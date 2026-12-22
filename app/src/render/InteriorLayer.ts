@@ -2594,7 +2594,9 @@ export class InteriorLayer {
       add(named ? `${this.underground ? 'Up' : 'Down'} to ${named}` : cap(f.name), [f.x + 0.5 - h, f.y + 0.5 - h, f.x + 0.5 + h, f.y + 0.5 + h]);
     }
     const ways = this.waySpots.length;
-    for (const k of lv.links ?? []) if (k.far) add(this.linkText(k), [k.x, k.y, k.x + 1, k.y + 1]);
+    // (Not a hidden stair the players haven't found.)
+    const unfound = (k: LevelLink) => this.style.player && lv.furniture.some((f) => f.x === k.x && f.y === k.y && this.hiddenHazard(f, this.level));
+    for (const k of lv.links ?? []) if (k.far && !unfound(k)) add(this.linkText(k), [k.x, k.y, k.x + 1, k.y + 1]);
     for (const k of lv.links ?? []) if (!this.waySpots.some((w) => w.rect[0] < k.x + 0.5 && k.x + 0.5 < w.rect[2] && w.rect[1] < k.y + 0.5 && k.y + 0.5 < w.rect[3])) this.wayMarks.push([k.x, k.y, k.x + 1, k.y + 1]);
     const [sx, sy, sw, sh] = this.shown.stairs;
     if (!lv.has_stairs || this.underground) return;

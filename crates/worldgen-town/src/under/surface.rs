@@ -40,6 +40,11 @@ pub fn entrance_style(world: &World, t0: &T0, l: &Layout, e: &Entrance) -> Optio
     if town::is_settlement(t0, l.index as usize) || !matches!(e.kind, UnderKind::Dungeon | UnderKind::Crypt | UnderKind::Catacombs) {
         return None;
     }
+    if crate::under::landmark(world, t0, l, e.id as usize).is_some() {
+        // (A great castle's planned one: a hold's carved gate, a headhouse over a crypt, a broken stair in the yard.)
+        let carved = crate::lod::crags::spec_of(t0, l.index as usize - t0.settlements.len()).theme.is_some();
+        return if carved { Some(STYLE_RUNE_GATE) } else { (e.kind == UnderKind::Crypt).then_some(2) };
+    }
     let ruin = l.buildings.iter().all(|b| b.structure == town::Structure::Ruin);
     let t = theme_at(world, t0, l.index as usize, e.id as usize, e.kind, ruin);
     match t.key {

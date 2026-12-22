@@ -2,6 +2,7 @@
 
 mod bandit;
 mod breach;
+mod castle;
 mod cave;
 mod crypt;
 mod cult;
@@ -21,6 +22,8 @@ mod wizard;
 
 pub(super) use bandit::bandit;
 pub(super) use breach::breach;
+pub use castle::{CASTLES, HIDDEN};
+pub(super) use castle::{castle, theme_of};
 pub(super) use cave::cave;
 pub(super) use crypt::{crypt, tomb};
 pub(super) use cult::cult;

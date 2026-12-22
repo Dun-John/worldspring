@@ -698,7 +698,7 @@ impl Locks {
 }
 
 /// Floor squares reached from `start`, through no door that `shut` names (square pairs, smaller first).
-fn reach(p: &Plan, ny: usize, start: usize, shut: &dyn Fn((usize, usize)) -> bool) -> Vec<bool> {
+pub(crate) fn reach(p: &Plan, ny: usize, start: usize, shut: &dyn Fn((usize, usize)) -> bool) -> Vec<bool> {
     let mut seen = vec![false; p.cells.len()];
     if p.cells[start] < 0 {
         return seen;
@@ -899,7 +899,10 @@ pub(crate) fn guard(p: &mut Plan, above: &mut [Plan], nx: usize, ny: usize, d: u
     let left = locks.budget.saturating_sub(locks.made as usize);
     let cap = left.div_ceil(depth - d);
     let mut chosen: Vec<(usize, usize)> = Vec::new();
-    if cap > 0 {
+    if !p.wants.is_empty() {
+        // (A planned level's own.)
+        chosen = p.wants.iter().map(|w| w.0).collect();
+    } else if cap > 0 && !p.planned {
         // Steps that are the only way on (a door, or a corridor one square wide, where a door is
         // put): (door, rooms beyond, the way down beyond, share of the site).
         let outs = ways(p);
@@ -1018,6 +1021,8 @@ pub(crate) fn guard(p: &mut Plan, above: &mut [Plan], nx: usize, ny: usize, d: u
                 && !p.doors.contains(&(k, m))
                 && p.rooms[ra as usize].kind != BOSS
                 && p.rooms[rb as usize].kind != BOSS
+                && !p.kept(ra)
+                && !p.kept(rb)
             {
                 walls.push((k, m));
             }
@@ -1069,7 +1074,13 @@ pub(crate) fn guard(p: &mut Plan, above: &mut [Plan], nx: usize, ny: usize, d: u
         let colour = locks.made + 1;
         let mut key = item("key", 0, 0, 1, 1);
         key.variant = Some(colour);
-        if !here.is_empty() && (there.is_empty() || rng.next_f64() < 0.6) {
+        // (A planned level's key goes where it was planned.)
+        let own = p.wants.iter().find(|w| w.0 == chosen[i]).and_then(|w| here.iter().find(|h| h.0 == w.1)).copied();
+        if let Some((r, k)) = own {
+            (key.x, key.y) = ((k % nx) as u16, (k / nx) as u16);
+            p.put(key);
+            keyed_here[r as usize] = true;
+        } else if !here.is_empty() && (there.is_empty() || rng.next_f64() < 0.6) {
             let (r, k) = here[rng.below(here.len() as u32) as usize];
             (key.x, key.y) = ((k % nx) as u16, (k / nx) as u16);
             p.put(key);
@@ -1109,7 +1120,7 @@ fn shortcuts(p: &mut Plan, nx: usize, ny: usize, passage: i16, wide: bool, rooms
     let outs = ways(p);
     let by_way = |k: usize| outs.iter().any(|&w| w == k || neighbours(w, nx, ny).any(|m| m == k));
     let kind = p.rooms[passage as usize].kind;
-    let joins = |c: i16| c >= 0 && p.rooms[c as usize].kind != kind && p.rooms[c as usize].kind != BOSS;
+    let joins = |c: i16| c >= 0 && p.rooms[c as usize].kind != kind && p.rooms[c as usize].kind != BOSS && !p.kept(c);
     // For each room, the rooms within a little rock of it: (rock squares, a, b, a's square, b's square).
     let mut cands: Vec<(usize, i16, i16, usize, usize)> = Vec::new();
     let inner = |k: usize| k % nx >= 1 && k % nx + 1 < nx && k / nx >= 1 && k / nx + 1 < ny;

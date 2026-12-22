@@ -140,11 +140,12 @@ fn layout_sites(world: &World, t0: &T0, l: &town::Layout, li: usize, spec: Optio
         let (size, depth, theme) = under::resolve(e.kind, sp, ruin, cold, &mut rng);
         let share = unit(hash3(world.stream("under"), key, k, 0x5e4c)) < 0.25;
         let theme = if sp.theme.is_none() && theme.key == "temple" && (share || under::wet_ground(t0, e.at)) { under::SUNKEN_TEMPLE } else { theme.key };
+        let (size, depth, theme) = under::landmark(world, t0, l, e.id as usize).map_or((size, depth, theme), |t| (under::SiteSize::Huge, 3, under::theme_as(t, e.kind)));
         out.push(Site { id: format!("u:{li}:{}", e.id), kind: e.kind, theme, levels: depth as u8, size: size.name(), layout: li, at: e.at, sections: 0, grates: Vec::new() });
     }
     for b in l.buildings.iter().filter(|b| crate::interior::has_deep_dungeon(b)) {
         let sh = crate::interior::Shell::of(l, b);
-        let depth = if (sh.nx + 28) * (sh.ny + 28) > 6000 { 3 } else { 2 };
+        let depth = under::keep_grid(sh.nx, sh.ny, under::planned(world, t0, l, b).is_some()).levels as u8;
         let size = if depth >= 3 { "large" } else { "medium" };
         out.push(Site { id: format!("k:{li}:{}", b.id), kind: UnderKind::KeepDungeon, theme: "keep_dungeon", levels: depth, size, layout: li, at: geom::centroid(&b.poly), sections: 0, grates: Vec::new() });
     }

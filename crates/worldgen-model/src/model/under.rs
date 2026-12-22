@@ -254,6 +254,9 @@ pub enum Planner {
     Prison,
     /// Grown from the landing with prison and store kits: a cell wing, stores, the old lords' crypt (`themes::keep`).
     Keep,
+    /// Three acts laid out to be played through: a main route with a lock, its key down a wing, a way round, a vault, the
+    /// climax and a hidden stair home (`themes::castle`).
+    Castle,
     /// Grown from the drain chamber with store kits: cisterns (some flooded), caches, a rat warren (`themes::keep`).
     Undercroft,
     /// Niche-lined galleries in a grid of junctions, bigger rooms on and off it (`themes::crypt`).

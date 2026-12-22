@@ -375,6 +375,17 @@ fn underground_guarantee() {
                 worst_ms = worst_ms.max(t.elapsed().as_secs_f64() * 1e3);
                 *kinds.entry("deep dungeons").or_default() += 1;
                 check(&format!("{id} (deep dungeons)"), &it, &l, None);
+                // A great castle's or a capital's is planned: a lock on every level, and the hidden stair from its
+                // foot to the keep's upper floors, each end leading to the other.
+                if worldgen::under::planned(&world, &t0, &l, b).is_some() {
+                    assert!(it.levels.len() == 3 && it.levels.iter().all(|lv| lv.doors.iter().any(|d| d.lock != 0)), "{id}: a planned level with no lock");
+                    let keep = interior::generate_id(&world, &t0, &format!("b:{li}:{bi}")).unwrap();
+                    let end = |it: &interior::Interior, to: &str| it.levels.iter().enumerate().find_map(|(li2, lv)| lv.links.iter().find(|k| k.to == to && k.far.is_some()).map(|k| (li2, k.x, k.y, k.far.clone().unwrap())));
+                    let (Some(foot), Some(head)) = (end(&it, &keep.id), end(&keep, &id)) else { panic!("{id}: no hidden stair") };
+                    assert!((foot.3.level, foot.3.x, foot.3.y) == (head.0, head.1, head.2) && (head.3.level, head.3.x, head.3.y) == (foot.0, foot.1, foot.2), "{id}: the hidden stair's ends differ");
+                    assert!(foot.0 == 0 && keep.levels[head.0].z > 0, "{id}: the hidden stair joins the wrong floors");
+                    *kinds.entry("planned dungeons").or_default() += 1;
+                }
             }
             if worldgen::under::sewer_link_of(&t0, &l, &l.buildings[k]).is_some() {
                 let id = format!("b:{li}:{bi}");
@@ -385,7 +396,7 @@ fn underground_guarantee() {
             }
         }
     }
-    for kind in ["dungeon", "crypt", "cave", "mine", "lava tube", "sewer", "catacombs", "deep dungeons", "sewer cellars", "deep pockets"] {
+    for kind in ["dungeon", "crypt", "cave", "mine", "lava tube", "sewer", "catacombs", "deep dungeons", "sewer cellars", "deep pockets", "planned dungeons"] {
         assert!(kinds.get(kind).copied().unwrap_or(0) > 0, "no {kind} in the world: {kinds:?}");
     }
     assert!(worst_ms < 300.0, "slowest underground site took {worst_ms:.1} ms");

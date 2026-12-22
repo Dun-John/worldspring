@@ -43,6 +43,7 @@ pub use kit::{Ground, PROPS, SPANS, Span, TERRAIN, Wetness, blocked_squares, cha
 use kit::*;
 use plan::*;
 use themes::*;
+pub use themes::{CASTLES, HIDDEN};
 pub use outfalls::{Outfall, all_outfalls, outfalls};
 pub use pockets::{POCKETS, pocket_info, kind_keys, PocketChoice, choice_for, choice_with, is_pocket_room, pocket_of};
 
@@ -329,6 +330,8 @@ pub fn generate(world: &World, t0: &T0, layout: usize, k: usize) -> Option<Inter
     // (A hash of the site, not the rng: the draws after it stay as they were.)
     let share = crate::core::rng::unit(hash3(world.stream("under"), town::rng_key(t0, layout), k as i64, 0x5e4c)) < 0.25;
     let theme = if spec.theme.is_none() && theme.key == "temple" && (share || wet_ground(t0, e.at)) { THEMES.iter().find(|t| t.key == SUNKEN_TEMPLE).unwrap_or(theme) } else { theme };
+    // (A great castle's own, planned: big, three levels.)
+    let (size, depth, theme) = landmark(world, t0, &l, k).map_or((size, depth, theme), |t| (SiteSize::Huge, 3, t));
     let ((bx, by), _, _) = ranges(e.kind);
     let s = size.scale();
     let (nx, ny) = ((bx as f64 * s).round() as usize, (by as f64 * s).round() as usize);
@@ -527,6 +530,62 @@ pub fn keep_escape(t0: &T0, l: &Layout, b: &town::Building) -> Option<P> {
     street_point(t0, l, town::geom::centroid(&b.poly), 400.0)
 }
 
+/// How far (squares) a planned dungeon's way in lies from its grid's edge.
+const EDGE: f64 = 7.0;
+
+/// The grid and levels of the deep dungeons under a keep whose own grid is `nx` by `ny`.
+pub struct KeepGrid {
+    pub nx: usize,
+    pub ny: usize,
+    pub levels: usize,
+}
+
+pub fn keep_grid(nx: usize, ny: usize, planned: bool) -> KeepGrid {
+    let (nx, ny) = (nx + 28, ny + 28);
+    if planned { KeepGrid { nx: nx.max(64), ny: ny.max(56), levels: 3 } } else { KeepGrid { nx, ny, levels: if nx * ny > 6000 { 3 } else { 2 } } }
+}
+
+/// A keep whose dungeons are planned (`themes::castle`): their theme, and the middle of its castle's rock.
+pub struct Planned {
+    pub theme: &'static Theme,
+    pub middle: Option<P>,
+}
+
+/// Whether building `b` of `l` is such a keep: a landmark's (`Crag::great`), or the one in a realm's capital.
+pub fn planned(world: &World, t0: &T0, l: &Layout, b: &town::Building) -> Option<Planned> {
+    if !crate::interior::has_deep_dungeon(b) {
+        return None;
+    }
+    let li = l.index as usize;
+    if let Some(s) = t0.settlements.get(li) {
+        // (The first, should a capital have two.)
+        let first = l.buildings.iter().find(|b| crate::interior::has_deep_dungeon(b))?;
+        return (s.capital && first.id == b.id).then_some(Planned { theme: theme_of(None), middle: None });
+    }
+    let c = crate::lod::crags::of_poi(world, t0, li - t0.settlements.len()).filter(|c| c.great)?;
+    Some(Planned { theme: theme_of(Some(c.kind)), middle: Some(c.at) })
+}
+
+/// The planned dungeon behind entrance `k` of `l`: a great lone castle's with no standing keep to go down from (in
+/// ruins, or an abbey's crypt).
+pub fn landmark(world: &World, t0: &T0, l: &Layout, k: usize) -> Option<&'static Theme> {
+    let poi = (l.index as usize).checked_sub(t0.settlements.len()).filter(|_| k == 0)?;
+    let c = crate::lod::crags::of_poi(world, t0, poi).filter(|c| c.great)?;
+    (!l.buildings.iter().any(crate::interior::has_deep_dungeon)).then(|| theme_of(Some(c.kind)))
+}
+
+/// The theme of `THEMES` a planned dungeon behind an entrance of kind `kind` goes by (its name, its colours).
+pub fn theme_as(theme: &'static Theme, kind: UnderKind) -> &'static str {
+    match (theme.key, kind) {
+        (k, _) if !k.starts_with("castle_") => k,
+        (_, UnderKind::Crypt) => "crypt",
+        ("castle_sunken", _) => "flooded_vault",
+        ("castle_halls", _) => "dwarven_hall",
+        ("castle_crypts", _) => "wizard_lair",
+        _ => "prison",
+    }
+}
+
 /// A large keep's deep dungeons (id `k:<layout>:<building>`): under the keep, entered by the
 /// stairs down from its cellar, with an escape tunnel to the city's sewers.
 pub fn keep_dungeon(world: &World, t0: &T0, layout: usize, bi: usize) -> Option<Interior> {
@@ -541,16 +600,25 @@ pub fn keep_dungeon(world: &World, t0: &T0, layout: usize, bi: usize) -> Option<
     let id = format!("k:{layout}:{bi}");
     // (On its deepest cellar: the first level, or a designed keep's deeper one.)
     let (cellar, link) = keep.levels.iter().find_map(|lv| Some((lv, lv.links.iter().find(|k| k.to == id)?)))?;
-    let m = 14;
-    let (nx, ny) = (keep.nx + 2 * m, keep.ny + 2 * m);
-    let origin = sub(keep.origin, add(mul(keep.axis, m as f64 * SQUARE_FT), mul(keep.across, m as f64 * SQUARE_FT)));
-    let entry = (link.y as usize + m) * nx + link.x as usize + m;
+    let great = planned(world, t0, &l, l.building(bi)?);
+    let g = keep_grid(keep.nx, keep.ny, great.is_some());
+    // (A planned one lies under the whole castle, its keep off at one side: the grid moved half way to the
+    // castle's middle, the stairs well inside it.)
+    let (mut mx, mut my) = (((g.nx - keep.nx) / 2) as f64, ((g.ny - keep.ny) / 2) as f64);
+    if let Some(Some(c)) = great.as_ref().map(|p| p.middle) {
+        let d = sub(c, add(keep.origin, add(mul(keep.axis, keep.nx as f64 * 0.5 * SQUARE_FT), mul(keep.across, keep.ny as f64 * 0.5 * SQUARE_FT))));
+        let put = |m: f64, off: f64, at: u16, n: usize| crate::core::round(m - 0.5 * off / SQUARE_FT).clamp(EDGE - at as f64, n as f64 - 1.0 - EDGE - at as f64);
+        mx = put(mx, crate::town::geom::dot(d, keep.axis), link.x, g.nx);
+        my = put(my, crate::town::geom::dot(d, keep.across), link.y, g.ny);
+    }
+    let (nx, ny, depth) = (g.nx, g.ny, g.levels);
+    let origin = sub(keep.origin, add(mul(keep.axis, mx * SQUARE_FT), mul(keep.across, my * SQUARE_FT)));
+    let entry = (link.y as f64 + my) as usize * nx + (link.x as f64 + mx) as usize;
     let frame = Frame { origin, axis: keep.axis, across: keep.across, nx, ny };
     let mut rng = Pcg32::new(hash3(world.stream("under.keep"), town::rng_key(t0, layout), bi as i64, 0), 93);
-    let depth = if nx * ny > 6000 { 3 } else { 2 };
     let surface = cellar.elevation_ft;
     let caves = (Age::Living, hash3(world.stream("under.keep"), town::rng_key(t0, layout), bi as i64, 0xb4ea));
-    site(t0, &l, UnderKind::KeepDungeon, id, (layout as u32, bi as u32), frame, depth, Some(entry), surface, (&KEEP_DUNGEON, 1.0), caves, (&[], None, &[]), &mut rng)
+    site(t0, &l, UnderKind::KeepDungeon, id, (layout as u32, bi as u32), frame, depth, Some(entry), surface, (great.map_or(&KEEP_DUNGEON, |p| p.theme), 1.0), caves, (&[], None, &[]), &mut rng)
 }
 
 /// A pocket's threshold (`pocket_threshold`): where, the way down, the floor height, the pocket.
@@ -705,6 +773,7 @@ fn site(
             Planner::Prison => prison(nx, ny, a, d, last, theme, area, rng),
             // (A keep's dungeons are big when three levels deep.)
             Planner::Keep => keep(nx, ny, a, d, last, theme, if depth >= 3 { 1.69 } else { 1.0 }, rng),
+            Planner::Castle => castle(nx, ny, a, d, last, theme, rng),
             Planner::Undercroft => undercroft(nx, ny, a, last, theme, rng),
             Planner::Crypt => crypt(nx, ny, a, d, last, theme, area, rng),
             Planner::Tomb => tomb(nx, ny, a, d, last, theme, area, rng),
@@ -748,7 +817,7 @@ fn site(
             Age::Living => crate::core::rng::unit(hash3(caves, 0, 1, 0xb4ea)) < 0.1 && (if kind == UnderKind::Sewer { d == 1 } else { (caves % depth as u64) as usize == d }),
             Age::Made => false,
         };
-        if chance && !matches!(theme.planner, Planner::Labyrinth | Planner::Fortress | Planner::Cave | Planner::Mine | Planner::LavaTube) && !(kind == UnderKind::Sewer && d == 0) {
+        if chance && !matches!(theme.planner, Planner::Labyrinth | Planner::Fortress | Planner::Castle | Planner::Cave | Planner::Mine | Planner::LavaTube) && !(kind == UnderKind::Sewer && d == 0) {
             let r = 4.5 * crate::core::sqrt(area).clamp(0.8, 1.3) * (0.85 + 0.3 * level(2));
             breach(&mut p, ny, hash3(caves, d as i64, 3, 0xb4ea), r);
         }
@@ -785,7 +854,14 @@ fn site(
                 p.put(item("stone_bridge", x0.min(x1), y0.min(y1), x0.abs_diff(x1) + 1, y0.abs_diff(y1) + 1));
             }
         }
-        p.theme = theme.key;
+        // (A planned dungeon's climax is dressed as the site it is most like.)
+        p.theme = match theme.key {
+            "castle_gaol" => KEEP_DUNGEON.key,
+            "castle_crypts" => "wizard_lair",
+            "castle_sunken" => SUNKEN_TEMPLE,
+            "castle_halls" => "dwarven_hall",
+            k => k,
+        };
         furnish(&mut p, nx, ny, kind, rng);
         // (Every raised floor reached without a climb.)
         p.ramp_ledges(ny);
@@ -808,7 +884,7 @@ fn site(
         building,
         name: None,
         function: kind.name(),
-        theme: (!matches!(kind, UnderKind::Sewer | UnderKind::KeepDungeon)).then_some(theme.key),
+        theme: (!matches!(kind, UnderKind::Sewer | UnderKind::KeepDungeon)).then_some(theme_as(theme, kind)),
         stone: 0,
         look: 0,
         origin: f.origin,

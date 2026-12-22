@@ -403,6 +403,11 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
                 entrances.append(&mut works.entrances);
                 if crate::core::rng::unit(hash2(p.seed, 0x7215, 1)) < 0.25 {
                     ruin_works(&mut works, &mut rng);
+                    // (A great one's way down to its planned dungeon, its keep's cellar stair gone: a broken stair
+                    // in the yard beside the keep, `under::landmark`.)
+                    if c.great && entrances.is_empty() {
+                        entrances.extend(ruin_stair(c, center, &works));
+                    }
                 }
                 buildings = std::mem::take(&mut works.buildings);
                 baileys.extend(works.plazas.drain(..).map(|p| p.pts));
@@ -770,6 +775,26 @@ fn gate_toward(t0: &T0, center: P) -> P {
     }
     let town = t0.settlements.iter().min_by(|a, b| dist([a.x, a.y], center).total_cmp(&dist([b.x, b.y], center)));
     town.map_or([0.0, -1000.0], |s| sub([s.x, s.y], center))
+}
+
+/// Where the way down lies in the ruins of lone castle `c`: on level ground of its yards, clear of walls and buildings,
+/// the nearest such to the keep; the way leading in under the castle's middle.
+fn ruin_stair(c: &crate::lod::crags::Crag, center: P, l: &Layout) -> Option<super::Entrance> {
+    let keep = l.buildings.last().map(|b| centroid(&b.poly))?;
+    let yard = l.plazas.iter().find(|p| p.kind == super::PlazaKind::Bailey).map(|p| p.pts.clone())?;
+    let mut spots: Vec<P> = (-60..=60).flat_map(|i| (-60..=60).map(move |j| [i as f64 * 8.0, j as f64 * 8.0])).filter(|q| contains(&yard, *q)).collect();
+    spots.sort_by(|a, b| dist(*a, keep).total_cmp(&dist(*b, keep)));
+    let far = |poly: &[P], q: P| (0..poly.len()).map(|i| seg_dist(q, poly[i], poly[(i + 1) % poly.len()])).fold(f64::MAX, f64::min);
+    let level = |q: P| {
+        let h = c.yard_at(add(q, center));
+        circle(q, 22.0, 8).iter().all(|e| (c.yard_at(add(*e, center)) - h).abs() < 1.0)
+    };
+    [22.0, 16.0, 12.0].into_iter().find_map(|r| spots.iter().copied().find(|&q| far(&yard, q) >= r + 6.0 && l.buildings.iter().all(|b| !contains(&b.poly, q) && far(&b.poly, q) >= r) && level(q))).map(|at| {
+        let to = sub(sub(c.at, center), at);
+        let len = crate::core::sqrt(to[0] * to[0] + to[1] * to[1]);
+        let dir = if len > 1.0 { mul(to, 1.0 / len) } else { c.up };
+        super::Entrance { at, dir, kind: if c.kind == crate::lod::crags::CragKind::Spire { UnderKind::Crypt } else { UnderKind::Dungeon }, id: 0 }
+    })
 }
 
 /// A castle drawn by hand (`Created` kind `castle`): its curtain on the outline drawn, the gate
