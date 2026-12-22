@@ -912,7 +912,9 @@ export class MapView {
       try {
         const hit = await this.gen.query(x, y);
         // (Players crawling: nothing seen inside in a hex not explored.)
-        const id = hit?.kind === 'building' && !(this.hexCrawl === 1 && this.hexLayer?.unexplored(x, y)) ? hit.id : null;
+        // (Nor what lies under a way down, a sewer's grate or mouth, a dungeon's entrance: no roof fades there.)
+        const under = !!this.interiorStyle.player && hit?.kind === 'building' && /^[uwky]:/.test(hit.id);
+        const id = hit?.kind === 'building' && !under && !(this.hexCrawl === 1 && this.hexLayer?.unexplored(x, y)) ? hit.id : null;
         if (id === this.peek?.id && this.peek) {
           this.peek.out = false;
           return;

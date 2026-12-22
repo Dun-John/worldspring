@@ -29,7 +29,7 @@ import { nearestWall, wallDistance, type WallDistance } from './wallField';
 import { drawMass, drawnDoorsOf, drawnWindows, drawOpening, drawShapedFloors, shapedWalls, massOf, WALL_OUT, fromSquares, insetParts, shapedPlanOf, shapeIndex, undergroundWalls, yurtRing, YURT_ROOMS, WALL_HALF, wallTangent, within, type Pt, type ShapedPlan } from './roomShapes';
 import { drawWinders, winderLinks } from './interior/winder';
 import { LAMP_ROOM, drawLampFloor, drawLampGlass, isLampTop } from './interior/lamp';
-import { ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCATTERED, INK, lockColor, TERRAIN_KINDS, SPAN_KINDS, hash2, IRON, padlock, keyGlyph, blob, COVER, underProgram, yardProgram, UNDER_DIM, itemAt, itemVariant, BANNERS, floorColor, floorPattern, OPEN_TOP, itemColor, wallTone, GLASS } from './interior/look';
+import { ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCATTERED, INK, lockColor, TERRAIN_KINDS, SPAN_KINDS, hash2, IRON, padlock, keyGlyph, blob, COVER, underProgram, yardProgram, UNDER_DIM, itemAt, inOutfallWall, itemVariant, BANNERS, floorColor, floorPattern, OPEN_TOP, itemColor, wallTone, GLASS } from './interior/look';
 import { SQUARE_FT } from './scale';
 import { RAIL_SQUARES, drawRails, drawArcade, drawGatePassage } from './interior/rails';
 import { roundVoids, drawRoofs } from './interior/roofs';
@@ -463,7 +463,7 @@ export class InteriorLayer {
     const at = this.toWorld(i + 0.5, j + 0.5);
     const level = (li: number, dir: 'up' | 'down', what?: string): Move => ({ kind: 'level', label: `${cap(what ?? `go ${dir}`)} to ${this.levelName(li)}`, level: li, from: it.id, at });
     const near = this.wayNear(lv, gx, gy);
-    const item = near ?? itemAt(lv, i, j);
+    const item = near ?? itemAt(lv, i, j) ?? lv.furniture.find((f) => f.kind === 'outfall' && inOutfallWall(f, gx, gy));
     // A paired exit put down by hand: straight to its far end.
     const hand = near ? undefined : lv.links?.find((k) => k.far && k.x === i && k.y === j);
     if (hand?.far) out.push({ kind: 'site', label: this.linkText(hand), to: hand.to, from: it.id, at, far: hand.far });
@@ -473,7 +473,7 @@ export class InteriorLayer {
     if (link) out.push({ kind: 'site', label: wayLabel(item?.name ?? 'follow the way through', named), to: link.to, from: it.id, at });
     if (item && !link && !hand) {
       if (item.kind === 'exit') out.push({ kind: 'surface', label: `Up to the surface (${item.name.toLowerCase()})`, at });
-      else if (item.kind === 'outfall') out.push({ kind: 'surface', label: `Out into the open (${item.name.toLowerCase()})`, at });
+      else if (item.kind === 'outfall') out.push({ kind: 'surface', label: `Out into the open (${item.name.toLowerCase()})`, at: this.toWorld(item.x + 0.5, item.y + 0.5) });
       // Ways up and down within the site: the level above or below has its pair here.
       else if (item.kind === 'up' && this.level + 1 < n) out.push(level(this.level + 1, 'up', item.name));
       else if (item.kind === 'down' && this.level > 0) out.push(level(this.level - 1, 'down', item.name));

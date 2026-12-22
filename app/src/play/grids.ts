@@ -232,6 +232,8 @@ export function carry(ctl: PlayController, from: Place, to: Place): number {
   } else {
     let at: [number, number];
     if (way?.kind === 'site' && ctl.view.lastArrival && now - ctl.view.lastArrival.t < 4000) at = ctl.view.lastArrival.at;
+    // (Down into the sewers: by the way in nearest the one taken; an outfall's mouth is out past its tunnel's end.)
+    else if (way && to.sewers && from.loc === 'surface') at = nearest(exitsOfSewers(ctl, to.sewers, way.at), way.at) ?? way.at;
     else if (way && (same || !to.it)) at = way.at;
     else if (!to.it && !to.sewers) at = nearest(exitsOf(ctl, from), way?.at ?? [ctl.view.cam.cx, ctl.view.cam.cy]) ?? [ctl.view.cam.cx, ctl.view.cam.cy];
     else at = nearest(entriesOf(ctl, to), way?.at ?? [ctl.view.cam.cx, ctl.view.cam.cy]) ?? way?.at ?? [ctl.view.cam.cx, ctl.view.cam.cy];
@@ -280,10 +282,10 @@ export function exitsOf(ctl: PlayController, from: Place): [number, number][] {
   return out;
 }
 
-/** The sewers' ways up to the street in the sections round the view (world ft). */
-export function exitsOfSewers(ctl: PlayController, sewers: Sewers): [number, number][] {
+/** The sewers' ways up to the street in the sections round a point (world ft): the view's middle, unless given. */
+export function exitsOfSewers(ctl: PlayController, sewers: Sewers, round: [number, number] = [ctl.view.cam.cx, ctl.view.cam.cy]): [number, number][] {
   const out: [number, number][] = [];
-  const [cx, cy] = [ctl.view.cam.cx, ctl.view.cam.cy];
+  const [cx, cy] = round;
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       const layer = sewers.layerAt(cx + dx * 480, cy + dy * 480);

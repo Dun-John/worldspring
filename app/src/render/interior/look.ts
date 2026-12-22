@@ -147,6 +147,11 @@ export function itemAt(lv: InteriorLevel, i: number, j: number): InteriorItem | 
   const on = (f: InteriorItem) => i >= f.x && i < f.x + f.w && j >= f.y && j < f.y + f.h;
   return lv.furniture.find((f) => on(f) && !PLATFORMS.has(f.kind)) ?? lv.furniture.find(on);
 }
+/** Whether a grid point is on an outfall's stonework, drawn in the wall behind its square. */
+export function inOutfallWall(f: InteriorItem, gx: number, gy: number): boolean {
+  const [bx, by] = [[0, -1], [1, 0], [0, 1], [-1, 0]][f.back ?? 0];
+  return Math.abs(gx - f.x - 0.5 - bx * 0.75) < (bx ? 0.25 : 0.5) && Math.abs(gy - f.y - 0.5 - by * 0.75) < (by ? 0.25 : 0.5);
+}
 /** One of `n` variants (four for most) for an item at grid square (x, y). */
 export function itemVariant(x: number, y: number, n = 4): number {
   const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
