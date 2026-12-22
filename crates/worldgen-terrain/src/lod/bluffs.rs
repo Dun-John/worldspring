@@ -51,6 +51,10 @@ pub struct Bluff {
     pub rise: f64,
     /// How far its ends turn back round the hill: 0.2 a straight bluff, over 1 a crag's nose.
     pub bend: f64,
+    /// The share of its half length that stands at full height, 0 to 0.5.
+    flat: f64,
+    /// How much its edge wavers (1 the open country's; a town's own is steadier).
+    waver: f64,
     seed: u64,
 }
 
@@ -70,7 +74,7 @@ impl Bluff {
 
     /// The most its edge wavers (ft).
     fn wild(&self) -> f64 {
-        0.05 * self.len + 60.0
+        self.waver * (0.05 * self.len + 60.0)
     }
 
     fn apron(&self) -> f64 {
@@ -79,9 +83,46 @@ impl Bluff {
 
     /// (x, y) in its frame.
     #[inline]
-    fn local(&self, x: f64, y: f64) -> (f64, f64) {
+    pub fn local(&self, x: f64, y: f64) -> (f64, f64) {
         let (dx, dy) = (x - self.at[0], y - self.at[1]);
         (dx * self.up[1] - dy * self.up[0], dx * self.up[0] + dy * self.up[1])
+    }
+
+    /// The point (u, v) of its frame.
+    #[inline]
+    pub fn world(&self, u: f64, v: f64) -> [f64; 2] {
+        [self.at[0] + u * self.up[1] + v * self.up[0], self.at[1] - u * self.up[0] + v * self.up[1]]
+    }
+
+    /// The top of its cliff every `step` ft along it, where it stands more than half its height:
+    /// (u, v) in its frame, on the finest terrain.
+    pub fn brow(&self, step: f64) -> Vec<(f64, f64)> {
+        let Some(mut d) = Drawn::new(self, FINEST_SPACING_FT) else { return Vec::new() };
+        let mut h = |u: f64, v: f64| {
+            let p = self.world(u, v);
+            d.at(p[0], p[1])
+        };
+        let n = crate::core::floor(0.5 * self.len / step) as i64;
+        let mut out = Vec::new();
+        for k in -n..=n {
+            let u = k as f64 * step;
+            let mid = self.bend * u * u / self.len;
+            let far = (self.wild() + 0.3 * self.rise) * self.tilt(u);
+            // Down from behind it to where the ground falls away.
+            let mut v = mid + far;
+            while v > mid - far && h(u, v) - h(u, v - 5.0) < 2.5 {
+                v -= 5.0;
+            }
+            if v > mid - far && h(u, v) > 0.5 * self.rise {
+                out.push((u, v));
+            }
+        }
+        out
+    }
+
+    /// How far below its top the cliff and the debris under it reach (ft).
+    pub fn foot(&self) -> f64 {
+        self.apron() + 0.3 * self.rise
     }
 
     /// Whether (u, v) is within `margin` ft of any of it (its wavering edge allowed for).
@@ -140,10 +181,10 @@ impl<'a> Drawn<'a> {
         // The edge's bays and noses, then nicks a few dozen feet across.
         let bay = 0.24 * b.len;
         // (The slope behind forgets them a little way back: no furrows up it.)
-        let waver = 0.09 * b.len * self.bays.at(u / bay, 0.35 * v / bay) + 0.035 * b.len * self.bays.at(u / (0.3 * bay) + 31.7, 0.35 * v / (0.3 * bay));
+        let waver = b.waver * (0.09 * b.len * self.bays.at(u / bay, 0.35 * v / bay) + 0.035 * b.len * self.bays.at(u / (0.3 * bay) + 31.7, 0.35 * v / (0.3 * bay)));
         let mut d = rough + waver;
         if self.fine > 0.0 {
-            d += self.fine * (38.0 * self.nicks.at(x / 150.0, y / 150.0) + 14.0 * self.nicks.at(x / 47.0 + 9.3, y / 47.0));
+            d += self.fine * b.waver * (38.0 * self.nicks.at(x / 150.0, y / 150.0) + 14.0 * self.nicks.at(x / 47.0 + 9.3, y / 47.0));
         }
         let half = 0.5 * self.face;
         if d <= -self.apron - half {
@@ -151,7 +192,7 @@ impl<'a> Drawn<'a> {
         }
         // The hill's own lumps: its ends and the slope's foot stray, so no two have one outline.
         let lump = self.bays.at(u / (0.4 * b.len) + 5.1, v / (0.4 * b.len) + 77.7).clamp(-1.0, 1.0);
-        let along = 1.0 - smoothstep(0.1, 0.5, t * (1.0 + 0.45 * (lump + 0.5).max(0.0)));
+        let along = 1.0 - smoothstep(b.flat, 0.5, t * (1.0 + 0.45 * (lump + 0.5).max(0.0) * b.waver));
         let foot = {
             let k = ((d + half + self.apron) / self.apron).clamp(0.0, 1.0);
             k * k * (1.6 - 0.6 * k)
@@ -165,9 +206,10 @@ impl<'a> Drawn<'a> {
     }
 }
 
-/// The bluffs settled so far, by lattice cell (each a function of the world alone).
+/// The bluffs settled so far, by lattice cell, and the towns' own (each a function of the
+/// generated world alone).
 #[derive(Default)]
-pub struct Settled(std::sync::Mutex<FastMap<(i32, i32), Option<Bluff>>>);
+pub struct Settled(std::sync::Mutex<FastMap<(i32, i32), Option<Bluff>>>, std::sync::OnceLock<Vec<TownCliff>>);
 
 /// The bluffs that reach into `rect` (x0, y0, x1, y1 ft) with samples `s` ft apart (their aprons
 /// widen with the samples), in lattice order.
@@ -196,6 +238,11 @@ pub fn in_rect(world: &World, t0: &T0, rect: [f64; 4], s: f64) -> Vec<Bluff> {
             }
         }
     }
+    let hits = |b: &Bluff| {
+        let r = b.reach() + 3.0 * s;
+        b.at[0] + r >= rect[0] && b.at[0] - r <= rect[2] && b.at[1] + r >= rect[1] && b.at[1] - r <= rect[3]
+    };
+    out.extend(towns(world, t0).iter().map(|c| &c.bluff).filter(|b| hits(b)).cloned());
     out
 }
 
@@ -285,7 +332,7 @@ fn settle(world: &World, t0: &T0, ask: f64, i: i32, j: i32) -> Option<Bluff> {
     let seed = rng::hash2(key, 7, 0);
     let made = |f: f64| {
         let rise = (rise * (0.35 + 0.65 * f)).max(RISE.0);
-        Bluff { at, up, len: (len * f).max(0.8 * LEN.0), back: (back * f).max(8.0 * rise), rise, bend, seed }
+        Bluff { at, up, len: (len * f).max(0.8 * LEN.0), back: (back * f).max(8.0 * rise), rise, bend, flat: 0.1, waver: 1.0, seed }
     };
     // What it must stand clear of, looked up once for the biggest.
     let whole = made(FITS[0]);
@@ -306,6 +353,7 @@ fn settle(world: &World, t0: &T0, ask: f64, i: i32, j: i32) -> Option<Bluff> {
     let near = |x: f64, y: f64, e: f64| crate::core::fabs(x - at[0]) < r + e && crate::core::fabs(y - at[1]) < r + e;
     lines.extend(crate::t0::radii::pads(t0).map(|(x, y, reach)| ([x, y], crate::t0::radii::pad_extent(reach))).filter(|&(p, e)| near(p[0], p[1], e)));
     lines.extend(t0.pois[..t0.base_pois.min(t0.pois.len())].iter().map(|p| ([p.x, p.y], POI_CLEAR)).filter(|&(p, e)| near(p[0], p[1], e)));
+    lines.extend(towns(world, t0).iter().map(|c| (c.bluff.at, c.bluff.reach())).filter(|&(p, e)| near(p[0], p[1], e)));
     lines.extend(t0.craters.iter().map(|c| ([c.x, c.y], 3.0 * c.r)).filter(|&(p, e)| near(p[0], p[1], e)));
     FITS.iter().map(|&f| made(f)).find(|b| {
         lines.iter().all(|&(p, clear)| {
@@ -356,4 +404,140 @@ pub fn heights(bluffs: &[Bluff], origin: [f64; 2], s: f64, w: usize) -> Option<V
         }
     }
     out
+}
+
+/// A town or city on a bluff of its own (`towns`): its place in `T0::settlements`.
+#[derive(Clone, Debug)]
+pub struct TownCliff {
+    pub town: usize,
+    pub bluff: Bluff,
+}
+
+/// The land counts as hilly for `towns` from here (`chance`'s second value).
+const TOWN_HILLY: f64 = 0.3;
+/// The share of the hilly country's towns that could stand on a cliff that do.
+const TOWN_SHARE: f64 = 1.0;
+/// Their cliffs' least and most height (ft), and the slope behind them (height over length).
+const TOWN_RISE: (f64, f64) = (60.0, 260.0);
+const TOWN_SLOPE: f64 = 0.075;
+
+/// The towns and cities with a cliff for one side: on the slope behind its top, which falls away
+/// just outside them. (Villages have none.) A big city may have a crag in its edge instead, where
+/// its castle goes.
+pub fn towns<'a>(world: &World, t0: &'a T0) -> &'a [TownCliff] {
+    t0.bluffs.1.get_or_init(|| {
+        if crate::t0::landform::strength(world.params().ruggedness) <= 0.0 {
+            return Vec::new();
+        }
+        (0..t0.settlements.len())
+            .filter_map(|k| {
+                let key = rng::hash2(world.stream("lod.bluffs.town"), t0.settlements[k].seed as i64, 0);
+                (rng::unit(rng::hash2(key, 1, 0)) < TOWN_SHARE).then(|| town_cliff(world, t0, k, key)).flatten().map(|bluff| TownCliff { town: k, bluff })
+            })
+            .collect()
+    })
+}
+
+/// How hilly the country is round (x, y), 0 to 1.
+pub fn hilly(world: &World, t0: &T0, x: f64, y: f64) -> f64 {
+    chance(world, t0, x, y).1
+}
+
+/// Whether settlement `k` is one that may have a cliff: a town or a city in hilly country, off the sea.
+pub fn may_have_cliff(world: &World, t0: &T0, k: usize) -> bool {
+    let s = &t0.settlements[k];
+    s.tier >= crate::t0::settle::Tier::Town && !s.coastal && hilly(world, t0, s.x, s.y) >= TOWN_HILLY
+}
+
+/// A bluff for settlement `k` that fits its rivers, roads and neighbours, if any does.
+fn town_cliff(world: &World, t0: &T0, k: usize, key: u64) -> Option<Bluff> {
+    use crate::t0::radii;
+    if !may_have_cliff(world, t0, k) {
+        return None;
+    }
+    let s = &t0.settlements[k];
+    let c = [s.x, s.y];
+    let r = radii::urban_radius(s.tier, s.population);
+    let roll = |n: i64| rng::unit(rng::hash2(key, n, 1));
+    // All that is near it, once.
+    let far = 7.0 * r;
+    let rect = [c[0] - far, c[1] - far, c[0] + far, c[1] + far];
+    let g = &world.geom;
+    if rect[0] < 0.0 || rect[1] < 0.0 || rect[2] > g.map_w_ft || rect[3] > g.map_h_ft {
+        return None;
+    }
+    let rivers: Vec<([f64; 2], f64)> =
+        super::rivers::pieces(&t0.rivers, rect, &|w| 0.5 * w, 80.0, t0.cell_ft).iter().flat_map(|p| p.pts.iter().map(|q| (q.p, 0.5 * q.w + (2.0 * q.w).max(80.0))).collect::<Vec<_>>()).collect();
+    let roads = super::roads::pieces(&t0.roads, rect, 0.0, 80.0);
+    let others: Vec<([f64; 2], f64)> = radii::pads(t0).filter(|p| p.0 != c[0] || p.1 != c[1]).map(|(x, y, e)| ([x, y], radii::pad_extent(e))).chain(t0.pois[..t0.base_pois.min(t0.pois.len())].iter().map(|p| ([p.x, p.y], POI_CLEAR))).collect();
+    // The land's own fall: a cliff looks out over it.
+    let e = 3_000.0;
+    let fall = [t0.sample(c[0] + e, c[1], 0.0) - t0.sample(c[0] - e, c[1], 0.0), t0.sample(c[0], c[1] + e, 0.0) - t0.sample(c[0], c[1] - e, 0.0)];
+    let fl = crate::core::sqrt(fall[0] * fall[0] + fall[1] * fall[1]).max(1e-6);
+    let mut ways: Vec<(f64, [f64; 2])> = (0..16)
+        .map(|n| {
+            let a = std::f64::consts::TAU * (n as f64 + roll(2)) / 16.0;
+            let up = [libm::cos(a), libm::sin(a)];
+            ((up[0] * fall[0] + up[1] * fall[1]) / fl + 0.8 * roll(10 + n), up)
+        })
+        .collect();
+    ways.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let crag = s.tier >= crate::t0::settle::Tier::City && roll(3) < 0.4;
+    let bend = 0.7 + 0.5 * roll(4);
+    let seed = rng::hash2(key, 7, 0);
+    // (Length, back slope and bend, in the town's radii: the longest first; a crag's before them.)
+    let shapes = [(2.6, 1.6, 1.3, 0.2), (4.2, 2.5, bend, 0.27), (3.6, 2.0, bend, 0.28), (3.4, 1.5, bend, 0.29), (2.6, 1.5, 1.3, 0.2)];
+    for &(len, back, bend, flat) in &shapes[if crag { 0 } else { 1 }..] {
+        let rise = ((if flat < 0.25 { 1.3 } else { 1.0 }) * TOWN_SLOPE * back * r).min(TOWN_RISE.1);
+        if rise < TOWN_RISE.0 {
+            continue;
+        }
+        for &(_, up) in &ways {
+            let b = Bluff { at: [c[0] - 0.93 * r * up[0], c[1] - 0.93 * r * up[1]], up, len: len * r, back: back * r, rise, bend, flat, waver: 0.3, seed };
+            if town_fits(world, t0, &b, c, &rivers, &roads, &others) {
+                return Some(b);
+            }
+        }
+    }
+    None
+}
+
+/// Whether a town's bluff leaves its rivers and neighbours as they are, its roads climbable and
+/// none of them below its cliff.
+fn town_fits(world: &World, t0: &T0, b: &Bluff, c: [f64; 2], rivers: &[([f64; 2], f64)], roads: &[super::roads::RoadPiece], others: &[([f64; 2], f64)]) -> bool {
+    let Some(mut d) = Drawn::new(b, FINEST_SPACING_FT) else { return false };
+    let mut low = |p: [f64; 2], m: f64| [[0.0, 0.0], [m, 0.0], [-m, 0.0], [0.0, m], [0.0, -m]].iter().all(|o| d.at(p[0] + o[0], p[1] + o[1]) < 0.5);
+    if !rivers.iter().all(|&(p, m)| low(p, m)) {
+        return false;
+    }
+    if others.iter().any(|&(p, m)| {
+        let (u, v) = b.local(p[0], p[1]);
+        b.near(u, v, m)
+    }) {
+        return false;
+    }
+    for piece in roads {
+        let most = piece.class.max_grade();
+        for w in piece.pts.windows(2) {
+            let (p, q) = (w[0].p, w[1].p);
+            let (hp, hq) = (d.at(p[0], p[1]), d.at(q[0], q[1]));
+            let l = crate::core::sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]));
+            if hp.max(hq) > 0.0 && crate::core::fabs(w[1].z + hq - w[0].z - hp) > most * l.max(1.0) {
+                return false;
+            }
+            // (None comes up to the town from under the cliff, whose line curves uphill to its ends,
+            // nor so near an end that its gate would be on the edge.)
+            let n = crate::core::ceil(l / 30.0).max(1.0) as i64;
+            for k in 0..n {
+                let t = k as f64 / n as f64;
+                let s = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+                let (u, v) = b.local(s[0], s[1]);
+                let out = crate::core::sqrt((s[0] - c[0]) * (s[0] - c[0]) + (s[1] - c[1]) * (s[1] - c[1]));
+                if v < b.bend * u * u / b.len + 0.2 * b.rise + 0.12 * b.len && crate::core::fabs(u) < 0.62 * b.len && out < 1.6 * b.len {
+                    return false;
+                }
+            }
+        }
+    }
+    dry(world, t0, b)
 }

@@ -670,6 +670,8 @@ struct Open<'a> {
     t0: &'a T0,
     center: P,
     shore: super::Shore<'a>,
+    /// The bluffs there (`lod::bluffs`), which `shore`'s ground is without.
+    over: crate::lod::bluffs::Over,
     /// The river curves sampled near it, shared by every point asked about.
     rivers: crate::lod::rivers::ClearCache,
 }
@@ -678,7 +680,7 @@ impl<'a> Open<'a> {
     /// Round `pts` (world ft).
     fn new(world: &'a World, t0: &'a T0, center: P, pts: &[P]) -> Open<'a> {
         let r = bbox(pts);
-        Open { t0, center, shore: super::Shore::new(world, t0, r), rivers: Default::default() }
+        Open { t0, center, shore: super::Shore::new(world, t0, r), over: crate::lod::bluffs::Over::rect(world, t0, r), rivers: Default::default() }
     }
     /// Standing water or a river channel at `q` (local).
     fn wet(&self, q: P) -> bool {
@@ -708,10 +710,11 @@ impl Ground for Open<'_> {
         }) && !self.wet(centroid(poly))
     }
     fn pad(&self, poly: &[P]) -> f32 {
-        (poly.iter().map(|q| self.shore.ground(add(*q, self.center))).sum::<f64>() / poly.len() as f64) as f32
+        (poly.iter().map(|q| self.height(*q)).sum::<f64>() / poly.len() as f64) as f32
     }
     fn height(&self, p: P) -> f64 {
-        self.shore.ground(add(p, self.center))
+        let w = add(p, self.center);
+        self.shore.ground(w) + self.over.at(w[0], w[1])
     }
     fn wet(&self, p: P) -> bool {
         Open::wet(self, p)

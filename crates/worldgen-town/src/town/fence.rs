@@ -42,6 +42,7 @@ pub const LOT: u8 = b'l';
 pub const CORRAL: u8 = b'h';
 pub const PEN: u8 = b'y';
 pub const GARDEN: u8 = b'w';
+pub const PARAPET: u8 = b'p';
 
 /// A piece of a kind laid in sections (ft along its line).
 const SECTION_FT: f64 = 5.0;
@@ -238,6 +239,9 @@ pub fn sources(l: &Layout, t0: &T0, near: [f64; 4]) -> Vec<(u8, P, P, FenceKind)
     }
     for (a, b) in yurts::fences(l, near) {
         add(PEN, a, b, FenceKind::PostAndRail, &mut out);
+    }
+    for s in l.parapet.windows(2) {
+        add(PARAPET, s[0], s[1], FenceKind::DryStoneWall, &mut out);
     }
     for (a, b) in village::wall_runs(l) {
         add(GARDEN, a, b, FenceKind::GardenWall, &mut out);

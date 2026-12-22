@@ -375,6 +375,8 @@ pub struct Layout {
     pub quay_dropped: u16,
     pub roof_seed: u64,
     pub roof_age: u8,
+    /// The parapet along the brow of the town's cliff (`build_town`; empty for most).
+    pub parapet: Vec<P>,
     /// Castles' moats (v63 castles: `moat`).
     pub moats: Vec<moat::Moat>,
     /// A village's plots: its cottages' tofts and crofts, its churchyard or shrine's yard, its manor's
@@ -742,6 +744,7 @@ impl Layout {
             quay_dropped: 0,
             roof_seed: 0,
             roof_age: 0,
+            parapet: Vec::new(),
             moats: Vec::new(),
             crofts: Vec::new(),
             wheels: Vec::new(),
@@ -783,10 +786,62 @@ pub(crate) struct Site<'a> {
     reach: f64,
     /// The sea's level (ft): a beach is within 3 ft over it (`battlemap::beach`).
     sea: f64,
+    /// The bluffs it stands on (`lod::bluffs`), which `plan` is without.
+    over: crate::lod::bluffs::Over,
+    /// Its own cliff, if it has one.
+    cliff: Option<Cliff>,
+}
+
+/// A town's cliff (`lod::bluffs::towns`), local.
+struct Cliff {
+    /// The middle of its brow's line, and uphill (into the town).
+    at: P,
+    up: P,
+    /// The brow: how far uphill of `at` it is, by how far along.
+    brow: Vec<(f64, f64)>,
+    /// How far its foot is below the brow (ft, on the map).
+    foot: f64,
+}
+
+impl Cliff {
+    /// (How far along it, how far uphill of `at`.)
+    fn local(&self, p: P) -> (f64, f64) {
+        let d = sub(p, self.at);
+        (d[0] * self.up[1] - d[1] * self.up[0], dot(d, self.up))
+    }
+    /// How far (ft) uphill of the brow `p` is (below 0 over the edge; far past its ends).
+    fn behind(&self, p: P) -> f64 {
+        let (u, v) = self.local(p);
+        let k = self.brow.partition_point(|b| b.0 < u);
+        if k == 0 || k >= self.brow.len() {
+            return f64::MAX;
+        }
+        let (a, b) = (self.brow[k - 1], self.brow[k]);
+        v - (a.1 + (b.1 - a.1) * (u - a.0) / (b.0 - a.0).max(1e-9))
+    }
+    /// `p` moved `d` ft uphill, square to the brow there.
+    fn shifted(&self, p: P, d: f64) -> P {
+        let (u, _) = self.local(p);
+        let k = self.brow.partition_point(|b| b.0 < u).clamp(1, self.brow.len() - 1);
+        // (Its run over 60 ft or so: not each nick in it.)
+        let (a, b) = (self.brow[k.saturating_sub(3)], self.brow[(k + 3).min(self.brow.len() - 1)]);
+        let s = (b.1 - a.1) / (b.0 - a.0).max(1e-9);
+        let f = d / (1.0 + s * s);
+        add(p, add(mul(self.up, f), mul([self.up[1], -self.up[0]], -s * f)))
+    }
+    /// Whether a patch is on the cliff: a town patch by its middle or any side left over the edge,
+    /// one outside by any side of it, or lying close under it.
+    fn takes(&self, pts: &[P], inner: bool) -> bool {
+        let on = |p: P| self.behind(p) < 10.0 && self.behind(p) > -self.foot - 30.0;
+        let c = centroid(pts);
+        let any = |f: &dyn Fn(P) -> bool| (0..pts.len()).any(|k| (0..8).any(|j| f(lerp(pts[k], pts[(k + 1) % pts.len()], j as f64 / 8.0))));
+        if inner { self.behind(c) < 20.0 || any(&|p| self.behind(p) < 0.0) } else { (self.behind(c) < 10.0 && self.behind(c) > -self.foot - 250.0) || any(&on) }
+    }
 }
 
 impl<'a> Site<'a> {
-    fn new(t0: &'a T0, center: P, lattice_ft: f64, layout_reach: f64, river: Vec<(P, P, f64)>, sea: f64) -> Site<'a> {
+    #[allow(clippy::too_many_arguments)]
+    fn new(world: &World, t0: &'a T0, center: P, lattice_ft: f64, layout_reach: f64, river: Vec<(P, P, f64)>, sea: f64) -> Site<'a> {
         let mut river_grid: FastMap<(i64, i64), Vec<u32>> = FastMap::default();
         let mut river_max_hw = 0.0f64;
         for (i, &(a, b, hw)) in river.iter().enumerate() {
@@ -814,7 +869,20 @@ impl<'a> Site<'a> {
             lattice_ft,
             VALLEY_CELL,
         );
-        Site { t0, center, plan, lakeside, river, river_grid, river_max_hw, roads: std::cell::OnceCell::new(), reach: layout_reach, sea }
+        let cliff = crate::lod::bluffs::towns(world, t0).iter().find(|c| dist([t0.settlements[c.town].x, t0.settlements[c.town].y], center) < 1.0).map(|c| {
+            let b = &c.bluff;
+            // (Carried on past its ends, where the cliff runs out: the town does not turn round them.)
+            let mut brow = b.brow(10.0);
+            if let (Some(&(u0, v0)), Some(&(u1, v1))) = (brow.first(), brow.last()) {
+                let line = |u: f64| b.bend * u * u / b.len;
+                let n = (0.15 * b.len / 10.0) as usize;
+                let before = (1..=n).rev().map(|k| u0 - 10.0 * k as f64).map(|u| (u, v0 + line(u) - line(u0)));
+                let after = (1..=n).map(|k| u1 + 10.0 * k as f64).map(|u| (u, v1 + line(u) - line(u1)));
+                brow = before.chain(brow.iter().copied()).chain(after).collect();
+            }
+            Cliff { at: sub(b.at, center), up: b.up, brow, foot: b.foot() }
+        });
+        Site { t0, center, plan, lakeside, river, river_grid, river_max_hw, roads: std::cell::OnceCell::new(), reach: layout_reach, sea, over: crate::lod::bluffs::Over::rect(world, t0, [center[0] - e, center[1] - e, center[0] + e, center[1] + e]), cliff }
     }
 }
 
@@ -843,7 +911,11 @@ impl Site<'_> {
     /// terrain under its pad is reset to (`PlanGround`).
     fn height(&self, p: P) -> f64 {
         let w = self.world(p);
-        self.plan.ground(w[0], w[1], self.lakeside) + self.plan.depth(w[0], w[1])
+        self.plan.ground(w[0], w[1], self.lakeside) + self.plan.depth(w[0], w[1]) + self.over.at(w[0], w[1])
+    }
+    /// On the town's cliff or its debris.
+    fn over_cliff(&self, p: P) -> bool {
+        self.cliff.as_ref().is_some_and(|c| c.behind(p) < 4.0 && c.behind(p) > -c.foot)
     }
     /// The world's islets in reach (`t0::islets`), local: piers keep off them.
     fn islets(&self) -> Vec<Vec<P>> {
@@ -1168,6 +1240,7 @@ fn to_world(l: &mut Layout, center: P) {
     for (_, g) in &mut l.grounds {
         g.iter_mut().for_each(tw);
     }
+    l.parapet.iter_mut().for_each(tw);
     for m in &mut l.moats {
         m.shift(center);
     }

@@ -117,6 +117,42 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             }
         }
     }
+    // A low parapet along the brow of its cliff, where the town stands on it, from the wall's end
+    // tower to the other's.
+    if let Some(cliff) = &site.cliff {
+        let along: Vec<f64> = (0..n_inner)
+            .filter(|&i| usable(i))
+            .flat_map(|i| {
+                let f = &mesh.faces[i];
+                (0..f.len()).filter(|&e| mesh.labels[i][e] >= 0 && !usable(mesh.labels[i][e] as usize)).flat_map(|e| [f[e], f[(e + 1) % f.len()]]).collect::<Vec<_>>()
+            })
+            .filter(|&v| cliff.behind(mesh.pos[v]) < plan.spacing * 1.5)
+            .map(|v| cliff.local(mesh.pos[v]).0)
+            .collect();
+        let (mut lo, mut hi) = along.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &u| (lo.min(u), hi.max(u)));
+        let mid = 0.5 * (lo + hi);
+        // (Where the wall's two ends come nearest the brow, it runs on out to it, square to the town.)
+        let near = |left: bool| {
+            let open = l.walls.iter().filter(|w| w.len() >= 2 && dist(w[0], w[w.len() - 1]) > 1.0).flat_map(|w| [w[0], w[w.len() - 1]]);
+            open.map(|p| (cliff.behind(p), cliff.local(p).0, p)).filter(|e| e.0 < 1.5 * plan.spacing && (e.1 < mid) == left).min_by(|a, b| a.0.total_cmp(&b.0))
+        };
+        let ends = if walled { [near(true), near(false)] } else { [None, None] };
+        if let Some(e) = ends[0] {
+            lo = e.1;
+        }
+        if let Some(e) = ends[1] {
+            hi = e.1;
+        }
+        let side = [cliff.up[1], -cliff.up[0]];
+        l.parapet = cliff.brow.iter().filter(|b| b.0 >= lo && b.0 <= hi).step_by(2).map(|&(u, v)| add(cliff.at, add(mul(side, u), mul(cliff.up, v + 9.0)))).collect();
+        for (k, e) in ends.iter().enumerate() {
+            let (Some(e), Some(&end)) = (e, if k == 0 { l.parapet.first() } else { l.parapet.last() }) else { continue };
+            l.walls.push(vec![e.2, end]);
+            if dist(e.2, end) > 40.0 {
+                l.towers.push(end);
+            }
+        }
+    }
     let gate_pts: Vec<P> = gates.iter().map(|&g| mesh.pos[g]).collect();
     // The main streets, the roads in to the gates and a hand gate's way out (`approach`); and the
     // stretches of road and street a gate taken out cut off.

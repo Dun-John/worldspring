@@ -768,7 +768,7 @@ impl<'a> KeptGround<'a> {
 
     fn at(world: &World, t0: &'a T0, index: usize, origin: P, reach: f64, tier: Tier, roof_seed: u64) -> KeptGround<'a> {
         let lattice = world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1));
-        let site = Site::new(t0, origin, lattice, reach, super::river_pieces(t0, origin, reach), world.params().sea_level_ft);
+        let site = Site::new(world, t0, origin, lattice, reach, super::river_pieces(t0, origin, reach), world.params().sea_level_ft);
         let meta = (index as u32, origin, 0.0, tier);
         KeptGround { site, meta, roofs: roofs_of(meta, roof_seed) }
     }

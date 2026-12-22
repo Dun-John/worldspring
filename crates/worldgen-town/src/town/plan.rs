@@ -9,7 +9,7 @@ pub(super) fn prepare<'a>(world: &World, t0: &'a T0, index: usize) -> (Site<'a>,
     let s = settlement(t0, index).expect("layout of a settlement");
     let center = [s.x, s.y];
     let lattice = world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1));
-    let site = Site::new(t0, center, lattice, reach(s) + 500.0, river_pieces(t0, center, reach(s) + 500.0), world.params().sea_level_ft);
+    let site = Site::new(world, t0, center, lattice, reach(s) + 500.0, river_pieces(t0, center, reach(s) + 500.0), world.params().sea_level_ft);
     let rng = Pcg32::new(hash2(world.stream("town"), rng_key(t0, index), s.seed as i64), 31);
     (site, ends_of(t0, index), rng)
 }
@@ -301,6 +301,8 @@ pub(super) fn voronoi(sites: &[P], boundary: &[P]) -> Vec<Labeled> {
         .collect()
 }
 
+/// How far (ft) a town's edge stands back from the brow of its cliff (`Site::cliff`).
+const CLIFF_BACK_FT: f64 = 24.0;
 /// A city's castle patch: room for a castle (its block 18 ft in: at least this many sq ft, and this
 /// many ft across), and what a patch on the town wall gains (ft) against the height of one inside.
 /// (Below zero: towns stand on gentle ground, mostly a little higher at the edge; so about two
@@ -357,6 +359,20 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     let mut mesh = Mesh::from_cells(&cells);
     mesh.collapse_short_edges((0.3 * spacing).min(100.0));
     let vf = mesh.vertex_faces();
+    // The town's cliff: its corners near the brow stand back from it, on one line along it.
+    if let Some(cliff) = &site.cliff {
+        // (A few passes: a corner held by its patches' shapes is freed as its neighbours move.)
+        for _ in 0..8 {
+            for v in 0..mesh.pos.len() {
+                let b = cliff.behind(mesh.pos[v]);
+                let edge = vf[v].iter().any(|&f| f >= n_inner) && b >= CLIFF_BACK_FT && b < 0.8 * spacing;
+                if vf[v].iter().any(|&f| f < n_inner) && (edge || b < CLIFF_BACK_FT && b > -0.55 * spacing) && (b - CLIFF_BACK_FT).abs() > 1.0 {
+                    let to = cliff.shifted(mesh.pos[v], CLIFF_BACK_FT - b);
+                    mesh.try_move(&vf, v, to);
+                }
+            }
+        }
+    }
     let inner = |j: i32| j >= 0 && (j as usize) < n_inner;
     // (An outer cell left empty, reaching past the outskirts, is water only if its seed is: it
     // is the country beyond the wall, which stands along it.)
@@ -364,6 +380,10 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         .map(|i| if mesh.faces[i].len() < 3 { i < n_inner || site.wet(sites[i]) } else { site.wet(centroid(&mesh.face_pts(i))) })
         .collect();
     let face_ok: Vec<bool> = mesh.faces.iter().map(|f| f.len() >= 3).collect();
+    // (Nothing is laid on the cliff or under it to the foot of its debris: those patches are left
+    // out as the water's are.)
+    let off: Vec<bool> = (0..total).map(|i| face_ok[i] && site.cliff.as_ref().is_some_and(|c| c.takes(&mesh.face_pts(i), i < n_inner))).collect();
+    let wet: Vec<bool> = wet.iter().zip(&off).map(|(&w, &o)| w || o).collect();
     let usable = |i: usize| i < n_inner && !wet[i] && face_ok[i];
     // A patch is on the water by its middle; a town patch's side facing one is on the shore (a
     // quay, no wall) only where water lies beyond it. A town patch on the water with no run of
@@ -388,6 +408,8 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
             }
         }
     }
+    // (By the edge of its cliff: no wall, and no way in.)
+    let by_brow = |p: P| site.cliff.as_ref().is_some_and(|c| c.behind(p) < 0.8 * spacing);
     // (Per patch side: by the water or that enclosed ground, so not on the wall.)
     let by_water: Vec<Vec<bool>> = (0..total)
         .map(|i| {
@@ -395,7 +417,10 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
             (0..f.len())
                 .map(|e| {
                     let (nb, a, b) = (mesh.labels[i][e], f[e], f[(e + 1) % f.len()]);
-                    nb >= 0 && wet[nb as usize] && (enclosed[nb as usize] || shore_sides.contains(&(a.min(b), a.max(b))))
+                    // (Nor along the brow: the cliff is the wall there. A patch outside may lie on the cliff
+                    // at one end and run on far behind it, with a wall along that part.)
+                    let brow = |i: usize| off[i] && (i < n_inner || [a, b].iter().all(|&v| by_brow(mesh.pos[v])));
+                    nb >= 0 && (brow(nb as usize) || wet[nb as usize] && (enclosed[nb as usize] || shore_sides.contains(&(a.min(b), a.max(b)))))
                 })
                 .collect()
         })
@@ -468,7 +493,9 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         let samples: Vec<P> = (0..=n).map(|j| point_along(&curve, step * j as f64).0).collect();
         let (mut wet, mut through) = (0.0, 0.0);
         for p in &samples {
-            if site.wet(*p) {
+            if site.over_cliff(*p) || by_brow(*p) && !in_town(*p) {
+                through += 5.0 * step;
+            } else if site.wet(*p) {
                 wet += step;
             } else if dist(*p, g) >= 40.0 && in_town(*p) {
                 through += step;
@@ -571,6 +598,10 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         // (A gate over water would have its street cut off at the shore, so one on dry ground wins.)
         if options.iter().any(|o| !site.wet(mesh.pos[o.1])) {
             options.retain(|o| !site.wet(mesh.pos[o.1]));
+        }
+        // (Nor does a road come in along the edge of the cliff, where there is another way.)
+        if options.iter().any(|o| !by_brow(mesh.pos[o.1])) {
+            options.retain(|o| !by_brow(mesh.pos[o.1]));
         }
         // (In a walled town: a gate with no spoke is taken only where none has one, and one
         // whose approach crosses the wall elsewhere last of all.)
@@ -1016,7 +1047,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         }
     }
     free.retain(|&i| ward[i].is_none());
-    let touches_water = |i: usize| neighbors(i).iter().any(|&j| wet[j]) || cells[i].pts.iter().any(|p| site.wet_or_near(*p, 40.0));
+    let touches_water = |i: usize| neighbors(i).iter().any(|&j| wet[j] && !off[j]) || cells[i].pts.iter().any(|p| site.wet_or_near(*p, 40.0));
     let mut docks = 0;
     for &i in &free {
         if touches_water(i) && docks < (n_inner / 5).max(1) {
@@ -1168,7 +1199,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         .map(|i| {
             let c = &cells[i];
             let m = c.pts.len();
-            (0..m).any(|e| (c.labels[e] >= 0 && wet[c.labels[e] as usize]) || site.near_river(lerp(c.pts[e], c.pts[(e + 1) % m], 0.5), 2.0))
+            (0..m).any(|e| (c.labels[e] >= 0 && wet[c.labels[e] as usize] && !off[c.labels[e] as usize]) || site.near_river(lerp(c.pts[e], c.pts[(e + 1) % m], 0.5), 2.0))
         })
         .collect();
     let quarters = quarters(s, &QuarterInput { cells: &cells, ward: &ward, n_inner, plaza, castle: castle_face, gates: &gate_pts, crossings: &crossings, edge_w: &edge_w, landing: &landing });

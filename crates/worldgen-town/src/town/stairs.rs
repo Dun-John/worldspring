@@ -36,6 +36,10 @@ const STATION: f64 = 5.0;
 /// the steps come down to the street crossing them.
 const LANDING_MIN: f64 = 2.0;
 const CLEAR: f64 = 0.5;
+/// How far past the first clear section a landing looks for another crossing (ft).
+const CROSS_WITHIN: f64 = 40.0;
+/// A castle's lane ends at the crossing of streets this near its end (ft).
+const LANE_CROSSING: f64 = 40.0;
 /// How far steps keep off a plaza (ft).
 const PLAZA_CLEAR: f64 = 6.0;
 /// An alley's landing either side of an alley meeting it: half its width and `CLEAR` (its own ends
@@ -182,6 +186,8 @@ pub(super) fn profiles(site: &Site, pos: &[P], pieces: &Pieces, l: &Layout, g_mi
             || bridges.iter().any(|(bb, poly)| inside(bb, p) && contains(poly, p))
             || plazas.iter().any(|(bb, poly)| inside(bb, p) && (contains(poly, p) || (0..poly.len()).any(|k| seg_dist(p, poly[k], poly[(k + 1) % poly.len()]) < PLAZA_CLEAR)))
     };
+    // (Down to the foot of a slope, which steps run on over: `TOE`.)
+    let foot = g_min.min(TOE);
     let mut out = Vec::new();
 
     for (k, (e, ps, main)) in pieces.edges.iter().enumerate() {
@@ -211,7 +217,7 @@ pub(super) fn profiles(site: &Site, pos: &[P], pieces: &Pieces, l: &Layout, g_mi
         if p.g.iter().any(|&g| g >= g_min) {
             for j in 0..p.s.len() {
                 let t = p.s[j] / p.len.max(1e-9);
-                p.level[j] = p.g[j] >= g_min && ps.iter().any(|&(a, b, _)| level_at(lerp(a, b, t)));
+                p.level[j] = p.g[j] >= foot && ps.iter().any(|&(a, b, _)| level_at(lerp(a, b, t)));
             }
             let len = p.len;
             for (end, v) in [(0, e.0), (1, e.1)] {
@@ -254,10 +260,25 @@ pub(super) fn profiles(site: &Site, pos: &[P], pieces: &Pieces, l: &Layout, g_mi
         }
         let cum = cumulative(&p.line);
         for j in 0..p.s.len() {
-            p.level[j] = p.g[j] >= g_min && level_at(along(&p.line, &cum, p.s[j]).0);
+            p.level[j] = p.g[j] >= foot && level_at(along(&p.line, &cum, p.s[j]).0);
         }
         if alley {
             p.ends = [LANDING_MIN; 2];
+            // (A castle's lane runs on into the streets' crossing, not onto the side of one.)
+            if *w >= super::castle::LANE {
+                let len = p.len;
+                for end in [0, 1] {
+                    let tip = if end == 0 { pts[0] } else { pts[pts.len() - 1] };
+                    let mut near: Vec<usize> = meet.keys().copied().filter(|&v| dist(pos[v], tip) < LANE_CROSSING).collect();
+                    near.sort_unstable();
+                    let at: Vec<(Owner, P, P, f64)> = near.iter().flat_map(|v| meet[v].iter().copied()).collect();
+                    let line = &p.line;
+                    p.ends[end] = landing(&at, Owner::Road(r), len, &|s, out| {
+                        let (c, u) = along(line, &cum, if end == 0 { s } else { len - s });
+                        out.push(section(c, u, 0.5 * w));
+                    });
+                }
+            }
             // Either side of an alley ending on this one.
             let (a, b) = (pts[0], pts[pts.len() - 1]);
             let (c0, c1) = (cell([a[0].min(b[0]) - 1.0, a[1].min(b[1]) - 1.0]), cell([a[0].max(b[0]) + 1.0, a[1].max(b[1]) + 1.0]));
@@ -314,19 +335,23 @@ fn grades(s: &[f64], h: &[f64]) -> Vec<f64> {
 }
 
 /// Where steps stop short of a corner: the first cross-section (each foot from the corner) of
-/// the street clear of every other street meeting there, plus `CLEAR`; at least `LANDING_MIN`.
+/// the street past every other street meeting there, plus `CLEAR`; at least `LANDING_MIN`. (At a
+/// sharp corner its strip may start clear of theirs and cross them further on: looked for over
+/// `CROSS_WITHIN` more.)
 fn landing(meet: &[(Owner, P, P, f64)], own: Owner, len: f64, sections: &dyn Fn(f64, &mut Vec<(P, P)>)) -> f64 {
     let mut cross = Vec::new();
-    let mut s = 0.0;
-    while s < len {
+    let (mut s, mut clear) = (0.0, None);
+    while s < len && clear.is_none_or(|c| s < c + CROSS_WITHIN) {
         cross.clear();
         sections(s, &mut cross);
-        if cross.iter().all(|&(a, b)| meet.iter().all(|&(o, c, d, hw)| o == own || super::geom::seg_seg_dist(a, b, c, d) >= hw)) {
-            return (s + CLEAR).max(LANDING_MIN);
+        if !cross.iter().all(|&(a, b)| meet.iter().all(|&(o, c, d, hw)| o == own || super::geom::seg_seg_dist(a, b, c, d) >= hw)) {
+            clear = None;
+        } else if clear.is_none() {
+            clear = Some(s);
         }
         s += 1.0;
     }
-    len
+    clear.map_or(len, |c| (c + CLEAR).max(LANDING_MIN))
 }
 
 /// The flights along a street: (start, end, rise) along its line, oriented as the line.

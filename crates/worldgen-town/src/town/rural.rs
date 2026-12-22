@@ -594,6 +594,10 @@ pub fn battle(l: &Layout, t0: &T0, rect: [f64; 4], blocked: &dyn Fn(P) -> bool, 
             }
         }
     }
+    // The parapet along the brow of a town's cliff.
+    for s in l.parapet.windows(2).filter(|s| boxes_meet(bbox(&[s[0], s[1]]), near)) {
+        emit(super::fence::PARAPET, s[0], s[1], RunKind::DryWall, &|_| true, out);
+    }
     // R5 towns: a cemetery's low wall or hedge, a gap at its gate (`cemetery::bounds`).
     if l.parks.iter().any(|p| p.kind == super::ParkKind::Cemetery && boxes_meet(bbox(&p.pts), near)) {
         for (a, b, bound) in super::cemetery::bounds(l) {
