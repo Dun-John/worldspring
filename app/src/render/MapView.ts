@@ -31,6 +31,7 @@ import { prepareField, SECTION_FT, Sewers } from './Sewers';
 import type { Sketcher } from '../editor/sketcher';
 import { lookOf, shore } from '../editor/water';
 import { editDirty, isMade, siteReach } from './editDirty';
+import { ReliefShade, reliefPrograms } from './ReliefShade';
 import { RIVER_Q, TileLayer, warmLeanTerrain, type LayerStats } from './TileLayer';
 import { FOREST_TINT } from './palette';
 import { WeatherLayer } from './WeatherLayer';
@@ -198,6 +199,7 @@ export class MapView {
   readonly gen = new GenClient();
   geom: Geom | null = null;
   tiles: TileLayer | null = null;
+  private relief: ReliefShade | null = null;
   battle: BattlemapLayer | null = null;
   /** Play's drawbridges raised, by door key (`BattlemapLayer.raisedOf`); null: all lowered. */
   bridgeRaised: ((key: string) => boolean) | null = null;
@@ -621,6 +623,7 @@ export class MapView {
   private async restoreGpu() {
     if (!this.geom || !this.battle || !this.catalog) return;
     const renderer = this.app.renderer;
+    this.relief?.reset();
     dropSharedAtlas();
     ItemAtlas.drop(renderer);
     const open = this.interior ? { id: this.interior.interior.id, level: this.interior.currentLevel } : null;
@@ -1307,6 +1310,7 @@ export class MapView {
     // (Anything made while it was worked out was made from the edits as they were: dropped.)
     const all: Rect = [0, 0, geom.domain_ft, geom.domain_ft];
     if (adjusted) this.gen.setEdits(adjusted, [all], ++this.editEpoch, [all]);
+    this.relief?.destroy();
     this.tiles?.destroy();
     this.battle?.destroy();
     this.labels?.destroy();
@@ -1329,6 +1333,7 @@ export class MapView {
     this.islets = null;
     this.tiles = new TileLayer(geom, this.gen);
     this.tiles.craters = overlay.craters ?? [];
+    this.relief = new ReliefShade(this.app.renderer, this.tiles.geometry);
     if (this.battle) this.battle.craters = this.tiles.craters;
     this.labels = new Labels(overlay.features);
     this.labels.conceal = this.labelConceal;
@@ -1376,6 +1381,7 @@ export class MapView {
     const battle = this.makeBattle(geom, catalog);
     this.app.stage.addChild(this.tiles.container);
     this.app.stage.addChild(this.waterLayer.container);
+    this.app.stage.addChild(this.relief.container);
     this.app.stage.addChild(this.madeTracks.container);
     this.app.stage.addChild(this.drawnRoads.container);
     this.app.stage.addChild(this.bridgeMarks.container);
@@ -2035,6 +2041,9 @@ export class MapView {
       // (The three finest levels draw it in the terrain too: the layer over it gives each kind its
       // look there; gone as the battlemap comes in over it.)
       this.waterLayer.update(this.cam, this.tiles.container.visible && !this.interior ? 1 - Math.min(1, Math.max(0, this.battle?.stats.alpha ?? 0)) : 0, level > this.geom!.max_level - 2.5);
+      // The relief's shadows and hollows, over the tiles alone (the battlemap has its own).
+      const lit = this.tiles;
+      this.relief?.update(this.cam, lit.container.visible ? overland : 0, lit.version, (r) => lit.heightTiles(r));
       this.labels?.update(this.cam, now);
       this.sketchLayer?.update(this.cam);
       this.townTraceSprite.update(this.cam, this.townTrace && !this.interior ? this.townTrace : null);
@@ -2181,7 +2190,7 @@ export class MapView {
     const renderer = this.app.renderer;
     const stub = { max_level: 0, domain_ft: 1, sea_level_ft: 0, map_w_ft: 1, map_h_ft: 1 } as Geom;
     const warmTiles = new TileLayer(stub, this.gen);
-    await precompile(renderer, [...warmTiles.programs, seaLaneProgram(), ...hexPrograms()]);
+    await precompile(renderer, [...warmTiles.programs, ...reliefPrograms(), seaLaneProgram(), ...hexPrograms()]);
     warmTiles.warmup(renderer);
     warmTiles.destroy();
     const warmHexes = new HexLayer();

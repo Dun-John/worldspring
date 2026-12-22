@@ -281,7 +281,8 @@ void main() {
 
     float slope = length(g);
     // How the grade changes per pixel (taken here, in uniform flow): the cliffs' top and foot.
-    vec2 dslope = vec2(dFdx(slope), dFdy(slope));
+    // (Along the samples' axes: on the screen's own buffer y runs up the map, on a texture down.)
+    vec2 dslope = vec2(dFdx(slope), dFdy(slope) * sign(dFdy(vLocal.y)));
     // Pattern coordinates (cells) of both octaves, and their screen gradients (taken here, outside
     // any branch, for the tundra texture's reads under one).
     vec2 p0 = uPat0.xy + vLocal * uPat0.z;
@@ -347,11 +348,11 @@ void main() {
     // its face is drawn as the battlemap's: matte rock by the way it looks, an inked lip where the
     // grade crosses CLIFF_T going over the rim (convex) with a lit rim under it, and a long shadow
     // past its foot (concave), all from the grade's change per pixel (no extra height taps).
-    // Farther out a rock band a pixel or two wide floats as a dark smudge: there the scarp is
-    // hatched, short ink strokes down the fall line, bolder where it is steeper, and its hillshade
-    // is tempered, so a run tapers off into the slope's shading. Close in the strokes hatch the
-    // slopes beside a face.
-    float fill = 1.0 - smoothstep(5.0, 14.0, uFtPerPx);
+    // Rubble lies along the foot. Farther out (the region) a rock band is a pixel or two wide and
+    // floats as a dark smudge: there the scarp is hatched, short ink strokes down the fall line,
+    // bolder where it is steeper, and its hillshade is tempered, so a run tapers off into the
+    // slope's shading. Close in the strokes hatch the slopes beside a face.
+    float fill = 1.0 - smoothstep(16.0, 40.0, uFtPerPx);
 #if CLIFFS
     float cliff = wet ? 0.0 : smoothstep(0.9, 1.3, slope) * fill;
 #else
@@ -385,20 +386,37 @@ void main() {
         float facing = dot(-up, vec2(-0.7071));
         float away = smoothstep(0.14, 0.26, -facing);
         vec3 rock = mix(mix(ROCK_MID, ROCK_LIT, smoothstep(0.14, 0.26, facing)), ROCK_SHADE, away);
-        // (Screen y runs down the map as the samples' y does.)
         float ds = dot(dslope, up) / max(dsl, 1e-6);
+        if (cliff > 0.0) {
+            // Ledges across the face where the bands between are wide enough to see: each a pale tread
+            // over an ink lip, the face under it in its shade, wavering along the cliff, some left out.
+            // (A band's height doubles as the face steepens or the view draws back, so the ledges of a
+            // wider spacing are a subset of a closer one's.)
+            float iv = 20.0 * exp2(max(0.0, ceil(log2(max(slope, 1.0) * uFtPerPx * 5.0 / 20.0))));
+            vec2 gp = uGrainOrigin + vLocal * uTilePx;
+            float tl = (h - uSea) / iv + 0.5 * pnoise(gp / 16.0, 32.0) + 0.2 * pnoise(gp / 6.4, 80.0);
+            float run = max(slope * uFtPerPx / iv, 1e-3);
+            float over = fract(tl) / run, under = (1.0 - fract(tl)) / run;
+            float kLo = step(0.3, hash21(vec2(floor(tl), 7.0))), kHi = step(0.3, hash21(vec2(floor(tl) + 1.0, 7.0)));
+            rock *= 1.0 + 0.08 * (floor(hash21(vec2(floor(tl), 3.0)) * 2.999) - 1.0);
+            rock = mix(rock, rock * 0.76, (1.0 - smoothstep(0.5, 3.0, under)) * kHi);
+            rock = mix(rock, ROCK_LIT * 1.1, (1.0 - smoothstep(1.4, 2.2, over)) * kLo * 0.8);
+            rock = mix(rock, INK, (1.0 - smoothstep(0.4, 1.2, over)) * kLo * 0.7);
+        }
         col = mix(col, rock, cliff * 0.95);
-        if (scarp > 0.0) {
+        // One stroke per 6.4-px cell (a whole number of cells per 512-px grain period, so tiles
+        // agree), jittered, along the fall line: hatching on a scarp, and cracks in about a third of
+        // the cells of a face.
+        float strokes = max(scarp, cliff);
+        if (strokes > 0.0) {
             col *= 1.0 - 0.14 * scarp * (0.4 + 0.6 * away);
-            // One stroke per 6.4-px cell (a whole number of cells per 512-px grain period, so tiles
-            // agree), jittered, along the fall line.
             vec2 gc = (uGrainOrigin + vLocal * uTilePx) / 6.4;
             vec2 cc = mod(floor(gc), 80.0);
             vec2 v = fract(gc) - 0.5 - (vec2(hash21(cc), hash21(cc + 17.0)) - 0.5) * 0.3;
             float along = abs(dot(v, up)), across = abs(dot(v, vec2(-up.y, up.x)));
-            float wid = mix(0.05, 0.13, scarp), len = mix(0.2, 0.42, scarp);
+            float wid = mix(0.05, 0.13, scarp), len = mix(0.2, 0.42, strokes);
             float tick = (1.0 - smoothstep(wid, wid + 0.16, across)) * (1.0 - smoothstep(len, len + 0.16, along));
-            col = mix(col, INK, tick * scarp * 0.66);
+            col = mix(col, INK, tick * max(scarp * 0.66, cliff * 0.55 * step(0.76, hash21(cc + 41.0))));
         }
         if (dsl > 1e-3 && fill > 0.0) {
             float gap = abs(slope - CLIFF_T) / dsl;
@@ -412,6 +430,19 @@ void main() {
                 // The foot's shadow, deeper and longer below a face turned from the light.
                 float reach = mix(6.0, 12.0, away);
                 col *= 1.0 - mix(0.3, 0.42, away) * (1.0 - smoothstep(0.0, reach, gap)) * smoothstep(0.3, 0.7, ds) * sharp;
+                // Rubble along it: small stones, lit from the upper left, thinning out from the face.
+                vec2 gc = (uGrainOrigin + vLocal * uTilePx) / 4.0;
+                vec2 cc = mod(floor(gc), 128.0);
+                float hs = hash21(cc + 5.0);
+                float near = (1.0 - smoothstep(2.0, 12.0, gap)) * smoothstep(0.3, 0.7, ds) * sharp;
+                if (hs < 0.55 * near) {
+                    float r = mix(0.24, 0.42, hash21(cc + 23.0));
+                    vec2 v = (fract(gc) - 0.5 - (vec2(hash21(cc), hash21(cc + 17.0)) - 0.5) * 0.16) / r;
+                    float dist = length(v);
+                    vec3 st = mix(ROCK_SHADE, ROCK_LIT * 1.12, smoothstep(-0.3, 0.5, dot(v, vec2(-0.7071))));
+                    st = mix(st, INK, smoothstep(0.65, 1.0, dist) * 0.7);
+                    col = mix(col, st, 1.0 - smoothstep(0.85, 1.2, dist));
+                }
             }
         }
     }

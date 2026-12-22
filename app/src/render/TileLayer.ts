@@ -1,7 +1,7 @@
 // Terrain tile layer: picks the LOD for the camera, requests missing tiles (all coarser
 // levels covering the view too, so there is always a fallback), draws the best available
 // tile for every spot (never blank), fades new tiles in, and keeps a GPU LRU.
-import { BufferImageSource, Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, Texture, UniformGroup, type Renderer } from 'pixi.js';
+import { BufferImageSource, Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, Texture, UniformGroup, type Renderer, type TextureSource } from 'pixi.js';
 import type { GenClient } from '../gen/client';
 import { SITE_MIN_LEVEL, TILE_N, TILE_SAMPLES, halfToFloat, tileId, type Geom, type Rect, type TileMsg, type WantTile } from '../gen/protocol';
 import { buildRiverGeometry, buildSiteGeometry, type RiverGeometry } from '../gen/tileGeometry';
@@ -86,6 +86,19 @@ interface GpuTile {
   arrived: number;
   lastUsed: number;
 }
+
+/** A loaded tile's ground for the relief light (`ReliefShade`): its corner and size (ft), base
+ * height, height texture and where the map ends in it. */
+export interface HeightTile {
+  x: number;
+  y: number;
+  size: number;
+  base: number;
+  source: TextureSource;
+  end: Float32Array;
+}
+/** Levels under the target's the relief light draws beneath it, where finer tiles are missing. */
+const LIGHT_LEVELS = 3;
 
 export interface LayerStats {
   level: number;
@@ -210,7 +223,8 @@ export class TileLayer {
   get programs(): GlProgram[] {
     return [this.program, this.riverProgram, this.roadProgram, this.siteFillProgram, this.inkProgram];
   }
-  private readonly geometry = new Geometry({
+  /** A tile's quad (0..1). */
+  readonly geometry = new Geometry({
     attributes: {
       aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' },
       aUV: { buffer: new Float32Array([UV0, UV0, UV1, UV0, UV1, UV1, UV0, UV1]), format: 'float32x2' },
@@ -473,6 +487,22 @@ export class TileLayer {
     return null;
   }
 
+  /** Changes whenever a tile comes in or goes (`ReliefShade`). */
+  version = 0;
+
+  /** The loaded tiles touching `r` (ft) from the target level and the few under it, coarsest first. */
+  heightTiles(r: [number, number, number, number]): HeightTile[] {
+    const out: { level: number; t: HeightTile }[] = [];
+    for (const t of this.tiles.values()) {
+      if (t.level > this.lastL || t.level < this.lastL - LIGHT_LEVELS) continue;
+      const size = this.geom.domain_ft / 2 ** t.level;
+      const [x, y] = [t.x * size, t.y * size];
+      if (x > r[2] || y > r[3] || x + size < r[0] || y + size < r[1]) continue;
+      out.push({ level: t.level, t: { x, y, size, base: t.base, source: t.texture.source, end: t.uniforms.uniforms.uMapEnd as Float32Array } });
+    }
+    return out.sort((a, b) => a.level - b.level).map((e) => e.t);
+  }
+
   /** The whole-map tile's samples (level 0: f16 heights and water from `base`, and biomes), once
    * it is here (it is always asked for, as every view's fallback). */
   coarse(): { tex: Uint16Array; biome: Uint8Array } | null {
@@ -593,6 +623,7 @@ export class TileLayer {
     if (siteFill) this.levels[m.level].sites.addChild(siteFill);
     const siteInk = this.lineMesh(m.sites?.ink ?? null, this.inkProgram, uniforms);
     if (siteInk) this.levels[m.level].sites.addChild(siteInk);
+    this.version++;
     this.tiles.set(id, {
       id,
       level: m.level,
@@ -702,6 +733,7 @@ export class TileLayer {
   }
 
   private destroyTile(t: GpuTile) {
+    this.version++;
     t.river?.destroy({ children: true });
     t.road?.destroy({ children: true });
     t.siteFill?.destroy({ children: true });
