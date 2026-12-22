@@ -691,13 +691,19 @@ impl T0 {
             let class: Vec<roads::RoadClass> = rs.iter().map(|r| r.class).collect();
             // In the river valleys the terrain carves (a road along a valley side runs on it, not
             // on a dike above it), and over every river it crosses: clear of the water by a
-            // bridge's clearance at both ends of the crossing (the profile ramps up to it).
-            let terrain: Vec<Vec<f64>> = pts.iter().map(|q| q.iter().map(|p| t0.rivers.valley(ground(p[0], p[1]), p[0], p[1])).collect()).collect();
+            // bridge's clearance at both ends of the crossing (the profile ramps up to it). Where the
+            // line clips a lake or the sea the road stands as clear of it, not on the floor beneath
+            // (whose depth would drag the dry road either side down under the water).
+            let deck_over = |p: &[f64; 2]| match t0.sample_water(p[0], p[1]) {
+                w if w > hydro::DRY => (w + crate::model::consts::DECK_CLEARANCE_FT) as f64,
+                _ => f64::MIN,
+            };
+            let terrain: Vec<Vec<f64>> = pts.iter().map(|q| q.iter().map(|p| t0.rivers.valley(ground(p[0], p[1]), p[0], p[1]).max(deck_over(p))).collect()).collect();
             let floor: Vec<Vec<f64>> = pts
                 .iter()
                 .zip(&class)
                 .map(|(q, &c)| {
-                    let mut floor = vec![f64::MIN; q.len()];
+                    let mut floor: Vec<f64> = q.iter().map(deck_over).collect();
                     for k in 0..q.len().saturating_sub(1) {
                         // (A ford wades through and a ferry lands at the water: no clearance.)
                         if let Some((z, w)) = t0.rivers.crossing_level(q[k], q[k + 1], 0.5 * c.width_ft() + 2.0, cell, &crossings)

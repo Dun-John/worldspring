@@ -1421,6 +1421,8 @@ const LIFT_RUN_DROPS: f64 = 2.5;
 const LIFT_RUN_MIN_FT: f64 = 150.0;
 const LIFT_ACROSS_FT: f64 = 300.0;
 const LIFT_ACROSS_DROPS: f64 = 1.0;
+/// Past its run the hold fades out by this many runs from the lip.
+const LIFT_PAST_RUNS: f64 = 1.5;
 /// The land's drop below a fall starts as far below the lip as the point lies from the river,
 /// rounded over this (ft, plus half the width) by the river.
 const LIFT_ROUND_FT: f64 = 40.0;
@@ -1461,11 +1463,14 @@ fn fall_land(f: &Fall, ext: &LiftExtent, p: [f64; 2], z: f64, hold: f64) -> f64 
 }
 
 /// How fully `fall_land` holds the sides beside the point `p` of a fall's river: all of it where
-/// the river runs near the lip's line, none where it has strayed `across` from it.
+/// the river runs near the lip's line, none where it has strayed `across` from it, nor past the
+/// run (`LIFT_PAST_RUNS`) or as far behind the lip: a river that bends back into line with a fall
+/// miles above it is not that fall's (and lies out of the reach tiles gather falls from).
 fn fall_hold(f: &Fall, ext: &LiftExtent, p: [f64; 2]) -> f64 {
     let r = [p[0] - f.at[0], p[1] - f.at[1]];
+    let u = (r[0] * f.dir[0] + r[1] * f.dir[1]).abs();
     let a = (f.dir[0] * r[1] - f.dir[1] * r[0]).abs();
-    1.0 - smoothstep(0.7 * ext.across, ext.across, a)
+    (1.0 - smoothstep(0.7 * ext.across, ext.across, a)) * (1.0 - smoothstep(ext.run, LIFT_PAST_RUNS * ext.run, u))
 }
 
 /// How far within the ground a fall reshapes (`fall_land`'s run below the lip, half the hold
@@ -1537,7 +1542,7 @@ pub fn fall_reach_ft(f: &Fall) -> f64 {
     let (face, w) = (f.face_ft as f64, f.width as f64);
     let ledge = ledge_reach_ft(f);
     let lift = lift_extent(f);
-    (LIP_KEEP_FT + 3.0 * w + face).max(lift.run.hypot(lift.across)).max(ledge)
+    (LIP_KEEP_FT + 3.0 * w + face).max((LIFT_PAST_RUNS * lift.run).hypot(lift.across)).max(ledge)
 }
 
 /// How far out (ft) past the water's edge the shelf and its skirt run.
