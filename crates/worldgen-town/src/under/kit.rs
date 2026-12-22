@@ -341,7 +341,11 @@ pub(crate) fn kit(kind: &str) -> &'static [(&'static str, usize, usize, Spot, u3
         "camp hall" => &[("campfire", 1, 1, Any, 1, 1), ("bedroll", 1, 2, Any, 1, 3), ("sacks", 1, 1, Edge, 1, 2), ("barrel", 1, 1, Edge, 0, 1), ("table", 1, 2, Any, 0, 1)],
         "sleeping nook" => &[("bedroll", 1, 2, Any, 1, 2), ("sacks", 1, 1, Edge, 0, 1), ("candles", 1, 1, Any, 0, 1)],
         "dung pit" => &[("pit", 2, 2, Any, 1, 1), ("nest", 1, 1, Any, 1, 1), ("bones", 1, 1, Any, 3, 6), ("debris", 1, 1, Any, 2, 4), ("skeleton", 1, 2, Any, 0, 1)],
-        "threshold" => &[("sconce", 1, 1, Edge, 1, 2), ("rubble", 1, 1, Any, 0, 2), ("cobweb", 1, 1, Edge, 0, 2)],
+        "gnawed shaft" | "lair shaft" => &[("rubble", 1, 1, Any, 1, 3), ("bones", 1, 1, Any, 1, 2), ("web", 1, 1, Edge, 0, 1)],
+        "sunken stair" => &[("rubble", 1, 1, Any, 1, 3), ("wall_stub", 1, 1, Edge, 0, 1), ("cobweb", 1, 1, Edge, 0, 2)],
+        "grave stair" => &[("candles", 1, 1, Edge, 1, 2), ("skulls", 1, 1, Edge, 1, 2), ("cobweb", 1, 1, Edge, 0, 2)],
+        "unhallowed stair" | "warded stair" => &[("brazier", 1, 1, Edge, 1, 2), ("candles", 1, 1, Edge, 1, 2), ("banner", 1, 1, Edge, 0, 1)],
+        "guild stair" | "sump stair" | "cellar stair" => &[("sconce", 1, 1, Edge, 1, 1), ("barrel", 1, 1, Edge, 1, 2), ("crate", 1, 1, Edge, 0, 2)],
         "hidden passage" | "side passage" => &[("cobweb", 1, 1, Edge, 0, 1)],
         "broken passage" => &[("rubble", 1, 1, Any, 0, 1)],
         "back passage" | "smugglers' run" | "squatters' alley" => &[("lantern", 1, 1, Edge, 0, 2), ("crate", 1, 1, Edge, 0, 1), ("debris", 1, 1, Any, 0, 1)],
@@ -563,6 +567,9 @@ fn line_niches(p: &mut Plan, nx: usize, ny: usize) {
     }
 }
 
+/// What a sewer pocket's room has one of.
+const ALONE: [&str; 9] = ["altar", "campfire", "sarcophagus", "pit", "glyph", "hoard", "well", "fountain", "hearth"];
+
 /// Room `ri`'s kit (a boss chamber's set piece), where it fits around what is there.
 pub(crate) fn furnish_room(p: &mut Plan, nx: usize, ny: usize, ri: i16, rkind: &str, kind: UnderKind, rng: &mut Pcg32) {
     let squares: Vec<usize> = (0..nx * ny).filter(|&k| p.cells[k] == ri).collect();
@@ -576,15 +583,17 @@ pub(crate) fn furnish_room(p: &mut Plan, nx: usize, ny: usize, ri: i16, rkind: &
     let edge: Vec<usize> = squares.iter().copied().filter(|&k| neighbours(k, nx, ny).any(|m| p.cells[m] != ri) || k % nx == 0 || k / nx == 0).collect();
     // (A sewer pocket's room keeps to the one altar, fire or sarcophagus its plan gave it: `pockets::plans::dress`.)
     let has = |p: &Plan, what: &str| p.items.iter().any(|o| o.kind == what && p.cells[o.y as usize * nx + o.x as usize] == ri);
-    let planned: Vec<&str> = if p.pocket.is_some_and(|(first, _)| ri >= first) { ["altar", "campfire", "sarcophagus", "pit", "glyph", "hoard"].into_iter().filter(|w| has(p, w)).collect() } else { Vec::new() };
+    let planned: Vec<&str> = if p.pocket.is_some_and(|(first, _)| ri >= first) { ALONE.into_iter().filter(|w| has(p, w)).collect() } else { Vec::new() };
+    let pocket = p.pocket.is_some_and(|(first, _)| ri >= first);
     for &(what, w, h, spot, lo, hi) in kit(rkind) {
-        if planned.contains(&what) {
+        // (Nor an effigy, a tomb's other stone lid, by a sarcophagus.)
+        if planned.contains(&what) || what == "effigy" && planned.contains(&"sarcophagus") {
             continue;
         }
         // Big rooms (a sewer's whole network, a great cavern) get a kit per 80 squares.
-        let mut n = (lo + rng.below(hi - lo + 1)) * (squares.len() as u32 / 80).clamp(1, 12);
-        // (A sewer pocket's room has one pit, its own, however big.)
-        if what == "pit" && p.pocket.is_some_and(|(first, _)| ri >= first) {
+        let mut n = (lo + rng.below(hi - lo + 1)) * (squares.len() as u32 / if pocket { 45 } else { 80 }).clamp(1, 12);
+        // (A sewer pocket's room, a kit per 45, has one of these, its own, however big.)
+        if pocket && ALONE.contains(&what) {
             n = n.min(1);
         }
         // Crystals and sulfur grow in clusters of about four, and thinly: half as many, each cluster round a first one.

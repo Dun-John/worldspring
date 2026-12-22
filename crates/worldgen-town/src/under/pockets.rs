@@ -45,6 +45,8 @@ pub struct PocketKind {
     pub count: (usize, usize),
     pub door: PocketDoor,
     pub deep: &'static [&'static str],
+    /// The room its stairs down stand in.
+    pub stair: &'static str,
     pub surface: &'static [&'static str],
     pub weight: u32,
 }
@@ -59,25 +61,31 @@ const L: usize = 13;
 
 /// The pocket catalogue.
 pub const POCKETS: &[PocketKind] = &[
-    PocketKind { key: "thieves_den", name: "thieves' den", rooms: &[("common room", Rect, L), ("fence's counter", Rect, S), ("loot store", Rect, M), ("bunk room", Rect, M), ("lookout", Rect, S), ("captain's quarters", Rect, M), ("kitchen", Rect, S), ("escape crawl", Rect, S), ("counting room", Rect, S), ("storeroom", Rect, M)], hall: Some("back passage"), count: (5, 9), door: PocketDoor::Secret(15), deep: &["bandit_hideout"], surface: &["thieves_guild", "gambling_den", "black_market"], weight: 4 },
-    PocketKind { key: "smugglers_cache", name: "smugglers' cache", rooms: &[("smugglers' cache", Rect, L), ("culvert landing", Rect, M), ("contraband store", Rect, M), ("counting room", Rect, S), ("cistern dock", Rect, L), ("bunk room", Rect, M), ("storeroom", Rect, S), ("lookout", Rect, S), ("kitchen", Rect, S)], hall: Some("smugglers' run"), count: (4, 8), door: PocketDoor::Secret(13), deep: &["flooded_vault"], surface: &["smugglers_den", "warehouse", "pawnbroker"], weight: 4 },
-    PocketKind { key: "cult_shrine", name: "cult shrine", rooms: &[("shrine", Octagon, L), ("vestibule", Rect, S), ("robing room", Rect, M), ("ritual chamber", Round, M), ("cultists' cells", Rect, S), ("ossuary", Apse, M), ("summoning circle", Round, M), ("sacrifice pit", Rect, M), ("vestry", Rect, S)], hall: Some("processional way"), count: (4, 8), door: PocketDoor::Secret(15), deep: &["cult_sanctum"], surface: &["temple"], weight: 3 },
-    PocketKind { key: "rat_nest", name: "rat nest", rooms: &[("rat warren", Round, L), ("gnawed burrow", Rect, M), ("bone midden", Rect, M), ("rat-king's nest", Rect, M), ("carrion hollow", Rect, M), ("refuse pit", Rect, M), ("nest chamber", Rect, M), ("gnawing chamber", Rect, M), ("den", Rect, M), ("lair", Rect, M)], hall: None, count: (4, 8), door: PocketDoor::Breach, deep: &["goblin_warren"], surface: &[], weight: 4 },
-    PocketKind { key: "old_ruin", name: "old-city ruin", rooms: &[("ruined hall", Rect, L), ("collapsed street", Rect, M), ("buried house", Rect, M), ("fallen shrine", Rect, M), ("old well", Rect, S), ("cave-in", Rect, M), ("broken gatehouse", Rect, M), ("pillared hall", Rect, M), ("tower cellar", Rect, M), ("cellar", Rect, M)], hall: None, count: (4, 9), door: PocketDoor::Breach, deep: &["dungeon", "temple"], surface: &[], weight: 3 },
-    PocketKind { key: "forgotten_crypt", name: "forgotten crypt", rooms: &[("burial niches", Rect, L), ("ossuary", Rect, M), ("sealed tomb", Rect, S), ("charnel pit", Round, M), ("bone chapel", Apse, M), ("embalming room", Rect, S), ("tomb", Rect, S), ("reliquary", Rect, S), ("burial hall", Rect, M)], hall: Some("crypt passage"), count: (4, 8), door: PocketDoor::Breach, deep: &["crypt", "catacombs"], surface: &["graveyard", "tomb"], weight: 3 },
-    PocketKind { key: "hidden_lab", name: "hidden laboratory", rooms: &[("laboratory", Rect, L), ("specimen store", Rect, M), ("study", Rect, S), ("still room", Rect, S), ("library", Rect, M), ("summoning circle", Round, M), ("menagerie", Rect, M), ("scrying room", Rect, S)], hall: Some("back passage"), count: (4, 7), door: PocketDoor::Secret(14), deep: &["wizard_lair"], surface: &["alchemist"], weight: 2 },
-    PocketKind { key: "squatters_refuge", name: "squatters' refuge", rooms: &[("camp hall", Rect, L), ("sleeping nook", Rect, S), ("cook corner", Rect, S), ("store nook", Rect, S), ("sick bay", Rect, M), ("dormitory", Rect, M), ("cellar", Rect, S), ("well room", Rect, S), ("storeroom", Rect, S), ("lookout", Rect, S)], hall: Some("squatters' alley"), count: (5, 10), door: PocketDoor::Plain, deep: &["dungeon", "catacombs"], surface: &[], weight: 3 },
-    PocketKind { key: "dung_pit", name: "dung-pit lair", rooms: &[("dung pit", Round, L), ("carrion hollow", Rect, M), ("gnawed burrow", Rect, M), ("bone midden", Rect, M), ("lair", Rect, M), ("den", Rect, M), ("nest chamber", Rect, M), ("refuse pit", Rect, M), ("gnawing chamber", Rect, M), ("bat roost", Rect, M)], hall: None, count: (4, 6), door: PocketDoor::Breach, deep: &["goblin_warren", "beast_den"], surface: &[], weight: 2 },
+    PocketKind { key: "thieves_den", name: "thieves' den", rooms: &[("common room", Rect, L), ("fence's counter", Rect, S), ("loot store", Rect, M), ("bunk room", Rect, M), ("lookout", Rect, S), ("captain's quarters", Rect, M), ("kitchen", Rect, S), ("escape crawl", Rect, S), ("counting room", Rect, S), ("storeroom", Rect, M)], hall: Some("back passage"), count: (5, 9), door: PocketDoor::Secret(15), deep: &["bandit_hideout"], stair: "guild stair", surface: &["thieves_guild", "gambling_den", "black_market"], weight: 4 },
+    PocketKind { key: "smugglers_cache", name: "smugglers' cache", rooms: &[("smugglers' cache", Rect, L), ("culvert landing", Rect, M), ("contraband store", Rect, M), ("counting room", Rect, S), ("cistern dock", Rect, L), ("bunk room", Rect, M), ("storeroom", Rect, S), ("lookout", Rect, S), ("kitchen", Rect, S)], hall: Some("smugglers' run"), count: (4, 8), door: PocketDoor::Secret(13), deep: &["flooded_vault"], stair: "sump stair", surface: &["smugglers_den", "warehouse", "pawnbroker"], weight: 4 },
+    PocketKind { key: "cult_shrine", name: "cult shrine", rooms: &[("shrine", Octagon, L), ("vestibule", Rect, S), ("robing room", Rect, M), ("ritual chamber", Round, M), ("cultists' cells", Rect, S), ("ossuary", Apse, M), ("summoning circle", Round, M), ("sacrifice pit", Rect, M), ("vestry", Rect, S)], hall: Some("processional way"), count: (4, 8), door: PocketDoor::Secret(15), deep: &["cult_sanctum"], stair: "unhallowed stair", surface: &["temple"], weight: 3 },
+    PocketKind { key: "rat_nest", name: "rat nest", rooms: &[("rat warren", Round, L), ("gnawed burrow", Rect, M), ("bone midden", Rect, M), ("rat-king's nest", Rect, M), ("carrion hollow", Rect, M), ("refuse pit", Rect, M), ("nest chamber", Rect, M), ("gnawing chamber", Rect, M), ("den", Rect, M), ("lair", Rect, M)], hall: None, count: (4, 8), door: PocketDoor::Breach, deep: &["goblin_warren"], stair: "gnawed shaft", surface: &[], weight: 4 },
+    PocketKind { key: "old_ruin", name: "old-city ruin", rooms: &[("ruined hall", Rect, L), ("collapsed street", Rect, M), ("buried house", Rect, M), ("fallen shrine", Rect, M), ("old well", Rect, S), ("cave-in", Rect, M), ("broken gatehouse", Rect, M), ("pillared hall", Rect, M), ("tower cellar", Rect, M), ("cellar", Rect, M)], hall: None, count: (4, 9), door: PocketDoor::Breach, deep: &["dungeon", "temple"], stair: "sunken stair", surface: &[], weight: 3 },
+    PocketKind { key: "forgotten_crypt", name: "forgotten crypt", rooms: &[("burial niches", Rect, L), ("ossuary", Rect, M), ("sealed tomb", Rect, S), ("charnel pit", Round, M), ("bone chapel", Apse, M), ("embalming room", Rect, S), ("tomb", Rect, S), ("reliquary", Rect, S), ("burial hall", Rect, M)], hall: Some("crypt passage"), count: (4, 8), door: PocketDoor::Breach, deep: &["crypt", "catacombs"], stair: "grave stair", surface: &["graveyard", "tomb"], weight: 3 },
+    PocketKind { key: "hidden_lab", name: "hidden laboratory", rooms: &[("laboratory", Rect, L), ("specimen store", Rect, M), ("study", Rect, S), ("still room", Rect, S), ("library", Rect, M), ("summoning circle", Round, M), ("menagerie", Rect, M), ("scrying room", Rect, S)], hall: Some("back passage"), count: (4, 7), door: PocketDoor::Secret(14), deep: &["wizard_lair"], stair: "warded stair", surface: &["alchemist"], weight: 2 },
+    PocketKind { key: "squatters_refuge", name: "squatters' refuge", rooms: &[("camp hall", Rect, L), ("sleeping nook", Rect, S), ("cook corner", Rect, S), ("store nook", Rect, S), ("sick bay", Rect, M), ("dormitory", Rect, M), ("cellar", Rect, S), ("well room", Rect, S), ("storeroom", Rect, S), ("lookout", Rect, S)], hall: Some("squatters' alley"), count: (5, 10), door: PocketDoor::Plain, deep: &["dungeon", "catacombs"], stair: "cellar stair", surface: &[], weight: 3 },
+    PocketKind { key: "dung_pit", name: "dung-pit lair", rooms: &[("dung pit", Round, L), ("carrion hollow", Rect, M), ("gnawed burrow", Rect, M), ("bone midden", Rect, M), ("lair", Rect, M), ("den", Rect, M), ("nest chamber", Rect, M), ("refuse pit", Rect, M), ("gnawing chamber", Rect, M), ("bat roost", Rect, M)], hall: None, count: (4, 6), door: PocketDoor::Breach, deep: &["goblin_warren", "beast_den"], stair: "lair shaft", surface: &[], weight: 2 },
 ];
 
-/// The room kind of a deep pocket's threshold (its stairs down) and of the passages dug to pockets.
-pub const THRESHOLD: &str = "threshold";
+/// A deep pocket's threshold in its plan (its stairs down; a pocket's own name for it: `PocketKind::stair`).
+const THRESHOLD: &str = "threshold";
+/// The room kinds of the passages dug to pockets.
 /// (The last a natural pocket's crawlways, `plans`.)
 const PASSAGES: [&str; 4] = ["hidden passage", "broken passage", "side passage", "gnawed run"];
 
 /// Whether a room of this kind is part of a sewer pocket (its rooms, threshold or passage).
 pub fn is_pocket_room(kind: &str) -> bool {
-    kind == THRESHOLD || PASSAGES.contains(&kind) || POCKETS.iter().any(|k| k.hall == Some(kind) || k.rooms.iter().any(|r| r.0 == kind))
+    PASSAGES.contains(&kind) || POCKETS.iter().any(|k| k.hall == Some(kind) || k.stair == kind || k.rooms.iter().any(|r| r.0 == kind))
+}
+
+/// Whether `kind` is what joins a pocket's rooms rather than one of them.
+pub(crate) fn is_passage(kind: &str) -> bool {
+    PASSAGES.contains(&kind) || POCKETS.iter().any(|k| k.hall == Some(kind))
 }
 
 /// The share of sections that roll a pocket (some find no room for it), and of those that can that go deep.
@@ -261,9 +269,11 @@ const APART: usize = 16;
 const FIRST: i32 = 14;
 const SECOND: i32 = 8;
 /// The longest a planned pocket's own back way runs.
-const CRAWL: i32 = 22;
+const CRAWL: i32 = 26;
 /// How often a plan is tried on a block before its outline is filled instead.
-const TRIES: usize = 5;
+const TRIES: usize = 8;
+/// From this try on, a kind's plan for a tight block (`plans::compose`).
+const TIGHT: usize = 6;
 
 /// Put pocket `c` in the rock of sewer level `p` (its tunnels settled, nothing furnished, no way down yet): in a block
 /// of rock between the runs (squares `CLEAR` from all floor, `INSET` in from the edge, on dry ground: `wet`), the
@@ -305,6 +315,7 @@ pub(crate) fn place(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, tunnel
     blocks.retain(|b| b.len() >= MIN_BLOCK);
     blocks.sort_by_key(|b| (!b.iter().any(|&s| d[s] == CLEAR && by_tunnel[s]), std::cmp::Reverse(b.len()), hash3(c.seed, b[0] as i64, 0, 0xb10c)));
     let mut rng = Pcg32::new(c.seed, 95);
+    let mut fits = Vec::new();
     for block in blocks.iter().take(3) {
         // (A big block: the part of it within SPAN of its middle, moved toward its edge square nearest that middle of
         // those a tunnel lies just beyond, to take that square in.)
@@ -344,11 +355,38 @@ pub(crate) fn place(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, tunnel
         let (px, py) = (px / part.len(), py / part.len());
         let off = |s: usize| (s % nx).abs_diff(px).pow(2) + (s / nx).abs_diff(py).pow(2);
         let anchor = part.iter().copied().filter(|&s| d[s] == CLEAR && by_tunnel[s]).min_by_key(|&s| (off(s), s)).or_else(|| part.iter().copied().filter(|&s| d[s] == CLEAR).min_by_key(|&s| (off(s), s))).unwrap_or(part[0]);
-        if let Some(main) = lay_out(p, nx, ny, c, &m, part.len(), anchor, tunnel, &to, &mut rng) {
+        if let Some(main) = lay_out(p, nx, ny, c, &m, part.len(), anchor, tunnel, &to, false, &mut rng) {
             return Some(main);
         }
+        fits.push((m, part.len(), anchor));
     }
-    None
+    // (No block takes a plan: the first that can be is filled by its outline.)
+    fits.into_iter().find_map(|(m, area, anchor)| lay_out(p, nx, ny, c, &m, area, anchor, tunnel, &to, true, &mut rng))
+}
+
+/// Where the name of a pocket's room `ri` goes (`Room::center`): its square nearest its `middle` whose row, two squares
+/// either side, has least of its things in it (the name runs across), its big ones counting most.
+pub(crate) fn label(cells: &[i16], items: &[Item], nx: usize, ri: i16, middle: [f32; 2], names: &[[f32; 2]]) -> [f32; 2] {
+    let of: Vec<&Item> = items.iter().filter(|o| cells[o.y as usize * nx + o.x as usize] == ri).collect();
+    let mut best = (f32::MAX, middle);
+    for k in (0..cells.len()).filter(|&k| cells[k] == ri) {
+        let (x, y) = ((k % nx) as f32 + 0.5, (k / nx) as f32 + 0.5);
+        let over: f32 = of
+            .iter()
+            .filter(|o| (o.y as f32..o.y as f32 + o.h as f32).contains(&y))
+            .map(|o| {
+                let wide = ((o.x as f32 + o.w as f32).min(x + 2.5) - (o.x as f32).max(x - 2.5)).max(0.0);
+                wide * if matches!(o.kind, "altar" | "campfire" | "glyph" | "pit" | "well" | "sarcophagus" | "hoard" | "link_down" | "fountain" | "statue") { 3.0 } else { 0.7 }
+            })
+            .sum();
+        let (dx, dy) = (x - middle[0], y - middle[1]);
+        let near = names.iter().filter(|n| (n[0] - x).abs() < 5.0 && (n[1] - y).abs() < 1.0).count() as f32;
+        let score = over + 6.0 * near + 0.8 * crate::core::sqrt((dx * dx + dy * dy) as f64) as f32;
+        if score < best.0 {
+            best = (score, [x, y]);
+        }
+    }
+    best.1
 }
 
 /// The eight squares round square `k` (those on the grid).
@@ -386,9 +424,10 @@ fn components(ok: &[bool], nx: usize, ny: usize) -> Vec<Vec<usize>> {
 }
 
 /// Pocket `c` laid out in block `m` (`area` squares; a built one from its edge square `anchor`) with its ways in and
-/// threshold (`place`); None, the plan as it was, where it doesn't fit.
+/// threshold (`place`), by its kind's plan or (`outline`) filling the block; None, the plan as it was, where it doesn't
+/// fit.
 #[allow(clippy::too_many_arguments)]
-fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], area: usize, anchor: usize, tunnel: i16, to: &str, rng: &mut Pcg32) -> Option<i16> {
+fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], area: usize, anchor: usize, tunnel: i16, to: &str, outline: bool, rng: &mut Pcg32) -> Option<i16> {
     let k = &POCKETS[c.kind];
     let n = nx * ny;
     let saved = (p.cells.clone(), p.rooms.len(), p.doors.clone(), p.gaps.clone(), p.secret.clone());
@@ -403,15 +442,35 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
     // How many rooms (fewer on a small block).
     let want = k.count.0 + rng.below((k.count.1 - k.count.0 + 1) as u32) as usize;
     let rooms = want.min(area / 40).max(3);
-    // (A kind with a plan of its own by that, where the block has room for it.)
+    // (By its plan: the first try with all its key rooms in place, else the one that lacks the fewest.)
     let pick = rng.below(2) as usize;
-    let composed = (0..TRIES).find_map(|t| {
-        let made = plans::compose(p, nx, ny, k, m, anchor, c.deep, (pick, t), rng);
-        if made.is_none() {
+    let mut composed: Option<plans::Composed> = None;
+    if !outline {
+        let mut kept = None;
+        for t in 0..TRIES {
+            let made = plans::compose(p, nx, ny, k, m, anchor, c.deep, (pick, t), rng);
+            let better = made.as_ref().is_some_and(|a| composed.as_ref().is_none_or(|b| a.missing < b.missing));
+            if better {
+                let done = made.as_ref().is_some_and(|a| a.missing == 0);
+                composed = made;
+                if done {
+                    kept = None;
+                    break;
+                }
+                let rooms: Vec<_> = p.rooms[first as usize..].iter().map(|r| (r.kind, r.shape)).collect();
+                kept = Some((p.cells.clone(), rooms, p.doors.clone(), p.gaps.clone(), p.secret.clone()));
+            }
             undo(p, &saved);
         }
-        made
-    });
+        if let Some((cells, rooms, doors, gaps, secret)) = kept {
+            (p.cells, p.doors, p.gaps, p.secret) = (cells, doors, gaps, secret);
+            for (kind, shape) in rooms {
+                let r = p.room(kind, 0.0);
+                p.rooms[r as usize].shape = shape;
+            }
+        }
+        composed.as_ref()?;
+    }
     let main = match k.hall {
         _ if composed.is_some() => composed.as_ref().map(|c| c.main),
         Some(hall) => built(p, nx, ny, k, hall, m, area, anchor, rooms, rng),
@@ -436,8 +495,11 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
     };
     let pass = p.room(pass_kind, 0.0);
     // (Short where it can be; else as long as it takes.)
-    let way = composed.as_ref().and_then(|c| join(p, nx, ny, &|r| r == c.entry, &|_| true, tunnel, pass, FIRST, true));
-    let way = way.or_else(|| join(p, nx, ny, &|r| r >= first && r < made, &|_| true, tunnel, pass, FIRST, true)).or_else(|| join(p, nx, ny, &|r| r >= first && r < made, &|_| true, tunnel, pass, i32::MAX, true));
+    let any = |r: i16| r >= first && r < made;
+    // (Never out of a room behind a hidden door, which its way in would go round.)
+    let shown = |r: i16| any(r) && composed.as_ref().is_none_or(|c| !c.hidden.contains(&r));
+    let way = composed.as_ref().and_then(|c| join(p, nx, ny, &|r| r == c.entry, &|_| true, tunnel, pass, FIRST, true, Some(&|_| true)).or_else(|| join(p, nx, ny, &|r| r == c.entry, &|_| true, tunnel, pass, FIRST, true, None)));
+    let way = way.or_else(|| join(p, nx, ny, &shown, &|_| true, tunnel, pass, FIRST, true, None)).or_else(|| join(p, nx, ny, &shown, &|_| true, tunnel, pass, i32::MAX, true, None)).or_else(|| join(p, nx, ny, &any, &|_| true, tunnel, pass, i32::MAX, true, None));
     let Some(way) = way else {
         undo(p, &saved);
         return None;
@@ -450,7 +512,7 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
     let mut ways = vec![(way, pass)];
     // A second way in on a big pocket: from its far half to another stretch of tunnel.
     let floor = (0..n).filter(|&s| pocket_sq(p, s)).count();
-    let back = composed.as_ref().and_then(|c| c.back.as_ref());
+    let back = composed.as_ref().map(|c| &c.back);
     if floor >= TWO_WAYS || back.is_some() {
         let mut far_room = vec![false; p.rooms.len()];
         for s in (0..n).filter(|&s| pocket_sq(p, s) && 2 * dist[s] >= far_d) {
@@ -467,9 +529,10 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
         let before = (p.cells.clone(), p.doors.clone());
         let pass2 = p.room(back.map_or(pass_kind, |b| b.1), 0.0);
         let leaves = |r: i16| back.map_or(r >= first && r < made && far_room[r as usize], |b| b.0.contains(&r));
-        match join(p, nx, ny, &leaves, &apart, tunnel, pass2, if back.is_some() { CRAWL } else { SECOND }, false) {
-            // (A back way with a kind of its own is a room of the pocket: `INSET` in from the edge like the rest.)
-            Some(w) if back.is_none() || (0..n).all(|s| p.cells[s] != pass2 || (INSET..nx - INSET).contains(&(s % nx)) && (INSET..ny - INSET).contains(&(s / nx))) => ways.push((w, pass2)),
+        // (A back way with a kind of its own is a room of the pocket: `INSET` in from the edge like the rest.)
+        let within = |s: usize| back.is_none() || (INSET..nx - INSET).contains(&(s % nx)) && (INSET..ny - INSET).contains(&(s / nx));
+        match join(p, nx, ny, &leaves, &apart, tunnel, pass2, if back.is_some() { CRAWL } else { SECOND }, false, Some(&within)) {
+            Some(w) if (0..n).all(|s| p.cells[s] != pass2 || within(s)) => ways.push((w, pass2)),
             _ => {
                 (p.cells, p.doors) = before;
                 p.rooms.pop();
@@ -497,6 +560,7 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
             p.put_all(spill);
         }
     }
+    fill_specks(p, nx, ny, first);
     // A cistern dock's water: shallow water off its walls and doorways, a dry quay round it.
     if let Some(dock) = (first..made).find(|&r| p.rooms[r as usize].kind == "cistern dock") {
         let doorway = |p: &Plan, s: usize| p.doors.iter().any(|&(a, b)| a == s || b == s);
@@ -513,12 +577,14 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
         // The threshold, deep in the pocket: its farthest room from the way in (not the corridor nor the main room),
         // its stairs down as near its middle as is free and off its doorways.
         // (A planned pocket has one of its own, where it fitted.)
-        let own = (first..made).find(|&r| p.rooms[r as usize].kind == THRESHOLD);
+        let own = (first..made).find(|&r| p.rooms[r as usize].kind == k.stair);
         let neck = composed.as_ref().and_then(|c| c.neck);
         let room_ok = |p: &Plan, r: i16| r != main && Some(r) != neck && k.hall.is_none_or(|h| p.rooms[r as usize].kind != h);
-        let far = own.or_else(|| (0..n).filter(|&s| pocket_sq(p, s) && room_ok(p, p.cells[s])).max_by_key(|&s| (dist[s], std::cmp::Reverse(s))).map(|s| p.cells[s]));
+        // (Else not one of its key rooms, where there is another.)
+        let key = |p: &Plan, r: i16| composed.as_ref().is_some_and(|c| c.keys.contains(&p.rooms[r as usize].kind));
+        let far = own.or_else(|| (0..n).filter(|&s| pocket_sq(p, s) && room_ok(p, p.cells[s])).max_by_key(|&s| (!key(p, p.cells[s]), dist[s], std::cmp::Reverse(s))).map(|s| p.cells[s]));
         if let Some(room) = far {
-            p.rooms[room as usize].kind = THRESHOLD;
+            p.rooms[room as usize].kind = k.stair;
             let sq: Vec<usize> = (0..n).filter(|&s| p.cells[s] == room).collect();
             let (sx, sy) = sq.iter().fold((0, 0), |a, &s| (a.0 + s % nx, a.1 + s / nx));
             let (cx, cy) = (2 * sx / sq.len().max(1) + 1, 2 * sy / sq.len().max(1) + 1);
@@ -827,12 +893,59 @@ fn chambers(p: &mut Plan, nx: usize, ny: usize, k: &PocketKind, m: &[bool], anch
     Some(base)
 }
 
+/// The stretch of rock square `s` is in, where it is of at most three squares (else, or no rock: None).
+fn speck(p: &Plan, nx: usize, ny: usize, s: usize) -> Option<Vec<usize>> {
+    let mut part = vec![s];
+    let mut i = 0;
+    while i < part.len() {
+        if p.cells[part[i]] >= 0 || part.len() > 3 {
+            return None;
+        }
+        let more: Vec<usize> = neighbours(part[i], nx, ny).filter(|&t| p.cells[t] < 0 && !part.contains(&t)).collect();
+        part.extend(more);
+        i += 1;
+    }
+    Some(part)
+}
+
+/// Whether passage squares `dug` cut off a stub of rock (`speck`).
+fn specks(p: &Plan, nx: usize, ny: usize, dug: &[usize]) -> bool {
+    dug.iter().any(|&s| around8(s, nx, ny).any(|t| speck(p, nx, ny, t).is_some()))
+}
+
+/// Dig out the stubs of rock left inside a pocket (rooms from `first`): each into the cave, squared room or passage it
+/// touches the most (a round room keeps its shape: `interior::shape`).
+fn fill_specks(p: &mut Plan, nx: usize, ny: usize, first: i16) {
+    for s in 0..nx * ny {
+        if p.cells[s] >= 0 || !neighbours(s, nx, ny).any(|t| p.cells[t] >= first) {
+            continue;
+        }
+        let Some(part) = speck(p, nx, ny, s) else { continue };
+        let mut by: Vec<(usize, i16)> = Vec::new();
+        for r in part.iter().flat_map(|&q| neighbours(q, nx, ny)).map(|t| p.cells[t]) {
+            if r >= first && matches!(p.rooms[r as usize].shape, 0 | crate::interior::shape::CAVERN) {
+                match by.iter_mut().find(|b| b.1 == r) {
+                    Some(b) => b.0 += 1,
+                    None => by.push((1, r)),
+                }
+            }
+        }
+        by.sort_unstable();
+        if let Some(&(_, r)) = by.last() {
+            for q in part {
+                p.cells[q] = r;
+            }
+        }
+    }
+}
+
 /// Dig a passage (room `pass`) through the rock from the nearest square of rooms `from` to the nearest square of
 /// `tunnel` that is `to` (the shortest way, at most `most` squares, running straight where it can; never through another
 /// room nor onto the ring of rock round the level), with a door at each end; `wide`: two squares across where the rock
-/// beside it is free. Its doors (into the pocket, onto the tunnel; square pairs, smaller first), or None (nothing dug).
+/// beside it is free; `clear`: only over squares it holds for, and (but for the first) with no floor round them but the
+/// tunnel's, so it runs along no room. Its doors (into the pocket, onto the tunnel; square pairs, smaller first), or None (nothing dug).
 #[allow(clippy::too_many_arguments)]
-fn join(p: &mut Plan, nx: usize, ny: usize, from: &dyn Fn(i16) -> bool, to: &dyn Fn(usize) -> bool, tunnel: i16, pass: i16, most: i32, wide: bool) -> Option<[(usize, usize); 2]> {
+fn join(p: &mut Plan, nx: usize, ny: usize, from: &dyn Fn(i16) -> bool, to: &dyn Fn(usize) -> bool, tunnel: i16, pass: i16, most: i32, wide: bool, clear: Option<&dyn Fn(usize) -> bool>) -> Option<[(usize, usize); 2]> {
     let n = nx * ny;
     let mut dist = vec![-1i32; n];
     let mut q = std::collections::VecDeque::new();
@@ -850,7 +963,7 @@ fn join(p: &mut Plan, nx: usize, ny: usize, from: &dyn Fn(i16) -> bool, to: &dyn
                 goal = Some((s, m));
                 break 'bfs;
             }
-            if dist[m] < 0 && p.cells[m] < 0 && inner_ring(m) && dist[s] < most {
+            if dist[m] < 0 && p.cells[m] < 0 && inner_ring(m) && dist[s] < most && clear.is_none_or(|ok| ok(m) && (dist[s] == 0 || around8(m, nx, ny).all(|t| p.cells[t] < 0 || p.cells[t] == tunnel))) {
                 dist[m] = dist[s] + 1;
                 q.push_back(m);
             }

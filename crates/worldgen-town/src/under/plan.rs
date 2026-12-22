@@ -349,6 +349,18 @@ impl Plan {
                 }
             }
         }
+        // (A sewer pocket's rooms' too, then its passages', each off the names before it: `pockets::label`.)
+        if let Some((first, _)) = self.pocket {
+            let mut names: Vec<[f32; 2]> = Vec::new();
+            for passages in [false, true] {
+                for (ri, r) in rooms.iter_mut().enumerate().skip(first.max(0) as usize) {
+                    if r.squares > 0 && super::pockets::is_passage(r.kind) == passages {
+                        r.center = super::pockets::label(&self.cells, &self.items, nx, ri as i16, r.center, &names);
+                        names.push(r.center);
+                    }
+                }
+            }
+        }
         // Walls on square edges: rock against floor (exterior), and between rooms where no
         // door is (built levels only). Unit edges, merged into runs.
         let open_cave: Vec<bool> = self.rooms.iter().map(|r| r.shape == crate::interior::shape::CAVERN && super::pockets::is_pocket_room(r.kind)).collect();
