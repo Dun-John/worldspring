@@ -592,16 +592,19 @@ pub fn carve(pieces: &[RoadPiece], heights: &mut [f32], water: &[f32], dim: usiz
     }
     for k in 0..n {
         // River water (its channel) stays as the river carved it: the road crosses on a bridge.
-        if lo[k] == f32::NEG_INFINITY || water[k] > crate::t0::hydro::DRY {
+        if lo[k] == f32::NEG_INFINITY || water[k] > heights[k] {
             continue;
         }
-        heights[k] = if bed_n[k] > 0 {
+        let v = if bed_n[k] > 0 {
             (bed_sum[k] / bed_n[k] as f64) as f32
         } else if lo[k] <= hi[k] {
             heights[k].clamp(lo[k], hi[k])
         } else {
             0.5 * (lo[k] + hi[k])
         };
+        // (The water is marked a sample past its channel, over the dry bank: the bed comes up to
+        // the bridge there, but never cuts the bank down for the river to spread over.)
+        heights[k] = if water[k] > crate::t0::hydro::DRY { v.max(heights[k]) } else { v };
     }
     mask
 }
