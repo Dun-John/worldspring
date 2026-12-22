@@ -4,7 +4,8 @@
 //! move); `place` lays it out once the tunnels are settled, in a block of rock between the runs (well clear of them
 //! and of the section's edge), inside that block's own outline: rooms filling the part of it nearest a tunnel either
 //! side of a corridor, or a natural pocket's chambers grown like a cave's (one cave, no walls between them), a short
-//! way in and a second on a big one. Three in five of those that can lead down: a threshold, its farthest room, whose
+//! way in and a second on a big one. A thieves' den and a forgotten crypt are laid out room by room instead, by plans
+//! of their own (`plans`), with rock between the rooms. Three in five of those that can lead down: a threshold, its farthest room, whose
 //! stairs go down to a deep site (`y:<layout>:<sx>:<sy>`). A fitting
 //! building in the section (a thieves' guild over a thieves' den) makes its pocket likelier, and its cellar's ladder
 //! comes down into the pocket instead of the tunnel. Only `sewer_site` calls this: world, continent and layout
@@ -47,6 +48,8 @@ pub struct PocketKind {
     pub surface: &'static [&'static str],
     pub weight: u32,
 }
+
+mod plans;
 
 use Template::{Apse, Octagon, Rect, Round};
 /// Room sizes, in tenths of the pocket's room side (`place`).
@@ -256,6 +259,8 @@ const TWO_WAYS: usize = 450;
 const APART: usize = 16;
 const FIRST: i32 = 14;
 const SECOND: i32 = 8;
+/// The longest a planned pocket's own back way runs.
+const CRAWL: i32 = 22;
 
 /// Put pocket `c` in the rock of sewer level `p` (its tunnels settled, nothing furnished, no way down yet): in a block
 /// of rock between the runs (squares `CLEAR` from all floor, `INSET` in from the edge, on dry ground: `wet`), the
@@ -383,18 +388,25 @@ fn components(ok: &[bool], nx: usize, ny: usize) -> Vec<Vec<usize>> {
 fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], area: usize, anchor: usize, tunnel: i16, to: &str, rng: &mut Pcg32) -> Option<i16> {
     let k = &POCKETS[c.kind];
     let n = nx * ny;
-    let saved = (p.cells.clone(), p.rooms.len(), p.doors.clone(), p.gaps.clone());
-    let undo = |p: &mut Plan, saved: &(Vec<i16>, usize, FastSet<(usize, usize)>, FastSet<(usize, usize)>)| {
+    let saved = (p.cells.clone(), p.rooms.len(), p.doors.clone(), p.gaps.clone(), p.secret.clone());
+    let undo = |p: &mut Plan, saved: &(Vec<i16>, usize, FastSet<(usize, usize)>, FastSet<(usize, usize)>, FastSet<(usize, usize)>)| {
         p.cells.clone_from(&saved.0);
         p.rooms.truncate(saved.1);
         p.doors.clone_from(&saved.2);
         p.gaps.clone_from(&saved.3);
+        p.secret.clone_from(&saved.4);
     };
     let first = p.rooms.len() as i16;
     // How many rooms (fewer on a small block).
     let want = k.count.0 + rng.below((k.count.1 - k.count.0 + 1) as u32) as usize;
     let rooms = want.min(area / 40).max(3);
+    // (A kind with a plan of its own by that, where the block has room for it.)
+    let composed = plans::compose(p, nx, ny, k, m, anchor, c.deep, rng);
+    if composed.is_none() {
+        undo(p, &saved);
+    }
     let main = match k.hall {
+        _ if composed.is_some() => composed.as_ref().map(|c| c.main),
         Some(hall) => built(p, nx, ny, k, hall, m, area, anchor, rooms, rng),
         None => chambers(p, nx, ny, k, m, anchor, rooms, rng),
     };
@@ -417,7 +429,8 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
     };
     let pass = p.room(pass_kind, 0.0);
     // (Short where it can be; else as long as it takes.)
-    let way = join(p, nx, ny, &|r| r >= first && r < made, &|_| true, tunnel, pass, FIRST, true).or_else(|| join(p, nx, ny, &|r| r >= first && r < made, &|_| true, tunnel, pass, i32::MAX, true));
+    let way = composed.as_ref().and_then(|c| join(p, nx, ny, &|r| r == c.entry, &|_| true, tunnel, pass, FIRST, true));
+    let way = way.or_else(|| join(p, nx, ny, &|r| r >= first && r < made, &|_| true, tunnel, pass, FIRST, true)).or_else(|| join(p, nx, ny, &|r| r >= first && r < made, &|_| true, tunnel, pass, i32::MAX, true));
     let Some(way) = way else {
         undo(p, &saved);
         return None;
@@ -430,22 +443,27 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
     let mut ways = vec![(way, pass)];
     // A second way in on a big pocket: from its far half to another stretch of tunnel.
     let floor = (0..n).filter(|&s| pocket_sq(p, s)).count();
-    if floor >= TWO_WAYS {
+    let back = composed.as_ref().and_then(|c| c.back.as_ref());
+    if floor >= TWO_WAYS || back.is_some() {
         let mut far_room = vec![false; p.rooms.len()];
         for s in (0..n).filter(|&s| pocket_sq(p, s) && 2 * dist[s] >= far_d) {
             far_room[p.cells[s] as usize] = true;
         }
         // (The spine's far end counts, but not the spine as a whole: it runs back to the way in.)
-        if k.hall.is_some() {
-            far_room[first as usize] = false;
+        if let Some(hall) = k.hall {
+            for r in first..made {
+                far_room[r as usize] &= p.rooms[r as usize].kind != hall;
+            }
         }
         let t = if p.cells[way[1].0] == tunnel { way[1].0 } else { way[1].1 };
         let apart = move |s: usize| (s % nx).abs_diff(t % nx).max((s / nx).abs_diff(t / nx)) >= APART;
         let before = (p.cells.clone(), p.doors.clone());
-        let pass2 = p.room(pass_kind, 0.0);
-        match join(p, nx, ny, &|r| r >= first && r < made && far_room[r as usize], &apart, tunnel, pass2, SECOND, false) {
-            Some(w) => ways.push((w, pass2)),
-            None => {
+        let pass2 = p.room(back.map_or(pass_kind, |b| b.1), 0.0);
+        let leaves = |r: i16| back.map_or(r >= first && r < made && far_room[r as usize], |b| b.0.contains(&r));
+        match join(p, nx, ny, &leaves, &apart, tunnel, pass2, if back.is_some() { CRAWL } else { SECOND }, false) {
+            // (A back way with a kind of its own is a room of the pocket: `INSET` in from the edge like the rest.)
+            Some(w) if back.is_none() || (0..n).all(|s| p.cells[s] != pass2 || (INSET..nx - INSET).contains(&(s % nx)) && (INSET..ny - INSET).contains(&(s / nx))) => ways.push((w, pass2)),
+            _ => {
                 (p.cells, p.doors) = before;
                 p.rooms.pop();
             }
@@ -480,10 +498,17 @@ fn lay_out(p: &mut Plan, nx: usize, ny: usize, c: &PocketChoice, m: &[bool], are
             p.place(crate::under::kit::item("water_shallow", s % nx, s / nx, 1, 1), Some(dock), ny);
         }
     }
+    if composed.is_some() {
+        let dc = if let PocketDoor::Secret(dc) = k.door { dc } else { 15 };
+        plans::dress(p, nx, ny, m, first, dc);
+    }
     if c.deep {
         // The threshold, deep in the pocket: its farthest room from the way in (not the corridor nor the main room),
         // its stairs down as near its middle as is free and off its doorways.
-        let far = (0..n).filter(|&s| pocket_sq(p, s) && p.cells[s] != main && (k.hall.is_none() || p.cells[s] != first)).max_by_key(|&s| (dist[s], std::cmp::Reverse(s))).map(|s| p.cells[s]);
+        // (A planned pocket has one of its own, where it fitted.)
+        let own = (first..made).find(|&r| p.rooms[r as usize].kind == THRESHOLD);
+        let room_ok = |p: &Plan, r: i16| r != main && k.hall.is_none_or(|h| p.rooms[r as usize].kind != h);
+        let far = own.or_else(|| (0..n).filter(|&s| pocket_sq(p, s) && room_ok(p, p.cells[s])).max_by_key(|&s| (dist[s], std::cmp::Reverse(s))).map(|s| p.cells[s]));
         if let Some(room) = far {
             p.rooms[room as usize].kind = THRESHOLD;
             let sq: Vec<usize> = (0..n).filter(|&s| p.cells[s] == room).collect();
