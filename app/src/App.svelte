@@ -74,7 +74,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   import { assetIds, assetUrl, getAsset, shareAssets, unbundleAssets } from './world/assets';
   import Search from './ui/Search.svelte';
   import Toasts from './ui/Toasts.svelte';
-  import { ToastList } from './ui/toasts.svelte';
+  import { ToastList } from './ui/toastList.svelte';
   import { lowMemory } from './ui/support';
   import { MapdSync, markSynced, syncedStamp, type Change } from './sync/mapd';
   import { carrySession, sessionLayouts, type Carried } from './play/carry';
