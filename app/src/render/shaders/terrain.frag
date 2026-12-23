@@ -52,6 +52,20 @@ uniform vec4 uCraters[8];
 #ifndef CLIFFS
 #define CLIFFS 1
 #endif
+// Each only at the zooms it shows (`TileLayer` `shows`): MARKS open ground's marks, HILLS the strokes down
+// hillsides, TONE the ground's patches, AFAR the shoreline as drawn from far out.
+#ifndef MARKS
+#define MARKS 1
+#endif
+#ifndef HILLS
+#define HILLS 1
+#endif
+#ifndef TONE
+#define TONE 1
+#endif
+#ifndef AFAR
+#define AFAR 1
+#endif
 
 // Per frame.
 uniform float uExag;
@@ -110,11 +124,16 @@ const vec3 PALETTE[19] = vec3[19](
 // battlemap's (its sprites); on the map the woods are their area tint alone.
 const int SYMBOL[19] = int[19](0, 0, 0, 7, 8, 0, 0, 0, 7, 7, 5, 5, 0, 0, 4, 5, 0, 0, 8);
 // Woods per biome: 0 none, 1 conifer (taiga), 2 leafy (temperate, rainforest, blighted), 3 jungle.
-const int WOOD[19] = int[19](0, 0, 0, 0, 0, 1, 2, 2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 2, 0);
+// (0, 0, 0, 0, 0, 1, 2, 2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 2, 0; two bits each. A const array read at a changing index,
+// as this and `OPEN` were, cost over a millisecond a frame on the reference laptop.)
+int woodOf(int b) { return int(((b < 16 ? 201368576u : 8u) >> uint(2 * (b & 15))) & 3u); }
 // Per wood kind (none, conifer, leafy, jungle): tuft density.
 const float TUFTS[4] = float[4](0.0, 0.3, 0.26, 0.4);
 // Open ground's drawn marks per biome: 0 none, 4 grass (short blades), 5 stones, 6 reeds over water lines (marsh).
-const int OPEN[19] = int[19](0, 0, 0, 4, 5, 0, 0, 0, 4, 4, 5, 0, 4, 0, 6, 5, 0, 0, 5);
+// (0, 0, 0, 4, 5, 0, 0, 0, 4, 4, 5, 0, 4, 0, 6, 5, 0, 0, 5; three bits each.)
+int openOf(int b) { return int((b < 10 ? 604002304u >> uint(3 * b) : 84074757u >> uint(3 * (b - 10))) & 7u); }
+// Stony ground, a bit a biome: `openOf` 5, and tundra.
+const int STONY = 295960;
 const vec3 TUNDRA_PALE = vec3(0.88, 0.89, 0.80);
 const vec3 HEATHER_DAB = vec3(0.78, 0.72, 0.74);
 // Tundra: `uTundra` repeats every this many pattern cells (a divisor of 256: seamless where the
@@ -202,26 +221,24 @@ vec3 tundraTone(vec3 col, vec4 d) {
 // symbol octave scaled by a power of two; hashes mod `per`, its 256-cell wrap, so tiles agree);
 // `aa` is cells per pixel. Returns a tint factor around 1.
 
+// A mark's line, about 0.9 px wide, `l` from its middle; and where in its cell `q` is from the mark's middle
+// (back from the 45-deg lattice to the screen's axes: the marks stand upright).
+float markInk(float l, float aa) {
+    float w = aa * 0.45;
+    return 1.0 - 0.24 * (1.0 - smoothstep(w, w + aa, l));
+}
+vec2 markAt(vec2 q, vec2 h) {
+    return mat2(0.5, 0.5, -0.5, 0.5) * (fract(q) - (0.5 + (h - 0.5) * 0.5)) * 1.4142;
+}
+
 // Tufts: a short drawn mark in some cells: a scallop (leafy), a caret (conifer), a double scallop
-// (jungle). Line about 0.9 px wide.
+// (jungle). (Apart from `openMark`: a branch not taken is run all the same, so the woods would pay for both.)
 float tuft(vec2 q, float per, float aa, int kind, float dens) {
-    vec2 c = mod(floor(q), per);
-    vec2 h = hash22(c);
+    vec2 h = hash22(mod(floor(q), per));
     if (h.x > dens) return 1.0;
-    // (Back from the 45-deg lattice to the screen's axes: the marks stand upright.)
-    vec2 d = mat2(0.5, 0.5, -0.5, 0.5) * (fract(q) - (0.5 + (h - 0.5) * 0.5)) * 1.4142;
+    vec2 d = markAt(q, h);
     float l;
-    // (Open ground's stand alone, drawn larger.)
-    if (kind >= 4) d /= 1.55;
-    if (kind == 4) {
-        l = min(segment(d, vec2(-0.13, 0.07), vec2(-0.17, -0.04)), min(segment(d, vec2(-0.02, 0.08), vec2(0.0, -0.1)), segment(d, vec2(0.1, 0.07), vec2(0.16, -0.05))));
-    } else if (kind == 6) {
-        l = min(min(segment(d, vec2(-0.2, 0.06), vec2(0.2, 0.06)), segment(d, vec2(-0.1, 0.13), vec2(0.12, 0.13))), min(segment(d, vec2(-0.05, 0.06), vec2(-0.07, -0.09)), segment(d, vec2(0.04, 0.06), vec2(0.06, -0.12))));
-    } else if (kind == 5) {
-        // (A stone's lit side left open: its lower right and foot drawn.)
-        float r = 0.07 + 0.08 * h.y;
-        l = d.x + d.y > -0.05 ? abs(length(d * vec2(1.0, 1.35)) - r) : 1.0;
-    } else if (kind == 1) {
+    if (kind == 1) {
         l = min(segment(d, vec2(-0.13, 0.07), vec2(0.0, -0.1)), segment(d, vec2(0.13, 0.07), vec2(0.0, -0.1)));
     } else if (kind == 3) {
         vec2 a = d - vec2(-0.1, 0.03), b = d - vec2(0.1, 0.03);
@@ -230,10 +247,28 @@ float tuft(vec2 q, float per, float aa, int kind, float dens) {
         vec2 a = d - vec2(0.0, 0.05);
         l = a.y < 0.0 ? abs(length(a) - 0.15) : length(vec2(abs(a.x) - 0.15, a.y));
     }
-    if (kind >= 4) l *= 1.55;
-    float w = aa * 0.45;
-    return 1.0 - 0.24 * (1.0 - smoothstep(w, w + aa, l));
+    return markInk(l, aa);
 }
+
+#if FOREST && MARKS
+// Open ground's marks (`openOf`), standing alone and drawn larger: grass blades, reeds over water lines, a stone.
+float openMark(vec2 q, float per, float aa, int kind, float dens) {
+    vec2 h = hash22(mod(floor(q), per));
+    if (h.x > dens) return 1.0;
+    vec2 d = markAt(q, h) / 1.55;
+    float l;
+    if (kind == 4) {
+        l = min(segment(d, vec2(-0.13, 0.07), vec2(-0.17, -0.04)), min(segment(d, vec2(-0.02, 0.08), vec2(0.0, -0.1)), segment(d, vec2(0.1, 0.07), vec2(0.16, -0.05))));
+    } else if (kind == 6) {
+        l = min(min(segment(d, vec2(-0.2, 0.06), vec2(0.2, 0.06)), segment(d, vec2(-0.1, 0.13), vec2(0.12, 0.13))), min(segment(d, vec2(-0.05, 0.06), vec2(-0.07, -0.09)), segment(d, vec2(0.04, 0.06), vec2(0.06, -0.12))));
+    } else {
+        // (A stone's lit side left open: its lower right and foot drawn.)
+        float r = 0.07 + 0.08 * h.y;
+        l = d.x + d.y > -0.05 ? abs(length(d * vec2(1.0, 1.35)) - r) : 1.0;
+    }
+    return markInk(l * 1.55, aa);
+}
+#endif
 
 // Lava lakes (the same functions in ground.frag: keep the two copies alike, so the far map and the
 // battlemap draw one lake). A crater edge's radius (a share of its nominal one) at angle a round
@@ -322,12 +357,14 @@ void main() {
         col = mix(vec3(0.70, 0.78, 0.77), vec3(0.52, 0.62, 0.66), sqrt(d));
     } else {
         col = mix(PALETTE[b1], PALETTE[b2], blend * 0.5);
+#if TONE
         // Lush hollows and dry, thin-soiled slopes (none on ice or salt; gone by region zoom).
         float toned = 1.0 - smoothstep(110.0, 300.0, uFtPerPx);
         if (toned > 0.0 && b1 != 2 && b1 != 16) {
             float dry = clamp(groundTone(uTone.xy + vLocal * uTone.z, uFtPerPx) + 0.7 * smoothstep(0.1, 0.45, slope), -1.0, 1.0);
             col *= mix(vec3(1.0), dry > 0.0 ? vec3(1.06, 1.02, 0.94) : vec3(0.90, 0.96, 0.90), toned * abs(dry));
         }
+#endif
         // Tundra: its painted grass (`tundraTone`).
         float moor = (b1 == 3 ? 1.0 - blend * 0.5 : 0.0) + (b2 == 3 ? blend * 0.5 : 0.0);
         if (moor > 0.0) {
@@ -335,9 +372,9 @@ void main() {
             vec4 d = mix(textureGrad(uTundra, p0 / TUNDRA_CELLS, lx * k0, ly * k0), textureGrad(uTundra, p1 / TUNDRA_CELLS, lx * k1, ly * k1), uPatMix);
             col = mix(col, tundraTone(col, d), moor);
         }
-#if FOREST
+#if FOREST && MARKS
         // Open ground: a few drawn marks, gathered in patches with bare ground between.
-        int o1 = OPEN[b1], o2 = OPEN[b2];
+        int o1 = openOf(b1), o2 = openOf(b2);
         float open = (o1 != 0 ? 1.0 - blend * 0.5 : 0.0) + (o2 != 0 ? blend * 0.5 : 0.0);
         float openA = open > 0.4 ? uForestAlpha * smoothstep(0.4, 0.9, open) * smoothstep(5.0, 12.0, uFtPerPx) * (1.0 - smoothstep(250.0, 420.0, uFtPerPx)) : 0.0;
         if (openA > 0.0) {
@@ -354,13 +391,13 @@ void main() {
                 vec2 c = mod(floor(q), per);
                 float keep = clamp((part * 1.1 - 0.05 - hash21(c + 13.1)) * 20.0, 0.0, 1.0);
                 float patchy = ok == 6 ? 1.0 : smoothstep(0.56, 0.7, pnoise((floor(q) + 0.5) / 8.0, per / 8.0));
-                if (keep > 0.0 && patchy > 0.0) t = min(t, mix(1.0, tuft(q, per, lw * (k == 0 ? uPat0.z : uPat1.z), ok, (ok == 6 ? 0.6 : 0.5) * patchy), keep));
+                if (keep > 0.0 && patchy > 0.0) t = min(t, mix(1.0, openMark(q, per, lw * (k == 0 ? uPat0.z : uPat1.z), ok, (ok == 6 ? 0.6 : 0.5) * patchy), keep));
             }
             col *= mix(1.0, t, openA * (ok == 5 ? 0.8 : ok == 6 ? 1.5 : 1.1));
         }
 #endif
         // Woods: hatched tufts, feathered by the biome blend.
-        int w1 = WOOD[b1], w2 = WOOD[b2];
+        int w1 = woodOf(b1), w2 = woodOf(b2);
         float wood = (w1 != 0 ? 1.0 - blend * 0.5 : 0.0) + (w2 != 0 ? blend * 0.5 : 0.0);
 #if FOREST
         if (uForestAlpha > 0.0 && wood > 0.0) {
@@ -439,7 +476,7 @@ void main() {
     float lambert = dot(n, L) / L.z;
     float shade = wet ? mix(1.0, lambert, 0.1) : lambert;
     // (Rough stony ground's fine grain is held back through the middle zooms, where it would be all there is.)
-    float stony = (OPEN[b1] == 5 || b1 == 3 ? 1.0 - 0.5 * blend : 0.0) + (OPEN[b2] == 5 || b2 == 3 ? 0.5 * blend : 0.0);
+    float stony = float((STONY >> b1) & 1) * (1.0 - 0.5 * blend) + float((STONY >> b2) & 1) * 0.5 * blend;
     col *= clamp(mix(1.0, shade, 0.85 - 0.15 * stony * smoothstep(3.0, 8.0, uFtPerPx) * (1.0 - smoothstep(24.0, 80.0, uFtPerPx)) * (1.0 - smoothstep(0.25, 0.5, slope))), 0.42, 1.25);
 
 #if CLIFFS
@@ -509,7 +546,7 @@ void main() {
     }
 #endif
 
-#if FOREST
+#if FOREST && HILLS
     // Hillsides: short strokes down the fall line on the slopes turned from the light, one a cell of the
     // tufts' lattice, longer and bolder the steeper it is (from region zoom out to the continent).
     float hill = wet ? 0.0 : smoothstep(0.35, 0.95, slope * uExag) * smoothstep(-0.25, 0.35, dot(up, vec2(0.7071))) * smoothstep(24.0, 60.0, uFtPerPx) * (1.0 - smoothstep(2500.0, 5000.0, uFtPerPx)) * (1.0 - scarp);
@@ -639,6 +676,7 @@ void main() {
     float fwh = max(fwidth(h), 1e-4) * (wet ? 1.0 : 1.0 + offshore);
     float shore = (1.0 - smoothstep(0.6, 1.6, abs(depth) / fwh)) * (1.0 - smoothstep(1500.0, 3000.0, abs(depth)));
     if (wet) shore *= 1.0 - offshore;
+#if AFAR
     // (From afar the ground climbs hundreds of feet a pixel and that line breaks up: there it is where
     // the four points round the pixel are part wet, part dry.)
     float afar = smoothstep(250.0, 500.0, uFtPerPx);
@@ -652,6 +690,7 @@ void main() {
         }
         shore = mix(shore, min(1.0, 1.4 * (1.0 - abs(0.5 * n - 1.0))), afar);
     }
+#endif
     col = mix(col, INK, shore * 0.9);
 
     // Active craters: a lava lake in a ring of scorched rock with a warm glow round it, never

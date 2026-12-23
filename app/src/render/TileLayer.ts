@@ -120,24 +120,30 @@ export interface LayerStats {
  * it all the same: on the reference laptop the tufts and symbols cost ~0.9 ms a frame at battlemap
  * zooms, the symbols ~1 ms out at continent zoom. Compiled in the background once the map is up
  * (`warmLeanTerrain`); until one is ready the next fuller one draws, the whole shader at first. */
-const lean = (forest: number, pattern: number, symbols: number, cliffs: number, name: string) => ({
-  forest,
-  pattern,
-  symbols,
-  cliffs,
-  ready: false,
-  program: GlProgram.from({ vertex, fragment: fragment.replace(/^(#version[^\n]*\n)/, `$1#define LAVA 0\n#define FOREST ${forest}\n#define PATTERN ${pattern}\n#define SYMBOLS ${symbols}\n#define CLIFFS ${cliffs}\n`), name }),
-});
+const PARTS = ['forest', 'pattern', 'symbols', 'cliffs', 'marks', 'hills', 'tone', 'afar'] as const;
+type Parts = Record<(typeof PARTS)[number], boolean>;
+const lean = (name: string, ...has: (typeof PARTS)[number][]) => {
+  const parts = Object.fromEntries(PARTS.map((p) => [p, has.includes(p)])) as Parts;
+  const defines = ['#define LAVA 0', ...PARTS.map((p) => `#define ${p.toUpperCase()} ${parts[p] ? 1 : 0}`)].join('\n');
+  return { parts, ready: false, program: GlProgram.from({ vertex, fragment: fragment.replace(/^(#version[^\n]*\n)/, `$1${defines}\n`), name }) };
+};
 /** Leanest first: battlemap zooms and the fade to them (each without the cliffs too, for tiles of
- * gentle ground: ~0.5 ms a frame), continent and region zooms, the rest. */
+ * gentle ground: ~0.5 ms a frame), town zooms, then out to the region and the continent. */
 const LEAN = [
-  lean(0, 0, 0, 0, 'terrain-tile-near-gentle'),
-  lean(0, 0, 0, 1, 'terrain-tile-near'),
-  lean(1, 0, 0, 0, 'terrain-tile-tufts-gentle'),
-  lean(1, 0, 0, 1, 'terrain-tile-tufts'),
-  lean(1, 1, 0, 1, 'terrain-tile-far'),
-  lean(1, 1, 1, 1, 'terrain-tile-plain'),
+  lean('terrain-tile-near-gentle', 'tone'),
+  lean('terrain-tile-near', 'tone', 'cliffs'),
+  lean('terrain-tile-tufts-gentle', 'tone', 'forest'),
+  lean('terrain-tile-tufts', 'tone', 'forest', 'cliffs'),
+  lean('terrain-tile-continent', 'forest', 'pattern', 'cliffs', 'hills', 'afar'),
+  lean('terrain-tile-town', 'tone', 'forest', 'pattern', 'symbols', 'cliffs'),
+  lean('terrain-tile-region', 'tone', 'forest', 'pattern', 'cliffs', 'marks', 'hills'),
+  lean('terrain-tile-far', 'tone', 'forest', 'pattern', 'cliffs', 'marks', 'hills', 'afar'),
+  lean('terrain-tile-plain', ...PARTS),
 ];
+
+/** Which of the parts of 0.68's ground show at `ft` ft a screen px (each fades to nothing at these bounds in
+ * terrain.frag: `openA`, `hill`, `toned`, `afar`). */
+const shows = (ft: number) => ({ marks: ft > 5 && ft < 420, hills: ft > 24 && ft < 5000, tone: ft < 300, afar: ft > 250 });
 
 /** f16 bits to their value, for `gradeStep`. */
 let HALF: Float32Array | null = null;
@@ -378,9 +384,9 @@ export class TileLayer {
     // bilinearly, so over a pixel it changes by no more than the gradient does over that many
     // samples: along x and along y, hence the sqrt 2; the 0.02 is the sampler's 1/256 steps).
     const fu = this.frameUniforms.uniforms;
-    const [forest, pattern, symbols] = [fu.uForestAlpha > 0 ? 1 : 0, fu.uPatAlpha > 0 ? 1 : 0, fu.uSymAlpha > 0 ? 1 : 0];
-    const pick = (cliffs: number) => LEAN.find((l) => l.ready && l.forest >= forest && l.pattern >= pattern && l.symbols >= symbols && l.cliffs >= cliffs)?.program ?? this.program;
-    const [plain, gentle] = [pick(1), pick(0)];
+    const need: Omit<Parts, 'cliffs'> = { forest: fu.uForestAlpha > 0, pattern: fu.uPatAlpha > 0, symbols: fu.uSymAlpha > 0, ...shows(fu.uFtPerPx) };
+    const pick = (cliffs: boolean) => LEAN.find((l) => l.ready && PARTS.every((p) => l.parts[p] || !(p === 'cliffs' ? cliffs : need[p])))?.program ?? this.program;
+    const [plain, gentle] = [pick(true), pick(false)];
     const samplesPerPx = (TILE_SAMPLES / (this.geom.domain_ft * cam.ppf * Math.min(1, resolution))) * Math.SQRT2;
     for (const t of this.tiles.values()) {
       const show = visible.has(t);
