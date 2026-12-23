@@ -47,7 +47,7 @@ pub enum Crop {
     Beans = 3,
     /// Bare earth, new ploughed.
     Ploughed = 4,
-    /// Flax in flower, a grey blue-green.
+    /// Flax, a grey green.
     Flax = 5,
 }
 

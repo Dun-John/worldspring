@@ -78,6 +78,7 @@ interface GpuTile {
   river: Mesh<Geometry, Shader> | null;
   road: Mesh<Geometry, Shader> | null;
   siteFill: Mesh<Geometry, Shader> | null;
+  yard: Mesh<Geometry, Shader> | null;
   siteInk: Mesh<Geometry, Shader> | null;
   /** The edits epoch it was made with. */
   epoch: number;
@@ -388,6 +389,7 @@ export class TileLayer {
       if (t.river) t.river.visible = show;
       if (t.road) t.road.visible = show;
       if (t.siteFill) t.siteFill.visible = show;
+      if (t.yard) t.yard.visible = show;
       if (t.siteInk) t.siteInk.visible = show;
       if (!show) continue;
       t.lastUsed = now;
@@ -396,7 +398,7 @@ export class TileLayer {
       const px = ts * cam.ppf;
       t.mesh.position.set(sx, sy);
       t.mesh.scale.set(px, px);
-      for (const line of [t.river, t.road, t.siteFill, t.siteInk]) {
+      for (const line of [t.river, t.road, t.yard, t.siteFill, t.siteInk]) {
         if (!line) continue;
         line.position.set(sx, sy);
         line.scale.set(px, px);
@@ -625,6 +627,8 @@ export class TileLayer {
     if (river) this.levels[m.level].rivers.addChild(river);
     const road = this.lineMesh(m.roads, this.roadProgram, uniforms);
     if (road) this.levels[m.level].roads.addChild(road);
+    const yard = this.fillMesh(m.sites?.yard ?? null, uniforms);
+    if (yard) this.levels[m.level].rivers.addChild(yard);
     const siteFill = this.fillMesh(m.sites?.fill ?? null, uniforms);
     if (siteFill) this.levels[m.level].sites.addChild(siteFill);
     const siteInk = this.lineMesh(m.sites?.ink ?? null, this.inkProgram, uniforms);
@@ -648,6 +652,7 @@ export class TileLayer {
       river,
       road,
       siteFill,
+      yard,
       siteInk,
       uniforms,
       grain,
@@ -743,6 +748,7 @@ export class TileLayer {
     t.river?.destroy({ children: true });
     t.road?.destroy({ children: true });
     t.siteFill?.destroy({ children: true });
+    t.yard?.destroy({ children: true });
     t.siteInk?.destroy({ children: true });
     // The shader holds the textures: let it go first, or PixiJS warns of a destroyed bound texture.
     t.mesh.shader?.destroy();

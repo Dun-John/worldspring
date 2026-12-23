@@ -21,7 +21,8 @@ use crate::core::hash::{FastMap, Fnv64};
 use crate::core::noise::{gradient2, smoothstep};
 use crate::core::rng::{Pcg32, hash2, hash3, unit};
 use crate::paths::PathLine;
-use crate::core::tile::{HALO, PADDED, TILE_N, TileKey};
+use crate::lod::bluffs::Over;
+use crate::lod::plan_ground::PlanGround;
 use crate::t0::T0;
 use crate::t0::biome::Biome;
 use crate::t0::radii;
@@ -125,8 +126,6 @@ fn holds(h: &Home, f: &[P]) -> bool {
 // The ground.
 
 thread_local! {
-    /// The terrain's tiles at `GROUND_FT` and the coarser ones they are refined from.
-    static TILES: RefCell<(u64, FastMap<(u8, u32, u32), Rc<Vec<f32>>>)> = RefCell::new((0, FastMap::default()));
     /// Parcels laid, by (world and hand edits, parcel): None where there are no fields.
     /// (Those the world has by itself, then those with the hand's changes.)
     static PARCELS: RefCell<[Kept; 2]> = RefCell::new([(0, FastMap::default()), (0, FastMap::default())]);
@@ -135,66 +134,35 @@ thread_local! {
 type Kept = (u64, FastMap<(i32, i32), Option<Rc<Parcel>>>);
 
 /// Kept at most (dropped all together past it).
-const MAX_TILES: usize = 48;
 const MAX_PARCELS: usize = 1_500;
 
-fn tile(world: &World, t0: &T0, level: u8, x: u32, y: u32) -> Rc<Vec<f32>> {
-    if let Some(t) = TILES.with(|c| {
-        let c = c.borrow();
-        if c.0 == world.hash { c.1.get(&(level, x, y)).cloned() } else { None }
-    }) {
-        return t;
-    }
-    let up = (level >= world.geom.first_refine_level && level > 0).then(|| tile(world, t0, level - 1, x / 2, y / 2));
-    let t = Rc::new(crate::lod::terrain_refine::terrain_tile(world, t0, &TileKey::surface(level, x, y), up.as_ref().map(|u| &u[..])).padded);
-    TILES.with(|c| {
-        let mut c = c.borrow_mut();
-        if c.0 != world.hash || c.1.len() >= MAX_TILES {
-            c.0 = world.hash;
-            c.1.clear();
-        }
-        c.1.insert((level, x, y), t.clone());
-    });
-    t
-}
-
-/// The drawn ground's height (ft), at `GROUND_FT`.
+/// The lie of the land (ft) round a parcel, every `GROUND_FT`: the ground the terrain is built on with its river
+/// valleys, bluffs and crags, without the finer roughness (terrain tiles, exact, cost a village half a second).
 struct Ground<'a> {
-    world: &'a World,
-    t0: &'a T0,
-    level: u8,
-    s: f64,
-    last: RefCell<Vec<((i64, i64), Rc<Vec<f32>>)>>,
+    plan: PlanGround<'a>,
+    over: Over,
+    nodes: RefCell<FastMap<(i64, i64), f64>>,
 }
 
 impl<'a> Ground<'a> {
-    fn new(world: &'a World, t0: &'a T0) -> Ground<'a> {
+    fn new(world: &World, t0: &'a T0, rect: [f64; 4]) -> Ground<'a> {
         let g = &world.geom;
-        let level = (0..=g.max_level).find(|&l| g.spacing_ft(l) <= GROUND_FT + 0.5).unwrap_or(g.max_level);
-        Ground { world, t0, level, s: g.spacing_ft(level), last: RefCell::new(Vec::new()) }
+        let lattice = g.spacing_ft(g.first_refine_level.saturating_sub(1));
+        Ground { plan: PlanGround::new(t0, rect, rect, lattice, GROUND_FT), over: Over::rect(world, t0, rect), nodes: RefCell::new(FastMap::default()) }
+    }
+
+    fn node(&self, i: i64, j: i64) -> f64 {
+        *self.nodes.borrow_mut().entry((i, j)).or_insert_with(|| {
+            let (x, y) = (i as f64 * GROUND_FT, j as f64 * GROUND_FT);
+            self.plan.ground(x, y, true) + self.plan.depth(x, y) + self.over.at(x, y)
+        })
     }
 
     fn at(&self, p: P) -> f64 {
-        let n = TILE_N as i64;
-        let (u, v) = (p[0] / self.s, p[1] / self.s);
+        let (u, v) = (p[0] / GROUND_FT, p[1] / GROUND_FT);
         let (i, j) = (crate::core::floor(u) as i64, crate::core::floor(v) as i64);
-        let (ax, ay) = self.world.geom.tiles_across(self.level);
-        let key = (i.div_euclid(n).clamp(0, ax as i64 - 1), j.div_euclid(n).clamp(0, ay as i64 - 1));
-        let mut last = self.last.borrow_mut();
-        let k = match last.iter().position(|t| t.0 == key) {
-            Some(k) => k,
-            None => {
-                last.push((key, tile(self.world, self.t0, self.level, key.0 as u32, key.1 as u32)));
-                last.len() - 1
-            }
-        };
-        let t = &last[k].1;
-        let get = |a: i64, b: i64| {
-            let (a, b) = ((a - key.0 * n + HALO as i64).clamp(0, PADDED as i64 - 1), (b - key.1 * n + HALO as i64).clamp(0, PADDED as i64 - 1));
-            t[b as usize * PADDED + a as usize] as f64
-        };
         let (fu, fv) = (u - i as f64, v - j as f64);
-        let (a, b) = (get(i, j) + (get(i + 1, j) - get(i, j)) * fu, get(i, j + 1) + (get(i + 1, j + 1) - get(i, j + 1)) * fu);
+        let (a, b) = (self.node(i, j) + (self.node(i + 1, j) - self.node(i, j)) * fu, self.node(i, j + 1) + (self.node(i + 1, j + 1) - self.node(i, j + 1)) * fu);
         a + (b - a) * fv
     }
 
@@ -210,8 +178,13 @@ fn clear_of_homes(mut f: Vec<P>, homes: &[Home]) -> Vec<P> {
         if f.len() < 3 || holds(h, &f) || (!contains(&f, h.at) && outline_dist(&f, h.at) >= h.core) {
             continue;
         }
-        let n = unit_of(sub(centroid(&f), h.at));
-        f = clean(&clip_plain(&f, mul(n, -1.0), -(dot(h.at, n) + h.core)));
+        // (Askew and a little nearer or farther by the field: a rough edge to the settlement's own ground, no ring.)
+        let to = sub(centroid(&f), h.at);
+        let key = hash2(0xc1ea2, crate::core::round(h.at[0] + to[0]) as i64, crate::core::round(h.at[1] + to[1]) as i64);
+        let (a, d) = (0.7 * (unit(key) - 0.5), h.core * (1.02 + 0.18 * unit(hash2(key, 1, 0))));
+        let (r, (s, c)) = (unit_of(to), (libm::sin(a), libm::cos(a)));
+        let n = [r[0] * c - r[1] * s, r[0] * s + r[1] * c];
+        f = clean(&clip_plain(&f, mul(n, -1.0), -(dot(add(h.at, mul(r, d)), n))));
     }
     f
 }
@@ -266,10 +239,11 @@ struct Lay<'a> {
     rivers: Vec<Line>,
 }
 
-/// The lattice's seed (i, j) (world ft).
+/// The lattice's seed (i, j) (world ft): every other row half a step along, so that no blocks' sides line up into
+/// one long edge.
 fn block_seed(seed: u64, i: i64, j: i64) -> P {
     let at = |v: i64, salt: i64| (v as f64 + 0.5 + 0.8 * (unit(hash3(seed, i, j, salt as _)) - 0.5)) * BLOCK_FT;
-    [at(i, 0xb10c), at(j, 0xb10d)]
+    [at(i, 0xb10c) + if j & 1 == 0 { 0.0 } else { 0.5 * BLOCK_FT }, at(j, 0xb10d)]
 }
 
 /// The land nearer seed (i, j) than any other.
@@ -507,7 +481,7 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
         })
         .filter(|l| boxes_meet(l.bbox, wide))
         .collect();
-    let lay = Lay { t0, seed, ground: Ground::new(world, t0), homes, roads, rivers };
+    let lay = Lay { t0, seed, ground: Ground::new(world, t0, wide), homes, roads, rivers };
     let pois = if hand { &t0.pois[..] } else { &t0.pois[..t0.base_pois] };
     let off = Off {
         sites: pois
@@ -539,7 +513,7 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
     }
     let cell = |v: f64| crate::core::floor(v / BLOCK_FT) as i64;
     for j in cell(r[1])..=cell(r[3]) {
-        for i in cell(r[0])..=cell(r[2]) {
+        for i in cell(r[0]) - 1..=cell(r[2]) {
             let c = block_seed(seed, i, j);
             if lay.homes.is_empty() || blocks.contains(&(i, j)) {
                 continue;
@@ -559,7 +533,7 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
             let h = hash3(seed, i, j, 0xf0);
             let roll = |k: i64| unit(hash3(h, k, 0, 0xf1));
             // Whole blocks left to the land, more of them farther out.
-            if roll(1) < 0.02 + 0.98 * smoothstep(0.72, 1.12, far) {
+            if roll(1) < 0.02 + 0.98 * smoothstep(0.8, 1.2, far) {
                 continue;
             }
             let land = block(seed, i, j);
@@ -597,7 +571,8 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
                     let fc = centroid(&f);
                     let key = hash3(seed, crate::core::round(fc[0]) as i64, crate::core::round(fc[1]) as i64, 0xf2);
                     let roll = |k: i64| unit(hash3(key, k, 0, 0xf3));
-                    if roll(1) < 0.4 * smoothstep(0.85, 1.15, far) {
+                    // (The belt's edge frays field by field, not a block at a time.)
+                    if far > 0.6 && roll(1) < 0.9 * smoothstep(0.8, 1.08, lay.far(fc, biome)) {
                         continue;
                     }
                     // (A made settlement's farmland is none of the world's own settlements' ground.)

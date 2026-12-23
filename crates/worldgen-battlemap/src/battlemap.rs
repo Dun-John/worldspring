@@ -308,6 +308,10 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // (What the guarantee may set out where: 1 a bailey's, 2 a garden yard's; 4 on a motte (but its
     // toe), nothing.)
     let mut bailey_kind = vec![0u8; HS * HS];
+    // A lived-in castle's yards, worn to bare earth along their ways and before their doors (empty: none here).
+    let mut worn_h: Vec<bool> = Vec::new();
+    // (And the land at a lone castle's middle: its yards are all of one ground, whatever borders cross them.)
+    let mut yard_land: Option<Biome> = None;
     // A bailey's dressing (`dress_bailey`: world ft, rotation, kind, look, scale).
     let mut bailey_props: Vec<([f64; 2], f32, Kind, u8, f32)> = Vec::new();
     let mut bailey_ways: Vec<([f64; 2], [f64; 2])> = Vec::new();
@@ -572,6 +576,13 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                                 bailey_kind[j * HS + i] |= tended | if garden { 2 } else { 1 };
                             }
                         }
+                    }
+                    if yard_ways(&l).next().is_some() {
+                        let c = l.center;
+                        yard_land = Some(Biome::from_u8(t0.sample_biome(c[0], c[1], t0.biome_warp(c[0], c[1]))[0])).filter(|b| !matches!(b, Biome::Ocean | Biome::Lake));
+                    }
+                    if tended != 0 {
+                        plaza::wear(p, &l, seed, [i0, j0, i1 as usize, j1 as usize], &center, &mut worn_h);
                     }
                 }
                 continue;
@@ -1939,7 +1950,13 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 URBAN_PLAZA if look_h.get((k / SQ + 1) * HS + k % SQ + 1) == Some(&crate::ground::Look::Made) => chunk.surface[k] = Surface::Cobble,
                 URBAN_PLAZA if quay_h.get((k / SQ + 1) * HS + k % SQ + 1) == Some(&true) => chunk.surface[k] = Surface::Cobble,
                 URBAN_PLAZA if motte_path[(k / SQ + 1) * HS + k % SQ + 1] => chunk.surface[k] = Surface::Gravel,
-                URBAN_PLAZA if bailey_h[(k / SQ + 1) * HS + k % SQ + 1] => {}
+                URBAN_PLAZA if bailey_h[(k / SQ + 1) * HS + k % SQ + 1] => {
+                    if worn_h.get((k / SQ + 1) * HS + k % SQ + 1) == Some(&true) {
+                        chunk.surface[k] = Surface::Dirt;
+                    } else if let Some(b) = yard_land.filter(|&b| b != biome[k]) {
+                        chunk.surface[k] = surface_for(b, slope[k]);
+                    }
+                }
                 // (A coaching inn's yard takes its street's surface, as its ground floor has it: cobbles in a
                 // town, packed earth in a village.)
                 URBAN_PLAZA if court_h[(k / SQ + 1) * HS + k % SQ + 1] => chunk.surface[k] = if paved { Surface::Cobble } else { Surface::Road },

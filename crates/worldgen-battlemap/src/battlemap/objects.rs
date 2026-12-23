@@ -1356,6 +1356,28 @@ fn raise_on(c: &mut Chunk, cells: &[usize], rng: &mut Pcg32, gsx: i64, gsy: i64,
         retier(c, sea);
         return true;
     }
+    // (0.68: a field's is a broad low swell of the ground, ploughed over, 12 squares or so from middle to foot.)
+    const SWELL: usize = 14;
+    let deep = |k: usize| c.urban[k] == URBAN_FIELD && k % SQ >= SWELL && k / SQ >= SWELL && k % SQ < SQ - SWELL && k / SQ < SQ - SWELL;
+    let swells: Vec<usize> = if c.urban[spot] == URBAN_FIELD { pool.iter().copied().filter(|&k| deep(k)).collect() } else { Vec::new() };
+    if !swells.is_empty() {
+        let spot = swells[rng.below(swells.len() as u32) as usize];
+        let a = rng.range(0.0, std::f64::consts::TAU);
+        let f = Relief {
+            cx: (spot % SQ) as f64 + 0.5 + gsx as f64,
+            cy: (spot / SQ) as f64 + 0.5 + gsy as f64,
+            r: rng.range(8.0, 9.5),
+            h: TIER_FT * rng.range(1.15, 1.35),
+            steep: 0.0,
+            dir: (libm::cos(a), libm::sin(a)),
+            elong: rng.range(1.0, 1.25),
+            wobble: [(rng.range(0.0, 0.1), rng.range(0.0, 6.28)), (rng.range(0.0, 0.06), rng.range(0.0, 6.28)), (0.0, 0.0)],
+        };
+        apply_relief(&f, &mut c.height, &c.water_level, gsx, gsy, SQ);
+        c.height[spot] = c.height[spot].max(((c.tier[spot] as f64 + 1.2) * TIER_FT + sea) as f32);
+        retier(c, sea);
+        return true;
+    }
     // (A rounded knoll, a tier and a little more: never a flat-topped mesa. Its reach, `r × elong ×
     // swell`, under 7 squares: inside the margin it stands off the chunk's edge.)
     let rise = TIER_FT * rng.range(1.2, 1.5);

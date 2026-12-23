@@ -81,7 +81,7 @@ const vec3 CROP[6] = vec3[6](
     vec3(0.74, 0.94, 0.80), // green corn
     vec3(0.60, 0.78, 0.68), // beans and roots
     vec3(0.80, 0.66, 0.74), // ploughed
-    vec3(0.84, 0.98, 1.36)  // flax
+    vec3(0.84, 0.99, 1.06)  // flax
 );
 
 // The nearest active crater: [0] (x, y, lava radius, scorch radius) in the chunk's squares (lava

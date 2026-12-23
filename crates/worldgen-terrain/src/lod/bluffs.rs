@@ -1,4 +1,4 @@
-//! Local one-sided hills: bluffs, cuestas and crags half a mile to three miles long and 80 to 400
+//! Local one-sided hills: bluffs, cuestas and crags half a mile to three and a half miles long and 80 to 400
 //! ft high, a cliff on one side and a long gentle slope on the other. (The long escarpments are
 //! the T0 grid's: `t0::landform`. These are smaller than its cells.)
 //!
@@ -24,7 +24,7 @@ const MI: f64 = 5280.0;
 /// The lattice cell with one chance of a bluff (ft).
 const CELL_FT: f64 = 2.2 * MI;
 /// Their length along the cliff (ft).
-const LEN: (f64, f64) = (0.5 * MI, 3.0 * MI);
+const LEN: (f64, f64) = (0.7 * MI, 3.6 * MI);
 /// Their height at the cliff's top (ft).
 const RISE: (f64, f64) = (80.0, 400.0);
 /// Levels with coarser samples than this (ft) show none.
@@ -180,7 +180,8 @@ impl<'a> Drawn<'a> {
         if s > MAX_SPACING_FT {
             return None;
         }
-        let share = smoothstep(4.0, 9.0, b.len.min(1.6 * b.back) / s);
+        // (Under a dozen samples long it is a pebble on the map, not a hill.)
+        let share = smoothstep(11.0, 22.0, b.len.min(1.6 * b.back) / s);
         (share > 0.0).then(|| Drawn {
             b,
             share,
@@ -342,7 +343,7 @@ fn chance(world: &World, t0: &T0, x: f64, y: f64) -> (f64, f64) {
     // Country thick with them beside country with few.
     let mut patch = Gradient::new(world.stream("lod.bluffs.patch"));
     let thick = 0.55 + 0.9 * smoothstep(-0.3, 0.35, patch.at(x / (22.0 * MI), y / (22.0 * MI)));
-    (biome * ranges * thick * (0.12 * some + 0.62 * hilly), hilly)
+    (biome * ranges * thick * (0.05 * some + 0.69 * hilly), hilly)
 }
 
 /// Lattice cell (i, j)'s bluff, if it has one.
@@ -364,12 +365,12 @@ fn settle(world: &World, t0: &T0, ask: f64, i: i32, j: i32) -> Option<Bluff> {
     if roll >= p * more {
         return None;
     }
-    // Short ones the commonest.
+    // Short ones a little the commonest.
     let q = rng.next_f64();
-    let len = LEN.0 + (LEN.1 - LEN.0) * (0.1 + 0.9 * q * crate::core::sqrt(q)) * (0.45 + 0.55 * hilly);
+    let len = LEN.0 + (LEN.1 - LEN.0) * (0.15 + 0.85 * q) * (0.45 + 0.55 * hilly);
     let rise = ((60.0 + 0.026 * len) * rng.range(0.8, 1.35) * (0.7 + 0.45 * hilly)).clamp(RISE.0, RISE.1);
-    // A third are crags, their cliff turning round the hill's nose; the long ones run straight.
-    let bend = if rng.next_f64() < 0.36 && len < 1.7 * MI { rng.range(0.8, 1.5) } else { rng.range(0.1, 0.45) };
+    // A few are crags, their cliff turning round the hill's nose; the long ones run straight.
+    let bend = if rng.next_f64() < 0.18 && len < 1.7 * MI { rng.range(0.8, 1.5) } else { rng.range(0.1, 0.45) };
     let back = (if bend > 0.5 { rng.range(0.5, 0.7) } else { rng.range(0.65, 0.95) } * len).max(8.0 * rise);
     // The region's way of dipping, the lie of the land where it slopes, and a little of its own.
     let mut dip = Gradient::new(world.stream("lod.bluffs.dip"));

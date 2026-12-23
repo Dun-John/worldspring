@@ -1,6 +1,8 @@
 //! Sampling the grids: ground height with the shore bank, water, lakes and biome texels.
 
 use super::*;
+use super::biome::Biome;
+
 
 /// Height of the bank at the dry edge of a shore cell above the water (ft).
 pub(super) const SHORE_BANK_FT: f64 = 6.0;
@@ -222,6 +224,49 @@ impl T0 {
         let i = (crate::core::round(wx).max(0.0) as usize).min(self.biome.w - 1);
         let j = (crate::core::round(wy).max(0.0) as usize).min(self.biome.h - 1);
         Self::biome_bytes(self.biome.get(i, j), bilinear_with(&self.coast, col, row))
+    }
+
+    /// `sample_biome_with` for the map's colours: the two biomes that weigh most among the four cells round
+    /// (x, y) and how far the second runs into the first, so no border between two is a cut edge.
+    pub fn sample_ecotone(&self, x_ft: f64, y_ft: f64, warp: (f64, f64), col: (usize, usize, f64), row: (usize, usize, f64)) -> [u8; 4] {
+        let (w, h) = (self.biome.w, self.biome.h);
+        let wx = (x_ft / self.cell_ft + warp.0).clamp(0.0, (w - 1) as f64);
+        let wy = (y_ft / self.cell_ft + warp.1).clamp(0.0, (h - 1) as f64);
+        let (i, j) = (wx as usize, wy as usize);
+        let (fx, fy) = (smoothstep(0.1, 0.9, wx - i as f64), smoothstep(0.1, 0.9, wy - j as f64));
+        let (i1, j1) = ((i + 1).min(w - 1), (j + 1).min(h - 1));
+        let cells = [
+            (self.biome.get(i, j), (1.0 - fx) * (1.0 - fy)),
+            (self.biome.get(i1, j), fx * (1.0 - fy)),
+            (self.biome.get(i, j1), (1.0 - fx) * fy),
+            (self.biome.get(i1, j1), fx * fy),
+        ];
+        let mut out = Self::biome_bytes(cells[0].0, bilinear_with(&self.coast, col, row));
+        if cells.iter().all(|c| c.0 == cells[0].0) {
+            return out;
+        }
+        // (Water's edge is the ground's own, not its cells': they weigh nothing.)
+        let mut sums = [(0u8, 0.0f64); 8];
+        for (k, (b, v)) in cells.into_iter().enumerate() {
+            let half = 0.5 * ((b >> 16) & 0xff) as f64 / 255.0;
+            for (m, q, v) in [(2 * k, b as u8, v * (1.0 - half)), (2 * k + 1, (b >> 8) as u8, v * half)] {
+                if v > 0.0 && q > Biome::Lake as u8 {
+                    let at = sums[..m].iter().position(|s| s.0 == q && s.1 > 0.0).unwrap_or(m);
+                    sums[at] = (q, sums[at].1 + v);
+                }
+            }
+        }
+        // (Ties to the lower id: either side of a line of equal weights has the same pair.)
+        sums.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let (a, b, c) = (sums[0], sums[1], sums[2].1);
+        if a.1 > 0.0 {
+            (out[0], out[1]) = (a.0, if b.1 > 0.0 { b.0 } else { a.0 });
+            // (Fading out where a third is about to take the second's place, but not where the two are about to
+            // change places themselves: neither shows as an edge.)
+            let (clear, even) = ((b.1 - c) / (0.35 * b.1).max(1e-9), 1.0 - (a.1 - b.1) / (0.35 * a.1));
+            out[2] = (255.0 * 2.0 * b.1 / (a.1 + b.1) * clear.max(even).clamp(0.0, 1.0)).min(255.0) as u8;
+        }
+        out
     }
 
     /// One axis of `sample_biome`'s coast interpolation at `v_ft` (y if `vertical`).

@@ -589,6 +589,31 @@ pub(super) fn yard_ways(l: &crate::town::Layout) -> impl Iterator<Item = ([f64; 
     l.roads.iter().filter(|r| l.site && r.1 == YARD_WAY).flat_map(|r| r.0.windows(2).map(|s| (s[0], s[1])))
 }
 
+/// The squares of a lived-in castle's bailey `p` (halo squares `r`: i0, j0, i1, j1) worn to bare earth: along its
+/// ways, round its buildings, ragged at the edge; what is left between is grass.
+pub(super) fn wear(p: &[[f64; 2]], l: &crate::town::Layout, seed: u64, r: [usize; 4], center: &impl Fn(usize, usize) -> [f64; 2], out: &mut Vec<bool>) {
+    use crate::core::noise::gradient2;
+    use crate::town::geom::{bbox, boxes_meet, contains, outline_dist, seg_dist};
+    const REACH: f64 = 34.0;
+    let (a, b) = (center(r[0], r[1]), center(r[2], r[3]));
+    let near = [a[0] - REACH, a[1] - REACH, b[0] + REACH, b[1] + REACH];
+    let polys: Vec<&Vec<[f64; 2]>> = l.buildings.iter().filter(|b| b.poly.len() >= 3 && boxes_meet(bbox(&b.poly), near)).map(|b| &b.poly).collect();
+    let ways: Vec<_> = yard_ways(l).filter(|s| boxes_meet(bbox(&[s.0, s.1]), near)).collect();
+    if out.is_empty() {
+        out.resize(HS * HS, false);
+    }
+    for j in r[1]..=r[3] {
+        for i in r[0]..=r[2] {
+            let q = center(i, j);
+            let n = gradient2(seed ^ 0x3ea7, q[0] / 34.0, q[1] / 34.0) + 0.5 * gradient2(seed ^ 0x3ea8, q[0] / 13.0, q[1] / 13.0);
+            let d = polys.iter().map(|f| outline_dist(f, q)).chain(ways.iter().map(|s| seg_dist(q, s.0, s.1) - 6.0)).fold(f64::MAX, f64::min);
+            if d < 15.0 + 22.0 * n && contains(p, q) {
+                out[j * HS + i] = true;
+            }
+        }
+    }
+}
+
 /// A castle's bailey: whether it is one of the castles with a garden yard (rolled per castle), and
 /// how it is dressed (world ft: place, turn, kind, look, scale), a pure function of its outer
 /// bailey (`pl`) and its castle in `l`, so every chunk sets out the same. Nothing stands in the

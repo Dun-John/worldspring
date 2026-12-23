@@ -70,12 +70,21 @@ export interface TileSitePolys {
   verts: Float32Array;
 }
 
+export interface SiteFill {
+  pos: Float32Array;
+  color: Float32Array;
+  edge: Float32Array;
+  index: Uint32Array;
+}
+
 /** GPU-ready settlement geometry: triangulated fills (x, y, r, g, b, a) and ink capsules. */
 export interface SiteGeometry {
   /** Polygons, one vertex per triangle corner; `edge` per vertex: the corner's barycentric
    * coordinate for each triangle edge that is an outlined polygon's real edge, 1 for an inner
    * diagonal or an unoutlined polygon (the fill shader inks distance-to-edge < ~1 px). */
-  fill: { pos: Float32Array; color: Float32Array; edge: Float32Array; index: Uint32Array } | null;
+  fill: SiteFill | null;
+  /** Lone castles' yards: under roads and every tile's buildings. */
+  yard: SiteFill | null;
   ink: RiverGeometry | null;
 }
 
@@ -113,7 +122,7 @@ const CROP_RGB: [number, number, number][] = [
   [0.62, 0.71, 0.4],
   [0.5, 0.62, 0.37],
   [0.66, 0.54, 0.4],
-  [0.66, 0.73, 0.66],
+  [0.63, 0.71, 0.54],
 ];
 const USE_RGB: Record<number, [number, number, number]> = { 1: [0.6, 0.71, 0.42], 2: [0.72, 0.66, 0.46], 3: [0.52, 0.64, 0.36] };
 const WARD_RGB: [number, number, number][] = [
@@ -429,17 +438,21 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
   }
   if (tileFt > 0) polys = withGraveRows(polys, tileFt);
   const n = polys.attrs.length;
+  const isYard = (attr: number) => (attr & 0xffff) === (8 | (1 << 8));
   let tris = 0;
-  for (let i = 0; i < n; i++) tris += Math.max(0, polys.starts[i + 1] - polys.starts[i] - 2);
+  let yardTris = 0;
+  for (let i = 0; i < n; i++) {
+    const t = Math.max(0, polys.starts[i + 1] - polys.starts[i] - 2);
+    if (isYard(polys.attrs[i])) yardTris += t;
+    else tris += t;
+  }
   const outlined = (kind: number) => kind === 0 || kind === 3 || kind === 4 || kind === 5 || kind === 6 || kind === 7 || kind === 9 || kind === 13 || kind === 14 || kind === 15 || kind === 23 || kind === 24 || kind === 25 || kind === 26 || kind === 29 || kind === 32 || kind === 33 || kind === 44 || kind === 45 || kind === 46 || kind === TOWER_KIND;
-  let fill: SiteGeometry['fill'] = null;
+  let fill: SiteFill | null = null;
+  let yard: SiteFill | null = null;
   if (n) {
     // Unshared corners (3 per triangle), so each carries its triangle's edge coordinates.
-    const pos = new Float32Array(tris * 6);
-    const color = new Float32Array(tris * 12);
-    const edge = new Float32Array(tris * 9);
-    const index = new Uint32Array(tris * 3);
-    let v = 0;
+    const room = (t: number): SiteFill & { v: number } => ({ pos: new Float32Array(t * 6), color: new Float32Array(t * 12), edge: new Float32Array(t * 9), index: new Uint32Array(t * 3), v: 0 });
+    const [over, under] = [room(tris), room(yardTris)];
     for (let i = 0; i < n; i++) {
       const s0 = polys.starts[i];
       const m = polys.starts[i + 1] - s0;
@@ -478,9 +491,9 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       else if (kind === 6) rgb = material === 1 ? STONE_DECK_RGB : [0.55, 0.4, 0.26];
       else if (kind === 7) rgb = [0.72, 0.69, 0.62];
       else if (kind === 8) {
-        // A camp's clearing: bare earth.
-        rgb = [0.72, 0.62, 0.47];
-        a = 0.7;
+        // A camp's clearing: bare earth; a lone castle's yard (1): the same worn into its grass.
+        rgb = ward === 1 ? [0.76, 0.67, 0.5] : [0.72, 0.62, 0.47];
+        a = ward === 1 ? 0.55 : 0.7;
       } else if (kind === 9) rgb = [0.86, 0.8, 0.66];
       // A park's water (a pond fanned from its middle, a stream; not outlined), gravel, parterres
       // (hedged beds), trees' crowns and flowerbeds.
@@ -590,6 +603,9 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
         const real = ears
           ? [side(t[1], t[2]), side(t[2], t[0]), side(t[0], t[1])]
           : [inkEdge(k), k + 1 === m - 1 && inkEdge(m - 1), k === 1 && inkEdge(0)];
+        const to = isYard(attr) ? under : over;
+        const { pos, color, edge, index } = to;
+        let v = to.v;
         for (let c = 0; c < 3; c++) {
           pos[v * 2] = polys.verts[corners[c] * 2];
           pos[v * 2 + 1] = polys.verts[corners[c] * 2 + 1];
@@ -598,9 +614,12 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
           index[v] = v;
           v++;
         }
+        to.v = v;
       }
     }
-    fill = { pos, color, edge, index };
+    const { pos, color, edge, index } = over;
+    if (tris) fill = { pos, color, edge, index };
+    if (yardTris) yard = { pos: under.pos, color: under.color, edge: under.edge, index: under.index };
   }
   // Ink: walls and towers from the line section (building outlines are inked by the fill). A town wall
   // by its width (`payload.rs`, item 104): a palisade's (5 ft) timber brown, rammed earth's (12) tan, both
@@ -648,6 +667,6 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
     }
     joinWallInk(ink, starts, out.subarray(0, o), tileFt, towers);
   }
-  if (!fill && !ink) return null;
-  return { fill, ink };
+  if (!fill && !ink && !yard) return null;
+  return { fill, yard, ink };
 }

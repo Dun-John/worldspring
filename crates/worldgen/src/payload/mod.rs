@@ -111,7 +111,7 @@ pub fn pack_terrain(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) ->
             let lerp2 = |a: (f64, f64), b: (f64, f64), t: f64| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
             let top = lerp2(warp[gj * WN + gi], warp[gj * WN + gi + 1], fx);
             let bot = lerp2(warp[(gj + 1) * WN + gi], warp[(gj + 1) * WN + gi + 1], fx);
-            let b = t0.sample_biome_with(x, y, lerp2(top, bot, fy), coast_cols[i], coast_row);
+            let b = t0.sample_ecotone(x, y, lerp2(top, bot, fy), coast_cols[i], coast_row);
             if rock.get(k).copied().unwrap_or(false) && h[k] >= hw {
                 let a = crate::t0::biome::Biome::Alpine as u8;
                 biome.extend_from_slice(&[a, a, 0, b[3]]);
@@ -460,6 +460,16 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
                 crate::town::village::plan_polys(&l, &mut |p, c| if !crate::town::fence::plan_mark_gone(&fence_gone, p, c) { push(p, c) });
             }
             crate::town::rural::plan_polys(&l, &mut push);
+            // A lone castle's yards, trodden bare while it is lived in.
+            if l.site && l.roads.iter().any(|r| r.1 == crate::town::YARD_WAY) && l.buildings.iter().any(|b| b.structure != crate::town::Structure::Ruin) {
+                for p in l.plazas.iter().filter(|p| p.kind == crate::town::PlazaKind::Bailey) {
+                    // (Cut at the tile's edge: a piece past it would lie over the next tile's buildings.)
+                    for tri in ears(&p.pts) {
+                        let q = [([1.0, 0.0], ox + size), ([-1.0, 0.0], -ox), ([0.0, 1.0], oy + size), ([0.0, -1.0], -oy)];
+                        push(&q.iter().fold(tri.to_vec(), |t, (n, c)| crate::town::geom::clip_plain(&t, *n, *c)), 8 | 1 << 8);
+                    }
+                }
+            }
             // A green (a village's or a town's) and a temple's close are the ground round them, as
             // on the battlemap; a town's squares are paved.
             // (A square where streets meet need not be convex: drawn as triangles.)
