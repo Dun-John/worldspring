@@ -343,6 +343,9 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         Some((e, _)) => libm::atan2(e[1], e[0]),
         None => unit(hash2(s.seed, 0xa715, 161)) * std::f64::consts::PI,
     };
+    // (On a hillside it is laid to the slope: its avenues along the contour, the streets between
+    // them up and down it.)
+    let axis = reach::contour(site, r).unwrap_or(axis);
     // (189: a Linear town's high street runs along its valley, ridge or river, else the road.)
     let axis = match pattern {
         super::pattern::Pattern::Linear => super::pattern::long_axis(site, r).map_or(axis, |a| a.0),
@@ -373,6 +376,11 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
             }
         }
     }
+    // Its streets laid to the slope (not the market square's sides, nor a planned quarter's avenues,
+    // whose lattice is turned to it as a whole).
+    let square = |v: usize| rhombus && vf[v].contains(&0) || vf[v].iter().any(|&f| lattice[f]) || vf[v].iter().all(|&f| f >= n_inner);
+    reach::along_contours(site, &mut mesh, &vf, &square, 0.34 * spacing);
+    reach::to_brows(site, &mut mesh, &vf, n_inner, (0.22 * spacing).min(50.0));
     let inner = |j: i32| j >= 0 && (j as usize) < n_inner;
     // (An outer cell left empty, reaching past the outskirts, is water only if its seed is: it
     // is the country beyond the wall, which stands along it.)

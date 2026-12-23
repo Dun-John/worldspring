@@ -264,7 +264,7 @@ pub(super) fn plan(b: &town::Building, sh: &Shell, kind: Kind, piece: Vec<Piece>
     // over that for the lord's rooms; not in a small keep).
     // (Nor where a great tower or a second wing could only be reached across its open height.)
     let cut_off = wing_of.len() > 1 || sh.towers.iter().any(|t| t.0.len() > 60);
-    let open = kind != Kind::Barracks && !cut_off && hall_z + 2 < floors && len * wid >= 80 && rng.next_f64() < 0.5;
+    let open = kind != Kind::Barracks && !cut_off && hall_z + 2 < floors && len * wid >= 80 && rng.next_f64() < 0.65;
     let pieces = !b.parts.is_empty();
     // The body's top: a long body is a donjon at one end (open or roofed) and a hall range roofed
     // inside its walk; a squarer one roofed all over (as the battlemap draws them).

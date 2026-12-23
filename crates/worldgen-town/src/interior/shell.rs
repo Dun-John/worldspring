@@ -397,7 +397,7 @@ fn part_outline(pts: &[P], own: &[P], reach: &[usize], nx: usize) -> Option<Vec<
 /// isn't the grid's rectangle: the footprint when it is convex (else none: drawn on the squares),
 /// cut back to within half a square of the squares inside it (an acute corner holds none), wound
 /// anticlockwise in grid axes (clockwise on screen), points the cuts left together merged.
-/// `exact`: the footprint as it is, not pushed out nor cut (a yurt's ring).
+/// `exact`: the footprint as it is, not cut, widened evenly if its squares need it (a yurt's ring).
 fn outline_of(poly: &[P], inside: &[bool], nx: usize, origin: P, u: P, v: P, exact: bool) -> Vec<P> {
     if inside.iter().all(|&i| i) || !inside.iter().any(|&i| i) {
         return Vec::new();
@@ -417,13 +417,19 @@ fn outline_of(poly: &[P], inside: &[bool], nx: usize, origin: P, u: P, v: P, exa
     if turns.iter().sum::<f64>() < 0.0 {
         pts.reverse();
     }
+    let middles: Vec<P> = inside.iter().enumerate().filter(|(_, i)| **i).map(|(k, _)| [(k % nx) as f64 + 0.5, (k / nx) as f64 + 0.5]).collect();
     if exact {
-        return pts;
+        // (A ring a square's middle comes too near: a little wider all round, still a ring.)
+        let sides = || (0..n).map(|k| (pts[k], pts[(k + 1) % n])).filter(|(a, b)| geom::dist(*a, *b) > 1e-9);
+        let least = sides().flat_map(|(a, b)| middles.iter().map(move |c| geom::cross(sub(b, a), sub(*c, a)) / geom::dist(a, b))).fold(f64::MAX, f64::min);
+        let c = geom::centroid(&pts);
+        let r = sides().map(|(a, b)| geom::cross(sub(b, a), sub(c, a)) / geom::dist(a, b)).fold(f64::MAX, f64::min);
+        let k = 1.0 + (WALL_HALF + 0.1 - least).max(0.0) / r.max(1.0);
+        return if k > 1.0 { pts.iter().map(|p| add(c, mul(sub(*p, c), k))).collect() } else { pts };
     }
     // Each edge pushed out as far as its squares need: every square's middle at least a tenth of
     // a square inside the wall's inner face (squares count as inside up to 1.5 ft past the
     // footprint); an edge no square reaches past stays on the footprint.
-    let middles: Vec<P> = inside.iter().enumerate().filter(|(_, i)| **i).map(|(k, _)| [(k % nx) as f64 + 0.5, (k / nx) as f64 + 0.5]).collect();
     let ny = inside.len() / nx;
     let mut grown: Vec<P> = vec![[-5.0, -5.0], [nx as f64 + 5.0, -5.0], [nx as f64 + 5.0, ny as f64 + 5.0], [-5.0, ny as f64 + 5.0]];
     for k in 0..pts.len() {

@@ -283,7 +283,8 @@ pub(super) fn bridge_shops(base: &World) {
     }
     e.created.push(Created { id: "c:0".into(), kind: "building".into(), x: at[0], y: at[1], name: String::new(), poly: lot.clone(), func: Some("tailor".into()), floors: Some(2), on: Some("v:shops".into()), ..Default::default() });
     set(&mut ex, e.clone());
-    let top = worldgen::battlemap::hand_deck_top(&bridge, &ex.world, &ex.t0);
+    // (The deck's level under it: a bridge climbs from its lower bank to its higher one.)
+    let top = wharf::deck_level_at(&ex.world, &ex.t0, "v:shops", town::geom::centroid(&lot)).unwrap();
     let li = agent::layout_of(&ex.world, &ex.t0, "c:0").expect("the shop's layout");
     let l = town::layout(&ex.world, &ex.t0, li);
     let b = l.buildings.first().expect("the shop");

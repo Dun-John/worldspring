@@ -27,6 +27,8 @@ impl StairParams {
     pub const DEFAULT: StairParams = StairParams { g_on: 0.15, g_off: 0.12, min_run: 15.0, min_rise: 2.5 };
 }
 
+/// Past this grade it is a drop (a sea cliff's edge), not a street's climb: no steps.
+const SHEER: f64 = 1.0;
 /// The least grade the survey looks at further (its gentlest `g_off`).
 pub const SURVEY_FROM: f64 = 0.09;
 /// The smallest settlement with stepped streets (towns too since Roadmap 7 item 168).
@@ -38,6 +40,8 @@ const LANDING_MIN: f64 = 2.0;
 const CLEAR: f64 = 0.5;
 /// How far past the first clear section a landing looks for another crossing (ft).
 const CROSS_WITHIN: f64 = 40.0;
+/// Steps stop this far short of the side of a street crossing theirs part of the way along (ft).
+const CROSSED: f64 = 4.0;
 /// A castle's lane ends at the crossing of streets this near its end (ft).
 const LANE_CROSSING: f64 = 40.0;
 /// How far steps keep off a plaza (ft).
@@ -186,6 +190,29 @@ pub(super) fn profiles(site: &Site, pos: &[P], pieces: &Pieces, l: &Layout, g_mi
             || bridges.iter().any(|(bb, poly)| inside(bb, p) && contains(poly, p))
             || plazas.iter().any(|(bb, poly)| inside(bb, p) && (contains(poly, p) || (0..poly.len()).any(|k| seg_dist(p, poly[k], poly[(k + 1) % poly.len()]) < PLAZA_CLEAR)))
     };
+    // The streets by cell: steps keep off one that crosses theirs part of the way along, too.
+    let mut lines: FastMap<(i64, i64), Vec<(P, P, f64)>> = FastMap::default();
+    for (pts, class, w) in &l.roads {
+        // (An alley, 17 ft wide, may open onto them from the side.)
+        if *class < 3 || *w == 17.0 {
+            continue;
+        }
+        for q in pts.windows(2) {
+            let m = 0.5 * w + CROSSED;
+            let (c0, c1) = (cell([q[0][0].min(q[1][0]) - m, q[0][1].min(q[1][1]) - m]), cell([q[0][0].max(q[1][0]) + m, q[0][1].max(q[1][1]) + m]));
+            for cy in c0.1..=c1.1 {
+                for cx in c0.0..=c1.0 {
+                    lines.entry((cx, cy)).or_default().push((q[0], q[1], m));
+                }
+            }
+        }
+    }
+    let crossed = |p: P, u: P| {
+        lines.get(&cell(p)).is_some_and(|x| x.iter().any(|&(a, b, m)| {
+            let v = sub(b, a);
+            dot(u, v).abs() <= 0.866 * super::geom::len(u) * super::geom::len(v) && seg_dist(p, a, b) < m
+        }))
+    };
     // (Down to the foot of a slope, which steps run on over: `TOE`.)
     let foot = g_min.min(TOE);
     let mut out = Vec::new();
@@ -217,7 +244,7 @@ pub(super) fn profiles(site: &Site, pos: &[P], pieces: &Pieces, l: &Layout, g_mi
         if p.g.iter().any(|&g| g >= g_min) {
             for j in 0..p.s.len() {
                 let t = p.s[j] / p.len.max(1e-9);
-                p.level[j] = p.g[j] >= foot && ps.iter().any(|&(a, b, _)| level_at(lerp(a, b, t)));
+                p.level[j] = p.g[j] >= foot && ps.iter().any(|&(a, b, _)| level_at(lerp(a, b, t)) || crossed(lerp(a, b, t), sub(b, a)));
             }
             let len = p.len;
             for (end, v) in [(0, e.0), (1, e.1)] {
@@ -260,7 +287,8 @@ pub(super) fn profiles(site: &Site, pos: &[P], pieces: &Pieces, l: &Layout, g_mi
         }
         let cum = cumulative(&p.line);
         for j in 0..p.s.len() {
-            p.level[j] = p.g[j] >= foot && level_at(along(&p.line, &cum, p.s[j]).0);
+            let (q, u) = along(&p.line, &cum, p.s[j]);
+            p.level[j] = p.g[j] >= foot && (level_at(q) || crossed(q, u));
         }
         if alley {
             p.ends = [LANDING_MIN; 2];
@@ -360,7 +388,7 @@ pub fn runs(p: &Profile, prm: &StairParams) -> Vec<(f64, f64, f64)> {
     let mut spans: Vec<(f64, f64)> = Vec::new();
     let mut cur: Option<(usize, usize)> = None;
     for k in 0..=n {
-        let on = k < n && !p.level[k] && p.g[k] >= if cur.is_some() { prm.g_off } else { prm.g_on };
+        let on = k < n && !p.level[k] && p.g[k] <= SHEER && p.g[k] >= if cur.is_some() { prm.g_off } else { prm.g_on };
         let stepped = |j: usize, g: f64| !p.level[j] && p.g[j] >= g;
         if on {
             // Steps start at `g_on` from either side: back down to `g_off` behind.

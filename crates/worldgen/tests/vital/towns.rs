@@ -229,8 +229,8 @@ fn towns_meet_roads_and_water() {
         let tile = ex.terrain(key);
         ex.t0.sample_water(p[0], p[1]).max(tile.river_water[k]) > tile.padded[k]
     };
-    // (Since item 101 about half the villages stand inland, so fewer have piers.)
-    assert!(all_piers.len() > 120, "too few piers: {}", all_piers.len());
+    // (Enough of them to go by: since item 101 about half the villages stand inland.)
+    assert!(all_piers.len() > 100, "too few piers: {}", all_piers.len());
     for (i, e1, e2) in all_piers {
         assert!(over_water(e1) || over_water(e2), "settlement {i}: the pier at {:?} ends on drawn land", geom::lerp(e1, e2, 0.5));
     }

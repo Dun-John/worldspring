@@ -296,11 +296,28 @@ fn top_end(it: &Interior) -> Option<(usize, u16, u16)> {
                 let free = free_floor(it, li, ri);
                 let floor = |x: i32, y: i32| x >= 0 && y >= 0 && x < it.nx as i32 && y < it.ny as i32 && lv.cells[y as usize * it.nx + x as usize] == ri as i16;
                 let sides = |q: &(u16, u16)| [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (q.0 as i32 + d.0, q.1 as i32 + d.1));
+                // Whether a stair on `q` would leave the rest of the room in two (just inside its door).
+                let shuts = |q: &(u16, u16)| {
+                    let walk = |x: i32, y: i32| floor(x, y) && (x as u16, y as u16) != *q && !lv.furniture.iter().any(|f| f.kind != "spiral_stair" && f.kind != "rug" && covers(f, x as u16, y as u16));
+                    let open: Vec<(i32, i32)> = (0..it.ny as i32).flat_map(|y| (0..it.nx as i32).map(move |x| (x, y))).filter(|&(x, y)| walk(x, y)).collect();
+                    let mut seen: Vec<(i32, i32)> = open.iter().take(1).copied().collect();
+                    let mut k = 0;
+                    while k < seen.len() {
+                        let (x, y) = seen[k];
+                        for to in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                            if walk(to.0, to.1) && !seen.contains(&to) {
+                                seen.push(to);
+                            }
+                        }
+                        k += 1;
+                    }
+                    seen.len() < open.len()
+                };
                 // (A free square beside it to step on from; a corner before a side, against a wall before out on the floor.)
                 let best = free
                     .iter()
                     .filter(|q| sides(q).iter().any(|&(x, y)| x >= 0 && y >= 0 && free.contains(&(x as u16, y as u16))))
-                    .min_by_key(|q| (cut(q), sides(q).iter().filter(|&&(x, y)| floor(x, y)).count(), **q));
+                    .min_by_key(|q| (shuts(q), cut(q), sides(q).iter().filter(|&&(x, y)| floor(x, y)).count(), **q));
                 if let Some(&(x, y)) = best {
                     return Some((li, x, y));
                 }

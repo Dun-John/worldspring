@@ -106,7 +106,7 @@ impl Crag {
     /// on a hillside). A pure function of the entrance and the T0 ground: every chunk agrees.
     pub fn new(t0: &T0, e: &Entrance) -> Option<Crag> {
         let behind = add(e.at, mul(e.dir, 40.0));
-        let rise = t0.sample(behind[0], behind[1], 5.0) - t0.sample(e.at[0], e.at[1], 5.0);
+        let rise = t0.land_at(behind[0], behind[1]) - t0.land_at(e.at[0], e.at[1]);
         let amp = (CRAG_FT - 0.6 * rise.max(0.0)).min(CRAG_FT);
         let seed = hash2(0x6372_6167, crate::core::round(e.at[0]) as i64, crate::core::round(e.at[1]) as i64);
         let ph = [unit(seed) * std::f64::consts::TAU, unit(hash2(seed, 1, 2)) * std::f64::consts::TAU];

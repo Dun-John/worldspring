@@ -45,7 +45,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
     let shore = (poi >= t0.base_pois || matches!(p.kind, PoiKind::HagHut | PoiKind::DruidGrove | PoiKind::Hideout | PoiKind::Mausoleum | PoiKind::Monastery | PoiKind::Hermitage)).then_some(&drawn_ground);
     let ground = |q: P| match &shore {
         Some(s) => s.ground(add(q, center)),
-        None => t0.sample(center[0] + q[0], center[1] + q[1], 20.0),
+        None => t0.land_at(center[0] + q[0], center[1] + q[1]),
     };
     let dry = |poly: &[P]| {
         poly.iter().all(|q| match &shore {

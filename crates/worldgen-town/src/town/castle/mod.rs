@@ -388,7 +388,8 @@ pub(super) fn castle<G: Ground>(
         };
         // (On flat ground, or a top too small to hold it, or drawn by hand: the curtain keeps to the
         // block.)
-        let ring = ring.unwrap_or_else(|| outer.clone());
+        // (Nor a brow that runs along just inside the town wall.)
+        let ring = ring.filter(|r| (0..r.len()).all(|e| town_walls.iter().filter_map(|&(a, b)| beside(r, e, a, b)).sum::<f64>() < 30.0)).unwrap_or_else(|| outer.clone());
         // Its sharp corners cut back (a town's castle: one drawn by hand keeps to its outline).
         // (Its corners slid along the town wall within the bound, and not up to a town gate.)
         let room = |p: P| inset_depth(&outer, p) >= -1.0 && town_gates.iter().all(|g| dist(*g, p) >= 60.0);

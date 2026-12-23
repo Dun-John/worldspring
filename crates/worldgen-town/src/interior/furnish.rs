@@ -100,7 +100,7 @@ pub(crate) fn furnish_rooms(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4
                     let none = |_: usize| false;
                     let skip: &dyn Fn(usize) -> bool = if must { &none } else { &cut };
                     let ok = if matches!(place, Place::Seated) {
-                        seat_table(&cells, nx, ny, ri, must, &mut taken, &mut blocked, &mut furniture, rng, |b| room_connected(lvl, nx, ny, st, ri, b, open), skip)
+                        seat_table(&cells, nx, ny, ri, must, spiral, &mut taken, &mut blocked, &mut furniture, rng, |b| room_connected(lvl, nx, ny, st, ri, b, open), skip)
                     } else {
                         booth(&cells, nx, ny, ri, &mut taken, &mut blocked, &mut furniture, rng, |b| room_connected(lvl, nx, ny, st, ri, b, open), skip)
                     };
@@ -394,6 +394,7 @@ fn seat_table(
     ny: usize,
     ri: i16,
     must: bool,
+    spiral: bool,
     taken: &mut [bool],
     blocked: &mut [bool],
     furniture: &mut Vec<Item>,
@@ -438,6 +439,14 @@ fn seat_table(
                 }
             }
             for (a, b) in chairs {
+                // (In a room with a spiral stair a chair keeps the way to it too.)
+                if spiral {
+                    blocked[b * nx + a] = true;
+                    if !passable(blocked) {
+                        blocked[b * nx + a] = false;
+                        continue;
+                    }
+                }
                 push_item(furniture, "chair", a, b);
                 taken[b * nx + a] = true;
             }

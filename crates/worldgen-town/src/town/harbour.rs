@@ -387,7 +387,7 @@ pub(super) fn harbour(site: &Site, s: &Settlement, index: usize, l: &mut Layout,
         for h in g.buildings.iter().filter(|b| is_lighthouse(b) || is_annex(b)) {
             let at = l.buildings.partition_point(|b| b.id < h.id);
             let hb = bbox(&h.poly);
-            if l.buildings.get(at).is_none_or(|b| b.id != h.id) && l.buildings.iter().all(|b| !boxes_meet(grow(bbox(&b.poly), 1.5), hb) || poly_gap(&b.poly, &h.poly) > 0.5) {
+            if l.buildings.get(at).is_none_or(|b| b.id != h.id) && l.buildings.iter().filter(|b| !is_lighthouse(b) && !is_annex(b)).all(|b| !boxes_meet(grow(bbox(&b.poly), 1.5), hb) || poly_gap(&b.poly, &h.poly) > 0.5) {
                 l.buildings.insert(at, h.clone());
             }
         }

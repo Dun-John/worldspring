@@ -523,8 +523,9 @@ const SQUARE_STEP_FT: f64 = 8.0;
 /// Every road bounds each nearby sample's height to a band around its surface (exact on the
 /// bed, widening with the side slope away from it). Bands are combined order-independently:
 /// lower bounds by max, upper bounds by min; if roads disagree (junctions) the midpoint wins.
+/// `water`: the rivers' level per sample, `still`: the lakes' and the sea's.
 /// Returns a per-sample road mask (class + 1, 0 = none) for surface shading.
-pub fn carve(pieces: &[RoadPiece], heights: &mut [f32], water: &[f32], dim: usize, origin: [f64; 2], spacing: f64) -> Vec<u8> {
+pub fn carve(pieces: &[RoadPiece], heights: &mut [f32], water: &[f32], still: &[f32], dim: usize, origin: [f64; 2], spacing: f64) -> Vec<u8> {
     let n = dim * dim;
     let mut lo = vec![f32::NEG_INFINITY; n];
     let mut hi = vec![f32::INFINITY; n];
@@ -593,6 +594,10 @@ pub fn carve(pieces: &[RoadPiece], heights: &mut [f32], water: &[f32], dim: usiz
     for k in 0..n {
         // River water (its channel) stays as the river carved it: the road crosses on a bridge.
         if lo[k] == f32::NEG_INFINITY || water[k] > heights[k] {
+            continue;
+        }
+        // (No bank out into a lake or the sea from a road along its shore: only the bed itself.)
+        if mask[k] == 0 && still[k] > heights[k] {
             continue;
         }
         let v = if bed_n[k] > 0 {

@@ -523,9 +523,16 @@ fn hand_castle_options() {
     // A building drawn in the yard, on its ranges along the south curtain: let in; the castle's own
     // buildings stand clear of it.
     let yard_l = town::layout(world, t0, li);
-    let range = yard_l.buildings.iter().filter(|b| b.keep.is_none()).find(|b| b.poly.iter().all(|p| p[1] < at[1] - 150.0)).expect("a range along the south curtain");
-    let c = geom::centroid(&range.poly);
-    let hut = vec![[c[0] - 15.0, c[1] - 10.0], [c[0] + 15.0, c[1] - 10.0], [c[0] + 15.0, c[1] + 10.0], [c[0] - 15.0, c[1] + 10.0]];
+    let hut_on = |b: &town::Building| {
+        let c = geom::centroid(&b.poly);
+        (c, vec![[c[0] - 15.0, c[1] - 10.0], [c[0] + 15.0, c[1] - 10.0], [c[0] + 15.0, c[1] + 10.0], [c[0] - 15.0, c[1] + 10.0]])
+    };
+    // (Clear of the keeps, its own and that of the other castle on its outline: only yard buildings
+    // make room.)
+    let twin = town::layout(world, t0, li + 1);
+    let clear = |b: &&town::Building| yard_l.buildings.iter().chain(&twin.buildings).filter(|k| k.keep.is_some()).all(|k| geom::poly_gap(&k.poly, &hut_on(b).1) > 1.0);
+    let range = yard_l.buildings.iter().filter(|b| b.keep.is_none() && b.poly.iter().all(|p| p[1] < at[1] - 150.0)).find(clear).expect("a range along the south curtain");
+    let (c, hut) = hut_on(range);
     let spot = agent::building_spot(world, t0, &hut, None, "c:99", None);
     assert!(spot.is_ok(), "a building in a hand castle's yard is refused: {spot:?}");
     let mut with = ex.world.file.edits.clone();
@@ -831,6 +838,8 @@ fn town_membership() {
     let si = by_lone.into_iter().find(|&i| {
         let l = town::layout(&base, &t0, i);
         east(&mut l.quarters.iter().flat_map(|q| q.patches.iter().flatten().copied()))[0] <= edge_of(&l)[0]
+            // (And with buildings on its outskirts, which may be pushed out of it.)
+            && l.buildings.iter().filter(|b| members::change(&base, &t0, i, &[], &[format!("b:{i}:{}", b.id)]).is_ok_and(|c| c.refused.is_empty())).take(2).count() == 2
     }).expect("a town");
     let sj = (0..n).find(|&j| j != si).unwrap();
     let l = town::layout(&base, &t0, si);

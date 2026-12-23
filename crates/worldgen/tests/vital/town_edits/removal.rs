@@ -519,6 +519,8 @@ fn fence_edits() {
             }
             // (Unless a tree or a bush the countryside put by it is what is hard going.)
             let own = !c.objects.iter().any(|o| !fence::is_fence_object(o.kind) && (o.x as f64 - gi as f64 - 0.5).abs() <= 2.0 && (o.y as f64 - gj as f64 - 0.5).abs() <= 2.0);
+            // (Nor where the ground itself breaks there.)
+            let own = own && base_chunks[idx(drawn_at)].edges[k] & 16 == 0;
             assert!(!own || c.edges[k] & 16 == 0, "{fk:?}: the gate's square is hard going");
             assert_ne!(c.urban[k], bm::URBAN_WALL, "{fk:?}: the gate's square is raised");
             if kind == Some(Kind::Stockade) {

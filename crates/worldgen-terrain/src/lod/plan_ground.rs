@@ -56,7 +56,7 @@ impl<'a> PlanGround<'a> {
     /// The T0 surface (`T0::ground_at`; `bank` false leaves out the shore bank at the point,
     /// for callers that know no water is near or bank it themselves).
     pub fn ground(&self, x: f64, y: f64, bank: bool) -> f64 {
-        self.t0.ground_with_nodes(x, y, self.lattice_ft, bank, |i, j| self.node(i, j))
+        self.t0.ground_with_nodes(x, y, self.lattice_ft, bank, |i, j| self.node(i, j)) + self.t0.relief_at(x, y)
     }
 
     /// Ground lattice node (i, j).
@@ -121,23 +121,41 @@ impl<'a> PlanGround<'a> {
         PlanColumns { nodes: (a0, crate::core::floor(hi / l) as i64 + 2), cells: (c0, crate::core::floor(hi / c) as i64 + 1), at }
     }
 
-    /// (`ground(x, y, false)`, `depth(x, y)`) at each of the columns' xs along the row at `y`:
+    /// (`ground(x, y, false)` without the hills on it (`lod::relief`), `depth(x, y)`) at each of the columns' xs along the row at `y`:
     /// the same interpolation, down each node column once for the whole row.
-    pub fn row(&self, y: f64, cols: &PlanColumns) -> Vec<(f64, f64)> {
+    /// for those of them `want` holds for (0 at the rest, whose nodes are never worked out).
+    pub fn row(&self, y: f64, cols: &PlanColumns, want: &dyn Fn(usize) -> bool) -> Vec<(f64, f64)> {
         let v = y / self.lattice_ft;
         let j0 = crate::core::floor(v);
         let wv = crate::t0::catmull_rom(v - j0);
-        let col: Vec<f64> = (cols.nodes.0..=cols.nodes.1).map(|i| (0..4).map(|b| wv[b] * self.node(i, j0 as i64 + b as i64 - 1)).sum()).collect();
         let v = y / self.cell;
         let cj = crate::core::floor(v);
         let fv = v - cj;
-        let dcol: Vec<f64> = (cols.cells.0..=cols.cells.1)
-            .map(|i| {
-                let (a, b) = (self.depth_node(i, cj as i64), self.depth_node(i, cj as i64 + 1));
-                a + (b - a) * fv
+        let mut col = vec![f64::NAN; (cols.nodes.1 - cols.nodes.0 + 1).max(0) as usize];
+        let mut dcol = vec![f64::NAN; (cols.cells.1 - cols.cells.0 + 1).max(0) as usize];
+        cols.at
+            .iter()
+            .enumerate()
+            .map(|(n, &(k, wu, d, fu))| {
+                if !want(n) {
+                    return (0.0, 0.0);
+                }
+                for q in k..k + 4 {
+                    if col[q].is_nan() {
+                        let i = cols.nodes.0 + q as i64;
+                        col[q] = (0..4).map(|b| wv[b] * self.node(i, j0 as i64 + b as i64 - 1)).sum();
+                    }
+                }
+                for q in d..d + 2 {
+                    if dcol[q].is_nan() {
+                        let i = cols.cells.0 + q as i64;
+                        let (a, b) = (self.depth_node(i, cj as i64), self.depth_node(i, cj as i64 + 1));
+                        dcol[q] = a + (b - a) * fv;
+                    }
+                }
+                (wu[0] * col[k] + wu[1] * col[k + 1] + wu[2] * col[k + 2] + wu[3] * col[k + 3], dcol[d] + (dcol[d + 1] - dcol[d]) * fu)
             })
-            .collect();
-        cols.at.iter().map(|&(k, wu, d, fu)| (wu[0] * col[k] + wu[1] * col[k + 1] + wu[2] * col[k + 2] + wu[3] * col[k + 3], dcol[d] + (dcol[d + 1] - dcol[d]) * fu)).collect()
+            .collect()
     }
 }
 

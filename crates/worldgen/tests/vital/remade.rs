@@ -93,7 +93,12 @@ fn created_settlements_move_nothing_else() {
         let (ox, oy) = g.tile_origin_ft(key);
         made::Ground::new(&ex.world, &ex.t0, [ox - 10.0, oy - 10.0, ox + size + 10.0, oy + size + 10.0]).is_some()
     };
-    let m0 = &ea.t0.made[0];
+    // (And those of the country's fields it lays out about it.)
+    let fields = |ex: &Executor, key: &TileKey| {
+        let (ox, oy) = g.tile_origin_ft(key);
+        format!("{:?}", town::country::near(&ex.world, &ex.t0, [ox - 10.0, oy - 10.0, ox + size + 10.0, oy + size + 10.0]))
+    };
+    let m0 = ea.t0.made[0].clone();
     let centre = key_at([m0.s.x, m0.s.y]);
     let mut differs = false;
     let mut same = 0;
@@ -103,7 +108,7 @@ fn created_settlements_move_nothing_else() {
     keys.extend((-6i64..=6).map(|d| TileKey::surface(level, (key_at(end).x as i64 + d) as u32, (key_at(end).y as i64 + d) as u32)));
     for key in keys {
         let (ca, c0) = (ea.battlemap(key), ex0.battlemap(key));
-        if touched(&ea, &key) {
+        if touched(&ea, &key) || fields(&ea, &key) != fields(&ex0, &key) {
             differs |= print(&ca) != print(&c0);
         } else {
             assert_eq!(print(&ca), print(&c0), "battlemap {key:?} changed clear of the created settlements");
@@ -375,7 +380,11 @@ fn harbour_ground() {
     use worldgen::battlemap::{Chunk, HS, SQ, SQUARE_FT, URBAN_TOWER, URBAN_WALL};
     use worldgen::core::tile::{PADDED, TILE_SAMPLES};
     use worldgen::town::{self, geom, harbour};
-    let mut ex = Executor::new(World::new(serde_json::from_str(&world_json(1)).unwrap()).unwrap());
+    // (The first of seeds 1-8 with a big port whose breakwater was built.)
+    let mut ex = (1..=8)
+        .map(|seed| Executor::new(World::from_json(&world_json(seed)).unwrap()))
+        .find(|ex| (0..ex.t0.settlements.len()).any(|i| ex.t0.settlements[i].tier >= worldgen::t0::settle::Tier::City && !town::layout(&ex.world, &ex.t0, i).moles.is_empty()))
+        .expect("a world with a breakwater");
     let g = ex.world.geom.clone();
     let lvl = g.max_level;
     let size = g.tile_size_ft(lvl);

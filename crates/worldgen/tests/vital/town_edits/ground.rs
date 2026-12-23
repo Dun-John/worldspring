@@ -537,24 +537,17 @@ pub(in super::super) fn ground_edits(base: &World) {
             assert!((h - (gr as f64 + rise)).abs() < 0.01, "a {name} {rise} ft from the ground is at {h}, not {}", gr as f64 + rise);
             assert!(pit == (h < gr as f64), "a {name}");
         }
-        let (mut best, mut found) = (0.0, None);
-        'scan: for r in 1..2000 {
-            for d in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-                let p = [islet_at[0] + d[0] * r as f64 * 400.0, islet_at[1] + d[1] * r as f64 * 400.0];
-                if p[0] < 200.0 || p[1] < 200.0 || p[0] > g.map_w_ft - 200.0 || p[1] > g.map_h_ft - 200.0 {
-                    continue;
-                }
-                let depth = ex.t0.sample_water(p[0], p[1]) as f64 - ex.t0.sample(p[0], p[1], SQUARE_FT);
-                if depth > best {
-                    best = depth;
-                }
-                if depth > 200.0 {
-                    found = Some(p);
-                    break 'scan;
-                }
-            }
-        }
-        let p = found.unwrap_or_else(|| panic!("no sea deeper than 200 ft (deepest {best})"));
+        // (The deepest of the sea: wherever this world has it.)
+        let (gw, cell) = (ex.t0.height.w, ex.t0.cell_ft);
+        let p = (0..ex.t0.height.data.len())
+            .map(|k| [(k % gw) as f64 * cell, (k / gw) as f64 * cell])
+            .filter(|p| p[0] > 400.0 && p[1] > 400.0 && p[0] < g.map_w_ft - 400.0 && p[1] < g.map_h_ft - 400.0)
+            .max_by(|a, b| {
+                let depth = |p: &[f64; 2]| ex.t0.sample_water(p[0], p[1]) as f64 - ex.t0.sample(p[0], p[1], SQUARE_FT);
+                depth(a).total_cmp(&depth(b))
+            })
+            .unwrap();
+        assert!(ex.t0.sample_water(p[0], p[1]) as f64 - ex.t0.sample(p[0], p[1], SQUARE_FT) > 200.0, "no sea deeper than 200 ft");
         let deck = [[-35.0, -20.0], [35.0, -20.0], [35.0, 20.0], [-35.0, 20.0]].map(|d| [p[0] + d[0], p[1] + d[1]]);
         assert!(agent::building_spot(&ex.world, &ex.t0, &foot(p), None, "c:99", None).is_err(), "a building in deep water");
         ex.world.file.edits.plateaus.insert("h:deep".into(), ground::plateau_for(&deck, ex.t0.sample_water(p[0], p[1]) as f64 + 12.0, 0.0).unwrap());

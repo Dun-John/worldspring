@@ -327,7 +327,7 @@ pub fn get(world: &World, t0: &T0, id: &str) -> Option<Value> {
     // (A building taken away: where it stood, while its place is in the world.)
     let here = || crate::world::layout_in_id(id).is_some_and(|li| li < town::layout_count(t0));
     let p = position(world, t0, id).or_else(|| world.file.edits.buildings.get(id).filter(|e| e.removed && here()).map(|e| e.at))?;
-    let ground = t0.sample(p[0], p[1], t0.cell_ft);
+    let ground = t0.land_at(p[0], p[1]);
     let mut v = json!({
         "id": id,
         "x_ft": p[0].round(),
@@ -726,7 +726,7 @@ pub fn describe(world: &World, t0: &T0, x: f64, y: f64) -> Value {
     let shapes = shapes(world, t0);
     let p = [x, y];
     let sea = world.params().sea_level_ft;
-    let ground = t0.sample(x, y, t0.cell_ft);
+    let ground = t0.land_at(x, y);
     let water = t0.sample_water(x, y) as f64;
     let biome = crate::t0::biome::Biome::from_u8(t0.sample_biome(x, y, t0.biome_warp(x, y))[0]).name();
     let here = crate::gazetteer::query(world, t0, x, y).map(|h| with_rename(world, serde_json::to_value(&h).unwrap_or(Value::Null)));

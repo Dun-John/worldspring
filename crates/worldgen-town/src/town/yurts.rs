@@ -11,7 +11,8 @@
 //! stands, in building order.
 
 use super::geom::*;
-use super::{Building, Layout, Prop, Site, Structure, roof};
+use super::lined::Round;
+use super::{Building, Layout, Prop, Site, roof};
 use crate::battle::Kind;
 use crate::core::hash::FastMap;
 use crate::core::rng::{hash3, unit};
@@ -142,12 +143,12 @@ fn boxes_hit(a: &[P], b: &[P], pad: f64) -> bool {
 /// Finish a layout's yurts (`found`: each building index and the lot it stood on, in building order):
 /// clusters facing one lane, then pens and carts, then the trodden ground; into `l.yurts`, their props
 /// into `l.props`.
-pub(crate) fn finish(l: &mut Layout, site: Option<&Site>, found: Vec<(usize, Vec<P>)>) {
+pub(super) fn finish(l: &mut Layout, by: &Round, site: Option<&Site>, found: Vec<(usize, Vec<P>)>) {
     l.yurts.clear();
     if found.is_empty() {
         return;
     }
-    cluster_doors(l, site, &found);
+    cluster_doors(l, by, site, &found);
     let mut placed: Vec<[P; 4]> = Vec::new();
     let mut props: Vec<Prop> = Vec::new();
     let mut pens: Vec<Option<Pen>> = vec![None; found.len()];
@@ -161,7 +162,7 @@ pub(crate) fn finish(l: &mut Layout, site: Option<&Site>, found: Vec<(usize, Vec
         }
         // (A pen for two horses or one, or a cart: the first that fits, in an order by its hash.)
         let order: [u8; 3] = if unit(hash3(l.roof_seed, id as i64, KEY, 4)) < 0.55 { [2, 1, 0] } else { [0, 2, 1] };
-        let Some((ring, got)) = order.iter().find_map(|&what| extra(l, site, *i, lot, what, &placed, &grounds, k)) else {
+        let Some((ring, got)) = order.iter().find_map(|&what| extra(l, by, site, *i, lot, what, &placed, &grounds, k)) else {
             continue;
         };
         grounds[k] = door_ground(&ring);
@@ -186,7 +187,7 @@ pub(crate) fn finish(l: &mut Layout, site: Option<&Site>, found: Vec<(usize, Vec
 /// Yurts standing close together (walls within `CLUSTER_GAP`) facing one lane: the lane or street
 /// every one of them has in reach (`town::yurt_door`'s), nearest to them all; each then turned to its
 /// nearest point on it (by the door rule: open ground before it, else the next side that has it).
-fn cluster_doors(l: &mut Layout, site: Option<&Site>, found: &[(usize, Vec<P>)]) {
+fn cluster_doors(l: &mut Layout, by: &Round, site: Option<&Site>, found: &[(usize, Vec<P>)]) {
     let n = found.len();
     let frames: Vec<(P, f64)> = found
         .iter()
@@ -266,7 +267,7 @@ fn cluster_doors(l: &mut Layout, site: Option<&Site>, found: &[(usize, Vec<P>)])
             let (i, lot) = (&found[k].0, &found[k].1);
             let aim = near(&ways[w], frames[k].0).1;
             let ring = l.buildings[*i].poly.clone();
-            let ring = super::yurt_door(l, *i, ring, lot, site, Some(aim));
+            let ring = super::yurt_door(l, by, *i, ring, lot, site, Some(aim));
             l.buildings[*i].poly = ring;
         }
     }
@@ -283,7 +284,7 @@ struct Got {
 /// wall that fits: inside the lot a foot in, clear of its wall by 2.5 ft, of every door's open ground,
 /// of other roofs, lanes, walls, water and what the others set out. `None` where none fits.
 #[allow(clippy::too_many_arguments)]
-fn extra(l: &Layout, site: Option<&Site>, i: usize, lot: &[P], what: u8, placed: &[[P; 4]], grounds: &[[P; 4]], me: usize) -> Option<(Vec<P>, Got)> {
+fn extra(l: &Layout, by: &Round, site: Option<&Site>, i: usize, lot: &[P], what: u8, placed: &[[P; 4]], grounds: &[[P; 4]], me: usize) -> Option<(Vec<P>, Got)> {
     let pen = what > 0;
     let ring0 = l.buildings[i].poly.clone();
     let (c0, r, n) = frame(&ring0);
@@ -313,13 +314,11 @@ fn extra(l: &Layout, site: Option<&Site>, i: usize, lot: &[P], what: u8, placed:
     };
     // (A pen's fence stops short of a roof or a way, `rural::battle`: kept clear of them.)
     let (wall, roof_pad, way_pad) = if pen { (3.5, 3.5, 5.5) } else { (2.5, 1.0, 1.5) };
-    let near_roofs: Vec<&Building> = l
-        .buildings
-        .iter()
-        .enumerate()
-        .filter(|(k, o)| *k != i && o.structure == Structure::Roofed && dist(o.poly[0], c0) < 120.0)
-        .map(|(_, o)| o)
-        .collect();
+    let near_roofs: Vec<&Building> = by.near(c0, 120.0).0.into_iter().filter(|&k| k != i).map(|k| &l.buildings[k]).filter(|o| dist(o.poly[0], c0) < 120.0).collect();
+    // (What the others set out and the props, where anything on the lot could meet them.)
+    let reach = 1.5 * lot.iter().map(|p| dist(*p, c0)).fold(0.0, f64::max) + 80.0;
+    let placed: Vec<&[P; 4]> = placed.iter().filter(|q| dist(q[0], c0) < reach).collect();
+    let props: Vec<P> = l.props.iter().map(|p| p.at).filter(|p| dist(*p, c0) < reach).collect();
     // (The ways, walls, squares and parks near it only.)
     let close = |a: P, b: P| seg_dist(c0, a, b) < 120.0;
     let ways: Vec<(P, P, f64)> = l
@@ -347,7 +346,7 @@ fn extra(l: &Layout, site: Option<&Site>, i: usize, lot: &[P], what: u8, placed:
         let ring: Vec<P> = ring0.iter().map(|&p| add(p, mul(n, t))).collect();
         if t > 0.0 {
             // (Its door still facing the same way onto open ground.)
-            let turned = super::yurt_door(l, i, ring.clone(), lot, site, Some(add(frame(&ring).0, mul(n, 60.0))));
+            let turned = super::yurt_door(l, by, i, ring.clone(), lot, site, Some(add(frame(&ring).0, mul(n, 60.0))));
             if dot(frame(&turned).2, n) < 0.97 {
                 continue;
             }
@@ -369,7 +368,7 @@ fn extra(l: &Layout, site: Option<&Site>, i: usize, lot: &[P], what: u8, placed:
                 && !others.iter().any(|&k| super::horses::hit(b, &grounds[k], 0.5))
                 && !near_roofs.iter().any(|o| boxes_hit(b, &o.poly, roof_pad))
                 && !placed.iter().any(|q| super::horses::hit(b, q, 1.0))
-                && !l.props.iter().any(|p| dist(p.at, pts[4]) < 12.0)
+                && !props.iter().any(|p| dist(*p, pts[4]) < 12.0)
                 && !ways.iter().any(|&(a, e, half)| poly_gap(b, &[a, e]) < half)
                 && !walls.iter().any(|&(a, e)| poly_gap(b, &[a, e]) < 5.0)
                 && !opens.iter().any(|p| boxes_hit(b, p, 1.0))

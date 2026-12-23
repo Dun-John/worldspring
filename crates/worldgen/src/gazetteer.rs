@@ -397,7 +397,7 @@ pub fn climate_json(world: &World, t0: &T0, x: f64, y: f64) -> String {
         "biome": biome.name(),
         "temp_c": ex.temp.get(k).copied().unwrap_or(10.0),
         "precip_mm": ex.precip.get(k).copied().unwrap_or(600.0),
-        "elevation_ft": crate::core::round(t0.sample(x, y, 20.0)),
+        "elevation_ft": crate::core::round(t0.land_at(x, y)),
         "lat": lat,
         "wind": if west { [1.0, 0.0] } else { [-1.0, 0.0] },
         "coast": coast,

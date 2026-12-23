@@ -45,6 +45,8 @@ const SQUARE_TOWER_R: f64 = 12.5;
 const NEAR_FT: f64 = 480.0;
 /// The moat's line rises and falls no more than this (ft) for it to hold water.
 const WET_RELIEF: f64 = 8.0;
+/// The same round a castle on sloping ground, its outer bank built up on the low side (ft).
+const WET_SLOPED: f64 = 12.0;
 /// A wet moat's water stands this far under its lowest bank (ft).
 const LEVEL_DOWN: f64 = 2.0;
 /// A dry ditch's depth (ft) and its outer bank's width (ft) and height (ft).
@@ -396,7 +398,7 @@ pub(super) fn lay<G: Ground>(site: &G, l: &mut super::Layout, plan: Plan, ring: 
         return;
     }
     let (lo, hi) = heights.iter().fold((f64::MAX, f64::MIN), |r, &h| (r.0.min(h), r.1.max(h)));
-    let wet = plan.wet.unwrap_or_else(|| near && !motte && plan.level.unwrap_or(flat && hi - lo <= WET_RELIEF));
+    let wet = plan.wet.unwrap_or_else(|| near && !motte && plan.level.unwrap_or(hi - lo <= if flat { WET_RELIEF } else { WET_SLOPED }));
     let level = if wet { lo - LEVEL_DOWN } else { lo } as f32;
     // Roads over it on causeways: all but the gate's own way (the drawbridge carries it).
     let gate_way = |pts: &[P]| pts.first().is_some_and(|p| gates.iter().any(|g| dist(*p, g.0) <= 8.0));

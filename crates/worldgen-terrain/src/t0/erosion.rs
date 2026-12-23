@@ -21,17 +21,64 @@ const KAPPA: f64 = 0.03;
 const JITTER: f64 = 0.45;
 /// Iterations per depression fill (the fill is most of an iteration's time).
 const REFLOOD: usize = 2;
+/// The share of the iterations run on the half-size grid.
+const COARSE: f64 = 0.65;
 
 /// `land[i]` cells erode; everything else is a fixed base-level outlet at height 0. `scale` is
 /// the cell against the default map's (`core::tile::cell_scale`): stream power is the same at
 /// any cell size (m/n = 1/2); diffusion grows on finer cells and the starting relief keeps its
 /// size in miles.
+///
+/// The first `COARSE` of the iterations run on a grid of half the size, a quarter of the work: it finds
+/// the great valleys, and the rest cut the small ones into its land.
 pub fn erode(w: usize, h: usize, land: &[bool], uplift: &[f64], iterations: usize, scale: f64, seed: u64, mut progress: impl FnMut(f64)) -> Vec<f64> {
+    let first = (COARSE * iterations as f64) as usize;
+    if first < 8 || w < 64 || h < 64 {
+        return run(w, h, land, uplift, iterations, scale, seed, None, progress);
+    }
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let mut c_land = vec![false; cw * ch];
+    let mut c_up = vec![0.0; cw * ch];
+    for j in 0..ch {
+        for i in 0..cw {
+            let (mut sum, mut dry, mut n) = (0.0, 0, 0);
+            for (x, y) in [(2 * i, 2 * j), (2 * i + 1, 2 * j), (2 * i, 2 * j + 1), (2 * i + 1, 2 * j + 1)] {
+                if x < w && y < h {
+                    sum += uplift[y * w + x];
+                    dry += land[y * w + x] as usize;
+                    n += 1;
+                }
+            }
+            c_up[j * cw + i] = sum / n as f64;
+            c_land[j * cw + i] = 2 * dry >= n;
+        }
+    }
+    let share = COARSE * 0.25 / (COARSE * 0.25 + 1.0 - COARSE);
+    let c = run(cw, ch, &c_land, &c_up, first, scale * 2.0, seed ^ 0x2c, None, |f| progress(f * share));
+    let start: Vec<f64> = (0..w * h)
+        .map(|k| {
+            if !land[k] {
+                return 0.0;
+            }
+            let (u, v) = ((((k % w) as f64 - 0.5) * 0.5).clamp(0.0, (cw - 1) as f64), (((k / w) as f64 - 0.5) * 0.5).clamp(0.0, (ch - 1) as f64));
+            let (i, j) = ((u as usize).min(cw - 2), (v as usize).min(ch - 2));
+            let (fu, fv) = (u - i as f64, v - j as f64);
+            let top = c[j * cw + i] + (c[j * cw + i + 1] - c[j * cw + i]) * fu;
+            let low = c[(j + 1) * cw + i] + (c[(j + 1) * cw + i + 1] - c[(j + 1) * cw + i]) * fu;
+            top + (low - top) * fv
+        })
+        .collect();
+    run(w, h, land, uplift, iterations - first, scale, seed, Some(start), |f| progress(share + f * (1.0 - share)))
+}
+
+/// `iterations` of uplift and erosion from `start` (none: gentle relief).
+#[allow(clippy::too_many_arguments)]
+fn run(w: usize, h: usize, land: &[bool], uplift: &[f64], iterations: usize, scale: f64, seed: u64, start: Option<Vec<f64>>, mut progress: impl FnMut(f64)) -> Vec<f64> {
     let n = w * h;
     let outlet: Vec<bool> = land.iter().map(|l| !l).collect();
     // Start from gentle multi-scale relief so early drainage is irregular, not grid-aligned.
     let mut relief = crate::core::noise::Fbm::new(seed, 5, 2.0, 0.55);
-    let mut z: Vec<f64> = (0..n)
+    let mut z: Vec<f64> = start.unwrap_or_else(|| (0..n)
         .map(|i| {
             if !land[i] {
                 return 0.0;
@@ -39,6 +86,12 @@ pub fn erode(w: usize, h: usize, land: &[bool], uplift: &[f64], iterations: usiz
             let (x, y) = ((i % w) as f64, (i / w) as f64);
             0.5 * (1.0 + relief.at(x * scale / 18.0, y * scale / 18.0))
         })
+        .collect());
+    // Hard and soft rock (K varies a few times over, over tens of miles and a few): valleys turn and
+    // fork where it changes, instead of combing a range's flanks side by side.
+    let mut rock = crate::core::noise::Fbm::new(seed ^ 0x70c4, 4, 2.3, 0.6);
+    let rock: Vec<f64> = (0..n)
+        .map(|i| if land[i] { K * DT * libm::exp2(2.4 * rock.at((i % w) as f64 * scale / 21.0, (i / w) as f64 * scale / 21.0)) } else { 0.0 })
         .collect();
     // Diffusion per iteration in these cells, in explicit steps the 4-neighbour Laplacian
     // keeps stable.
@@ -123,7 +176,7 @@ pub fn erode(w: usize, h: usize, land: &[bool], uplift: &[f64], iterations: usiz
             }
             // A^M with M = 0.5: drainage areas are whole cell counts, for which sqrt gives
             // the same bits as pow(A, 0.5) (checked exhaustively up to 2^24), far faster.
-            let f = K * DT * crate::core::sqrt(area[i]) / dist[i];
+            let f = rock[i] * crate::core::sqrt(area[i]) / dist[i];
             z[i] = (z[i] + f * z[r]) / (1.0 + f);
         }
 

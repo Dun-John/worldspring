@@ -57,6 +57,10 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
     // leaves an organic edge instead of a circle.
     let n_outer = ((n_spiral as f64 * 1.6) as usize).max(12);
     let r_out = OUTSKIRTS * r;
+    // (Its edge, further out along easy ground than up a hillside.)
+    let reach = super::reach::Reach::of(site, r_edge);
+    let edge = |p: P| r_edge * reach.toward(p);
+    let most = 1.32 * r_edge;
     let step = (r_out - r_edge) / n_outer as f64;
     // The plaza: a seed at the centre ringed by four at half-diagonals s and L, so the
     // centre's cell is an s × L rectangle (watabou's market square).
@@ -143,7 +147,7 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
         let jit = (0.12 * (1.0 - planning) / (1.0 - super::planning::MIXED)).max(0.01) * spacing;
         // (Linear: a third of that, the high street and its rows straight.)
         let jit = if linear { (jit / 3.0).max(0.01 * spacing) } else { jit };
-        let k = (r_edge / gx.min(gy)) as i64 + 1;
+        let k = (most / gx.min(gy)) as i64 + 1;
         // The lattice holds up to the water: a block by a river or the shore is clipped to the
         // bank by a mirror seed across it (the edge between them on the water's line), never
         // dropped for an odd patch. By a river, the town's middle's side keeps its lattice and
@@ -151,7 +155,7 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
         let band = 0.75 * spacing;
         let mut cands: Vec<P> = Vec::new();
         if ringed {
-            cands = ring_seeds(pseed, start, r_edge + len(o), dr, w, axis, jit, pattern == super::pattern::Pattern::Rings).into_iter().map(|p| add(p, o)).collect();
+            cands = ring_seeds(pseed, start, most + len(o), dr, w, axis, jit, pattern == super::pattern::Pattern::Rings).into_iter().map(|p| add(p, o)).collect();
         } else {
             // (Linear: the rows half a block off the high street, so it runs between them.)
             let (ky, half) = if linear { (2, 0.5) } else { (k, 0.0) };
@@ -172,7 +176,7 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
         let mut pts: Vec<(P, Option<P>)> = Vec::new();
         {
             for p in cands {
-                if len(p) >= r_edge || grown(p) || seeds.iter().any(|(q, fixed, _)| *fixed && dist(*q, p) < 0.5 * g) {
+                if len(p) >= edge(p) || grown(p) || seeds.iter().any(|(q, fixed, _)| *fixed && dist(*q, p) < 0.5 * g) {
                     continue;
                 }
                 if site.near_river(p, band) {
@@ -231,6 +235,8 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
             (rad, crate::core::sqrt(std::f64::consts::TAU * rad * step))
         };
         let a = i as f64 * GOLDEN + sr.range(-0.3, 0.3);
+        let e = edge([libm::cos(a), libm::sin(a)]);
+        let rad = if i < n_spiral { rad * e / r_edge } else { e + (rad - r_edge) * (r_out - e) / (r_out - r_edge) };
         let j = sr.range(0.0, 0.3 * local);
         let ja = sr.range(0.0, std::f64::consts::TAU);
         let p = [rad * libm::cos(a) + j * libm::cos(ja), rad * libm::sin(a) + j * libm::sin(ja)];
@@ -283,7 +289,7 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
         let first = voronoi(&pos, &circle([0.0, 0.0], r_out * 1.3, 48));
         for i in 0..seeds.len() {
             let c = &first[i].pts;
-            if !seeds[i].2 || c.len() < 3 || len(seeds[i].0) >= r_edge || site.wet(seeds[i].0) {
+            if !seeds[i].2 || c.len() < 3 || len(seeds[i].0) >= edge(seeds[i].0) || site.wet(seeds[i].0) {
                 continue;
             }
             let a = area(c).abs();
@@ -310,7 +316,7 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
         keep[k - 1]
     });
     // Inner (city) seeds first.
-    let (inner_seeds, outer_seeds): (Vec<_>, Vec<_>) = seeds.into_iter().partition(|(p, _, _)| len(*p) < r_edge);
+    let (inner_seeds, outer_seeds): (Vec<_>, Vec<_>) = seeds.into_iter().partition(|(p, _, _)| len(*p) < edge(*p));
     let n_inner = inner_seeds.len();
     let seeds: Vec<(P, bool, bool)> = inner_seeds.into_iter().chain(outer_seeds).collect();
     let total = seeds.len();
@@ -332,6 +338,11 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
                 sites[i] = centroid(&cells[i].pts);
             }
         }
+        cells = voronoi(&sites, &boundary);
+    }
+    // On steep ground its blocks stand in rows along the slope, one above another, so the streets
+    // between them run level.
+    if super::reach::in_rows(site, &mut sites[..n_inner], &fixed_seed, spacing) {
         cells = voronoi(&sites, &boundary);
     }
     // (189) On Rings, the corners near a line between rings drawn onto it (as far as planned:
@@ -358,7 +369,8 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
         }
     }
     for c in cells.iter_mut().skip(n_inner) {
-        if c.pts.iter().any(|p| len(*p) > r_out) {
+        // (Its fields too reach further over easy ground, never past the ground laid for them.)
+        if c.pts.iter().any(|p| len(*p) > r_out * (0.35 + 0.65 * reach.toward(*p)).min(1.04)) {
             *c = Labeled { pts: Vec::new(), labels: Vec::new() };
         }
     }

@@ -131,6 +131,26 @@ fn zoom_consistency() {
         }
     }
 
+    // The drawn ground stands at the height roads and towns are planned on, away from them too.
+    let (level, lattice) = (g.first_refine_level + 6, g.spacing_ft(g.first_refine_level - 1));
+    let (size, s) = (g.tile_size_ft(level), g.spacing_ft(level));
+    let mut off: Vec<f64> = Vec::new();
+    for k in 0..60 {
+        let (x, y) = (((k % 10) as f64 + 0.5) / 10.0 * g.map_w_ft, ((k / 10) as f64 + 0.5) / 6.0 * g.map_h_ft);
+        let key = TileKey::surface(level, (x / size) as u32, (y / size) as u32);
+        let (ox, oy) = g.tile_origin_ft(&key);
+        if ex.t0.sample_water(ox, oy) > -20_000.0 {
+            continue;
+        }
+        let tile = ex.terrain(key);
+        for (i, j) in [(8, 8), (60, 90), (110, 30)] {
+            let (px, py) = (ox + i as f64 * s, oy + j as f64 * s);
+            off.push(tile.padded[padded_index(i, j)] as f64 - ex.t0.rivers.valley(ex.t0.ground_at(px, py, lattice), px, py));
+        }
+    }
+    let mean = off.iter().sum::<f64>() / off.len() as f64;
+    assert!(off.len() >= 40 && mean.abs() < 25.0, "the land is drawn {mean:.0} ft off the ground planned on ({} places)", off.len());
+
     for level in (g.max_level - 4)..=g.max_level {
         let s = g.spacing_ft(level);
         let size = g.tile_size_ft(level);

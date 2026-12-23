@@ -1,5 +1,6 @@
 //! River nets and waterfalls built from the hydrology.
 
+use crate::core::noise::gradient2;
 use super::*;
 
 /// Whether a waterfall would stand in a settlement's pad or under a road (`T0::generate` drops
@@ -24,6 +25,7 @@ pub(super) const FALL_ROAD_CLEAR_FT: f64 = 60.0;
 pub(super) fn build_river_net(world: &World, w: usize, cell: f64, height: &[f64], land: &[bool], hydro: &hydro::Hydro) -> RiverNet {
     let sea = world.params().sea_level_ft;
     let chains = &hydro.rivers;
+    let s_sway = world.stream("t0.rivers.sway");
     let mut tapers: Vec<Vec<f32>> = chains
         .iter()
         .map(|r| {
@@ -46,7 +48,20 @@ pub(super) fn build_river_net(world: &World, w: usize, cell: f64, height: &[f64]
         .iter()
         .enumerate()
         .map(|(ri, r)| {
-            let pts = r.cells.iter().map(|&c| [(c as usize % w) as f64 * cell, (c as usize / w) as f64 * cell]).collect();
+            // (Off their cells' middles on slow bends, the same for every river through a cell: a
+            // valley winds instead of running down the grid's eight ways.)
+            let pts = r
+                .cells
+                .iter()
+                .map(|&c| {
+                    let (c, x, y) = (c as usize, (c as usize % w) as f64, (c as usize / w) as f64);
+                    if !land[c] || hydro.lake_of[c] != hydro::NO_LAKE {
+                        return [x * cell, y * cell];
+                    }
+                    let sway = |s: u64| (0.62 * gradient2(s_sway ^ s, x / 3.3, y / 3.3) + 0.12 * (crate::core::rng::unit(crate::core::rng::hash2(s_sway ^ s, x as i64, y as i64)) - 0.5)).clamp(-0.4, 0.4);
+                    [(x + sway(1)) * cell, (y + sway(2)) * cell]
+                })
+                .collect();
             let z = r
                 .cells
                 .iter()

@@ -92,7 +92,7 @@ pub fn features(world: &World, t0: &T0) -> Vec<Feature> {
                 "village" | "town" | "place" => if c.kind == "town" { 12.0 * MI } else { 5.0 * MI },
                 _ => 2.0 * MI,
             },
-            elev_ft: Some(t0.sample(c.x, c.y, t0.cell_ft).round()),
+            elev_ft: Some(t0.land_at(c.x, c.y).round()),
             detail: Some(if c.kind == "place" { String::new() } else { created_detail(c) }),
             secret: false,
             site: None,

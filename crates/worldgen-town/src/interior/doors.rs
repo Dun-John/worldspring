@@ -143,12 +143,14 @@ pub(super) fn connect_with(cells: Vec<i16>, rooms: Vec<Room>, nx: usize, ny: usi
     // A room still more than one room from the circulation (here a great or mess hall, and a
     // guardroom, the guards' way through a keep, count too) gets a door to its neighbour
     // nearest it (rooms between two others, corner towers).
+    // (Where no door can: a storeroom on the way to it becomes a guardroom, `watched`.)
     let hub = |r: usize| circ(r) || is_way_through(rooms[r].kind);
+    let mut watched = vec![false; n];
     if (0..n).any(hub) {
         for _ in 0..n {
             let mut hops = vec![usize::MAX; n];
             let mut q = std::collections::VecDeque::new();
-            for r in (0..n).filter(|&r| hub(r)) {
+            for r in (0..n).filter(|&r| hub(r) || watched[r]) {
                 hops[r] = 0;
                 q.push_back(r);
             }
@@ -192,7 +194,15 @@ pub(super) fn connect_with(cells: Vec<i16>, rooms: Vec<Room>, nx: usize, ny: usi
                     None
                 })
             });
-            let Some(((a, b), _, edges)) = deep else { break };
+            let Some(((a, b), _, edges)) = deep else {
+                let through = doors.iter().flat_map(|d| [(d.rooms[0], d.rooms[1]), (d.rooms[1], d.rooms[0])]).filter(|&(x, r)| x >= 0 && r >= 0).map(|(x, r)| (x as usize, r as usize));
+                let on_way = |x: usize, r: usize| hops[r] != usize::MAX && hops[r] >= 3 && hops[x] + 1 == hops[r] && rooms[x].kind == "storeroom";
+                match through.filter(|&(x, r)| on_way(x, r)).map(|t| t.0).min().filter(|_| n >= 8) {
+                    Some(x) => watched[x] = true,
+                    None => break,
+                }
+                continue;
+            };
             let &(x, y, vert) = &edges[edges.len() / 2];
             if door_edges.insert((x, y, vert)) {
                 let (p, q) = edge_seg(x, y, vert);
@@ -261,6 +271,10 @@ pub(super) fn connect_with(cells: Vec<i16>, rooms: Vec<Room>, nx: usize, ny: usi
                 doors.push(Door { a: p, b: q, kind: "arch", rooms: [*r, -1], lock: 0 });
             }
         }
+    }
+    let mut rooms = rooms;
+    for (r, _) in rooms.iter_mut().zip(&watched).filter(|(_, w)| **w) {
+        r.kind = "guardroom";
     }
     let walls = wall_runs(&cells, &rooms, nx, ny, &doors);
     Level { z: 0, name: String::new(), elevation_ft: 0.0, cells, rooms, walls, doors, windows: Vec::new(), furniture: Vec::new(), roof: false, has_stairs: true, natural: false, paths: Vec::new(), rim: Vec::new(), links: Vec::new(), floor: String::new(), ramps: Vec::new(), landing: None }

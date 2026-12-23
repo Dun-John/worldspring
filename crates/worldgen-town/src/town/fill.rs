@@ -307,7 +307,10 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
     let alley_area = dp.min_sq * dp.block_size;
     if area(block).abs() > alley_area * libm::pow(2.0, dp.size_chaos * (2.0 * rng.next_f64() - 1.0)) {
         let mut chords: Vec<(P, P)> = Vec::new();
-        bisect(block, alley_area, (16.0 * dp.grid_chaos).max(2.0), ALLEY_HALF_FT, dp.frame, rng, &mut parts, fronts, &mut chords, 0);
+        // (On a hillside its alleys run along the slope and square up it, whichever way the block lies.)
+        // (There, longer along it than up it.)
+        let frame = dp.frame.map(|u| (u, 1.0)).or_else(|| if spans { None } else { slope_of(site, block).map(|u| (u, 1.7)) });
+        bisect(block, alley_area, (16.0 * dp.grid_chaos).max(2.0), ALLEY_HALF_FT, frame, rng, &mut parts, fronts, &mut chords, 0);
         // Alleys in towns are paved like their fronts (the sprawl outside keeps dirt lanes).
         if thin.is_none() && l.tier >= Tier::Town {
             for (a, b) in chords {
@@ -868,11 +871,23 @@ fn rows(part: &[P], u: P, min_sq: f64, burgage: bool, rng: &mut Pcg32, out: &mut
     }
 }
 
+/// The way the contours run under `block` (a unit vector), where its ground falls by more than
+/// `ALONG_FROM`: across the fall of the ground from side to side of it.
+fn slope_of<G: Ground>(site: &G, block: &[P]) -> Option<P> {
+    const ALONG_FROM: f64 = 0.06;
+    let c = centroid(block);
+    let e = (0.35 * crate::core::sqrt(area(block).abs())).max(30.0);
+    let at = |x: f64, y: f64| site.height(add(c, [x, y]));
+    let g = [(at(e, 0.0) - at(-e, 0.0)) / (2.0 * e), (at(0.0, e) - at(0.0, -e)) / (2.0 * e)];
+    let fall = len(g);
+    (fall > ALONG_FROM).then(|| [-g[1] / fall, g[0] / fall])
+}
+
 /// A piece's split into parts of about `min_area` (`variance` how far they may differ), cut by
 /// lines across it (`gap` either side of each kept open as an alley, its sides `cuts` and its centre
 /// line `chords`). (161) With `frame` (a planned block's lattice heading) the cuts run square to it.
 #[allow(clippy::too_many_arguments)]
-fn bisect(poly: &[P], min_area: f64, variance: f64, gap: f64, frame_to: Option<P>, rng: &mut Pcg32, out: &mut Vec<Vec<P>>, cuts: &mut Vec<Front>, chords: &mut Vec<(P, P)>, depth: u32) {
+fn bisect(poly: &[P], min_area: f64, variance: f64, gap: f64, frame_to: Option<(P, f64)>, rng: &mut Pcg32, out: &mut Vec<Vec<P>>, cuts: &mut Vec<Front>, chords: &mut Vec<(P, P)>, depth: u32) {
     let a = area(poly).abs();
     let avg4 = (rng.next_f64() + rng.next_f64() + rng.next_f64() + rng.next_f64()) / 4.0;
     if depth > 18 || a < min_area * libm::pow(variance, (avg4 * 2.0 - 1.0).abs()) {
@@ -881,11 +896,11 @@ fn bisect(poly: &[P], min_area: f64, variance: f64, gap: f64, frame_to: Option<P
     }
     let c = centroid(poly);
     let m = poly.len();
-    if let Some(u) = frame_to {
-        // (Across the longer way first, then the other.)
+    if let Some((u, longer)) = frame_to {
+        // (Across the longer way first, then the other; `longer`: how much longer its pieces are along the frame.)
         let v = [-u[1], u[0]];
         let ((ulo, uhi), (vlo, vhi)) = (extent(poly, u), extent(poly, v));
-        let order = if uhi - ulo >= vhi - vlo { [u, v] } else { [v, u] };
+        let order = if uhi - ulo >= longer * (vhi - vlo) { [u, v] } else { [v, u] };
         for attempt in 0..6 {
             let nrm = order[attempt % 2];
             let (lo, hi) = extent(poly, nrm);
@@ -944,7 +959,7 @@ fn bisect(poly: &[P], min_area: f64, variance: f64, gap: f64, frame_to: Option<P
 /// `bisect`'s cut of `poly` along the line through `x` square to `nrm`, if it leaves two parts near
 /// enough in size; then each part's own.
 #[allow(clippy::too_many_arguments)]
-fn split_at(poly: &[P], nrm: P, x: P, min_area: f64, variance: f64, gap: f64, frame_to: Option<P>, rng: &mut Pcg32, out: &mut Vec<Vec<P>>, cuts: &mut Vec<Front>, chords: &mut Vec<(P, P)>, depth: u32) -> bool {
+fn split_at(poly: &[P], nrm: P, x: P, min_area: f64, variance: f64, gap: f64, frame_to: Option<(P, f64)>, rng: &mut Pcg32, out: &mut Vec<Vec<P>>, cuts: &mut Vec<Front>, chords: &mut Vec<(P, P)>, depth: u32) -> bool {
     let cc = dot(x, nrm);
     let p1 = clean(&clip_plain(poly, nrm, cc - gap));
     let p2 = clean(&clip_plain(poly, mul(nrm, -1.0), -(cc + gap)));

@@ -903,6 +903,11 @@ impl RiverNet {
         v
     }
 
+    /// Every river's valley line (x, y, level, width), by its segments' coarse chords.
+    pub fn valley_lines(&self) -> impl Iterator<Item = &[[f32; 4]]> {
+        self.coarse.iter().flatten().map(|c| &c[..])
+    }
+
     /// The coarse chords that can cut the ground anywhere in `rect` (x0, y0, x1, y1 ft), for
     /// `ValleyIndex`: many points in one area ask the same few.
     pub fn valley_chords(&self, rect: [f64; 4]) -> Vec<([f32; 4], [f32; 4])> {
@@ -1041,6 +1046,13 @@ impl ValleyIndex {
     }
 }
 
+/// The lesser of two heights, the corner where they cross rounded off within `r` ft.
+#[inline]
+fn ease_min(a: f64, b: f64, r: f64) -> f64 {
+    let gap = r - crate::core::fabs(a - b);
+    if gap <= 0.0 { a.min(b) } else { a.min(b) - 0.25 * gap * gap / r }
+}
+
 /// The ground `h` at (x, y) as one coarse chord a–b (x, y, water level, width) of a river
 /// cuts it (`RiverNet::valley`).
 fn valley_cut(a: [f32; 4], b: [f32; 4], h: f64, x: f64, y: f64) -> f64 {
@@ -1055,7 +1067,8 @@ fn valley_cut(a: [f32; 4], b: [f32; 4], h: f64, x: f64, y: f64) -> f64 {
         return h;
     }
     let z = a[2] as f64 + (b[2] - a[2]) as f64 * t;
-    let mut c = h.min(z + (d - 0.5 * w).max(0.0) * BANK_SLOPE);
+    let rise = (d - 0.5 * w).max(0.0) * BANK_SLOPE;
+    let mut c = ease_min(h, z + rise, 0.5 * rise);
     if d > VALLEY_EASE * reach {
         c += (h - c) * smoothstep(VALLEY_EASE * reach, reach, d);
     }
@@ -1342,7 +1355,7 @@ pub fn carve(pieces: &[Piece], heights: &mut [f32], water: &mut [f32], dim: usiz
                     }
                     let k = iy * dim + ix;
                     let h = heights[k] as f64;
-                    let mut v = h.min(target);
+                    let mut v = if d > half && lip.is_none() && held.is_none() { ease_min(h, target, (0.5 * (target - z)).clamp(0.0, 0.4 * spacing.max(20.0))) } else { h.min(target) };
                     if d > VALLEY_EASE * reach {
                         v += (h - v) * smoothstep(VALLEY_EASE * reach, reach, d);
                     }
@@ -1484,13 +1497,18 @@ pub fn fall_calm(f: &Fall, p: [f64; 2]) -> f64 {
     1.0 - smoothstep(0.6, 1.0, crate::core::sqrt(u * u + a * a))
 }
 
+/// How far (ft) from a fall its `fall_calm` can reach.
+pub fn calm_reach(f: &Fall) -> f64 {
+    let ext = lift_extent(f);
+    ext.run.max(ext.across)
+}
+
 /// The falls whose `fall_calm` reaches into `rect` (x0, y0, x1, y1 ft).
 pub fn falls_calm_in(net: &RiverNet, rect: [f64; 4]) -> Vec<Fall> {
     net.falls
         .iter()
         .filter(|f| {
-            let ext = lift_extent(f);
-            let r = ext.run.max(ext.across);
+            let r = calm_reach(f);
             f.at[0] + r >= rect[0] && f.at[0] - r <= rect[2] && f.at[1] + r >= rect[1] && f.at[1] - r <= rect[3]
         })
         .copied()

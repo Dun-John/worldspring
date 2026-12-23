@@ -198,8 +198,57 @@ pub(super) fn islet_towers(t0: &T0, index: usize, l: &mut Layout) {
     }
 }
 
+/// The buildings and lots by the 64-ft cells their outlines (30 ft out: a ring drawn on a lot may stand
+/// a little past it) cover, so that a yurt asks only its neighbours.
+pub(super) struct Round {
+    cells: FastMap<(i32, i32), (Vec<u32>, Vec<u32>)>,
+}
+
+impl Round {
+    const CELL: f64 = 64.0;
+
+    fn new(l: &Layout) -> Round {
+        let mut cells: FastMap<(i32, i32), (Vec<u32>, Vec<u32>)> = FastMap::default();
+        let mut put = |poly: &[P], k: usize, lot: bool| {
+            let b = bbox(poly);
+            for c in Self::over([b[0] - 30.0, b[1] - 30.0, b[2] + 30.0, b[3] + 30.0]) {
+                let e = cells.entry(c).or_default();
+                if lot { &mut e.1 } else { &mut e.0 }.push(k as u32);
+            }
+        };
+        for (k, b) in l.buildings.iter().enumerate().filter(|b| b.1.structure == Structure::Roofed) {
+            put(&b.poly, k, false);
+        }
+        for (k, g) in l.grounds.iter().enumerate().filter(|g| !g.1.1.is_empty()) {
+            put(&g.1, k, true);
+        }
+        Round { cells }
+    }
+
+    fn over(b: [f64; 4]) -> impl Iterator<Item = (i32, i32)> {
+        let c = |v: f64| crate::core::floor(v / Self::CELL) as i32;
+        let (i0, i1) = (c(b[0]), c(b[2]));
+        (c(b[1])..=c(b[3])).flat_map(move |j| (i0..=i1).map(move |i| (i, j)))
+    }
+
+    /// The buildings and the lots (indices into the layout's) that may come within `r` ft of `c`.
+    pub(super) fn near(&self, c: P, r: f64) -> (Vec<usize>, Vec<usize>) {
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for e in Self::over([c[0] - r, c[1] - r, c[0] + r, c[1] + r]).filter_map(|k| self.cells.get(&k)) {
+            a.extend(e.0.iter().map(|&k| k as usize));
+            b.extend(e.1.iter().map(|&k| k as usize));
+        }
+        for v in [&mut a, &mut b] {
+            v.sort_unstable();
+            v.dedup();
+        }
+        (a, b)
+    }
+}
+
 pub(crate) fn round_off(l: &mut Layout, site: Option<&Site>) {
     let mut found: Vec<(usize, Vec<P>)> = Vec::new();
+    let mut by: Option<Round> = None;
     for i in 0..l.buildings.len() {
         let b = &l.buildings[i];
         let hand = b.shape.is_some() || b.roof.is_some();
@@ -215,7 +264,7 @@ pub(crate) fn round_off(l: &mut Layout, site: Option<&Site>) {
         round.poly = poly;
         if roof::look(l, &round).shape == roof::Shape::Round {
             let lot = l.buildings[i].poly.clone();
-            let ring = yurt_door(l, i, round.poly, &lot, site, None);
+            let ring = yurt_door(l, by.get_or_insert_with(|| Round::new(l)), i, round.poly, &lot, site, None);
             l.buildings[i].poly = ring;
             if hall.is_some() {
                 l.buildings[i].floors = 1;
@@ -225,7 +274,10 @@ pub(crate) fn round_off(l: &mut Layout, site: Option<&Site>) {
             }
         }
     }
-    yurts::finish(l, site, found);
+    match &by {
+        Some(by) => yurts::finish(l, by, site, found),
+        None => l.yurts.clear(),
+    }
 }
 
 /// How far a yurt looks for a lane to face (ft from its middle to the lane's nearest point).
@@ -242,7 +294,7 @@ pub const YURT_CLEAR_FT: f64 = 10.0;
 /// battlemap's roof (`battlePrep.yurtDoor`) both take the door from side 0.
 /// `lot`: the ground it stands on; `aim`: a point to face in place of the nearest lane's (R5 towns, 115:
 /// a cluster's shared lane, `yurts::finish`), its swing then a quarter.
-pub(crate) fn yurt_door(l: &Layout, i: usize, mut ring: Vec<P>, lot: &[P], site: Option<&Site>, aim: Option<P>) -> Vec<P> {
+pub(super) fn yurt_door(l: &Layout, round: &Round, i: usize, mut ring: Vec<P>, lot: &[P], site: Option<&Site>, aim: Option<P>) -> Vec<P> {
     let m = ring.len();
     let c = centroid(&ring);
     // (R5 towns: a felt hall's reach as far past its wall as a yurt's, its door swung less.)
@@ -277,8 +329,9 @@ pub(crate) fn yurt_door(l: &Layout, i: usize, mut ring: Vec<P>, lot: &[P], site:
         let b = bbox(poly);
         dist(poly[0], c) < 400.0 && b[0] <= c[0] + far && b[2] >= c[0] - far && b[1] <= c[1] + far && b[3] >= c[1] - far
     };
-    let roofs: Vec<&Vec<P>> = l.buildings.iter().enumerate().filter(|(k, o)| *k != i && o.structure == Structure::Roofed && by(&o.poly)).map(|(_, o)| &o.poly).collect();
-    let lots: Vec<&Vec<P>> = l.grounds.iter().filter(|g| g.0 != me && by(&g.1) && !on_lot(&g.1, lot)).map(|g| &g.1).collect();
+    let (near, grounds) = round.near(c, far);
+    let roofs: Vec<&Vec<P>> = near.iter().filter(|&&k| k != i && by(&l.buildings[k].poly)).map(|&k| &l.buildings[k].poly).collect();
+    let lots: Vec<&Vec<P>> = grounds.iter().map(|&k| &l.grounds[k]).filter(|g| g.0 != me && by(&g.1) && !on_lot(&g.1, lot)).map(|g| &g.1).collect();
     let open = |e: usize, out: f64| {
         let d = sub(mid(e), c);
         let n = mul(d, 1.0 / len(d).max(1e-9));

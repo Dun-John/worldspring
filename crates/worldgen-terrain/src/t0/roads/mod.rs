@@ -26,6 +26,7 @@ use crate::world::SketchTool;
 use crate::core::grid::Grid;
 use crate::core::noise::{gradient2, smoothstep};
 
+mod hug;
 mod join;
 mod route;
 mod shape;
@@ -157,6 +158,9 @@ pub struct Inputs<'a> {
     pub plan: &'a Plan,
     /// The plan's ground at any point (ft): what the plan's grid samples every half cell.
     pub ground: &'a dyn Fn(f64, f64) -> f64,
+    /// The same without the hills between the T0 cells (`lod::relief`): switchbacks climb the
+    /// mountains; a road goes round the hills (`hug`).
+    pub bare: &'a dyn Fn(f64, f64) -> f64,
     pub w: usize,
     pub h: usize,
     pub cell_ft: f64,
@@ -492,6 +496,7 @@ pub fn build(inp: &Inputs, settlements: &[Settlement], traffic: &super::economy:
         let k = (crate::core::round(p[1]) as usize).min(h - 1) * w + (crate::core::round(p[0]) as usize).min(w - 1);
         passable_fn(inp)(k) || (inp.hydro.lake_of[k] == NO_LAKE && fine_ground(p) > sea + 3.0)
     };
+    let near_ground = hug::FineGround::new(&fine_ground);
     let mut roads: Vec<RoadPath> = Vec::new();
     for (class, seg, stroke) in &segments {
         let mut cells: Vec<[f64; 2]> = seg.iter().map(|&c| [(c as usize % w) as f64, (c as usize / w) as f64]).collect();
@@ -508,7 +513,7 @@ pub fn build(inp: &Inputs, settlements: &[Settlement], traffic: &super::economy:
             Some(d) => along_drawn(&cells, &d.pts, &|p| fine_dry(p), &|run| simplify(run, 1.0, w, h, hgrid, class.max_grade(), cell, passable_fn(inp))),
             None => simplify(&cells, 2.5, w, h, hgrid, class.max_grade(), cell, passable_fn(inp)),
         };
-        let (mut pts, mut wander) = switchbacks(hgrid, &chords, class.max_grade(), cell, passable_fn(inp), &fine_ground, &fine_dry);
+        let (mut pts, mut wander) = switchbacks(hgrid, &chords, class.max_grade(), cell, passable_fn(inp), &|p| (inp.bare)(p[0] * cell, p[1] * cell), &fine_dry);
         // Towns and cities are entered at their urban edge (gates); the streets take over.
         for at_start in [true, false] {
             let c = if at_start { seg[0] } else { seg[seg.len() - 1] };
@@ -540,7 +545,10 @@ pub fn build(inp: &Inputs, settlements: &[Settlement], traffic: &super::economy:
         }
         // Bend with the land instead of running ruler-straight across it.
         let seed = crate::core::rng::hash2(inp.world.stream("t0.road.bends"), seg[0] as i64, seg[seg.len() - 1] as i64);
-        follow_terrain(&mut pts, &mut wander, hgrid, *class, cell, seed, &|x, y| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && passable_fn(inp)(y as usize * w + x as usize));
+        if stroke.is_none() {
+            hug::hug_terrain(&mut pts, &mut wander, &near_ground, class.max_grade(), cell, &|x, y| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && passable_fn(inp)(y as usize * w + x as usize));
+        }
+        follow_terrain(&mut pts, &mut wander, &|p| near_ground.z(p), *class, cell, seed, &|x, y| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && passable_fn(inp)(y as usize * w + x as usize));
         // Less wander near water so bends never push the road into a lake or the sea.
         for (p, wt) in pts.iter().zip(wander.iter_mut()) {
             let mut clear = 2.5f64;
@@ -557,7 +565,7 @@ pub fn build(inp: &Inputs, settlements: &[Settlement], traffic: &super::economy:
             let slope = crate::core::sqrt(gx * gx + gy * gy) / cell;
             *wt *= (smoothstep(0.6, 2.2, clear) * (1.0 - 0.85 * smoothstep(0.01, 0.05, slope))) as f32;
         }
-        let z = profile(hgrid, &pts, class.max_grade(), cell);
+        let z = profile(&|p| near_ground.z(p), &pts, class.max_grade(), cell);
         roads.push(RoadPath { class: *class, pts: pts.iter().map(|p| [p[0] * cell, p[1] * cell]).collect(), z, wander, stroke: *stroke, spine: seg.len() >= 2 && seg.windows(2).all(|p| spine_steps.contains(&(p[0].min(p[1]), p[0].max(p[1])))) });
     }
 
@@ -573,7 +581,7 @@ pub fn build(inp: &Inputs, settlements: &[Settlement], traffic: &super::economy:
     drop_parallel(&mut roads, &towns);
     drop_shortcuts(&mut roads, &towns);
     join_through(&mut roads, &towns, cell, &dry_ft);
-    let ground_ft = |p: [f64; 2]| hgrid.z([p[0] / cell, p[1] / cell]);
+    let ground_ft = |p: [f64; 2]| near_ground.z([p[0] / cell, p[1] / cell]);
     let belts = crate::lod::roads::BeltCache::default();
     let crossings = |line: &[[f64; 2]]| crate::lod::roads::belt_crossings(line, inp.rivers, cell, &belts);
     square_junctions(&mut roads, &towns, cell, &dry_ft, &ground_ft, &crossings, None);
@@ -639,6 +647,34 @@ pub fn build(inp: &Inputs, settlements: &[Settlement], traffic: &super::economy:
         }
     }
     Network { roads, crossings, waystations, traffic: traffic_out, realm_paths, ferries: ferries.into_iter().map(|f| f.ferry).collect() }
+}
+
+/// Eases the short jogs left where legs, joins and bends met: at a turn over 30° next to a point within
+/// 150 ft, the points round it are drawn together. Roads' ends and where others meet them stay.
+pub fn ease_kinks(roads: &mut [RoadPath]) {
+    let key = |p: &[f64; 2]| (p[0].to_bits(), p[1].to_bits());
+    let ends: crate::core::hash::FastSet<(u64, u64)> = roads.iter().filter(|r| !r.pts.is_empty()).flat_map(|r| [key(&r.pts[0]), key(&r.pts[r.pts.len() - 1])]).collect();
+    for r in roads.iter_mut().filter(|r| r.stroke.is_none() && r.pts.len() > 2) {
+        let n = r.pts.len();
+        let held: Vec<bool> = r.pts.iter().map(|p| ends.contains(&key(p))).collect();
+        for _ in 0..8 {
+            let was = r.pts.clone();
+            let mut near = vec![false; n];
+            for i in 1..n - 1 {
+                let (a, b) = ([was[i][0] - was[i - 1][0], was[i][1] - was[i - 1][1]], [was[i + 1][0] - was[i][0], was[i + 1][1] - was[i][1]]);
+                let (la, lb) = (dist(was[i - 1], was[i]), dist(was[i], was[i + 1]));
+                if la.min(lb) < 150.0 && a[0] * b[0] + a[1] * b[1] < 0.866 * la * lb {
+                    near[i - 1..=i + 1].fill(true);
+                }
+            }
+            if !near.contains(&true) {
+                break;
+            }
+            for i in (1..n - 1).filter(|&i| near[i] && !held[i]) {
+                r.pts[i] = [0, 1].map(|k| 0.25 * was[i - 1][k] + 0.5 * was[i][k] + 0.25 * was[i + 1][k]);
+            }
+        }
+    }
 }
 
 /// Settlement pairs to join, per class: king's roads join cities, roads join towns and up,

@@ -92,7 +92,7 @@ pub(super) fn meander_spur(pts: &mut Vec<[f64; 2]>, wander: &mut Vec<f32>, seed:
 /// hillside the road curves along the slope. Switchback legs (wander 0), the ends and water
 /// stay as they are; wander is then 0 where the road bends here (the noise wander added
 /// when it is drawn would ignore its profile and cut the hillside).
-pub(super) fn follow_terrain(pts: &mut Vec<[f64; 2]>, wander: &mut Vec<f32>, hgrid: &Plan, class: RoadClass, cell: f64, seed: u64, dry: &dyn Fn(i64, i64) -> bool) {
+pub(super) fn follow_terrain(pts: &mut Vec<[f64; 2]>, wander: &mut Vec<f32>, hz: &dyn Fn([f64; 2]) -> f64, class: RoadClass, cell: f64, seed: u64, dry: &dyn Fn(i64, i64) -> bool) {
     const STEP: f64 = 0.05;
     const REACH: f64 = 0.35;
     if pts.len() < 2 {
@@ -164,7 +164,6 @@ pub(super) fn follow_terrain(pts: &mut Vec<[f64; 2]>, wander: &mut Vec<f32>, hgr
     }
     let mut rp = orig.clone();
     let room: Vec<f64> = ease.iter().map(|e| REACH * e).collect();
-    let hz = |p: [f64; 2]| hgrid.z(p);
     let mut z: Vec<f64> = rp.iter().map(|p| hz(*p)).collect();
     let grade = |za: f64, zb: f64, a: [f64; 2], b: [f64; 2]| (zb - za) / (dist(a, b) * cell).max(1.0);
     let cost = |g: f64| 100.0 * g * g + if g.abs() > gmax { 1_000.0 * (g.abs() - gmax) * (g.abs() - gmax) } else { 0.0 };

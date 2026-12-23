@@ -114,7 +114,9 @@ pub(super) fn check_interior(world: &World, t0: &worldgen::t0::T0, l: &worldgen:
     let yurt = it.levels.len() == 1 && it.levels[0].rooms.iter().any(|r| matches!(r.kind, "yurt" | "felt hall" | "felt sanctuary" | "felt common room")) && !it.levels[0].has_stairs && it.levels[0].windows.is_empty();
     // (R5 towns: a cemetery's tomb, one chamber on one storey.)
     let tomb = it.levels.len() == 1 && it.levels[0].rooms.iter().any(|r| r.kind == "tomb chamber") && !it.levels[0].has_stairs;
-    assert!(it.levels.len() >= 2 || yurt || tomb || world.file.edits.designs.contains_key(id), "{tag}: only {} level", it.levels.len());
+    // (A lighthouse's keeper's cottage and oil store, of one storey on its breakwater.)
+    let annex = it.levels.len() == 1 && it.levels[0].rooms.iter().any(|r| matches!(r.kind, "keeper's room" | "oil store"));
+    assert!(it.levels.len() >= 2 || yurt || tomb || annex || world.file.edits.designs.contains_key(id), "{tag}: only {} level", it.levels.len());
     // A building's interior as a design builds it again exactly, and keeps the designer's rules.
     if id.starts_with("b:") {
         let (d, _) = interior::design::design_of(world, t0, id, false).unwrap();
@@ -153,7 +155,12 @@ pub(super) fn check_interior(world: &World, t0: &worldgen::t0::T0, l: &worldgen:
     }
     // Drinking places serve from a bar to tables on the ground floor.
     const DRINKING: [&str; 10] = ["Inn", "Tavern", "Alehouse", "Fine dining", "Brewery", "Winery", "Distillery", "Gambling den", "Smugglers' den", "Caravanserai"];
-    if DRINKING.contains(&it.function) {
+    // (A steppe town's round felt inn: one room, its counter and low tables in it.)
+    let felt = it.levels.len() == 1 && it.levels[0].furniture.iter().any(|f| f.kind == "yurt_hearth");
+    if DRINKING.contains(&it.function) && felt {
+        let count = |kind: &str| it.levels[0].furniture.iter().filter(|f| f.kind == kind).count();
+        assert!(count("counter") >= 1 && count("table") >= 2, "{tag}: a felt inn with {} counters and {} tables", count("counter"), count("table"));
+    } else if DRINKING.contains(&it.function) {
         let g = &it.levels[it.entry_level];
         let bars = g.furniture.iter().filter(|f| f.kind == "bar").count();
         let tables = g.furniture.iter().filter(|f| f.kind == "table" || f.kind == "booth_table").count();

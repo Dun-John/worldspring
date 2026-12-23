@@ -68,6 +68,8 @@ pub struct T0 {
     /// Terrace weights per cell (`landform`: refined levels step the ground again where it is
     /// above 0); empty when the map has none.
     pub landform: Grid<f32>,
+    /// The hills between the cells, which everything on the land stands on.
+    pub relief: crate::lod::relief::Relief,
     /// River curves (shared by every zoom level) with a spatial index.
     pub rivers: RiverNet,
     /// Road polylines (grade-profiled) with a spatial index.
@@ -399,27 +401,31 @@ impl T0 {
 
         let mut rivers = build_river_net(world, w, cell, &height, &land, &hydro);
         let hgrid = Grid::from_vec(w, h, height.iter().map(|&v| v as f32).collect());
-        let base = Self::from_grids(hgrid, Grid::from_vec(w, h, hydro.water.clone()), Grid::from_vec(w, h, coast.clone()), Grid::from_vec(w, h, biome.clone()), cell, world.stream("t0.biome.warp"), RiverNet::default(), RoadNet::new(Vec::new(), (w - 1) as f64 * cell, (h - 1) as f64 * cell, cell));
+        let mut base = Self::from_grids(hgrid, Grid::from_vec(w, h, hydro.water.clone()), Grid::from_vec(w, h, coast.clone()), Grid::from_vec(w, h, biome.clone()), cell, world.stream("t0.biome.warp"), RiverNet::default(), RoadNet::new(Vec::new(), (w - 1) as f64 * cell, (h - 1) as f64 * cell, cell));
         let lattice = world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1));
         // The ground's lattice nodes, computed once for every sampler and grid below.
         let _ = base.ground_cache.set((lattice, std::sync::Arc::new(base.ground_nodes_uncached(lattice))));
-        let ground = base.ground_sampler(lattice);
-        let plan = {
+        {
+            let bare = base.bare_sampler(lattice);
             // Levels that agree with the ground the terrain is built on (before anything is
             // placed against the curves, whose meanders follow the levels).
-            let lattice = world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1));
             // Standing water: the lookup gives a level near any wet cell; it is water only
             // where that level is above the ground.
-            rivers.settle_levels(&ground, &|x, y| base.sample_lake(x, y).0 as f64 > ground(x, y), cell);
-            rivers.settle(&ground, cell);
+            rivers.settle_levels(&bare, &|x, y| base.sample_lake(x, y).0 as f64 > bare(x, y), cell);
+            rivers.settle(&bare, cell);
             rivers.settled_on = Some(lattice);
-            // The ground roads are planned on: that ground, in the river valleys, every half cell.
+        }
+        let plan = {
+            // The ground roads are routed on: the bare surface, in the river valleys, every half cell
+            // (the hills between are smaller than that: `hug_terrain` finds the way among them).
             let s = roads::Plan::SCALE;
             let (pw, ph) = (((w - 1) as f64 * s) as usize + 1, ((h - 1) as f64 * s) as usize + 1);
             let mut z = base.ground_grid(lattice, pw, ph, &|i| i as f64 * cell / s);
             rivers.valley_grid(&mut z, pw, [0.0, 0.0], cell / s);
             Grid::from_vec(pw, ph, z)
         };
+        base.relief = crate::lod::relief::Relief::new(&base, &rivers, world.params().ruggedness);
+        let base = base;
         let plan = roads::Plan { grid: plan, cw: w, ch: h };
         progress("settlements", 0.0);
         // Staged, so later tiers grow on the roads the earlier ones made: cities, then king's
@@ -428,9 +434,13 @@ impl T0 {
         let sinp = settle::Inputs { world, w, h, cell_ft: cell, height: &height, land: &land, biome: &biome, hydro: &hydro, pins: &pins, ground: Default::default() };
         // The ground roads are planned on, at any point (the plan's grid every half cell is
         // too coarse for switchbacks to see a narrow valley).
-        let planned = |x: f64, y: f64| rivers.valley(ground(x, y), x, y);
+        // (Its hills as points an eighth of a cell apart can show them: all a road is laid by.)
+        let routed = base.ground_sampler_near(lattice, 500.0);
+        let level = base.bare_sampler(lattice);
+        let level = |x: f64, y: f64| rivers.valley(level(x, y), x, y);
+        let planned = |x: f64, y: f64| rivers.valley(routed(x, y), x, y);
         let drawn = roads::drawn(world, w, h, cell);
-        let rinp = roads::Inputs { world, drawn, pre: Default::default(), plan: &plan, ground: &planned, w, h, cell_ft: cell, height: &height, land: &land, biome: &biome, hydro: &hydro, rivers: &rivers, routes: Default::default(), fixed: Default::default(), masses: Default::default() };
+        let rinp = roads::Inputs { world, drawn, pre: Default::default(), plan: &plan, ground: &planned, bare: &level, w, h, cell_ft: cell, height: &height, land: &land, biome: &biome, hydro: &hydro, rivers: &rivers, routes: Default::default(), fixed: Default::default(), masses: Default::default() };
         use settle::Tier as T;
         let mut settlements = settle::place(&sinp, Vec::new(), &[T::Metropolis, T::City], None, &mut conflicts);
         // Isolated realms, well off the king's roads between the cities (which no realm changes:
@@ -581,6 +591,7 @@ impl T0 {
             // swing at full strength round the joint).
             r.wander.iter_mut().for_each(|w| *w = 0.0);
         }
+        roads::ease_kinks(&mut network.roads);
         // Each settlement's reason, checked where it now stands and against the roads as built.
         {
             let crossings: Vec<[f64; 2]> = network.crossings.iter().map(|c| [c.x, c.y]).collect();
@@ -674,6 +685,7 @@ impl T0 {
             rivers,
             road_net,
         );
+        t0.relief = base.relief.clone();
         if landform.iter().any(|&m| m > 0.0) {
             // (Roads keep to the T0 ramps where they climb a step: no cliff within a mile or two.)
             let lines: Vec<&[[f64; 2]]> = t0.roads.roads.iter().map(|r| r.pts.as_slice()).collect();
@@ -688,7 +700,9 @@ impl T0 {
         // keep refinement detail off it), so they cut and fill a few feet, not trenches.
         let lattice = world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1));
         let curves: Vec<RoadCurve> = {
-            let ground = t0.ground_sampler(lattice);
+            // (Points of a road's line lie farther apart than the hills' lattice.)
+            let bare = t0.bare_sampler(lattice);
+            let hills = t0.ground_sampler_near(lattice, 160.0);
             let crossings = crate::lod::rivers::CrossingCache::default();
             let rs = &t0.roads.roads;
             // Where roads meet or cross, a point on each (their beds meet at one level there).
@@ -705,7 +719,20 @@ impl T0 {
                 w if w > hydro::DRY => (w + crate::model::consts::DECK_CLEARANCE_FT) as f64,
                 _ => f64::MIN,
             };
-            let terrain: Vec<Vec<f64>> = pts.iter().map(|q| q.iter().map(|p| t0.rivers.valley(ground(p[0], p[1]), p[0], p[1]).max(deck_over(p))).collect()).collect();
+            // (The hills at every other point of a line, eased across the ones between: a few hundred feet.)
+            let over = |p: &[f64; 2]| hills(p[0], p[1]) - bare(p[0], p[1]);
+            let terrain: Vec<Vec<f64>> = pts
+                .iter()
+                .map(|q| {
+                    let n = q.len();
+                    let mut up: Vec<f64> = q.iter().enumerate().map(|(k, p)| if k % 2 == 0 || k + 1 == n { over(p) } else { 0.0 }).collect();
+                    for k in (1..n.saturating_sub(1)).step_by(2) {
+                        let at = |i: usize| up[i];
+                        up[k] = if k >= 3 && k + 3 < n { 0.5625 * (at(k - 1) + at(k + 1)) - 0.0625 * (at(k - 3) + at(k + 3)) } else { 0.5 * (at(k - 1) + at(k + 1)) };
+                    }
+                    q.iter().zip(&up).map(|(p, up)| t0.rivers.valley(bare(p[0], p[1]) + up, p[0], p[1]).max(deck_over(p))).collect()
+                })
+                .collect();
             let floor: Vec<Vec<f64>> = pts
                 .iter()
                 .zip(&class)
@@ -728,7 +755,6 @@ impl T0 {
             rs.iter().zip(pts).zip(z).zip(wander).map(|(((r, p), z), w)| RoadCurve::new(r.class, p, z, w, r.seed).drawn(r.stroke)).collect()
         };
         t0.roads = RoadNet::new(curves, map_w, map_h, cell);
-        t0.ground_cache = Default::default();
         t0.road_index = Default::default();
         for (s, &c) in settlements.iter_mut().zip(&overlay.settlement_cultures) {
             s.culture = c;
@@ -756,7 +782,7 @@ impl T0 {
             let next = mips.last().unwrap().downsample();
             mips.push(next);
         }
-        let mut t0 = T0 { height, water, coast, biome, cell_ft, landform: Grid::from_vec(0, 0, Vec::new()), rivers: RiverNet::default(), roads, settlements: Vec::new(), pois: Vec::new(), base_pois: 0, created: Vec::new(), sketched: Vec::new(), made: Vec::new(), lanes: Vec::new(), sea_lanes: Vec::new(), ferries: Vec::new(), craters: Vec::new(), biome_seed, mips, ground_cache: Default::default(), islets: Default::default(), bluffs: Default::default(), road_index: Default::default(), extra: None };
+        let mut t0 = T0 { height, water, coast, biome, cell_ft, landform: Grid::from_vec(0, 0, Vec::new()), relief: Default::default(), rivers: RiverNet::default(), roads, settlements: Vec::new(), pois: Vec::new(), base_pois: 0, created: Vec::new(), sketched: Vec::new(), made: Vec::new(), lanes: Vec::new(), sea_lanes: Vec::new(), ferries: Vec::new(), craters: Vec::new(), biome_seed, mips, ground_cache: Default::default(), islets: Default::default(), bluffs: Default::default(), road_index: Default::default(), extra: None };
         // Water surfaces follow the ground the terrain is built on along each curve
         // (generated and loaded alike). That ground's lattice is the coarsest spacing
         // (2.5 · 2^n ft) at least a T0 cell.
@@ -767,7 +793,7 @@ impl T0 {
         let mut rivers = rivers;
         // (Generating, they were settled on this ground already: the same grids, lattice.)
         if rivers.settled_on != Some(lattice) {
-            rivers.settle(&t0.ground_sampler(lattice), cell_ft);
+            rivers.settle(&t0.bare_sampler(lattice), cell_ft);
             rivers.settled_on = Some(lattice);
         }
         t0.rivers = rivers;

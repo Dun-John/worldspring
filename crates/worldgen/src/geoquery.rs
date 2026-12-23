@@ -176,7 +176,7 @@ fn slope_of(gx: f64, gy: f64) -> f64 {
 /// The ground's slope at a point (degrees), over one T0 cell (half a cell either side).
 pub fn slope_deg(t0: &T0, p: P) -> f64 {
     let r = 0.5 * cell(t0);
-    let h = |x: f64, y: f64| t0.sample(x, y, cell(t0));
+    let h = |x: f64, y: f64| t0.land_at(x, y);
     slope_of((h(p[0] + r, p[1]) - h(p[0] - r, p[1])) / (2.0 * r), (h(p[0], p[1] + r) - h(p[0], p[1] - r)) / (2.0 * r))
 }
 

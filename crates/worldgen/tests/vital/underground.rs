@@ -215,6 +215,8 @@ fn underground_guarantee() {
             // and through the text form agents write).
             if e.kind != worldgen::under::UnderKind::Sewer {
                 use worldgen::under::design;
+                // (As generated: a planned dungeon's hidden stair is put in afterwards, on either.)
+                let it = interior::generated_id(&world, &t0, &it.id).unwrap();
                 let d = design::SiteDesign::from_interior(&it);
                 let problems = design::check(&it, Some(d.entry));
                 assert!(problems.is_empty(), "{tag}: the designer finds {problems:?}");

@@ -6,8 +6,8 @@ use super::*;
 /// cut-only envelope (largest grade-limited profile below the terrain) and the fill-only
 /// one (smallest above it). Both are exactly grade-limited, so their average is too, and it
 /// balances cuttings through bumps against embankments over dips.
-pub(super) fn profile(hg: &Plan, pts: &[[f64; 2]], gmax: f64, cell: f64) -> Vec<f32> {
-    let terrain: Vec<f64> = pts.iter().map(|p| hg.z(*p)).collect();
+pub(super) fn profile(z: &dyn Fn([f64; 2]) -> f64, pts: &[[f64; 2]], gmax: f64, cell: f64) -> Vec<f32> {
+    let terrain: Vec<f64> = pts.iter().map(|p| z(*p)).collect();
     let ft: Vec<[f64; 2]> = pts.iter().map(|p| [p[0] * cell, p[1] * cell]).collect();
     fit_profile(&ft, &terrain, gmax)
 }

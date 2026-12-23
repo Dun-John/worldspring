@@ -30,6 +30,9 @@ pub struct Tectonics {
     pub hotspots: Vec<[f64; 2]>,
 }
 
+/// The smooth fields `build` works out at every second cell.
+const FIELDS: usize = 10;
+
 struct Plate {
     pos: [f64; 2],
     vel: [f64; 2],
@@ -105,7 +108,12 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
     // bilinear between: node (ci, cj) is cell (2 ci, 2 cj), the last ones a cell past the edge
     // when the grid's size is even.
     let (cw, ch) = (w / 2 + 1, h / 2 + 1);
-    let mut coarse = vec![[0.0f64; 6]; cw * ch];
+    // What keeps the plates' bands from showing as bands: how much of a rift opens and of a range
+    // rises along its boundary and how broad, the ranges' own spurs, and how ragged the coast is.
+    let s_uneven = st("t0.uneven");
+    let (mut open, mut rise, mut broad) = (Fbm::new(s_uneven, 3, 2.0, 0.55), Fbm::new(s_uneven ^ 0x21, 4, 2.0, 0.55), Fbm::new(s_uneven ^ 0x22, 3, 2.0, 0.5));
+    let (mut spurs, mut ragged) = (Ridged::new(s_uneven ^ 0x23, 3), Fbm::new(s_uneven ^ 0x24, 2, 2.0, 0.5));
+    let mut coarse = vec![[0.0f64; FIELDS]; cw * ch];
     for cj in 0..ch {
         let y = (2 * cj) as f64 / (h - 1) as f64 * aspect;
         for ci in 0..cw {
@@ -116,10 +124,14 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
             let hills = 0.01 + 0.04 * (0.5 + 0.5 * base.at(q[0] * 3.0, q[1] * 3.0));
             let old = old_r.at(q[0] * 2.5, q[1] * 2.5);
             let old = 0.35 * old * old * smoothstep(0.15, 0.5, age.at(q[0] * 1.5, q[1] * 1.5));
-            coarse[cj * cw + ci] = [q[0], q[1], qu[0], qu[1], hills, old];
+            let (u, v) = (x * s, y * s);
+            let opens = smoothstep(0.02, 0.42, open.at(u * 7.0, v * 7.0));
+            let rises = (0.2 + 1.15 * smoothstep(-0.5, 0.5, rise.at(u * 6.0, v * 6.0))) * (0.55 + 0.75 * spurs.at(u * 17.0, v * 17.0));
+            let width = libm::exp2(1.3 * broad.at(u * 5.0, v * 5.0));
+            coarse[cj * cw + ci] = [q[0], q[1], qu[0], qu[1], hills, old, opens, rises, width, ragged.at(qu[0] * 4.0, qu[1] * 4.0)];
         }
     }
-    let smooth = |i: usize, j: usize| -> [f64; 6] {
+    let smooth = |i: usize, j: usize| -> [f64; FIELDS] {
         let (ci, cj, fx, fy) = (i / 2, j / 2, (i % 2) as f64 * 0.5, (j % 2) as f64 * 0.5);
         let k = cj * cw + ci;
         let (a, b) = (coarse[k], if fx > 0.0 { coarse[k + 1] } else { coarse[k] });
@@ -184,7 +196,7 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
         let (i, j) = (idx % w, idx / w);
         // (`qu`: the coastline's own warp, in unit coordinates, the same as the plates' on a
         // default map.)
-        let [_, _, qu0, qu1, hills, old] = smooth(i, j);
+        let [_, _, qu0, qu1, hills, old, opens, rises, width, ragged] = smooth(i, j);
         let qu = [qu0, qu1];
         let (x, y) = (i as f64 / (w - 1) as f64, j as f64 / (h - 1) as f64 * aspect);
 
@@ -206,9 +218,9 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
         let mut up = 0.0;
         if closing > 0.0 {
             match (pa.continental, pb.continental) {
-                (true, true) => up += closing * gauss(bd, 0.045),
+                (true, true) => up += closing * rises * gauss(bd, 0.045 * width),
                 (true, false) => {
-                    up += closing * 0.9 * gauss(bd - 0.035, 0.025);
+                    up += closing * 0.9 * rises * gauss(bd - 0.035, 0.025 * width);
                     t.arc[idx] = t.arc[idx].max(closing * gauss(bd - 0.028, 0.012));
                 }
                 (false, false) => {
@@ -220,7 +232,7 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
                 // The ocean's side: the coastal range's seaward foot (`bd` is measured the
                 // other way here), so uplift doesn't step at the boundary.
                 (false, true) => {
-                    up += closing * 0.9 * gauss(-bd - 0.035, 0.025);
+                    up += closing * 0.9 * rises * gauss(-bd - 0.035, 0.025 * width);
                     t.arc[idx] = t.arc[idx].max(closing * gauss(-bd - 0.028, 0.012));
                 }
             }
@@ -228,12 +240,12 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
             // (Between continent and ocean, only on the continent's side, from nothing at the
             // boundary.)
             let taper = if pb.continental { 1.0 } else { smoothstep(0.0, 0.02, bd) };
-            t.rift[idx] = -closing * gauss(bd, 0.02) * taper;
+            t.rift[idx] = -closing * gauss(bd, 0.016 * width) * taper * opens;
         } else if !pb.continental {
             t.ridge[idx] = -closing * gauss(bd, 0.03);
         }
         if pa.continental || pb.continental {
-            up += 0.15 * shear * gauss(bd, 0.03);
+            up += 0.15 * shear * rises * gauss(bd, 0.03 * width);
         }
 
         up += hills + old;
@@ -249,9 +261,11 @@ pub fn build(world: &World, w: usize, h: usize) -> Tectonics {
         // Plates bias where land is; noise decides the actual coastline (peninsulas, gulfs,
         // islands). The map edge only takes over in the outer margin.
         crust = 0.55 * crust + 1.0 * coast.at(qu[0] * 2.6, qu[1] * 2.6);
-        crust += 0.3 * coast_fine.at(qu[0] * 9.0, qu[1] * 9.0);
+        // (Ragged along some shores, plain along others.)
+        let fine = coast_fine.at(qu[0] * 9.0, qu[1] * 9.0);
+        crust += (0.42 + 0.5 * ragged) * fine;
         let (ex, ey) = ((x - 0.5) / 0.5, (y - 0.5 * aspect) / (0.5 * aspect));
-        crust -= 1.5 * smoothstep(0.8, 1.1, crate::core::sqrt(ex * ex + ey * ey));
+        crust -= 1.5 * smoothstep(0.78, 1.12, crate::core::sqrt(ex * ex + ey * ey) + 0.22 * ragged + 0.05 * fine);
 
         t.crust[idx] = crust;
         // With fewer of the plates' mountains kept, only the hills stay whole: ranges, old

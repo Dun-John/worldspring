@@ -85,7 +85,7 @@ pub fn street_segments(l: &Layout) -> Vec<(P, P, f64)> {
 
 /// Water stands over the ground here.
 fn wet(t0: &T0, p: P) -> bool {
-    t0.sample_water(p[0], p[1]) as f64 > t0.sample(p[0], p[1], 5.0)
+    t0.sample_water(p[0], p[1]) as f64 > t0.land_at(p[0], p[1])
 }
 
 /// Wet ground: a swamp, standing water (a lake, the sea) within about 80 ft, or a river within 120 ft of its bank.
@@ -341,7 +341,7 @@ pub fn generate(world: &World, t0: &T0, layout: usize, k: usize) -> Option<Inter
     let across = [-axis[1], axis[0]];
     let origin = sub(e.at, add(mul(axis, (entry.0 as f64 + 0.5) * SQUARE_FT), mul(across, (entry.1 as f64 + 0.5) * SQUARE_FT)));
     let frame = Frame { origin, axis, across, nx, ny };
-    let surface = t0.sample(e.at[0], e.at[1], 20.0) as f32;
+    let surface = t0.land_at(e.at[0], e.at[1]) as f32;
     let caves = (age, hash3(world.stream("under"), town::rng_key(t0, layout), k as i64, 0xb4ea));
     let mut it = site(t0, &l, e.kind, format!("u:{layout}:{k}"), (layout as u32, k as u32), frame, depth, Some(entry.1 * nx + entry.0), surface, (theme, s * s), caves, (&[], None, &[]), &mut rng)?;
     if e.kind == UnderKind::Cave {
@@ -387,7 +387,7 @@ pub fn sewer_site(world: &World, t0: &T0, layout: usize, sx: i64, sy: i64) -> Op
         .collect();
     let grate = grates.first().copied();
     let mut rng = Pcg32::new(hash3(world.stream("under.sewer"), town::rng_key(t0, layout), sx, sy), 91);
-    let surface = t0.sample(origin[0] + 0.5 * s, origin[1] + 0.5 * s, 20.0) as f32;
+    let surface = t0.land_at(origin[0] + 0.5 * s, origin[1] + 0.5 * s) as f32;
     let frame = Frame { origin, axis: [1.0, 0.0], across: [0.0, 1.0], nx: n, ny: n };
     let caves = (Age::Living, hash3(world.stream("under.sewer"), town::rng_key(t0, layout), sx, sy ^ 0xb4ea));
     // (R3: and the cellars of the buildings drawn by hand part of the city: `member_links`.)
@@ -504,9 +504,9 @@ pub fn member_link_of(world: &World, t0: &T0, l: &Layout, b: &town::Building) ->
 
 /// Where building `b` (rolled by layout `owner`'s key) meets the sewers of streets layout `l`.
 fn link_point(t0: &T0, l: &Layout, owner: usize, b: &town::Building) -> Option<P> {
-    // (R5 towns: nor a steppe town's round felt hall, of one storey with no cellar; R5 M20 nor a
-    // house on a deck over the water.)
-    if b.structure != Structure::Roofed || town::roof::felt_built(b).is_some() || b.deck.is_some() {
+    // (R5 towns: nor a steppe town's round felt hall, of one storey with no cellar; nor any other
+    // without one: a yurt, a house on a deck over the water.)
+    if b.structure != Structure::Roofed || town::roof::felt_built(b).is_some() || !crate::interior::has_cellar(b) {
         return None;
     }
     let key = b.func.map(|f| town::catalog::CATALOG[f as usize].key);
@@ -558,9 +558,14 @@ pub fn planned(world: &World, t0: &T0, l: &Layout, b: &town::Building) -> Option
     }
     let li = l.index as usize;
     if let Some(s) = t0.settlements.get(li) {
-        // (The first, should a capital have two.)
-        let first = l.buildings.iter().find(|b| crate::interior::has_deep_dungeon(b))?;
-        return (s.capital && first.id == b.id).then_some(Planned { theme: theme_of(None), middle: None });
+        if !s.capital {
+            return None;
+        }
+        // (The castle's before a big barracks'; the first, should a capital have two.)
+        let castle = |b: &town::Building| b.func.is_some_and(|f| town::catalog::CATALOG[f as usize].key == "castle");
+        let deep = || l.buildings.iter().filter(|b| crate::interior::has_deep_dungeon(b));
+        let first = deep().find(|b| castle(b)).or_else(|| deep().next())?;
+        return (first.id == b.id).then_some(Planned { theme: theme_of(None), middle: None });
     }
     let c = crate::lod::crags::of_poi(world, t0, li - t0.settlements.len()).filter(|c| c.great)?;
     Some(Planned { theme: theme_of(Some(c.kind)), middle: Some(c.at) })

@@ -253,12 +253,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         }
     }
 
-    if yurt {
-        stairs = [0, 0, 0, 0];
-    }
-    // (A tomb's none, a felt hall's (R5 towns): the block a design gives a building without stairs,
+    // (A tomb's none, a yurt's, a felt hall's (R5 towns): the block a design gives a building without stairs,
     // `design::stairs_of`.)
-    if tomb || felt.is_some() {
+    if tomb || yurt {
         stairs = [0, 0, 1, 1];
     }
 
@@ -486,7 +483,11 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                     let god = town::temple::god_look(b);
                     lvl.furniture.iter_mut().filter(|it| it.kind == "candle_stand").for_each(|it| it.variant = Some(god));
                 }
-                None => furnish_yurt(&mut lvl, nx, ny, [geom::dot(d, u), geom::dot(d, v)], &|i, j| ext_free(i, j)),
+                None => {
+                    furnish_yurt(&mut lvl, nx, ny, [geom::dot(d, u), geom::dot(d, v)], &|i, j| ext_free(i, j));
+                    // (Its door may have moved.)
+                    lvl.walls = wall_runs(&lvl.cells, &lvl.rooms, nx, ny, &lvl.doors);
+                }
             }
         }
         for &(ri, f, turns, style) in &halls {

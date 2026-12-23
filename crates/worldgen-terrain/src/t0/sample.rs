@@ -10,6 +10,8 @@ pub(super) const SHORE_BANK_FT: f64 = 6.0;
 /// drops away only under this mask (the far side of a cell with a wet corner).
 pub(super) const SHORE_FLOOR_SEA_FT: f64 = 0.5;
 pub(super) const SHORE_FLOOR_MASK: f64 = 0.05;
+/// How deep (ft) the sea is at the least a cell out from its shore.
+const SEA_SHELF_FT: f64 = 40.0;
 
 impl T0 {
     /// Height (ft) at a world position, prefiltered for sample spacing `spacing_ft`.
@@ -50,12 +52,49 @@ impl T0 {
     /// banked again at the point.
     #[inline]
     pub fn ground_at(&self, x_ft: f64, y_ft: f64, lattice_ft: f64) -> f64 {
-        self.ground_with(x_ft, y_ft, lattice_ft, true, &mut |i, j| self.ground_node(i, j, lattice_ft))
+        // (The nodes a generating world keeps, where they are this lattice's.)
+        let bare = match self.ground_cache.get() {
+            Some((l, c)) if *l == lattice_ft => {
+                let (nw, nh, stride) = (c.1, c.2, (c.1 + 1) as usize);
+                self.ground_with_nodes(x_ft, y_ft, lattice_ft, true, |i, j| if i >= -1 && j >= -1 && i < nw && j < nh { c.0[(j + 1) as usize * stride + (i + 1) as usize] } else { self.ground_node(i, j, lattice_ft) })
+            }
+            _ => self.ground_with(x_ft, y_ft, lattice_ft, true, &mut |i, j| self.ground_node(i, j, lattice_ft)),
+        };
+        bare + self.relief_at(x_ft, y_ft)
+    }
+
+    /// The hills between the T0 cells at a point (`lod::relief`), which `ground_at` and its kin stand on.
+    #[inline]
+    pub fn relief_at(&self, x_ft: f64, y_ft: f64) -> f64 {
+        self.relief.at(self, x_ft, y_ft, 0.0)
+    }
+
+    /// The land's height at a point (ft): the T0 surface and the hills on it.
+    #[inline]
+    pub fn land_at(&self, x_ft: f64, y_ft: f64) -> f64 {
+        self.sample(x_ft, y_ft, 0.0) + self.relief_at(x_ft, y_ft)
     }
 
     /// `ground_at` over the whole map with its lattice nodes computed once (for callers that
     /// ask many thousands of times).
     pub fn ground_sampler(&self, lattice_ft: f64) -> impl Fn(f64, f64) -> f64 + '_ {
+        let bare = self.bare_sampler(lattice_ft);
+        move |x, y| bare(x, y) + self.relief_at(x, y)
+    }
+
+    /// `ground_sampler`, its hills as samples `near_ft` apart can show them.
+    pub fn ground_sampler_near(&self, lattice_ft: f64, near_ft: f64) -> impl Fn(f64, f64) -> f64 + '_ {
+        let bare = self.bare_sampler(lattice_ft);
+        let noise = std::cell::RefCell::new(self.relief.noise());
+        move |x, y| {
+            let (lw, m) = self.sample_lake(x, y);
+            let near = if lw > hydro::DRY && m >= 0.46 { 0.0 } else { self.relief.at_with(self, &mut noise.borrow_mut(), x, y, near_ft) };
+            bare(x, y) + near
+        }
+    }
+
+    /// `ground_sampler` without the hills (`lod::relief`): what the rivers' levels are settled on.
+    pub fn bare_sampler(&self, lattice_ft: f64) -> impl Fn(f64, f64) -> f64 + '_ {
         let cached = self.ground_nodes(lattice_ft);
         let (nw, nh) = (cached.1, cached.2);
         let stride = (nw + 1) as usize;
@@ -71,7 +110,12 @@ impl T0 {
     pub(super) fn ground_nodes(&self, lattice_ft: f64) -> std::sync::Arc<(Vec<f64>, i64, i64)> {
         match self.ground_cache.get() {
             Some((l, nodes)) if *l == lattice_ft => nodes.clone(),
-            _ => std::sync::Arc::new(self.ground_nodes_uncached(lattice_ft)),
+            _ => {
+                // (Kept for the next to ask, unless another lattice's are.)
+                let nodes = std::sync::Arc::new(self.ground_nodes_uncached(lattice_ft));
+                let _ = self.ground_cache.set((lattice_ft, nodes.clone()));
+                nodes
+            }
         }
     }
 
@@ -100,7 +144,10 @@ impl T0 {
                 .collect()
         };
         let (cols, rows) = (axis(w), axis(h));
+        // (The hills as points this far apart can show them.)
+        let near_ft = if w > 1 { 0.5 * (pos(1) - pos(0)) } else { 0.0 };
         let mut out = Vec::with_capacity(w * h);
+        let mut noise = self.relief.noise();
         for &(y, j0, wv) in &rows {
             for &(x, i0, wu) in &cols {
                 let mut g = 0.0;
@@ -121,7 +168,8 @@ impl T0 {
                     }
                 }
                 let (lw, m) = self.sample_lake(x, y);
-                out.push(Self::shore_bank(g, lw, m) as f32);
+                let near = if lw > hydro::DRY && m >= 0.46 { 0.0 } else { self.relief.at_with(self, &mut noise, x, y, near_ft) };
+                out.push((Self::shore_bank(g, lw, m) + near) as f32);
             }
         }
         out
@@ -167,8 +215,13 @@ impl T0 {
     /// cell edges (a cell with no wet corner has mask 0 and no lift).
     #[inline]
     pub fn shore_bank(h: f64, level: f32, mask: f64) -> f64 {
-        if level <= hydro::DRY || mask >= 0.5 {
+        if level <= hydro::DRY {
             return h;
+        }
+        if mask >= 0.5 {
+            // (The sea's floor under it all the way in: its shore is the contour, wherever the land
+            // beside it would run out level.)
+            return if level as f64 <= SHORE_FLOOR_SEA_FT { h.min(level as f64 + 0.5 - 2.0 * SEA_SHELF_FT * (mask - 0.5)) } else { h };
         }
         // A floor (so applying it at every level changes nothing twice) that drops away
         // steeply toward mask 0, where a cell edge with no wet corner has no floor at all.
@@ -378,6 +431,15 @@ pub fn lake_at(g: &Grid<f32>, cell_ft: f64, biome_seed: u64, x_ft: f64, y_ft: f6
         return (level as f32, wsum);
     }
     let (cx, cy) = (x_ft / cell_ft, y_ft / cell_ft);
-    let wobble = 0.3 * fbm(biome_seed ^ 0x51a4e, cx * 2.2, cy * 2.2, 3, 2.1, 0.5);
+    let mut wobble = 0.3 * fbm(biome_seed ^ 0x51a4e, cx * 2.2, cy * 2.2, 3, 2.1, 0.5);
+    // The sea's shore ragged along some stretches (coves, points between them, down to a battlemap's
+    // width), a smooth beach along others.
+    if level <= SHORE_FLOOR_SEA_FT {
+        let rag = smoothstep(-0.3, 0.25, fbm(biome_seed ^ 0x51a4f, cx / 9.0, cy / 9.0, 2, 2.1, 0.5));
+        if rag > 0.0 {
+            let point = fbm(biome_seed ^ 0x51a50, cx * 1.1, cy * 1.1, 1, 2.0, 0.5).abs() - 0.2;
+            wobble += rag * (0.9 * point + 0.45 * fbm(biome_seed ^ 0x51a51, cx * 3.1, cy * 3.1, 5, 2.1, 0.52));
+        }
+    }
     (level as f32, (wsum + wobble * (1.0 - (2.0 * wsum - 1.0).abs()) * smoothstep(0.15, 0.3, edge)).clamp(0.0, 1.0))
 }

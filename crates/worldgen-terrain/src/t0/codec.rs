@@ -2,18 +2,19 @@
 
 use super::*;
 
-const MAGIC: u32 = 0x5430_4736; // "T0G6"
+const MAGIC: u32 = 0x5430_4737; // "T0G7"
 
 impl T0 {
     /// Grids needed by tile generation (not the generation-time extras).
     pub fn to_bytes(&self) -> Vec<u8> {
         let (w, h) = (self.height.w, self.height.h);
-        let mut out = Vec::with_capacity(28 + w * h * 16);
+        let mut out = Vec::with_capacity(36 + w * h * 16);
         out.extend_from_slice(&MAGIC.to_le_bytes());
         out.extend_from_slice(&(w as u32).to_le_bytes());
         out.extend_from_slice(&(h as u32).to_le_bytes());
         out.extend_from_slice(&self.cell_ft.to_le_bytes());
         out.extend_from_slice(&self.biome_seed.to_le_bytes());
+        out.extend_from_slice(&self.relief.strength.to_le_bytes());
         for g in [&self.height, &self.water, &self.coast] {
             for v in &g.data {
                 out.extend_from_slice(&v.to_le_bytes());
@@ -136,18 +137,19 @@ impl T0 {
 
     pub fn from_bytes(bytes: &[u8]) -> Result<T0, String> {
         let rd = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-        if bytes.len() < 28 || rd(0) != MAGIC {
+        if bytes.len() < 36 || rd(0) != MAGIC {
             return Err("not a T0 blob (or from another generator version)".into());
         }
         let (w, h) = (rd(4) as usize, rd(8) as usize);
         let n = w * h;
-        if bytes.len() < 28 + n * 16 + 4 {
+        if bytes.len() < 36 + n * 16 + 4 {
             return Err("truncated T0 blob".into());
         }
         let cell_ft = f64::from_le_bytes(bytes[12..20].try_into().unwrap());
         let biome_seed = u64::from_le_bytes(bytes[20..28].try_into().unwrap());
         let f32s = |o: usize| -> Vec<f32> { bytes[o..o + n * 4].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect() };
-        let base = 28;
+        let ruggedness = f64::from_le_bytes(bytes[28..36].try_into().unwrap());
+        let base = 36;
         let biome_end = base + 4 * n * 4;
         let biome = bytes[base + 3 * n * 4..biome_end].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
         let mut o = biome_end;
@@ -307,7 +309,7 @@ impl T0 {
         let map_h = (h - 1) as f64 * cell_ft;
         let mut rivers = RiverNet::new(curves, map_w, map_h, cell_ft);
         (rivers.dropped_falls, rivers.caveless_falls) = (dropped_falls, caveless_falls);
-        Ok(Self::from_grids(
+        let mut t0 = Self::from_grids(
             Grid::from_vec(w, h, f32s(base)),
             Grid::from_vec(w, h, f32s(base + n * 4)),
             Grid::from_vec(w, h, f32s(base + 2 * n * 4)),
@@ -316,7 +318,9 @@ impl T0 {
             biome_seed,
             rivers,
             RoadNet::new(road_curves, map_w, map_h, cell_ft),
-        )
+        );
+        t0.relief = crate::lod::relief::Relief::new(&t0, &t0.rivers, ruggedness);
+        Ok(t0
         .with_settlements(settlements, pois)
         .with_sea_lanes(sea_lanes, sea_ferries)
         .with_landform(landform)

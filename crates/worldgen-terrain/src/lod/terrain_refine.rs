@@ -10,6 +10,7 @@
 
 use super::bluffs;
 use super::rivers::{self, Piece};
+use super::relief::Relief;
 use super::roads::{self, RoadPiece};
 use crate::World;
 use crate::core::{
@@ -185,7 +186,7 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
     });
     let parent = bare.as_deref().or(parent);
     let (mut padded, still) = if refined {
-        refine(world, t0, parent.expect("refined levels need the parent tile"), key, corridor.as_deref())
+        refine(world, t0, parent.expect("refined levels need the parent tile"), key, corridor.as_deref(), &t0.relief)
     } else {
         (sample_t0(world, t0, key), vec![DRY; PADDED * PADDED])
     };
@@ -234,7 +235,7 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
     // crosses a valley) and leaves the water to the river, which its bridge spans.
     let mut road_mask = Vec::new();
     if carves_roads {
-        road_mask = roads::carve(&road_pieces, &mut padded, &river_water, PADDED, origin, s);
+        road_mask = roads::carve(&road_pieces, &mut padded, &river_water, &still, PADDED, origin, s);
         // Fords: the bed under the road comes up to a wading depth.
         for c in roads::river_crossings(&road_pieces, &pieces).iter().filter(|c| c.kind == crate::t0::roads::CrossingKind::Ford) {
             let (along, across) = (c.half_span() + 3.0, 0.5 * c.class.width_ft() + 3.0);
@@ -269,6 +270,11 @@ fn sample_t0(world: &World, t0: &T0, key: &TileKey) -> Padded {
             let x = (gx0 + i) as f64 * s;
             out[padded_index(i, j)] = t0.sample(x, y, s) as f32;
         }
+    }
+    // (The hills between the T0 cells, as `refine` takes them off again.)
+    let from = [(gx0 - h) as f64 * s, (gy0 - h) as f64 * s];
+    if let Some(hills) = t0.relief.tile_grid(t0, from, s, PADDED) {
+        out.iter_mut().zip(hills.iter()).for_each(|(h, r)| *h += r);
     }
     out
 }
@@ -322,7 +328,7 @@ fn road_corridor(pieces: &[RoadPiece], key: &TileKey, s: f64) -> Vec<f32> {
 }
 
 /// The refined heights, and `T0::sample_water` per padded sample (looked up for the banks).
-fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Option<&[f32]>) -> (Padded, Vec<f32>) {
+fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Option<&[f32]>, relief: &Relief) -> (Padded, Vec<f32>) {
     assert_eq!(parent.len(), PADDED * PADDED);
     let p = world.params();
     let s = world.geom.spacing_ft(key.level);
@@ -336,6 +342,15 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
     // Horizontal pass over the parent rows the vertical pass will need.
     let pj_min = off_y - h / 2 - 1;
     let pj_max = off_y + n / 2 + h / 2 + 1;
+    // The hills between the T0 cells (`lod::relief`) are laid on whole at every level: the parent's
+    // are taken off first.
+    let (up, o) = (TileKey { level: key.level - 1, x: key.x / 2, y: key.y / 2, ..*key }, 2.0 * s);
+    let corner = |k: &TileKey, s: f64| [(k.x as i64 * n - h) as f64 * s, (k.y as i64 * n - h) as f64 * s];
+    let reads = |lo: i64, hi: i64| ((lo + h).max(0) as usize)..(((hi + h + 1) as usize).min(PADDED));
+    let under = relief.kept_grid(corner(&up, o), o, PADDED).unwrap_or_else(|| relief.grid(t0, corner(&up, o), o, PADDED, reads(off_x - h / 2 - 1, off_x + n / 2 + h / 2 + 2), reads(pj_min, pj_max)).map(std::rc::Rc::new));
+    let bared: Option<Vec<f32>> = under.map(|u| parent.iter().zip(u.iter()).map(|(p, u)| p - u).collect());
+    let bared = bared.as_deref().unwrap_or(parent);
+    let bare = |pi: i64, pj: i64| bared[padded_index(pi, pj)];
     let rows = (pj_max - pj_min + 1) as usize;
     let mut tmp = vec![0f32; rows * PADDED];
     for r in 0..rows {
@@ -344,9 +359,9 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
             let t = 2 * off_x + c;
             let pu = t.div_euclid(2);
             let v = if t & 1 == 0 {
-                par(pu, pj)
+                bare(pu, pj)
             } else {
-                HALF[0] * par(pu - 1, pj) + HALF[1] * par(pu, pj) + HALF[2] * par(pu + 1, pj) + HALF[3] * par(pu + 2, pj)
+                HALF[0] * bare(pu - 1, pj) + HALF[1] * bare(pu, pj) + HALF[2] * bare(pu + 1, pj) + HALF[3] * bare(pu + 2, pj)
             };
             tmp[r * PADDED + (c + h) as usize] = v;
         }
@@ -383,9 +398,9 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
 
     // By a fall the gorge's walls and the valley sides reshaped round it (`rivers::fall_land`)
     // would roughen the ground about it in blotches: there the roughness follows the smooth
-    // ground's slope (`T0::ground_sampler`) instead of the parent cell's.
+    // ground's slope (`T0::bare_sampler`) instead of the parent cell's.
     let calm_falls = crate::lod::rivers::falls_calm_in(&t0.rivers, [tx0, ty0, tx1, ty1]);
-    let calm_ground = (!calm_falls.is_empty()).then(|| t0.ground_sampler(world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1))));
+    let calm_ground = (!calm_falls.is_empty()).then(|| t0.bare_sampler(world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1))));
     // Landforms: where the T0 ground is terraced, each level steps it again, so risers narrow
     // as the samples do (`t0::landform`); road corridors are left to the road's profile.
     let sharpen = !t0.landform.data.is_empty() && s >= SHARPEN_MIN_FT;
@@ -419,9 +434,13 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
         // Pads this row can touch.
         let y = (gy0 + cj) as f64 * s;
         let row_pads: Vec<(f64, f64, f64)> = pads.iter().copied().filter(|&(_, py, r)| (y - py).abs() < crate::t0::radii::pad_extent(r)).collect();
+        let row_falls: Vec<&crate::lod::rivers::Fall> = calm_falls.iter().filter(|f| (y - f.at[1]).abs() <= crate::lod::rivers::calm_reach(f)).collect();
         // The planned ground along the row (ground, valley depth), where pads reach it.
         let planned = match (&plan, &cols) {
-            (Some(plan), Some(cols)) if !row_pads.is_empty() => plan.row(y, cols),
+            (Some(plan), Some(cols)) if !row_pads.is_empty() => plan.row(y, cols, &|n| {
+                let x = (gx0 + n as i64 - h) as f64 * s;
+                row_pads.iter().any(|&(px, _, r)| (x - px).abs() < crate::t0::radii::pad_extent(r))
+            }),
             _ => Vec::new(),
         };
         for ci in -h..=n + h {
@@ -454,7 +473,7 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
             let mut slope = crate::core::sqrt(sx * sx + sy * sy);
             if let Some(g) = &calm_ground {
                 let (x, y) = ((gx0 + ci) as f64 * s, (gy0 + cj) as f64 * s);
-                let w = calm_falls.iter().fold(0.0f64, |m, f| m.max(crate::lod::rivers::fall_calm(f, [x, y])));
+                let w = row_falls.iter().fold(0.0f64, |m, f| m.max(crate::lod::rivers::fall_calm(f, [x, y])));
                 if w > 0.0 {
                     let e = 2.0 * s;
                     let (gx, gy) = ((g(x + e, y) - g(x - e, y)) / (2.0 * e), (g(x, y + e) - g(x, y - e)) / (2.0 * e));
@@ -546,6 +565,9 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
             out[padded_index(ci, cj)] = h as f32;
             still[padded_index(ci, cj)] = if mask >= 0.5 { w } else { DRY };
         }
+    }
+    if let Some(hills) = relief.tile_grid(t0, corner(key, s), s, PADDED) {
+        out.iter_mut().zip(hills.iter()).for_each(|(h, r)| *h += r);
     }
     (out, still)
 }

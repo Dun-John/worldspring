@@ -338,8 +338,31 @@ fn fits(world: &World, land: &T0, near: &Around, c: &Crag) -> bool {
         }
     }
     let over = |p: [f64; 2]| c.height(p[0], p[1]).max(c.bank.as_ref().map_or(0.0, |b| b.height(p[0], p[1])));
-    // Rivers keep well off its yards and its slope; roads run on where it hardly lifts them.
     let cell = land.cell_ft;
+    let sea = world.params().sea_level_ft;
+    let w = land.height.w;
+    // A stronghold over water on the shore, all of its yards on dry land.
+    let over_water = c.water.is_some();
+    if c.kind != CragKind::Water && over_water && (0..32).any(|k| {
+        let (a, r) = (std::f64::consts::TAU * k as f64 / 32.0, c.radius() + 25.0);
+        let (u, v) = (r * libm::cos(a), r * libm::sin(a));
+        let p = c.world(u, v.min(c.ring[4][1] + 25.0));
+        land.sample_lake(p[0], p[1]).1 > 0.3
+    }) {
+        return false;
+    }
+    let dry = c.kind == CragKind::Water || (0..49).all(|k| {
+        let p = [rect[0] + (k % 7) as f64 / 6.0 * 2.0 * r, rect[1] + (k / 7) as f64 / 6.0 * 2.0 * r];
+        if over_water {
+            return c.local(p)[1] > -c.radius() || land.sample_lake(p[0], p[1]).1 <= 0.02;
+        }
+        let i = ((p[0] / cell).round().max(0.0) as usize).min(w - 1) + ((p[1] / cell).round().max(0.0) as usize).min(land.height.h - 1) * w;
+        land.sample_lake(p[0], p[1]).1 <= 0.02 && land.sample(p[0], p[1], 0.0) > sea + 12.0 && near.stepped.get(i).is_none_or(|&m| m < 0.02)
+    });
+    if !dry {
+        return false;
+    }
+    // Rivers keep well off its yards and its slope; roads run on where it hardly lifts them.
     let yards = c.radius() + 300.0;
     for piece in crate::lod::rivers::pieces(near.rivers, rect, &|w| 0.5 * w, 120.0, cell) {
         if piece.pts.iter().any(|q| dist(q.p, c.at) < yards + 0.5 * q.w || over(q.p) > 0.0) {
@@ -351,27 +374,6 @@ fn fits(world: &World, land: &T0, near: &Around, c: &Crag) -> bool {
             return false;
         }
     }
-    let sea = world.params().sea_level_ft;
-    let w = land.height.w;
-    if c.kind == CragKind::Water {
-        return true;
-    }
-    // A stronghold over water on the shore, all of its yards on dry land.
-    let over_water = c.water.is_some();
-    if over_water && (0..32).any(|k| {
-        let (a, r) = (std::f64::consts::TAU * k as f64 / 32.0, c.radius() + 25.0);
-        let (u, v) = (r * libm::cos(a), r * libm::sin(a));
-        let p = c.world(u, v.min(c.ring[4][1] + 25.0));
-        land.sample_lake(p[0], p[1]).1 > 0.3
-    }) {
-        return false;
-    }
-    (0..49).all(|k| {
-        let p = [rect[0] + (k % 7) as f64 / 6.0 * 2.0 * r, rect[1] + (k / 7) as f64 / 6.0 * 2.0 * r];
-        if over_water {
-            return c.local(p)[1] > -c.radius() || land.sample_lake(p[0], p[1]).1 <= 0.02;
-        }
-        let i = ((p[0] / cell).round().max(0.0) as usize).min(w - 1) + ((p[1] / cell).round().max(0.0) as usize).min(land.height.h - 1) * w;
-        land.sample_lake(p[0], p[1]).1 <= 0.02 && land.sample(p[0], p[1], 0.0) > sea + 12.0 && near.stepped.get(i).is_none_or(|&m| m < 0.02)
-    })
+    true
 }
+
