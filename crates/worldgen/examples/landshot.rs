@@ -1,8 +1,9 @@
 //! Dev tool: the planned ground (T0, hills, river valleys, bluffs) as a hillshaded picture with
 //! rivers, water, roads and settlements' built-up circles.
 //! `landshot <seed|world.json> <out.png> <x ft> <y ft> <miles across> [pixels]`, or `<x>` = `t<i>`
-//! (settlement i, then the miles).
+//! (settlement i, then the miles). Under 4 miles across: its fields and buildings too.
 mod common;
+use worldgen::town::{self, country, fields::{Crop, FieldBound, FieldUse}, geom::*};
 use worldgen::{World, lod::bluffs::Over, t0::{T0, radii}};
 
 fn main() {
@@ -50,6 +51,47 @@ fn main() {
                 if !wet { grades.push((gx * gx + gy * gy).sqrt()); }
                 for q in 0..3 { px[3 * k + q] = c[q].clamp(0.0, 255.0) as u8; }
             }
+        }
+        if mi < 4.0 {
+            let mut fill = |f: &[[f64; 2]], c: [f64; 3], edge: Option<f64>| {
+                let b = bbox(f);
+                let at = |v: f64, o: f64| (((v - o) / s).floor().max(0.0) as usize).min(n - 1);
+                for j in at(b[1], o[1])..=at(b[3], o[1]) {
+                    for i in at(b[0], o[0])..=at(b[2], o[0]) {
+                        let p = [o[0] + (i as f64 + 0.5) * s, o[1] + (j as f64 + 0.5) * s];
+                        if contains(f, p) {
+                            let hedge = edge.is_some_and(|w| outline_dist(f, p) < w.max(0.6 * s));
+                            for q in 0..3 {
+                                let k = 3 * (j * n + i) + q;
+                                let lit = 0.45 + 0.55 * px[k] as f64 / 190.0;
+                                px[k] = (c[q] * lit * if hedge { 0.5 } else { 1.0 }).clamp(0.0, 255.0) as u8;
+                            }
+                        }
+                    }
+                }
+            };
+            let near: Vec<_> = (0..town::layout_count(&t0)).filter(|&i| { let c = if i < t0.settlements.len() { [t0.settlements[i].x, t0.settlements[i].y] } else { let p = &t0.pois[i - t0.settlements.len()]; [p.x, p.y] }; box_gap([c[0], c[1], c[0], c[1]], rect) < 6_000.0 }).map(|i| town::layout(&world, &t0, i)).collect();
+            let mut count = 0;
+            for l in near.iter().map(|l| &**l).chain(country::near(&world, &t0, rect).iter().map(|l| &**l)) {
+                for (f, i) in l.fields.iter().zip(&l.field_info) {
+                    count += 1;
+                    let c = match (i.kind, i.crop) {
+                        (FieldUse::Pasture, _) => [128.0, 158.0, 84.0],
+                        (FieldUse::Orchard, _) => [100.0, 140.0, 70.0],
+                        (FieldUse::Fallow, _) => [160.0, 135.0, 95.0],
+                        (_, Crop::Wheat) => [208.0, 180.0, 96.0],
+                        (_, Crop::Barley) => [205.0, 195.0, 135.0],
+                        (_, Crop::Ploughed) => [150.0, 115.0, 80.0],
+                        (_, Crop::Flax) => [135.0, 160.0, 130.0],
+                        _ => [135.0, 170.0, 90.0],
+                    };
+                    fill(f, c, (i.bound != FieldBound::None).then_some(4.0));
+                }
+            }
+            for b in near.iter().flat_map(|l| &l.buildings) {
+                fill(&b.poly, [120.0, 85.0, 75.0], None);
+            }
+            println!("{count} fields");
         }
         let mut dot = |p: [f64; 2], r: f64, c: [u8; 3]| {
             let (cx, cy) = ((p[0] - o[0]) / s, (p[1] - o[1]) / s);

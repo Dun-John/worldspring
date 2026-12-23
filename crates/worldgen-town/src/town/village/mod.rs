@@ -7,8 +7,9 @@
 //! fields round it all, off the plots (`Layout::fields`).
 
 use super::catalog::{self, Ward};
+use super::country;
 use super::geom::*;
-use super::{Building, Layout, Plaza, PlazaKind, Site, Structure, chamfer, overlaps_or_crosses, piers_along, point_along, polar_pt, rect, rotate, shore_run, split_field, temple, voronoi};
+use super::{Building, Layout, Plaza, PlazaKind, Site, Structure, overlaps_or_crosses, piers_along, point_along, polar_pt, quarters::poly_seg_dist, rect, rotate, shore_run, temple, voronoi};
 use crate::battle::{URBAN_CROFT, URBAN_GRAVEYARD, URBAN_YARD};
 use crate::core::hash::FastMap;
 use crate::core::rng::{Pcg32, hash3, unit};
@@ -690,18 +691,24 @@ pub(super) fn village(site: &Site, s: &Settlement, r: f64, rng: &mut Pcg32, l: &
     // (A third more than wanted, for the edge to be chosen from.)
     let mut have = 0.0;
     let mut plots: Vec<(Vec<P>, u8)> = Vec::new();
+    // The lanes and roads, and the room each keeps.
+    let ways: Vec<(P, P, f64)> = lanes.iter().map(|(p, _)| (p, 0.5 * LANE_W + 4.0)).chain(roads.iter().map(|x| (&x.0, 0.5 * x.2 + 5.0))).flat_map(|(p, off)| p.windows(2).map(move |s| (s[0], s[1], off))).collect();
+    let field_seed = country::field_seed(site.t0);
     for (_, i) in order {
         if have >= 1.33 * want {
             break;
         }
-        let cell = inset(&cells[i].pts, &vec![5.0; cells[i].pts.len()]);
+        let cell = inset(&cells[i].pts, &vec![2.0; cells[i].pts.len()]);
         if cell.len() < 3 || site.wet(centroid(&cell)) {
             continue;
         }
-        let mut cut = Vec::new();
-        split_field(&cell, 20_000.0 * (1.0 + spread) * frng.range(0.6, 1.6), &mut frng, &mut cut, 0);
-        for plot in cut {
-            let f = clean(&chamfer(&plot, 10.0));
+        let most = 14_000.0 * (1.0 + spread) * frng.range(0.6, 1.6);
+        for plot in country::cells(&cell, obb(&cell).axis, most, 1.6, &mut frng) {
+            // (Bent as the open country's are, less and less toward a lane or road.)
+            let f = country::bent(field_seed, &plot, site.center, &|p| 0.6 * crate::core::noise::smoothstep(10.0, 190.0, ways.iter().map(|w| seg_dist(p, w.0, w.1)).fold(f64::MAX, f64::min)));
+            if ways.iter().any(|w| contains(&f, w.0) || contains(&f, w.1) || poly_seg_dist(&f, w.0, w.1) < w.2) {
+                continue;
+            }
             // (Short of the rim where the reach is short, and now and then by it: no round edge.)
             let c = centroid(&f);
             let w = add(c, site.center);

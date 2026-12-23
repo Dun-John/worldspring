@@ -189,8 +189,12 @@ fn clear_of_homes(mut f: Vec<P>, homes: &[Home]) -> Vec<P> {
     f
 }
 
+/// (Dry ground the coarse map has for sea or lake, by a shore: the land's beside it; `farmable` tells what is wet.)
 fn biome_at(t0: &T0, p: P) -> Biome {
-    Biome::from_u8(t0.sample_biome(p[0], p[1], t0.biome_warp(p[0], p[1]))[0])
+    match Biome::from_u8(t0.sample_biome(p[0], p[1], t0.biome_warp(p[0], p[1]))[0]) {
+        Biome::Ocean | Biome::Lake => crate::battle::land_biome(t0, p),
+        b => b,
+    }
 }
 
 /// A line the fields keep off: its points, and how far (ft) either side of it.
@@ -294,7 +298,8 @@ impl Lay<'_> {
 
     /// `poly` on either side of each line through it, clear of its bends.
     /// (By the first `roads` roads alone, or, more than there are, by all and the rivers.)
-    fn cut(&self, poly: Vec<P>, roads: usize) -> Vec<Vec<P>> {
+    /// `exact`: each side clear of the line; else the two sides meet along its chord, to be bent and cut again.
+    fn cut(&self, poly: Vec<P>, roads: usize, exact: bool) -> Vec<Vec<P>> {
         let mut out = vec![poly];
         let rivers = if roads > self.roads.len() { &self.rivers[..] } else { &[] };
         for l in self.roads.iter().take(roads).chain(rivers) {
@@ -307,7 +312,7 @@ impl Lay<'_> {
                 }
                 // (The line's stretches by the land, every 40 ft or less.)
                 let mut by: Vec<P> = Vec::new();
-                for s in l.pts.windows(2) {
+                for s in l.pts.windows(2).filter(|s| boxes_meet(bbox(s), fb)) {
                     let m = (dist(s[0], s[1]) / 40.0).ceil().max(1.0) as usize;
                     for k in 0..=m {
                         let p = lerp(s[0], s[1], k as f64 / m as f64);
@@ -316,7 +321,7 @@ impl Lay<'_> {
                         }
                     }
                 }
-                if by.len() < 2 {
+                if by.is_empty() {
                     next.push(f);
                     continue;
                 }
@@ -324,10 +329,11 @@ impl Lay<'_> {
                 let u = if dist(a, b) > 1.0 { unit_of(sub(b, a)) } else { l.near(a).1 };
                 let n = [-u[1], u[0]];
                 let (lo, hi) = by.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &p| (lo.min(dot(p, n)), hi.max(dot(p, n))));
-                next.push(clean(&clip_plain(&f, n, lo - l.off)));
-                next.push(clean(&clip_plain(&f, mul(n, -1.0), -(hi + l.off))));
+                let (lo, hi) = if exact { (lo - l.off, hi + l.off) } else { (0.5 * (lo + hi), 0.5 * (lo + hi)) };
+                next.push(clean(&clip_plain(&f, n, lo)));
+                next.push(clean(&clip_plain(&f, mul(n, -1.0), -hi)));
             }
-            out = next.into_iter().filter(|f| f.len() >= 3 && area(f).abs() > 6_000.0).collect();
+            out = next.into_iter().filter(|f| f.len() >= 3 && area(f).abs() > 3_500.0).collect();
         }
         out
     }
@@ -337,7 +343,8 @@ impl Lay<'_> {
         let g = &self.ground;
         let b = bbox(f);
         let step = GROUND_FT;
-        let mut pts: Vec<P> = (0..f.len()).flat_map(|k| [f[k], lerp(f[k], f[(k + 1) % f.len()], 0.5)]).collect();
+        let mut pts: Vec<P> = f.iter().step_by(if f.len() > 10 { 2 } else { 1 }).copied().collect();
+        pts.extend((0..f.len()).map(|k| (f[k], f[(k + 1) % f.len()])).filter(|&(a, b)| dist(a, b) > 60.0).map(|(a, b)| lerp(a, b, 0.5)));
         pts.push(centroid(f));
         let at = |v: f64| crate::core::floor(v / step) as i64;
         for j in at(b[1])..=at(b[3]) + 1 {
@@ -364,51 +371,103 @@ impl Lay<'_> {
     }
 }
 
-/// `f` cut in two again and again, square to `u` or along it (whichever way it is longer) and up to
-/// `skew` off it, until no piece is over `most` sq ft or it would be under 60 ft wide.
-fn divide(f: Vec<P>, u: P, most: f64, skew: f64, rng: &mut Pcg32, out: &mut Vec<Vec<P>>, depth: u32) {
+/// `f` (convex) as fields of about `size` sq ft: irregular cells lying along `u`, `long` times as long as wide
+/// (the land nearer one of a staggered, jittered lattice of middles than any other, distances along `u` counted
+/// `long` times less), side against side.
+pub(super) fn cells(f: &[P], u: P, size: f64, long: f64, rng: &mut Pcg32) -> Vec<Vec<P>> {
     let v = [-u[1], u[0]];
-    let (a, b) = (extent(&f, u), extent(&f, v));
-    let (la, lb) = (a.1 - a.0, b.1 - b.0);
-    // (Fields a little longer along the lie than across it.)
-    let (axis, (lo, hi)) = if la > 1.35 * lb { (u, a) } else { (v, b) };
-    if area(&f).abs() <= most || hi - lo < 130.0 || depth > 8 {
-        out.push(f);
-        return;
+    let (a, b) = (extent(f, u), extent(f, v));
+    let wide = crate::core::sqrt(0.73 * size / long);
+    let (nu, nv) = (((a.1 - a.0) / (wide * long)).ceil() as i64 + 1, ((b.1 - b.0) / wide).ceil() as i64 + 1);
+    if area(f).abs() < 1.5 * size || nu * nv > 900 {
+        return vec![f.to_vec()];
     }
-    let t = skew * (2.0 * rng.next_f64() - 1.0);
-    let (c, s) = (libm::cos(t), libm::sin(t));
-    let n = [axis[0] * c - axis[1] * s, axis[0] * s + axis[1] * c];
-    let cen = centroid(&f);
-    let at = add(cen, mul(axis, lo + (hi - lo) * rng.range(0.36, 0.64) - dot(cen, axis)));
-    for half in [clean(&clip_plain(&f, n, dot(at, n))), clean(&clip_plain(&f, mul(n, -1.0), -dot(at, n)))] {
-        if half.len() >= 3 {
-            divide(half, u, most, skew, rng, out, depth + 1);
+    // (In a frame where every cell is about 1 by 1.)
+    let (u0, v0) = (0.5 * (a.0 + a.1) - 0.5 * nu as f64 * wide * long, 0.5 * (b.0 + b.1) - 0.5 * nv as f64 * wide);
+    let seeds: Vec<P> = (0..nv).flat_map(|j| (0..nu).map(move |i| (i, j))).map(|(i, j)| [i as f64 + if j & 1 == 0 { 0.25 } else { 0.75 } + rng.range(-0.36, 0.36), j as f64 + 0.5 + rng.range(-0.34, 0.34)]).collect();
+    // (One in four or so gone, its land its neighbours': fields of many sizes.)
+    let gone: Vec<bool> = seeds.iter().map(|_| rng.next_f64() < 0.27).collect();
+    let land: Vec<P> = f.iter().map(|&p| [(dot(p, u) - u0) / (wide * long), (dot(p, v) - v0) / wide]).collect();
+    let mut round: Vec<(i64, i64)> = (-3..=3i64).flat_map(|dj| (-3..=3i64).map(move |di| (di, dj))).filter(|&d| d != (0, 0)).collect();
+    round.sort_by_key(|&(di, dj)| (di * di + dj * dj, dj, di));
+    let mut out = Vec::new();
+    for (k, &c) in seeds.iter().enumerate() {
+        let (i, j) = (k as i64 % nu, k as i64 / nu);
+        if gone[k] {
+            continue;
+        }
+        let mut cell = land.clone();
+        // (Nearest first; one more than twice as far off as the cell's furthest corner cuts nothing.)
+        let mut far2 = f64::MAX;
+        for &(di, dj) in &round {
+            let (x, y) = (i + di, j + dj);
+            if x < 0 || y < 0 || x >= nu || y >= nv || cell.len() < 3 || gone[(y * nu + x) as usize] {
+                continue;
+            }
+            let q = seeds[(y * nu + x) as usize];
+            let to = sub(q, c);
+            if dot(to, to) < 4.0 * far2 {
+                cell = clip_plain(&cell, to, dot(lerp(c, q, 0.5), to));
+                far2 = cell.iter().map(|&p| dot(sub(p, c), sub(p, c))).fold(0.0, f64::max);
+            }
+        }
+        let cell: Vec<P> = clean(&cell.iter().map(|p| add(mul(u, u0 + p[0] * wide * long), mul(v, v0 + p[1] * wide))).collect::<Vec<P>>());
+        if cell.len() >= 3 {
+            out.push(cell);
+        }
+    }
+    out
+}
+
+/// A furlong `f` in strips along `u`, `wide` ft across or so and no two alike, a balk between.
+fn strips(f: &[P], u: P, wide: f64, rng: &mut Pcg32, out: &mut Vec<Vec<P>>) {
+    let v = [-u[1], u[0]];
+    let b = extent(f, v);
+    let n = crate::core::round((b.1 - b.0) / wide).max(1.0) as usize;
+    let mut at: Vec<f64> = vec![0.0];
+    for _ in 0..n {
+        at.push(at[at.len() - 1] + rng.range(0.6, 1.4));
+    }
+    let k = (b.1 - b.0) / at[n];
+    for w in at.windows(2) {
+        let (lo, hi) = (b.0 + w[0] * k + 1.0, b.0 + w[1] * k - 1.0);
+        let s = clean(&clip_plain(&clip_plain(f, v, hi), mul(v, -1.0), -lo));
+        if s.len() >= 3 {
+            out.push(s);
         }
     }
 }
 
-/// `f` in strips along `u`, `wide` ft across or so, a balk between; a long one in two furlongs.
-fn strips(f: &[P], u: P, wide: f64, rng: &mut Pcg32, out: &mut Vec<Vec<P>>) {
-    let v = [-u[1], u[0]];
-    let (a, b) = (extent(f, u), extent(f, v));
-    let halves: Vec<Vec<P>> = if a.1 - a.0 > 820.0 {
-        let m = a.0 + (a.1 - a.0) * rng.range(0.4, 0.6);
-        vec![clip_plain(f, u, m - 5.0), clip_plain(f, mul(u, -1.0), -(m + 5.0))]
-    } else {
-        vec![f.to_vec()]
-    };
-    let n = crate::core::round((b.1 - b.0) / wide).max(1.0) as usize;
-    let w = (b.1 - b.0) / n as f64;
-    for h in halves {
-        for k in 0..n {
-            let (lo, hi) = (b.0 + k as f64 * w + 1.5, b.0 + (k + 1) as f64 * w - 1.5);
-            let s = clean(&clip_plain(&clip_plain(&h, v, hi), mul(v, -1.0), -lo));
-            if s.len() >= 3 {
-                out.push(s);
-            }
+/// How far fields' sides are bent off straight at `p` (world ft): slow swings a few fields long, shorter
+/// ones on top. The same for whatever has a side there, so neighbours still meet along it.
+pub(super) fn bend(seed: u64, p: P) -> P {
+    let n = |salt: u64, k: f64| gradient2(seed ^ salt, p[0] / k + 0.37, p[1] / k + 0.61);
+    [120.0 * n(0xbe41, 560.0) + 42.0 * n(0xbe42, 210.0), 120.0 * n(0xbe44, 560.0) + 42.0 * n(0xbe45, 210.0)]
+}
+
+/// What the fields of the world are laid by.
+pub(super) fn field_seed(t0: &T0) -> u64 {
+    hash2(t0.land_seed(), 0xf1e1d5, 0xc0)
+}
+
+/// How far (-1 to 1) a farm patch's edge is drawn in at `p` (world ft).
+pub(super) fn ripple(seed: u64, p: P) -> f64 {
+    gradient2(seed ^ 0xbe47, p[0] / 170.0 + 0.19, p[1] / 170.0 + 0.83).clamp(-1.0, 1.0)
+}
+
+/// `f` with its sides bent, each point by `k` of the way (`bend`).
+pub(super) fn bent(seed: u64, f: &[P], off: P, k: &dyn Fn(P) -> f64) -> Vec<P> {
+    const STEP: f64 = 38.0;
+    let mut out = Vec::with_capacity(4 * f.len());
+    for i in 0..f.len() {
+        let (a, b) = (f[i], f[(i + 1) % f.len()]);
+        let m = (dist(a, b) / STEP).ceil().max(1.0) as usize;
+        for q in (0..m).map(|j| lerp(a, b, j as f64 / m as f64)) {
+            let share = k(q);
+            out.push(if share > 0.0 { add(q, mul(bend(seed, add(q, off)), share)) } else { q });
         }
     }
+    clean(&out)
 }
 
 /// What grows on arable land, by a roll: mostly corn.
@@ -452,7 +511,7 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
     if (homes.is_empty() && natural.is_none()) || r[0] < 0.0 || r[1] < 0.0 || r[2] > world.geom.map_w_ft || r[3] > world.geom.map_h_ft {
         return None;
     }
-    let seed = hash2(t0.land_seed(), 0xf1e1d5, 0xc0);
+    let seed = field_seed(t0);
     let wide = grow(r, BLOCK_REACH);
     let mut by_hand = 0;
     let mut roads: Vec<Line> = crate::lod::roads::pieces(&t0.roads, wide, 200.0, 20.0)
@@ -503,7 +562,7 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
                 fields.push((f.clone(), *info, *whose));
                 continue;
             }
-            for g in lay.cut(f.clone(), by_hand) {
+            for g in lay.cut(f.clone(), by_hand, true) {
                 let g = clear_of_homes(g, &lay.homes);
                 if g.len() >= 3 && area(&g).abs() >= 5_000.0 && obb(&g).short >= 26.0 && off.clear(&g) && !lay.homes.iter().any(|h| holds(h, &g)) {
                     fields.push((g, *info, None));
@@ -531,9 +590,8 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
             }
             let far = lay.far(c, biome);
             let h = hash3(seed, i, j, 0xf0);
-            let roll = |k: i64| unit(hash3(h, k, 0, 0xf1));
-            // Whole blocks left to the land, more of them farther out.
-            if roll(1) < 0.02 + 0.98 * smoothstep(0.8, 1.2, far) {
+            // (Its fields end one by one, below.)
+            if far > 1.5 {
                 continue;
             }
             let land = block(seed, i, j);
@@ -547,32 +605,47 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
             // (Small near home, bigger out from it.)
             let near = lay.homes.iter().map(|h| dist(c, h.at) - 0.6 * h.reach).fold(f64::MAX, f64::min);
             let size = 0.6 + 0.4 * smoothstep(300.0, 3_500.0, near);
-            for side in lay.cut(land, usize::MAX) {
+            for side in lay.cut(land, usize::MAX, false) {
                 let (dir, _) = if side.len() >= 3 { lay.lie(centroid(&side)) } else { (mid_dir, mid_grade) };
-                let mut cut = Vec::new();
-                match way {
-                    Style::Closes => divide(side, dir, 105_000.0 * size * rng.range(0.6, 1.5), 0.2, &mut rng, &mut cut, 0),
-                    Style::Hill => divide(side, dir, 62_000.0 * size * rng.range(0.7, 1.4), 0.09, &mut rng, &mut cut, 0),
-                    Style::Strips => strips(&side, dir, rng.range(64.0, 96.0), &mut rng, &mut cut),
+                if side.len() < 3 {
+                    continue;
                 }
-                // The furlong's own crop, which most of its strips carry.
-                let main = rng.next_f64();
-                // (A furlong lies fallow as a whole, one in four or so.)
-                let resting = way == Style::Strips && rng.next_f64() < 0.22;
-                for f in cut {
+                // (Fields, or on open-field land furlongs: a few strips each, one crop on most of them, every
+                // furlong its own way a little.)
+                let (most, long) = match way {
+                    Style::Closes => (74_000.0 * size * rng.range(0.7, 1.35), 1.5),
+                    Style::Hill => (46_000.0 * size * rng.range(0.75, 1.3), 1.8),
+                    Style::Strips => (125_000.0 * size * rng.range(0.75, 1.3), 1.4),
+                };
+                let mut cut: Vec<(Vec<P>, P, f64, bool, bool)> = Vec::new();
+                for f in cells(&side, dir, most, long, &mut rng) {
+                    let (main, rest) = (rng.next_f64(), rng.next_f64() < 0.22);
+                    if way == Style::Strips && area(&f).abs() > 50_000.0 && rng.next_f64() < 0.6 {
+                        let t = rng.range(-0.16, 0.16);
+                        let (c, s) = (libm::cos(t), libm::sin(t));
+                        let u = [dir[0] * c - dir[1] * s, dir[0] * s + dir[1] * c];
+                        let mut own = Vec::new();
+                        strips(&f, u, rng.range(62.0, 96.0), &mut rng, &mut own);
+                        cut.extend(own.into_iter().map(|f| (f, u, main, rest, true)));
+                    } else {
+                        cut.push((f, dir, main, false, false));
+                    }
+                }
+                let cut = cut.into_iter().map(|c| (lay.far(centroid(&c.0), biome), c)).filter(|c| c.0 < 1.08).flat_map(|(far, (f, u, main, rest, strip))| lay.cut(bent(seed, &f, [0.0, 0.0], &|_| 1.0), usize::MAX, true).into_iter().map(move |f| (f, u, main, rest, strip, far)));
+                for (f, dir, main, resting, strip, far) in cut {
                     let f = clear_of_homes(f, &lay.homes);
                     if f.len() < 3 {
                         continue;
                     }
                     let o = obb(&f);
-                    if area(&f).abs() < 5_000.0 || o.short < 26.0 || !lay.farmable(&f) {
+                    if area(&f).abs() < 3_500.0 || o.short < 24.0 || area(&f).abs() < 0.42 * o.short * o.long {
                         continue;
                     }
                     let fc = centroid(&f);
                     let key = hash3(seed, crate::core::round(fc[0]) as i64, crate::core::round(fc[1]) as i64, 0xf2);
                     let roll = |k: i64| unit(hash3(key, k, 0, 0xf3));
                     // (The belt's edge frays field by field, not a block at a time.)
-                    if far > 0.6 && roll(1) < 0.9 * smoothstep(0.8, 1.08, lay.far(fc, biome)) {
+                    if far + 0.16 * (roll(1) - 0.5) > 1.0 || roll(7) < 0.03 + 0.25 * smoothstep(0.8, 1.0, far) || !lay.farmable(&f) {
                         continue;
                     }
                     // (A made settlement's farmland is none of the world's own settlements' ground.)
@@ -583,28 +656,30 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
                     let grazed = match way {
                         Style::Closes => 0.3,
                         Style::Hill => 0.5,
-                        Style::Strips => 0.06,
+                        Style::Strips if strip => 0.02,
+                        Style::Strips => 0.3,
                     } + if wet { 0.4 } else { 0.0 }
                         + 0.35 * smoothstep(0.6, 1.1, far);
                     let kind = if roll(2) < grazed && biome != Biome::HotDesert {
                         FieldUse::Pasture
-                    } else if resting || (way != Style::Strips && roll(3) < 0.1) {
+                    } else if resting || (!strip && roll(3) < 0.1) {
                         FieldUse::Fallow
                     } else {
                         FieldUse::Arable
                     };
-                    // (A pasture under forest is a clearing, open.)
-                    let open = kind == FieldUse::Pasture && way == Style::Strips;
+                    // (Strips lie open to each other.)
+                    let open = strip;
                     let bound = match way {
                         _ if open || biome == Biome::HotDesert => FieldBound::None,
                         Style::Closes if roll(4) < 0.93 => FieldBound::Hedge,
                         Style::Hill if roll(4) < 0.9 => FieldBound::Wall,
+                        Style::Strips if roll(4) < 0.7 => FieldBound::Hedge,
                         _ => FieldBound::None,
                     };
                     let angle = libm::atan2(dir[1], dir[0]).rem_euclid(std::f64::consts::PI);
-                    let crop = crop(if way == Style::Strips && roll(5) < 0.6 { main } else { roll(6) });
+                    let crop = crop(if strip && roll(5) < 0.72 { main } else { roll(6) });
                     let whose = lay.homes.iter().filter(|h| holds(h, &f)).min_by_key(|h| h.layout.unwrap_or(usize::MAX)).map(|h| h.layout.unwrap_or(usize::MAX));
-                    let info = FieldInfo { angle: angle as f32, kind, bound, strips: way == Style::Strips && kind != FieldUse::Pasture, tone: (key >> 40) as u8 & 7, rows: false, crop };
+                    let info = FieldInfo { angle: angle as f32, kind, bound, strips: strip && kind != FieldUse::Pasture, tone: (key >> 40) as u8 & 7, rows: false, crop };
                     fields.push((f, info, whose));
                 }
             }
@@ -704,7 +779,8 @@ pub(super) fn fill(world: &World, t0: &T0, index: usize, s: &crate::t0::settle::
     let (c, reach) = (l.center, [l.center[0] - r, l.center[1] - r, l.center[0] + r, l.center[1] + r]);
     // (A settlement made by hand lies among what is, one of the world's own as the world has it.)
     let all = parcels(world, t0, reach, index >= t0.settlements.len());
-    let meets = |a: &[P], ab: [f64; 4], b: &[P], bb: [f64; 4], gap: f64| boxes_meet(grow(ab, gap), bb) && !poly_gap_at_least(a, ab, b, bb, gap);
+    // (One wholly inside the other too.)
+    let meets = |a: &[P], ab: [f64; 4], b: &[P], bb: [f64; 4], gap: f64| boxes_meet(grow(ab, gap), bb) && (contains(a, b[0]) || contains(b, a[0]) || !poly_gap_at_least(a, ab, b, bb, gap));
     let outer: Vec<(&Vec<P>, [f64; 4])> = all.iter().flat_map(|p| &p.fields).filter(|f| f.2 != Some(index) && f.0.iter().any(|&q| dist(q, c) < r + 40.0)).map(|f| (&f.0, bbox(&f.0))).collect();
     // What stands there: outlines and the room each keeps.
     let mut taken: Vec<(Vec<P>, [f64; 4], f64)> = Vec::new();
@@ -736,9 +812,17 @@ pub(super) fn fill(world: &World, t0: &T0, index: usize, s: &crate::t0::settle::
         }
     }
     let laid: Vec<(&Vec<P>, [f64; 4])> = outer.into_iter().chain(mine.iter().map(|f| (&f.0, bbox(&f.0)))).collect();
+    // (The world's roads run on where the layout's own end or leave off.)
+    let on_road = |f: &[P], fb: [f64; 4]| {
+        t0.roads.segments_near(fb, 0.0).into_iter().any(|(ri, k)| {
+            let road = &t0.roads.roads[ri as usize];
+            let m = ((road.s[k as usize + 1] - road.s[k as usize]) / 30.0).ceil().clamp(1.0, 200.0) as usize;
+            (0..=m).any(|j| contains(f, road.eval(k as usize, j as f64 / m as f64, 5.0, t0.cell_ft).p))
+        })
+    };
     l.fields.retain(|f| {
         let fb = bbox(f);
-        !laid.iter().any(|&(o, ob)| meets(f, fb, o, ob, 6.0))
+        !laid.iter().any(|&(o, ob)| meets(f, fb, o, ob, 6.0)) && !on_road(f, fb)
     });
     let own = l.fields.len();
     mine.into_iter()

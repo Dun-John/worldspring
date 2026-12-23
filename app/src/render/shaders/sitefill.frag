@@ -30,13 +30,16 @@ void main() {
     float d = min(px.x, min(px.y, px.z));
     // (Outlines once buildings are several pixels across: from the city zooms out a town's fills are
     // lifted toward the paper instead, so its streets read between them, not a dark mass.)
-    float ink = (1.0 - smoothstep(LINE_PX - 0.5, LINE_PX + 0.5, d)) * smoothstep(0.07, 0.2, uPpf);
+    // (A field is known by its fill's alpha, 0.72 or 0.42, which nothing else has, `tileGeometry`: many times a
+    // building's size, so its bound is drawn from farther out, else pasture is lost in the land and the crops
+    // lie strewn about.)
+    bool field = abs(vColor.a - 0.72) < 0.006 || abs(vColor.a - 0.42) < 0.006;
+    float ink = (1.0 - smoothstep(LINE_PX - 0.5, LINE_PX + 0.5, d)) * (field ? smoothstep(0.03, 0.13, uPpf) : smoothstep(0.07, 0.2, uPpf));
     float far = 1.0 - smoothstep(0.09, 0.22, uPpf);
     float a = max(vColor.a, ink) * uAlpha;
     if (a <= 0.001) discard;
-    // (A field's bound a hedge's dark green-brown, not ink: known by its fill's alpha, 0.72 or 0.42, which
-    // nothing else has, `tileGeometry`.)
-    vec3 line = abs(vColor.a - 0.72) < 0.006 || abs(vColor.a - 0.42) < 0.006 ? vColor.rgb * vec3(0.42, 0.50, 0.38) : INK;
+    // (A field's bound a hedge's dark green-brown, not ink.)
+    vec3 line = field ? vColor.rgb * vec3(0.42, 0.50, 0.38) : INK;
     vec3 col = mix(mix(vColor.rgb, PAPER, 0.2 * far) * grain, line, ink);
     finalColor = vec4(col * a, a);
 }

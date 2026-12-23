@@ -33,12 +33,15 @@ fn main() {
             all.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
             let mut bad = Vec::new();
             for (k, (f, fb, w)) in all.iter().enumerate() {
-                // (Shrunk a little: neighbours share their sides.)
-                let small = inset(f, &vec![2.0; f.len()]);
+                // (Points 3 ft and more inside: neighbours share their sides, a strip's end a little rounded off.)
+                let inside = |f: &[P], p: P| contains(f, p) && outline_dist(f, p) > 3.0;
+                let step = 8.0;
+                let spots: Vec<P> = if all[k + 1..].iter().take_while(|g| g.1[0] < fb[2]).any(|g| boxes_meet(*fb, g.1)) { (0..=((fb[3] - fb[1]) / step) as usize).flat_map(|j| (0..=((fb[2] - fb[0]) / step) as usize).map(move |i| [fb[0] + i as f64 * step, fb[1] + j as f64 * step])).filter(|&p| inside(f, p)).collect() } else { Vec::new() };
                 for (g, gb, gw) in all[k + 1..].iter().take_while(|g| g.1[0] < fb[2]) {
-                    if small.len() >= 3 && boxes_meet(*fb, *gb) && (small.iter().any(|&p| contains(g, p)) || contains(g, centroid(f)) || contains(f, centroid(g))) {
+                    if boxes_meet(*fb, *gb) && spots.iter().any(|&p| inside(g, p)) {
                         over[*w.min(gw)] += 1;
                         bad.push(centroid(f));
+                        if std::env::var("LIST").is_ok() { println!("  over: {w}{gw} {:.0?} {:.0?}", f, g); }
                     }
                 }
                 if l.buildings.iter().any(|b| b.func.is_none_or(|_| !town::rural::windmill(b)) && b.ward != town::catalog::Ward::Farm && contains(f, centroid(&b.poly))) {
@@ -49,6 +52,7 @@ fn main() {
                     let m = ((rc.s[k as usize + 1] - rc.s[k as usize]) / 30.0).ceil().clamp(1.0, 200.0) as usize;
                     if (0..=m).any(|j| contains(f, rc.eval(k as usize, j as f64 / m as f64, 5.0, t0.cell_ft).p)) {
                         road[*w] += 1;
+                        if std::env::var("LIST").is_ok() { println!("  road: {w} {:.0?} of {i}", centroid(f)); }
                     }
                 }
                 for (ri, k) in t0.rivers.segments_near(fb[0], fb[1], fb[2], fb[3], 0.0) {

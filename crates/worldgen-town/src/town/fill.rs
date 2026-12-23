@@ -7,8 +7,9 @@
 
 use super::catalog::Ward;
 use super::clip::{self, Shape};
+use super::country;
 use super::geom::*;
-use super::{Building, Ground, Layout, PARK_GROUND_FT, Park, ParkGround, ParkKind, Plaza, PlazaKind, Site, Structure, cemetery, chamfer, places, rect, rotate, squares};
+use super::{Building, Ground, Layout, PARK_GROUND_FT, Park, ParkGround, ParkKind, Plaza, PlazaKind, Site, Structure, cemetery, places, rect, rotate, squares};
 use crate::core::rng::Pcg32;
 use crate::t0::settle::Tier;
 
@@ -1000,33 +1001,35 @@ fn split_at(poly: &[P], nrm: P, x: P, min_area: f64, variance: f64, gap: f64, fr
     true
 }
 
-/// Farmland (after watabou's fields): the patch is split into plots, square to the long
-/// side of each piece's bounding box with some skewed cuts, leaving hedged lanes between
-/// plots; corners are chamfered; one plot in five gets a farmhouse on its longest side. v63: the
-/// plots go to `out` with `class` (0: always kept; one with its farmhouse on it is too), which
-/// fields the belt keeps chosen once all are known (`build_town`); `houses` off: open ground past
-/// the farmland, fields only.
+/// Farmland: the patch in irregular fields lying along its long way, side against side, their sides bent as the
+/// open country's are (`country::cells`, `country::bend`) and the patch's own edge drawn in unevenly, so none
+/// leaves it; one plot in five gets a farmhouse on its longest side. The plots go to `out` with `class` (0: always
+/// kept; one with its farmhouse on it is too), which fields the belt keeps chosen once all are known
+/// (`build_town`); `houses` off: open ground past the farmland, fields only. (Of the patch and the world's place
+/// alone: a town turned into one made by hand lays the same plots again, `hand::convert`.)
 pub(super) fn farm(site: &Site, block: &[P], rng: &mut Pcg32, l: &mut Layout, out: &mut Vec<(Vec<P>, u8)>, class: u8, houses: bool) {
     let spread = rng.next_f64();
-    let mut plots: Vec<Vec<P>> = Vec::new();
-    split_field(block, 67_600.0 * (1.0 + spread), rng, &mut plots, 0);
-    for plot in plots {
-        let f = clean(&chamfer(&plot, 17.0));
+    let seed = country::field_seed(site.t0);
+    let mid = centroid(block);
+    for plot in country::cells(block, obb(block).axis, 48_000.0 * (1.0 + spread), 1.5, rng) {
+        let f = country::bent(seed, &plot, site.center, &|p| 0.7 * smoothstep_f(0.0, 190.0, outline_dist(block, p)));
+        let f: Vec<P> = clean(&f.iter().map(|&p| lerp(p, mid, 0.02 + 0.05 * (1.0 + country::ripple(seed, add(p, site.center))))).collect::<Vec<P>>());
         if f.len() < 3 || area(&f).abs() < 2_000.0 || site.wet(centroid(&f)) || !site.dry_outline(&f, 8.0) || site.grade(&f) > 0.08 {
             continue;
         }
         let mut housed = false;
         if houses && rng.next_f64() < 0.2 {
-            let m = f.len();
-            let e = (0..m).max_by(|&x, &y| dist(f[x], f[(x + 1) % m]).total_cmp(&dist(f[y], f[(y + 1) % m]))).unwrap_or(0);
-            let (a, b) = (f[e], f[(e + 1) % m]);
+            // (By the side as it was before it was bent.)
+            let m = plot.len();
+            let e = (0..m).max_by(|&x, &y| dist(plot[x], plot[(x + 1) % m]).total_cmp(&dist(plot[y], plot[(y + 1) % m]))).unwrap_or(0);
+            let (a, b) = (plot[e], plot[(e + 1) % m]);
             let u = mul(sub(b, a), 1.0 / dist(a, b).max(1e-9));
             let mut inward = [-u[1], u[0]];
-            if dot(inward, sub(centroid(&f), a)) < 0.0 {
+            if dot(inward, sub(centroid(&plot), a)) < 0.0 {
                 inward = mul(inward, -1.0);
             }
             let (w, dp) = (rng.range(52.0, 65.0), rng.range(26.0, 39.0));
-            let house = rect(add(add(a, mul(u, 0.5 * w + 6.0)), mul(inward, 0.5 * dp + 6.0)), u, w, dp);
+            let house = rect(add(add(a, mul(u, 0.5 * dist(a, b))), mul(inward, 0.5 * dp + 34.0)), u, w, dp);
             if house.iter().all(|p| contains(&f, *p)) && site.buildable(&house) {
                 let pad = site.pad(&house);
                 l.buildings.push(Building { poly: house, ward: Ward::Farm, func: None, residential: 5, name: None, floors: 1, pad_ft: pad, structure: Structure::Roofed, roof: None, tint: None, material: None, shape: None, shade: None, id: 0, parts: Vec::new(), keep: None, deck: None });
@@ -1056,31 +1059,6 @@ pub(super) fn park(site: &Site, block: &[P], kind: ParkKind, fronts: Vec<bool>, 
         water: pts.iter().map(|&p| site.wet(p)).collect(),
     };
     Park { pts: block.to_vec(), kind, fronts, ground, key, cemetery: None, spot: places::Spot::None }
-}
-
-pub(super) fn split_field(poly: &[P], max_area: f64, rng: &mut Pcg32, out: &mut Vec<Vec<P>>, depth: u32) {
-    if area(poly).abs() <= max_area || depth > 10 {
-        out.push(poly.to_vec());
-        return;
-    }
-    let axis = obb(poly).axis;
-    let (lo, hi) = extent(poly, axis);
-    let cut = lo + (hi - lo) * (0.5 + rng.range(-0.2, 0.2));
-    let mut n = axis;
-    if rng.next_f64() < 0.5 {
-        let t = rng.range(-std::f64::consts::FRAC_PI_8, std::f64::consts::FRAC_PI_8);
-        let (c, s) = (libm::cos(t), libm::sin(t));
-        n = [axis[0] * c - axis[1] * s, axis[0] * s + axis[1] * c];
-    }
-    let cen = centroid(poly);
-    let at = add(cen, mul(axis, cut - dot(cen, axis)));
-    let cc = dot(at, n);
-    const LANE_HALF: f64 = 10.0;
-    for half in [clean(&clip_plain(poly, n, cc - LANE_HALF)), clean(&clip_plain(poly, mul(n, -1.0), -(cc + LANE_HALF)))] {
-        if half.len() >= 3 && area(&half).abs() > 1.0 {
-            split_field(&half, max_area, rng, out, depth + 1);
-        }
-    }
 }
 
 fn smoothstep_f(e0: f64, e1: f64, x: f64) -> f64 {

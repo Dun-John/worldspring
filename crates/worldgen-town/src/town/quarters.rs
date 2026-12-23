@@ -505,32 +505,6 @@ pub(super) fn shortest(adj: &Graph, start: (i64, i64), targets: &std::collection
     None
 }
 
-/// Trim every corner: a chord between points `t` ft along both edges from the corner.
-pub(super) fn chamfer(poly: &[P], t: f64) -> Vec<P> {
-    let m = poly.len();
-    let mut out = poly.to_vec();
-    for i in 0..m {
-        let (p, a, b) = (poly[i], poly[(i + m - 1) % m], poly[(i + 1) % m]);
-        let (la, lb) = (dist(p, a), dist(p, b));
-        if la < 1e-6 || lb < 1e-6 {
-            continue;
-        }
-        let tt = t.min(0.3 * la.min(lb));
-        let (u, v) = (mul(sub(a, p), 1.0 / la), mul(sub(b, p), 1.0 / lb));
-        let bis = add(u, v);
-        let bl = len(bis);
-        if bl < 1e-6 {
-            continue;
-        }
-        let n = mul(bis, -1.0 / bl);
-        out = clip_plain(&out, n, dot(add(p, mul(u, tt)), n));
-        if out.len() < 3 {
-            return out;
-        }
-    }
-    out
-}
-
 // ---------------------------------------------------------------------------------------
 // Villages.
 

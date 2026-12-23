@@ -101,7 +101,7 @@ use std::rc::Rc;
 use castle::castle;
 pub use castle::{DONJON_LOW, KeepKind, YARD_WAY, is_lone_castle, keep_tops, plain_keep_top};
 use catalog::{CATALOG, Naming, RESIDENTIAL, Ward};
-use fill::{ALLEY_HALF_FT, Block, District, Fill, build_block, farm, fill_block, park, split_field};
+use fill::{ALLEY_HALF_FT, Block, District, Fill, build_block, farm, fill_block, park};
 pub use fill::{Front, qa_fill};
 use geom::*;
 use mesh::Mesh;
