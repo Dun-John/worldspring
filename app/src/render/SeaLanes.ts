@@ -13,12 +13,12 @@ const INK = [0.3, 0.19, 0.12];
 /** The hairline halo round the dashes: pale parchment, so they hold on dark deep water. */
 const HALO = [0.93, 0.89, 0.78];
 /** The ink's strength. */
-const STRENGTH = 0.88;
+const STRENGTH = 0.5;
 /** Line width and dash period (px on screen) follow the zoom: `NEAR` from tile level `FAR_NEAR`
  * (region zoom) in, `FAR` at `FAR_FROM` (the whole map) and out, eased between; screen-bounded. */
 const FAR_FROM = 4.5;
 const FAR_NEAR = 8;
-const WIDTH_FAR = 2.25;
+const WIDTH_FAR = 1.5;
 const WIDTH_NEAR = 1.35;
 const PERIOD_FAR = 13;
 const PERIOD_NEAR = 8;

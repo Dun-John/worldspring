@@ -86,6 +86,7 @@ pub fn pack_terrain(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) ->
             warp[gj * WN + gi] = t0.biome_warp(x, y);
         }
     }
+    let thin = thin_water(key, s, tile);
     let mut tex = Vec::with_capacity(TILE_SAMPLES * TILE_SAMPLES * 4);
     let mut biome = Vec::with_capacity(TILE_SAMPLES * TILE_SAMPLES * 4);
     let mut grad_sq = 0.0f64;
@@ -103,7 +104,7 @@ pub fn pack_terrain(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) ->
             tex.push(f16_bits(h[k] - base));
             tex.push(f16_bits(gx as f32));
             tex.push(f16_bits(gy as f32));
-            let hw = tile.still[k].max(tile.river_water[k]);
+            let hw = if thin.get(k).copied().unwrap_or(false) { tile.still[k] } else { tile.still[k].max(tile.river_water[k]) };
             let hw = wat.get(k).copied().filter(|v| !v.is_nan()).unwrap_or(hw);
             tex.push(f16_bits(hw - base));
             let (gi, gj) = ((i / WS).min(WN - 2), (j / WS).min(WN - 2));
@@ -112,7 +113,8 @@ pub fn pack_terrain(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) ->
             let top = lerp2(warp[gj * WN + gi], warp[gj * WN + gi + 1], fx);
             let bot = lerp2(warp[(gj + 1) * WN + gi], warp[(gj + 1) * WN + gi + 1], fx);
             let b = t0.sample_ecotone(x, y, lerp2(top, bot, fy), coast_cols[i], coast_row);
-            if rock.get(k).copied().unwrap_or(false) && h[k] >= hw {
+            // (Not on a coarse tile, where it is single samples: a row of pale dots.)
+            if s < 60.0 && rock.get(k).copied().unwrap_or(false) && h[k] >= hw {
                 let a = crate::t0::biome::Biome::Alpine as u8;
                 biome.extend_from_slice(&[a, a, 0, b[3]]);
             } else {
@@ -211,6 +213,36 @@ pub fn pack_terrain(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) ->
     out.extend_from_slice(&roads);
     out.extend_from_slice(&pack_sites(world, t0, key, tile, &near, &cuts));
     out
+}
+
+/// The samples whose river is under `THIN_SAMPLES` samples wide here: its water would catch one sample and miss
+/// the next, a row of dots, so it is left to the river's line (empty where there are none).
+fn thin_water(key: &TileKey, s: f64, tile: &TerrainOut) -> Vec<bool> {
+    const THIN_SAMPLES: f64 = 2.5;
+    let narrow = |w: f64| w < THIN_SAMPLES * s;
+    if !tile.pieces.iter().any(|p| p.pts.iter().any(|c| narrow(c.w))) {
+        return Vec::new();
+    }
+    let origin = [(key.x as i64 * TILE_N as i64 - HALO as i64) as f64 * s, (key.y as i64 * TILE_N as i64 - HALO as i64) as f64 * s];
+    let mut thin: Vec<bool> = tile.river_water.iter().map(|&w| w > crate::t0::hydro::DRY).collect();
+    // (All of it but what a wide river's own channel holds.)
+    for seg in tile.pieces.iter().flat_map(|p| p.pts.windows(2)).filter(|q| !narrow(q[0].w.min(q[1].w))) {
+        let (a, b, r) = (seg[0].p, seg[1].p, 0.5 * seg[0].w.max(seg[1].w) + s);
+        let at = |v: f64, k: usize| (((v - origin[k]) / s).max(0.0) as usize).min(PADDED - 1);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = (dx * dx + dy * dy).max(1e-9);
+        for j in at(a[1].min(b[1]) - r, 1)..=at(a[1].max(b[1]) + r, 1) {
+            for i in at(a[0].min(b[0]) - r, 0)..=at(a[0].max(b[0]) + r, 0) {
+                let p = [origin[0] + i as f64 * s - a[0], origin[1] + j as f64 * s - a[1]];
+                let t = ((p[0] * dx + p[1] * dy) / l2).clamp(0.0, 1.0);
+                let (ex, ey) = (p[0] - dx * t, p[1] - dy * t);
+                if ex * ex + ey * ey <= r * r {
+                    thin[j * PADDED + i] = false;
+                }
+            }
+        }
+    }
+    thin
 }
 
 /// A tile's heights as drawn, at the three finest levels: the ground shaped by hand (coarser

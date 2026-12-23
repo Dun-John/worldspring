@@ -53,7 +53,7 @@ const INK = '#3b2f25';
 const WATER = '#2f5367';
 const LAND = '#46512f';
 
-const REGION: KindStyle = { size: 13, fill: LAND, spacing: 2, italic: true, minPx: 90, maxPx: 1600, prio: 40, rotate: true };
+const REGION: KindStyle = { size: 14, fill: LAND, spacing: 2, italic: true, minPx: 90, maxPx: 1600, prio: 40, rotate: true };
 
 /** Half the width of a named road's line on screen (px), for lettering it beside the line. */
 const ROAD_HALF_PX = 2;
@@ -72,7 +72,7 @@ const STYLES: Record<string, KindStyle> = {
   island: { size: 12, fill: INK, spacing: 1, minPx: 24, maxPx: 1500, prio: 52 },
   pass: { size: 10, fill: INK, spacing: 0, symbol: ')(', minPx: 40, maxPx: 1e9, prio: 35 },
   waterfall: { size: 10, fill: WATER, spacing: 0, italic: true, symbol: '≋', minPx: 60, maxPx: 1e9, prio: 33 },
-  river: { size: 11, fill: WATER, spacing: 1, italic: true, minPx: 220, maxPx: 1e9, prio: 30, rotate: true },
+  river: { size: 12, fill: WATER, spacing: 1, italic: true, minPx: 220, maxPx: 1e9, prio: 30, rotate: true },
   road: { size: 10, fill: '#6b3a24', spacing: 1, italic: true, minPx: 220, maxPx: 1e9, prio: 29, rotate: true },
   /** A wall someone named, along its line (Roadmap 6 P7). */
   wall_line: { size: 11, fill: '#3e4c5e', spacing: 3, upper: true, minPx: 160, maxPx: 1e9, prio: 31, rotate: true },
@@ -239,6 +239,11 @@ const pathLength = (path: [number, number][]) => path.slice(1).reduce((acc, p, k
 
 export class Labels {
   readonly container = new Container();
+  /** The map's width and height (ft), if its seas' names are to keep inside it. */
+  bounds: [number, number] | null = null;
+  private readonly frame = new Graphics();
+  /** The view the border was last drawn for. */
+  private framed = [NaN, 0, 0, 0, 0, 0];
   private readonly items: Placed[];
   /** Items by integer zoom whose band (extent on screen within [minPx, maxPx]) reaches it,
    * in priority order: a layout only visits the labels that could show. */
@@ -265,6 +270,7 @@ export class Labels {
       .filter((f) => STYLES[f.kind])
       .map((f) => ({ f, orig: f.name, style: STYLES[f.kind], text: null }));
     this.sort();
+    this.container.addChild(this.frame);
   }
 
   private sort() {
@@ -392,6 +398,7 @@ export class Labels {
   update(cam: Camera, now: number) {
     const moved = Math.abs(cam.zoom - this.lastZoom) > 0.01;
     // Full layout on zoom changes and periodically while panning; otherwise just translate.
+    this.drawFrame(cam);
     if (moved || now - this.lastLayout > 150) {
       this.layout(cam);
       this.lastLayout = now;
@@ -408,13 +415,43 @@ export class Labels {
         if (it.text?.visible || it.dot?.visible) {
           const [sx, sy] = cam.worldToScreen(it.f.x, it.f.y);
           const ox = it.style.pin ? this.pinOffset(it) : 0;
-          const cont = it.style.prio >= 100 && !it.style.keep;
+          const cont = (it.style.prio >= 100 || it.f.kind === 'ocean' || it.f.kind === 'sea') && !it.style.keep;
           const [so, sd] = it.style.keep ? [0, 0] : this.standOff(it, cam.ppf);
           it.text?.position.set(sx + ox + so + (cont ? (it.ox ?? 0) : 0), sy + sd + (it.style.keep || cont ? (it.oy ?? 0) : 0));
           it.dot?.position.set(sx, sy);
         }
       }
     }
+  }
+
+  /** The map sheet's border: a thin ink line at its edge and a bolder one round it. */
+  private drawFrame(cam: Camera) {
+    const view = [cam.cx, cam.cy, cam.zoom, cam.turn ?? 0, cam.width, cam.height];
+    if (view.every((v, i) => v === this.framed[i])) return;
+    this.framed = view;
+    const g = this.frame;
+    g.clear();
+    if (!this.bounds) return;
+    const [w, h] = this.bounds;
+    // (None once the sheet is far bigger than the view.)
+    if (Math.max(w, h) * cam.ppf > 12 * Math.max(cam.width, cam.height)) return;
+    const pts = [[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => cam.worldToScreen(x, y));
+    const ring = (by: number) =>
+      pts.flatMap(([x, y], i): number[] => {
+        // (Each corner out along both its sides.)
+        const a = pts[(i + 1) % 4];
+        const b = pts[(i + 3) % 4];
+        const out = (q: number[]) => {
+          const l = Math.hypot(x - q[0], y - q[1]) || 1;
+          return [((x - q[0]) / l) * by, ((y - q[1]) / l) * by];
+        };
+        const [p, r] = [out(a), out(b)];
+        return [x + p[0] + r[0], y + p[1] + r[1]];
+      });
+    g.poly(ring(4)).stroke({ width: 8, color: 0xd9ccab });
+    g.poly(ring(0)).stroke({ width: 1, color: 0x2b241c });
+    g.poly(ring(5)).stroke({ width: 1, color: 0x2b241c });
+    g.poly(ring(9)).stroke({ width: 2.5, color: 0x2b241c });
   }
 
   /**
@@ -451,6 +488,8 @@ export class Labels {
     const margin = 40;
     // Thousands of features: the zoom band first (cheap), the screen test only within it.
     const ppf = cam.ppf;
+    // (Once the battlemap is in, a settlement's own name would lie over the ground being played on.)
+    const amid = (f: { kind: string }) => ppf >= 1.6 && /^(metropolis|city|town|village)$/.test(f.kind);
     const shown = new Set<Placed>();
     const band = this.byZoom.get(Math.floor(cam.zoom)) ?? [];
     const onScreen = (sx: number, sy: number) => sx > -margin && sy > -margin && sx < cam.width + margin && sy < cam.height + margin;
@@ -460,7 +499,7 @@ export class Labels {
     const dotAt: [number, number][] = [];
     for (const it of band) {
       const { f, style } = it;
-      if (!style.keep || this.hidden.has(f.id) || this.conceal?.(f, it.path, false) || this.inside?.has(f.id)) continue;
+      if (!style.keep || amid(f) || this.hidden.has(f.id) || this.conceal?.(f, it.path, false) || this.inside?.has(f.id)) continue;
       const px = f.extent_ft * ppf;
       if (px < style.minPx || px > style.maxPx) continue;
       const [sx, sy] = cam.worldToScreen(f.x, f.y);
@@ -517,7 +556,7 @@ export class Labels {
       }
       const px = f.extent_ft * ppf;
       // (A secret cave's name only at site zoom and closer, by its mouth.)
-      let show = px >= style.minPx && px <= style.maxPx && (!f.secret || ppf >= 1 / 20);
+      let show = !amid(f) && px >= style.minPx && px <= style.maxPx && (!f.secret || ppf >= 1 / 20);
       let sx = 0;
       let sy = 0;
       if (show) {
@@ -539,6 +578,17 @@ export class Labels {
         const [so, sd] = this.standOff(it, ppf);
         const ox = (style.pin ? this.pinOffset(it) : 0) + so;
         sy += sd;
+        // A sea's name stays on the map: slid in from its edge.
+        if (this.bounds && !it.path && (f.kind === 'ocean' || f.kind === 'sea')) {
+          const [x0, y0] = cam.worldToScreen(0, 0);
+          const [x1, y1] = cam.worldToScreen(this.bounds[0], this.bounds[1]);
+          if (!cam.turn && x1 - x0 > 2 * ex && y1 - y0 > 2 * ey) {
+            it.ox = Math.min(0, x1 - 12 - ex - sx) + Math.max(0, x0 + 12 + ex - sx);
+            it.oy = Math.min(0, y1 - 12 - ey - sy) + Math.max(0, y0 + 12 + ey - sy);
+            sx += it.ox;
+            sy += it.oy;
+          } else it.ox = it.oy = 0;
+        }
         let box: [number, number, number, number] = [sx + ox - ex, sy - ey, sx + ox + ex, sy + ey];
         // The continent's name slides (along its own direction, then across) to the spot that
         // covers the fewest cities' dots and the room their names need.
@@ -757,6 +807,11 @@ export class Labels {
     const { f, style } = it;
     if (style.badge) return this.createBadge(it);
     let label = style.upper ? f.name.toUpperCase() : f.name;
+    // (An ocean's name on two lines, so it has room between the coast and the map's edge.)
+    if (f.kind === 'ocean') {
+      const at = label.lastIndexOf(' ');
+      if (at > 4) label = `${label.slice(0, at)}\n${label.slice(at + 1)}`;
+    }
     if (style.symbol && !style.keep) label = `${style.symbol} ${label}`;
     const text = this.letter(label, style);
     it.text = text;
@@ -778,6 +833,7 @@ export class Labels {
       style: new TextStyle({
         fontFamily: FONT,
         fontSize: style.size,
+        align: 'center',
         fill: style.fill,
         letterSpacing: style.spacing,
         fontStyle: style.italic ? 'italic' : 'normal',

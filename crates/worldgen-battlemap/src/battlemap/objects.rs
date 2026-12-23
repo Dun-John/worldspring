@@ -31,7 +31,9 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
         let spacing = 10.0 / crate::core::sqrt(dens * over);
         let cell = (spacing * 0.7).max(1.0);
         let lat_seed = hash3(seed, b as i64, kind as u16 as i64, 0x0b1);
-        let clump_seed = hash3(grove_seed, b as i64, kind as u16 as i64, 0xc1);
+        // (Stones of every size lie together, an outcrop with its rubble.)
+        let clump_kind = if matches!(kind, Kind::Boulder | Kind::RockPile | Kind::RockSmall) { Kind::Boulder } else { kind };
+        let clump_seed = hash3(grove_seed, b as i64, clump_kind as u16 as i64, 0xc1);
         // Species patches (one field per biome, shared by its tree kinds), lines and bands along one axis
         // per biome, and grove tones per kind.
         let species_seed = hash3(grove_seed, b as i64, 0x5e, 0xc2);
@@ -117,8 +119,12 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                     if !yard.ok.get(k).is_some_and(|&v| v) {
                         continue;
                     }
-                    // In a bailey: off the ways (8 ft and the footprint's reach) and the gate mouths.
-                    let reach_ft = (info(kind as u16).radius as f64 * 1.25) * SQUARE_FT;
+                    // (A yard is worked in: few trees.)
+                    if is_tree && (h >> 20) % 5 > 1 {
+                        continue;
+                    }
+                    // In a bailey: off the ways (8 ft and the footprint's reach, a tree's its drawn crown) and the gate mouths.
+                    let reach_ft = info(kind as u16).radius as f64 * SQUARE_FT * if is_tree { 1.28 * scale } else { 1.25 };
                     let w = [yard.ox + (px - gsx as f64) * SQUARE_FT, yard.oy + (py - gsy as f64) * SQUARE_FT];
                     if yard.ways.iter().any(|&(a, b)| crate::town::geom::seg_dist(w, a, b) < 8.0 + reach_ft)
                         || yard.gates.iter().any(|&(g, hh)| crate::town::geom::seg_dist(w, g, hh) < 14.0 + reach_ft)
@@ -311,7 +317,7 @@ fn lay(b: Biome, kind: Kind) -> (Lay, f64) {
         (B::ColdDesert, K::RockPile) => (Lay::Ridge, 2.8 * 5.6),
         (B::ColdDesert, K::RockSmall) => (Lay::Ridge, 2.8 * 3.6),
         _ if info(kind as u16).height_ft >= 15.0 && info(kind as u16).blocks_move => (Lay::Grove, 1.33),
-        _ => (Lay::Patches, 1.0),
+        _ => (Lay::Patches, 1.6),
     }
 }
 
@@ -325,7 +331,8 @@ fn lay_field(lay: Lay, px: f64, py: f64, grove_seed: u64, clump_seed: u64, speci
     // Along and across the biome's axis, the across stretched: a field whose zero lines run with the axis.
     let line = |along: f64, across: f64| fbm(line_seed, (px * ca + py * sa) / along, (py * ca - px * sa) / across, 2, 2.0, 0.5);
     match lay {
-        Lay::Patches => (smoothstep(0.32, 0.68, own()), 1.0),
+        // (Gathered in clumps, the ground between them clear.)
+        Lay::Patches => (smoothstep(0.5, 0.68, own()), 1.0),
         Lay::Grove => {
             let g = grove();
             (g * core_thin(g), g)
@@ -418,8 +425,8 @@ fn hedgerows(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], 
         for i in 0..n {
             let (x, y) = ((gsx + i as i64) as f64, (gsy + j as i64) as f64);
             let (al, ac) = (x * ca + y * sa, y * ca - x * sa);
-            f[0][j * n + i] = fbm(s1, al / HEDGE_ALONG, ac / HEDGE_ACROSS, 2, 2.0, 0.4);
-            f[1][j * n + i] = fbm(s2, ac / HEDGE_ALONG, al / HEDGE_ACROSS, 2, 2.0, 0.4);
+            f[0][j * n + i] = fbm(s1, al / HEDGE_ALONG, ac / HEDGE_ACROSS, 1, 2.0, 0.4);
+            f[1][j * n + i] = fbm(s2, ac / HEDGE_ALONG, al / HEDGE_ACROSS, 1, 2.0, 0.4);
         }
     }
     // Clear of buildings, settlements, water, crofts and roads within `r` squares.
@@ -478,7 +485,7 @@ fn hedgerows(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_near: &[bool], 
                 let (ox, oy) = (0.5 * (pts[0][0] + pts[1][0]), 0.5 * (pts[0][1] + pts[1][1]));
                 let (px, py) = (gsx as f64 + ox, gsy as f64 + oy);
                 // Long gaps where the land is open, and gates a few squares wide.
-                if fbm(sm, px / 90.0, py / 90.0, 2, 2.0, 0.5) < HEDGE_OPEN || fbm(sg, px / 6.0, py / 6.0, 1, 2.0, 0.5) > HEDGE_GATE {
+                if fbm(sm, px / 900.0, py / 900.0, 1, 2.0, 0.5) < HEDGE_OPEN || fbm(sg, px / 6.0, py / 6.0, 1, 2.0, 0.5) > HEDGE_GATE {
                     continue;
                 }
                 // Off steep ground, and a square's width clear of a step in the ground itself (a rise's
@@ -584,10 +591,11 @@ fn straighten(line: &[[f64; 2]], i: usize, j: usize, keep: &mut [bool]) {
 /// Grassland hedgerows: the line fields' scales along and across their lines (squares), the slow
 /// field below which the land is open, the gate field above which a hedge has a gap, and how far a
 /// straightened line may stray from its squares' pieces (squares).
-const HEDGE_ALONG: f64 = 120.0;
-const HEDGE_ACROSS: f64 = 120.0;
-const HEDGE_OPEN: f64 = 0.0;
-const HEDGE_GATE: f64 = 0.25;
+// (Long along and one octave: a field's bound runs near straight, not wandering over the meadow; few gates.)
+const HEDGE_ALONG: f64 = 420.0;
+const HEDGE_ACROSS: f64 = 110.0;
+const HEDGE_OPEN: f64 = 0.02;
+const HEDGE_GATE: f64 = 0.42;
 const HEDGE_TOL: f64 = 0.12;
 /// The step (ft) between neighbouring squares a hedgerow keeps a square clear of (a grade of 0.45, where
 /// a steep face starts to be drawn: `relief_field::OUTCROP_AT`).
@@ -1007,6 +1015,20 @@ pub(super) fn enforce(c: &mut Chunk, biome: &[Biome], seed: u64, gsx: i64, gsy: 
             if cells.is_empty() {
                 continue;
             }
+            // (Out in the country four cells' cover gathers round the corner they share, most of the time:
+            // clumps with open ground between, not one stone to a cell.)
+            let g = [(gsx + (cx * COVER_CELL) as i64).div_euclid(2 * COVER_CELL as i64), (gsy + (cy * COVER_CELL) as i64).div_euclid(2 * COVER_CELL as i64)];
+            let cells = if cells.iter().all(|&k| c.urban[k] == 0) && unit(hash3(seed ^ 0xc1a5, g[0], g[1], 0)) < 0.8 {
+                let at = |q: i64, from: i64, n: i64| ((2 * q + 1) * COVER_CELL as i64 - from) as f64 + 5.0 * (unit(hash3(seed ^ 0xc1a5, g[0], g[1], n)) - 0.5);
+                let (ax, ay) = (at(g[0], gsx, 1), at(g[1], gsy, 2));
+                let near: Vec<usize> = cells.iter().copied().filter(|&k| {
+                    let (dx, dy) = ((k % SQ) as f64 + 0.5 - ax, (k / SQ) as f64 + 0.5 - ay);
+                    dx * dx + dy * dy < 9.0
+                }).collect();
+                if near.is_empty() { cells } else { near }
+            } else {
+                cells
+            };
             let mut own;
             let rng = if keyed {
                 own = cell_rng(4, gsx / COVER_CELL as i64 + cx as i64, gsy / COVER_CELL as i64 + cy as i64);

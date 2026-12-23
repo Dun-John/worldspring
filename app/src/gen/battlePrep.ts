@@ -292,10 +292,25 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
       sprites.push({ asset, cover, radius, height_ft, blocks_move: !!(flags & 1), blocks_sight: !!(flags & 2), difficult: !!(flags & 4) });
     }
   }
+  // Dry squares beside water take its level, held just under their own ground: the shore then runs smoothly
+  // between the squares' middles, not round their sides.
+  const level = Float32Array.from(water);
+  for (let k = 0; k < nh; k++) {
+    if (water[k] > heights[k]) continue;
+    const [x, y] = [k % HS, Math.floor(k / HS)];
+    let best = -Infinity;
+    for (let d = 0; d < 9; d++) {
+      const [nx, ny] = [x + (d % 3) - 1, y + Math.floor(d / 3) - 1];
+      if (nx < 0 || ny < 0 || nx >= HS || ny >= HS) continue;
+      const q = ny * HS + nx;
+      if (water[q] > heights[q] && water[q] > best) best = water[q];
+    }
+    if (best > -Infinity) level[k] = Math.max(Math.min(best, heights[k] - 0.6), heights[k] - 2);
+  }
   const hdata = new Uint16Array(nh * 4);
   for (let k = 0; k < nh; k++) {
     hdata[k * 4] = toHalf(heights[k] - base);
-    hdata[k * 4 + 1] = toHalf(Math.max(water[k], base - 60000) - base);
+    hdata[k * 4 + 1] = toHalf(Math.max(level[k], base - 60000) - base);
     const r = roadH[k];
     const cover = roadCover[k] / 255;
     // (A square beside the road takes the kind of the road beside it.)
@@ -392,7 +407,7 @@ export function builtSquare(data: Uint8Array, surface: Uint8Array, k: number): b
 export const FIELD = 18;
 
 /** 128 for each square with both paving (cobbles 14, dressed stone 19) and natural ground (0-9, 13,
- * 18), or a field (18) and other natural ground (v63 countryside: the field's crisp edge), among the
+ * 18), or a field (18) and other natural ground (v63 countryside: the field's crisp edge), or two natural grounds, among the
  * 3 x 3 round it (clamped at the chunk's sides, as `ground.frag`'s `dataAt`), else 0.
  * Every lookup `ground.frag`'s soft paving edge depends on lies within a square of the pixel's own,
  * so off these squares that block changes nothing and the shader skips it (it is a good part of
@@ -405,6 +420,8 @@ function pavingEdges(shown: Uint8Array): Uint8Array {
       let natural = false;
       let field = false;
       let other = false;
+      let first = -1;
+      let mixed = false;
       for (let dy = -1; dy <= 1; dy++) {
         const yy = Math.min(SQ - 1, Math.max(0, y + dy));
         for (let dx = -1; dx <= 1; dx++) {
@@ -413,9 +430,13 @@ function pavingEdges(shown: Uint8Array): Uint8Array {
           else if (s <= 9 || s === 13 || s === 18) natural = true;
           if (s === 18) field = true;
           else if (s <= 9 || s === 13) other = true;
+          if (s <= 9 || s === 13 || s === 21) {
+            if (first < 0) first = s;
+            else if (s !== first) mixed = true;
+          }
         }
       }
-      if ((paved && natural) || (field && other)) out[y * SQ + x] = 128;
+      if ((paved && natural) || (field && other) || mixed) out[y * SQ + x] = 128;
     }
   }
   return out;

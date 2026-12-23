@@ -180,8 +180,8 @@ impl<'a> Drawn<'a> {
         if s > MAX_SPACING_FT {
             return None;
         }
-        // (Under a dozen samples long it is a pebble on the map, not a hill.)
-        let share = smoothstep(11.0, 22.0, b.len.min(1.6 * b.back) / s);
+        // (Under a few dozen samples long it is a wart on the map, not a hill.)
+        let share = smoothstep(40.0, 90.0, b.len.min(1.6 * b.back) / s);
         (share > 0.0).then(|| Drawn {
             b,
             share,

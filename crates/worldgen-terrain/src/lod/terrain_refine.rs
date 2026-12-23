@@ -25,6 +25,16 @@ const DETAIL_H: f64 = 0.8;
 /// Detail wavelength in samples of the level being generated.
 const DETAIL_WAVELENGTH: f64 = 5.0;
 
+/// Each level's detail lattice is turned its own way (cos, sin), so the levels' rows never line up with
+/// each other or the tile's (which shows as a weave).
+const TURNS: [(f64, f64); 4] = [(0.8, 0.6), (12.0 / 13.0, -5.0 / 13.0), (0.6, 0.8), (15.0 / 17.0, 8.0 / 17.0)];
+
+/// A turned lattice's coordinate at sample (a along, b across).
+#[inline]
+fn lattice(a: i64, b: i64, turn: (f64, f64), wavelength: f64) -> f64 {
+    (a as f64 * turn.0 + b as f64 * turn.1) / wavelength
+}
+
 /// Wavelength (ft) of the slow patch mask that makes stretches of hilly ground beside flat
 /// ground. It shapes a level's detail fully while the detail's wavelength is under an eighth of
 /// it, and not at all from a half (the product would leave the level's band).
@@ -346,7 +356,8 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
     let seed = rng::hash2(world.stream("lod.detail"), key.level as i64, 0);
     let gseed = rng::hash2(world.stream("lod.gully"), key.level as i64, 0);
     let wavelength = DETAIL_WAVELENGTH * s;
-    let amp = DETAIL_C * libm::pow(wavelength, DETAIL_H) * p.ruggedness;
+    // (Quieter where a level's detail is wider than a battlemap's own relief: there it only crumples the map.)
+    let amp = DETAIL_C * libm::pow(wavelength, DETAIL_H) * p.ruggedness * (1.0 - 0.4 * smoothstep(8.0, 24.0, s));
     let (gx0, gy0) = (key.x as i64 * n, key.y as i64 * n);
     let inv_2s = 1.0 / (2.0 * s);
     // Settlement pads: towns and their fields stand on the smooth ground their layout was
@@ -389,6 +400,7 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
     } else {
         Vec::new()
     };
+    let turn = TURNS[key.level as usize % TURNS.len()];
     let mut out = vec![0f32; PADDED * PADDED];
     let mut still = vec![DRY; PADDED * PADDED];
     // (Along a row the samples ask about the same noise cell several times running.)
@@ -404,7 +416,6 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
         let t = 2 * off_y + cj;
         let pv = t.div_euclid(2);
         let odd = t & 1 == 1;
-        let ny = (gy0 + cj) as f64 / DETAIL_WAVELENGTH;
         // Pads this row can touch.
         let y = (gy0 + cj) as f64 * s;
         let row_pads: Vec<(f64, f64, f64)> = pads.iter().copied().filter(|&(_, py, r)| (y - py).abs() < crate::t0::radii::pad_extent(r)).collect();
@@ -454,7 +465,8 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
             let above = base - p.sea_level_ft;
             // Roughness of open ground, and what slope and height add to it.
             let (mut rough, mut more) = (0.22, 2.4 * smoothstep(0.03, 0.6, slope) + 0.8 * smoothstep(1_500.0, 6_000.0, above));
-            let nx = (gx0 + ci) as f64 / DETAIL_WAVELENGTH;
+            let nx = lattice(gx0 + ci, gy0 + cj, turn, DETAIL_WAVELENGTH);
+            let ny = lattice(gy0 + cj, -(gx0 + ci), turn, DETAIL_WAVELENGTH);
             let mut n0 = detail_noise.at(nx, ny);
             // A biome's character (and the patches) shape open ground fully; ground already rough
             // with slope or height is calmed as much but roughened only a third as much (no new

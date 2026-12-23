@@ -1338,6 +1338,7 @@ export class MapView {
     if (this.battle) this.battle.craters = this.tiles.craters;
     this.labels = new Labels(overlay.features);
     this.labels.conceal = this.labelConceal;
+    this.labels.bounds = [geom.map_w_ft, geom.map_h_ft];
     this.lanes = new SeaLanes(overlay.sea_lanes ?? [], [geom.domain_ft / 2, geom.domain_ft / 2]);
     this.lanes.on = this.seaLanes;
     this.ferryLanes = new SeaLanes(overlay.sea_lanes ?? [], [geom.domain_ft / 2, geom.domain_ft / 2], true);
@@ -2125,9 +2126,9 @@ export class MapView {
     const tiles = this.tiles!;
     const ftPerPx = 1 / this.cam.ppf;
     // Relief is weaker at coarse scales: exaggerate more when zoomed out, then partially
-    // normalize to the view's measured relief so hills read up close and ranges dominate far out.
+    // normalize to the view's measured relief so ranges don't drown the rest (never drawn up: a plain stays calm).
     const base = Math.min(25, Math.max(1, (ftPerPx / 2) ** 0.35));
-    const target = Math.min(1.6, Math.max(0.6, Math.sqrt(0.22 / Math.max(1e-4, tiles.reliefRms * base))));
+    const target = Math.min(1, Math.max(0.6, Math.sqrt(0.22 / Math.max(1e-4, tiles.reliefRms * base))));
     this.exagFactor += (target - this.exagFactor) * 0.08;
     const u = tiles.frameUniforms.uniforms;
     u.uExag = base * this.exagFactor;
@@ -2135,7 +2136,7 @@ export class MapView {
     const r = tiles.riverFrame.uniforms;
     r.uPpf = this.cam.ppf;
     // Only big rivers when zoomed out; every mapped river from region zoom in.
-    r.uMinQ = Math.min(5e6, Math.max(RIVER_Q, RIVER_Q * (ftPerPx / 60)));
+    r.uMinQ = Math.min(5e6, Math.max(RIVER_Q, RIVER_Q * (ftPerPx / 200)));
     // Map symbols ~11 px apart at any zoom: two power-of-two octaves, crossfaded.
     const k = Math.log2(11 * ftPerPx);
     const k0 = Math.floor(k);

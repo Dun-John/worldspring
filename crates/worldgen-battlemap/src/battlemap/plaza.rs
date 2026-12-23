@@ -593,12 +593,33 @@ pub(super) fn yard_ways(l: &crate::town::Layout) -> impl Iterator<Item = ([f64; 
 /// ways, round its buildings, ragged at the edge; what is left between is grass.
 pub(super) fn wear(p: &[[f64; 2]], l: &crate::town::Layout, seed: u64, r: [usize; 4], center: &impl Fn(usize, usize) -> [f64; 2], out: &mut Vec<bool>) {
     use crate::core::noise::gradient2;
-    use crate::town::geom::{bbox, boxes_meet, contains, outline_dist, seg_dist};
-    const REACH: f64 = 34.0;
+    use crate::town::geom::{bbox, boxes_meet, centroid, contains, dist, outline_dist, seg_dist};
+    const REACH: f64 = 40.0;
+    let nearest = |c: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let t = (((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+        // (Slanting in along the way, one or the other end by the building's place, as feet cut a corner.)
+        let l = crate::core::sqrt(dx * dx + dy * dy).max(1e-9);
+        let off = dist(c, [a[0] + dx * t, a[1] + dy * t]);
+        let turn = if hash3(seed ^ 0x3ea9, crate::core::round(c[0]) as i64, crate::core::round(c[1]) as i64, 0) & 1 == 0 { 0.8 } else { -0.5 };
+        let t = (t + turn * off / l).clamp(0.0, 1.0);
+        [a[0] + dx * t, a[1] + dy * t]
+    };
     let (a, b) = (center(r[0], r[1]), center(r[2], r[3]));
     let near = [a[0] - REACH, a[1] - REACH, b[0] + REACH, b[1] + REACH];
     let polys: Vec<&Vec<[f64; 2]>> = l.buildings.iter().filter(|b| b.poly.len() >= 3 && boxes_meet(bbox(&b.poly), near)).map(|b| &b.poly).collect();
-    let ways: Vec<_> = yard_ways(l).filter(|s| boxes_meet(bbox(&[s.0, s.1]), near)).collect();
+    let all: Vec<_> = yard_ways(l).collect();
+    let ways: Vec<_> = all.iter().copied().filter(|s| boxes_meet(bbox(&[s.0, s.1]), near)).collect();
+    // (Trodden from each building to the nearest of the ways.)
+    let trod: Vec<_> = l
+        .buildings
+        .iter()
+        .filter(|b| b.poly.len() >= 3)
+        .map(|b| centroid(&b.poly))
+        .filter(|&c| contains(p, c))
+        .filter_map(|c| all.iter().map(|s| nearest(c, s.0, s.1)).min_by(|a, b| dist(*a, c).total_cmp(&dist(*b, c))).map(|n| (c, n)))
+        .filter(|s| boxes_meet(bbox(&[s.0, s.1]), near))
+        .collect();
     if out.is_empty() {
         out.resize(HS * HS, false);
     }
@@ -606,8 +627,8 @@ pub(super) fn wear(p: &[[f64; 2]], l: &crate::town::Layout, seed: u64, r: [usize
         for i in r[0]..=r[2] {
             let q = center(i, j);
             let n = gradient2(seed ^ 0x3ea7, q[0] / 34.0, q[1] / 34.0) + 0.5 * gradient2(seed ^ 0x3ea8, q[0] / 13.0, q[1] / 13.0);
-            let d = polys.iter().map(|f| outline_dist(f, q)).chain(ways.iter().map(|s| seg_dist(q, s.0, s.1) - 6.0)).fold(f64::MAX, f64::min);
-            if d < 15.0 + 22.0 * n && contains(p, q) {
+            let d = polys.iter().map(|f| outline_dist(f, q)).chain(ways.iter().map(|s| seg_dist(q, s.0, s.1) - 8.0)).chain(trod.iter().map(|s| seg_dist(q, s.0, s.1) + 11.0)).fold(f64::MAX, f64::min);
+            if d < 18.0 + 9.0 * n && contains(p, q) {
                 out[j * HS + i] = true;
             }
         }

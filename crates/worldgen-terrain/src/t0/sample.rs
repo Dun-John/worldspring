@@ -226,46 +226,71 @@ impl T0 {
         Self::biome_bytes(self.biome.get(i, j), bilinear_with(&self.coast, col, row))
     }
 
-    /// `sample_biome_with` for the map's colours: the two biomes that weigh most among the four cells round
-    /// (x, y) and how far the second runs into the first, so no border between two is a cut edge.
+    /// `sample_biome_with` for the map's colours: two biomes and how far the second runs into the first,
+    /// from the nine cells round (x, y), so no border is a cut edge.
     pub fn sample_ecotone(&self, x_ft: f64, y_ft: f64, warp: (f64, f64), col: (usize, usize, f64), row: (usize, usize, f64)) -> [u8; 4] {
         let (w, h) = (self.biome.w, self.biome.h);
         let wx = (x_ft / self.cell_ft + warp.0).clamp(0.0, (w - 1) as f64);
         let wy = (y_ft / self.cell_ft + warp.1).clamp(0.0, (h - 1) as f64);
-        let (i, j) = (wx as usize, wy as usize);
-        let (fx, fy) = (smoothstep(0.1, 0.9, wx - i as f64), smoothstep(0.1, 0.9, wy - j as f64));
-        let (i1, j1) = ((i + 1).min(w - 1), (j + 1).min(h - 1));
-        let cells = [
-            (self.biome.get(i, j), (1.0 - fx) * (1.0 - fy)),
-            (self.biome.get(i1, j), fx * (1.0 - fy)),
-            (self.biome.get(i, j1), (1.0 - fx) * fy),
-            (self.biome.get(i1, j1), fx * fy),
-        ];
-        let mut out = Self::biome_bytes(cells[0].0, bilinear_with(&self.coast, col, row));
-        if cells.iter().all(|c| c.0 == cells[0].0) {
+        // (A quadratic B-spline over the 3 x 3 cells round it: a border's run is a cell and a half wide.)
+        let (i, j) = ((wx + 0.5) as usize, (wy + 0.5) as usize);
+        let spline = |f: f64| [0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f)];
+        let (ax, ay) = (spline(wx - i as f64), spline(wy - j as f64));
+        let (is, js) = ([i.saturating_sub(1), i.min(w - 1), (i + 1).min(w - 1)], [j.saturating_sub(1), j.min(h - 1), (j + 1).min(h - 1)]);
+        let mid = self.biome.get(is[1], js[1]);
+        let mut out = Self::biome_bytes(mid, bilinear_with(&self.coast, col, row));
+        if js.iter().all(|&j| is.iter().all(|&i| self.biome.get(i, j) == mid)) {
             return out;
         }
         // (Water's edge is the ground's own, not its cells': they weigh nothing.)
-        let mut sums = [(0u8, 0.0f64); 8];
-        for (k, (b, v)) in cells.into_iter().enumerate() {
-            let half = 0.5 * ((b >> 16) & 0xff) as f64 / 255.0;
-            for (m, q, v) in [(2 * k, b as u8, v * (1.0 - half)), (2 * k + 1, (b >> 8) as u8, v * half)] {
-                if v > 0.0 && q > Biome::Lake as u8 {
-                    let at = sums[..m].iter().position(|s| s.0 == q && s.1 > 0.0).unwrap_or(m);
-                    sums[at] = (q, sums[at].1 + v);
+        let mut sums = [(0u8, 0.0f64); 18];
+        let mut n = 0;
+        for (q, &j) in js.iter().enumerate() {
+            for (p, &i) in is.iter().enumerate() {
+                let (b, v) = (self.biome.get(i, j), ax[p] * ay[q]);
+                let half = 0.5 * ((b >> 16) & 0xff) as f64 / 255.0;
+                for (kind, v) in [(b as u8, v * (1.0 - half)), ((b >> 8) as u8, v * half)] {
+                    if v > 0.0 && kind > Biome::Lake as u8 {
+                        let at = sums[..n].iter().position(|s| s.0 == kind).unwrap_or(n);
+                        n = n.max(at + 1);
+                        sums[at] = (kind, sums[at].1 + v);
+                    }
                 }
             }
         }
-        // (Ties to the lower id: either side of a line of equal weights has the same pair.)
-        sums.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        let (a, b, c) = (sums[0], sums[1], sums[2].1);
-        if a.1 > 0.0 {
-            (out[0], out[1]) = (a.0, if b.1 > 0.0 { b.0 } else { a.0 });
-            // (Fading out where a third is about to take the second's place, but not where the two are about to
-            // change places themselves: neither shows as an edge.)
-            let (clear, even) = ((b.1 - c) / (0.35 * b.1).max(1e-9), 1.0 - (a.1 - b.1) / (0.35 * a.1));
-            out[2] = (255.0 * 2.0 * b.1 / (a.1 + b.1) * clear.max(even).clamp(0.0, 1.0)).min(255.0) as u8;
+        let sums = &sums[..n];
+        // The two (and their share) whose mix comes nearest all of them mixed: where three or four meet, the
+        // colour still runs on smoothly.
+        let total: f64 = sums.iter().map(|s| s.1).sum();
+        if total <= 0.0 {
+            return out;
         }
+        let mut want = [0.0f64; 3];
+        for &(q, v) in sums {
+            for (w, c) in want.iter_mut().zip(MAP_RGB[(q as usize).min(18)]) {
+                *w += v / total * c;
+            }
+        }
+        let mut best = (f64::MAX, 0u8, 0u8, 0.0f64);
+        for (k, a) in sums.iter().enumerate().filter(|(_, a)| a.1 > 0.0) {
+            for b in sums[k..].iter().filter(|b| b.1 > 0.0) {
+                let (p, q) = (MAP_RGB[(a.0 as usize).min(18)], MAP_RGB[(b.0 as usize).min(18)]);
+                let (mut num, mut den) = (0.0, 0.0);
+                for c in 0..3 {
+                    num += (want[c] - p[c]) * (q[c] - p[c]);
+                    den += (q[c] - p[c]) * (q[c] - p[c]);
+                }
+                let t = if den > 0.0 { (num / den).clamp(0.0, 1.0) } else { 0.0 };
+                let err: f64 = (0..3).map(|c| (p[c] + (q[c] - p[c]) * t - want[c]) * (p[c] + (q[c] - p[c]) * t - want[c])).sum();
+                if err < best.0 - 1e-9 {
+                    best = (err, a.0, b.0, t);
+                }
+            }
+        }
+        let (_, a, b, t) = best;
+        // (The first is the greater share; the byte holds twice the second's.)
+        let (a, b, t) = if t > 0.5 { (b, a, 1.0 - t) } else { (a, b, t) };
+        (out[0], out[1], out[2]) = (a, b, (510.0 * t).min(255.0) as u8);
         out
     }
 
@@ -281,6 +306,29 @@ impl T0 {
         [(b & 0xff) as u8, ((b >> 8) & 0xff) as u8, ((b >> 16) & 0xff) as u8, enc as u8]
     }
 }
+
+/// The map's colour of each biome (the app's `terrain.frag` PALETTE): what `sample_ecotone` mixes.
+const MAP_RGB: [[f64; 3]; 19] = [
+    [0.54, 0.63, 0.66],
+    [0.62, 0.72, 0.74],
+    [0.95, 0.95, 0.93],
+    [0.78, 0.80, 0.68],
+    [0.74, 0.71, 0.64],
+    [0.45, 0.54, 0.38],
+    [0.50, 0.60, 0.37],
+    [0.42, 0.55, 0.35],
+    [0.70, 0.76, 0.53],
+    [0.78, 0.77, 0.58],
+    [0.84, 0.79, 0.66],
+    [0.90, 0.82, 0.63],
+    [0.79, 0.76, 0.52],
+    [0.36, 0.52, 0.29],
+    [0.49, 0.59, 0.50],
+    [0.53, 0.48, 0.45],
+    [0.93, 0.91, 0.86],
+    [0.60, 0.57, 0.58],
+    [0.60, 0.56, 0.51],
+];
 
 /// Catmull-Rom weights for the four nodes round fraction `t` (`T0::ground_with`).
 pub(crate) fn catmull_rom(t: f64) -> [f64; 4] {

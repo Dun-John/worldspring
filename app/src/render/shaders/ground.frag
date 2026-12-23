@@ -49,8 +49,8 @@ const vec3 BOG_DEEP = vec3(0.11, 0.18, 0.19);
 const vec3 SCUM = vec3(0.47, 0.50, 0.27);
 
 const vec3 SURF[23] = vec3[23](
-    vec3(0.40, 0.54, 0.25), // grass
-    vec3(0.31, 0.35, 0.19), // forest floor
+    vec3(0.44, 0.55, 0.29), // grass
+    vec3(0.36, 0.42, 0.24), // forest floor
     vec3(0.64, 0.60, 0.36), // dry grass
     vec3(0.85, 0.76, 0.55), // sand
     vec3(0.91, 0.93, 0.96), // snow
@@ -449,7 +449,7 @@ vec3 groundColor(int s, vec2 w) {
         float across = dot(w, vec2(-sin(ang), cos(ang)));
         // (Two flat tones, ridge and furrow, a narrow soft step between: painted, not noise.)
         float row = abs(fract(across * 0.9 + 0.2 * vnoise(w * 0.3)) - 0.5);
-        col = mix(col * (mode == 2 ? 0.9 : 0.8), col * 1.1, smoothstep(0.17, 0.27, row));
+        col = mix(col * (mode == 2 ? 0.95 : 0.9), col * 1.03, smoothstep(0.15, 0.31, row));
         if (mode == 2) {
             col = mix(col, vec3(0.56, 0.46, 0.33), 0.38);
         }
@@ -765,6 +765,33 @@ void main() {
     } else if (surf == 12 && !nearCrater) {
         surf = 22;
     }
+    // Two natural grounds' edge, not the squares' steps: the pixel takes whichever of its own square's and
+    // the heaviest other's weighs more over a tent on the 3 x 3 squares round it. (Only by such an edge, bit 128.)
+    vec4 d = dataAt(sq);
+    if (!onRoad && gravel < 0.0 && (int(d.g + 0.5) & 128) != 0 && (surf <= 9 || surf == 13 || surf == 21)) {
+        vec2 g = q + warp * 0.6;
+        ivec2 gi = ivec2(floor(g));
+        int ss[9];
+        float ws[9];
+        int own = int(dataAt(gi).r + 0.5);
+        int other = -1;
+        float top = 0.0;
+        for (int k = 0; k < 9; k++) {
+            ivec2 c = gi + ivec2(k % 3 - 1, k / 3 - 1);
+            vec2 t = max(1.45 - abs(g - vec2(c) - 0.5), 0.0);
+            ss[k] = int(dataAt(c).r + 0.5);
+            ws[k] = t.x * t.y;
+            if (ss[k] != own && (ss[k] <= 9 || ss[k] == 13 || ss[k] == 21) && ws[k] > top) {
+                top = ws[k];
+                other = ss[k];
+            }
+        }
+        if (own <= 9 || own == 13 || own == 21) {
+            float sum = 0.0;
+            for (int k = 0; k < 9; k++) sum += ss[k] == own ? ws[k] : (ss[k] == other ? -ws[k] : 0.0);
+            surf = other >= 0 && sum + (vnoise(w * 1.9 + 23.0) - 0.5) * 0.7 < 0.0 ? other : own;
+        }
+    }
     // Paving's edges with the ground: soft and hand-wobbled from the 2 x 2 squares' bilinear
     // paving (as a gravel path's), not the warped lookup's square steps; between the paving and
     // a natural ground only, every other boundary as it was.
@@ -776,7 +803,6 @@ void main() {
     float frim = 0.0;
     float fieldA = -1.0;
     int nat = 0;
-    vec4 d = dataAt(sq);
     if (!onRoad && uPaved > 0.5 && (int(d.g + 0.5) & 128) != 0 && gravel < 0.0 && (surf <= 9 || surf == 13 || surf == 14 || surf == 18 || surf == 19 || surf == 21)) {
         vec2 g = q - 0.5 + warp * 0.3;
         ivec2 gi = ivec2(floor(g));
@@ -1006,7 +1032,7 @@ void main() {
         float gentle = smoothstep(0.035, 0.09, sl) * (1.0 - smoothstep(0.3, 0.5, sl));
         if (gentle > 0.0 && !onStair && !onRoad && !fanned && hw.y - h <= 0.0) {
             float lit = dot(g2 / sl, vec2(0.7071));
-            col *= 1.0 + gentle * (0.07 * smoothstep(0.05, 0.45, lit) - 0.11 * smoothstep(0.05, 0.45, -lit));
+            col *= 1.0 + gentle * (0.05 * smoothstep(0.05, 0.45, lit) - 0.07 * smoothstep(0.05, 0.45, -lit));
         }
     }
 
@@ -1016,7 +1042,7 @@ void main() {
         // shallow margin doesn't draw a bright strip against the pool: `murkRaw` is 0 elsewhere.)
         float dRiv = depth + 8.0 * murkRaw * (1.0 - murk);
         float t = clamp(dRiv / 8.0, 0.0, 1.0);
-        vec3 water = mix(vec3(0.33, 0.56, 0.58), vec3(0.13, 0.27, 0.36), sqrt(t));
+        vec3 water = mix(vec3(0.42, 0.59, 0.60), vec3(0.24, 0.39, 0.45), sqrt(t));
         float rip = vnoise(w * 1.3 + vec2(uTime * 0.25, uTime * 0.15)) * vnoise(w * 2.1 - vec2(uTime * 0.2, 0.0));
         // A swamp's own water (`murk`): murky teal, darker where deeper, its ripples x0.7, a paler
         // rim inside its line, a few big rafts of duckweed toward the shores, and now and then a
@@ -1039,9 +1065,11 @@ void main() {
             water = mix(water, bog, murk);
             rip *= 1.0 - 0.3 * murk;
         }
-        water += vec3(0.10, 0.12, 0.12) * smoothstep(0.35, 0.55, rip);
+        water += vec3(0.05, 0.06, 0.06) * smoothstep(0.35, 0.6, rip);
         col = mix(col, water, smoothstep(0.0, 0.6, dRiv) * 0.92 + 0.08);
     }
+    // The bank: a strip of damp bare earth by the water's edge.
+    else if (surf <= 9 && surf != 3 && surf != 4 && !onRoad) col = mix(col, vec3(0.40, 0.34, 0.24), 0.45 * smoothstep(-1.6, -0.2, depth + (vnoise(w * 1.4 + 61.0) - 0.5) * 0.8));
     float fwh = max(fwidth(h), 1e-3);
     float shore = 1.0 - smoothstep(0.0, 1.5, abs(depth) / fwh);
     col = mix(col, INK, shore * 0.8 * step(-3.0, depth));
@@ -1096,7 +1124,7 @@ void main() {
         if ((int(d.g + 0.5) & 4) != 0 && !shaped) col = scree(col, w, max(foot, 0.25), aa);
         // (Scree ground a little dusty, its edge wavering as other surfaces'.)
         if ((int(dw.g + 0.5) & 4) != 0 && !shaped) col = mix(col, ROCK_LIT * 0.85, 0.16);
-        // Tier contour: bold ink on cliffs, thin dashed line on gentle slopes (on steps only the
+        // Tier contour: bold ink on cliffs, a thin faint line on gentle slopes (on steps only the
         // cliff's: a contour would cut across the treads; on a plaza too, where a graded square's
         // straight contours read as seams across its fans).
         float lineW = mix(0.035, 0.07, steep);
@@ -1104,13 +1132,10 @@ void main() {
         // (None on ground all but flat: a town's level ground on a 5-ft line, tilted a hair, would
         // draw its contour as a long hatched strip across it.)
         // (A town's graded ground runs at a 2% grade: its contours too, Roadmap 7, 192.)
-        line *= smoothstep(0.022, 0.035, slope);
-        // (Dashed across both diagonals: one alone leaves a contour along the other a solid
-        // hairline, as a town inn's on its square.)
-        float dash = mix(step(0.35, fract((w.x + w.y) * 1.5)) * step(0.3, fract((w.x - w.y) * 1.1)), 1.0, steep);
+        line *= smoothstep(0.1, 0.22, slope);
         // (Faded out up the face, where its ledges and top line draw it instead.)
         float ledged = shaped ? 0.0 : smoothstep(0.6, 1.0, slope);
-        col = mix(col, INK, line * dash * mix(0.4, 0.85, steep) * (onStair || fanned ? steep : 1.0) * (1.0 - ledged));
+        col = mix(col, INK, line * mix(0.22, 0.85, steep) * (onStair || fanned ? steep : 1.0) * (1.0 - ledged));
         if (onStair) col = treads(col, q, steep);
     }
 
@@ -1133,7 +1158,7 @@ void main() {
         // Bolder over paving, so it reads over the stones' joints (cobbles: as far as their stones
         // show, flat paving as grass, so faded streets don't look tiled).
         bool hard = surf == 16 || surf == 19 || surf == 20;
-        float wt = hard ? 0.45 : (surf == 14 ? mix(0.28, 0.45, gStones) : 0.28);
+        float wt = hard ? 0.36 : (surf == 14 ? mix(0.21, 0.38, gStones) : 0.21);
         col = mix(col, INK, line * wt * uGrid * (1.0 - gStair));
     }
 

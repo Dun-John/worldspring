@@ -132,6 +132,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     let mut hw = vec![0f32; HS * HS];
     // Road class + 1 per halo square (0 = none); bridges where a road meets water.
     let mut road_h = vec![0u8; HS * HS];
+    // Villages' lanes (half width, ends): their edges drawn as the roads' are (`road_cover`).
+    let mut lane_segs: Vec<(f64, [f64; 2], [f64; 2])> = Vec::new();
+    let mut green_paths: Vec<(f64, [f64; 2], [f64; 2])> = Vec::new();
     let mut lift = vec![0f32; HS * HS];
     // Where roads cross rivers, and how (see `RiverCrossing`).
     // Settlements added by hand: their pads and links over the terrain (`t0::made::Ground`), their
@@ -942,6 +945,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 if !overlaps(b) {
                     continue;
                 }
+                if l.tier == crate::t0::settle::Tier::Village {
+                    lane_segs.push((half, seg[0], seg[1]));
+                }
                 let (i0, j0, i1, j1) = range(b);
                 if i1 < 0.0 || j1 < 0.0 {
                     continue;
@@ -1020,6 +1026,17 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
         }
         if l.tier == crate::t0::settle::Tier::Village {
+            // The green's grass worn by feet from the road's end to the well and round it.
+            for pl in l.plazas.iter().filter(|p| p.kind == crate::town::PlazaKind::Green) {
+                let c = crate::town::geom::centroid(&pl.pts);
+                if !overlaps((c[0] - 60.0, c[1] - 60.0, c[0] + 60.0, c[1] + 60.0)) {
+                    continue;
+                }
+                green_paths.push((10.0, c, c));
+                if crate::town::geom::dist(l.center, c) < 60.0 && crate::town::geom::contains(&pl.pts, l.center) {
+                    green_paths.push((5.0, l.center, c));
+                }
+            }
             // Village lanes (10 ft wide).
             for (lk, lane) in l.streets.iter().enumerate() {
                 if cut.as_ref().is_some_and(|c| c.street(lk)) {
@@ -1030,6 +1047,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                     if !overlaps(b) {
                         continue;
                     }
+                    lane_segs.push((5.0, seg[0], seg[1]));
                     let (i0, j0, i1, j1) = range(b);
                     if i1 < 0.0 || j1 < 0.0 {
                         continue;
@@ -1863,8 +1881,13 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // The wild's game trails (biome dressing): drawn in the road coverage on dry open ground, off roads,
     // buildings, settlements and fields.
     let trails = trails::trails(t0, seed, gsx, gsy);
-    let trail_at = |h: usize| if trails.dist[h] < 2.0 && road_h[h] == 0 && bld_h[h] == 0 && urb_h[h] == 0 && hw[h] <= hh[h] { trails::cover(trails.dist[h]) } else { 0.0 };
-    let road_cov = road_cover(&road_h, tile_roads.iter().chain(&made_roads), [ox - SQUARE_FT, oy - SQUARE_FT], trail_at);
+    let green_at = |h: usize| {
+        let c = [ox + ((h % HS) as f64 - 0.5) * SQUARE_FT, oy + ((h / HS) as f64 - 0.5) * SQUARE_FT];
+        green_paths.iter().map(|&(half, a, b)| half - crate::town::geom::seg_dist(c, a, b)).fold(f64::MIN, f64::max)
+    };
+    let trail_at = |h: usize| if !green_paths.is_empty() && road_h[h] == 0 && bld_h[h] == 0 && urb_h[h] != URBAN_STREET && hw[h] <= hh[h] && green_at(h) > -5.0 { (0.5 + 0.1 * green_at(h)).min(0.9) } else if trails.dist[h] < 2.0 && road_h[h] == 0 && bld_h[h] == 0 && urb_h[h] == 0 && hw[h] <= hh[h] { trails::cover(trails.dist[h]) } else { 0.0 };
+    let road_segs = tile_roads.iter().chain(&made_roads).flat_map(|r| r.pts.windows(2).map(|w| (0.5 * r.class.width_ft(), w[0].p, w[1].p)));
+    let road_cov = road_cover(&road_h, road_segs, &lane_segs, |h| urb_h[h] == URBAN_STREET, [ox - SQUARE_FT, oy - SQUARE_FT], trail_at);
     let mut chunk = Chunk {
         key: *key,
         tier: vec![0; n],

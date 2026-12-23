@@ -8,15 +8,13 @@ use super::*;
 /// puts the 0.5 contour where the edge runs), held on the marks' side of a half: a road square at
 /// least half, a square beside one under half. Squares no line comes near keep the marks (255 on
 /// a road, 0 off it); a bridge's deck is 0.
-pub(super) fn road_cover<'a>(road_h: &[u8], roads: impl Iterator<Item = &'a crate::lod::roads::RoadPiece>, origin: [f64; 2], trail: impl Fn(usize) -> f64) -> Vec<u8> {
+pub(super) fn road_cover(road_h: &[u8], roads: impl Iterator<Item = (f64, [f64; 2], [f64; 2])>, lanes: &[(f64, [f64; 2], [f64; 2])], street: impl Fn(usize) -> bool, origin: [f64; 2], trail: impl Fn(usize) -> f64) -> Vec<u8> {
     const RAMP: f64 = 2.0 * SQUARE_FT;
     // Per square: the largest (half width - distance) of any road near it (ft), MIN where none.
-    let mut sd = vec![f64::MIN; HS * HS];
-    for r in roads {
-        let half = 0.5 * r.class.width_ft();
-        let reach = half + RAMP;
-        for w in r.pts.windows(2) {
-            let (a, b) = (w[0].p, w[1].p);
+    let near = |segs: &mut dyn Iterator<Item = (f64, [f64; 2], [f64; 2])>| {
+        let mut sd = vec![f64::MIN; HS * HS];
+        for (half, a, b) in segs {
+            let reach = half + RAMP;
             let lo = |v: f64, o: f64| (crate::core::floor((v - reach - o) / SQUARE_FT - 0.5) as i64).max(0);
             let hi = |v: f64, o: f64| (crate::core::ceil((v + reach - o) / SQUARE_FT - 0.5) as i64).min(HS as i64 - 1);
             let (i0, i1) = (lo(a[0].min(b[0]), origin[0]), hi(a[0].max(b[0]), origin[0]));
@@ -29,19 +27,28 @@ pub(super) fn road_cover<'a>(road_h: &[u8], roads: impl Iterator<Item = &'a crat
                 }
             }
         }
-    }
+        sd
+    };
+    let sd = near(&mut roads.into_iter());
+    let ld = if lanes.is_empty() { Vec::new() } else { near(&mut lanes.iter().copied()) };
     (0..HS * HS)
         .map(|h| {
             let on = road_h[h] != 0;
             if road_h[h] & 0x80 != 0 {
                 return 0;
             }
+            // (A village's lanes, on its own streets' squares and beside them.)
+            if let Some(&d) = ld.get(h).filter(|&&d| d >= -RAMP && d > sd[h] && !on) {
+                let v = (0.5 + d / RAMP).clamp(0.0, 1.0);
+                return crate::core::round((if street(h) { v.max(0.52) } else { v.min(0.48).max(trail(h)) }) * 255.0) as u8;
+            }
             if sd[h] < -RAMP {
                 // (Away from the roads, a game trail's own coverage, `trails::cover`.)
                 return if on { 255 } else { crate::core::round(trail(h) * 255.0) as u8 };
             }
             let v = (0.5 + sd[h] / RAMP).clamp(0.0, 1.0);
-            let v = if on { v.max(0.52) } else { v.min(0.48) };
+            // (A trail runs right up to the road.)
+            let v = if on { v.max(0.52) } else { v.min(0.48).max(trail(h)) };
             crate::core::round(v * 255.0) as u8
         })
         .collect()

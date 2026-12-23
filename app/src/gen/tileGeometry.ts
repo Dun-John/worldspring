@@ -122,7 +122,7 @@ const CROP_RGB: [number, number, number][] = [
   [0.62, 0.71, 0.4],
   [0.5, 0.62, 0.37],
   [0.66, 0.54, 0.4],
-  [0.63, 0.71, 0.54],
+  [0.57, 0.67, 0.46],
 ];
 const USE_RGB: Record<number, [number, number, number]> = { 1: [0.6, 0.71, 0.42], 2: [0.72, 0.66, 0.46], 3: [0.52, 0.64, 0.36] };
 const WARD_RGB: [number, number, number][] = [
@@ -372,6 +372,62 @@ function joinWallInk(g: RiverGeometry, starts: number[], v: Float32Array, ft: nu
   }
 }
 
+/** Roofs are drawn with their slopes on tiles this many ft across and smaller. */
+const SLOPES_TILE_FT = 2600;
+/** A flat clay roof's material (`town::roof`). */
+const FLAT_CLAY = 8;
+
+/** A triangle of a roof's slope: its corners (the eaves first, if it has any), and its light. */
+interface RoofFace {
+  p: [number, number, number, number, number, number];
+  shade: number;
+  eaves: boolean;
+}
+
+/** A pitched roof's slopes from above: a hip over four corners (its ridge along the longer way), a cone over
+ * a round or many-sided one; null for any other shape. */
+function roofSlopes(verts: Float32Array, s0: number, m: number): RoofFace[] | null {
+  if (m !== 4 && m < 7) return null;
+  const at = (k: number): [number, number] => [verts[(s0 + (k % m)) * 2], verts[(s0 + (k % m)) * 2 + 1]];
+  let [cx, cy] = [0, 0];
+  let area = 0;
+  for (let k = 0; k < m; k++) {
+    const [a, b, c] = [at(k), at(k + 1), at(k + 2)];
+    [cx, cy] = [cx + a[0] / m, cy + a[1] / m];
+    const turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (area !== 0 && turn * area < -1e-12) return null;
+    if (Math.abs(turn) > 1e-12) area = turn;
+  }
+  const faces: RoofFace[] = [];
+  const slope = (a: [number, number], b: [number, number], top: [number, number][]) => {
+    const [ex, ey] = [b[0] - a[0], b[1] - a[1]];
+    const l = Math.hypot(ex, ey) || 1;
+    // (Out over the eaves: away from the middle.)
+    let [ox, oy] = [ey / l, -ex / l];
+    if (ox * (cx - a[0]) + oy * (cy - a[1]) > 0) [ox, oy] = [-ox, -oy];
+    const shade = 1 - 0.13 * (ox + oy);
+    faces.push({ p: [...a, ...b, ...top[0]], shade, eaves: true });
+    if (top.length > 1) faces.push({ p: [...a, ...top[0], ...top[1]], shade, eaves: false });
+  };
+  if (m > 4) {
+    for (let k = 0; k < m; k++) slope(at(k), at(k + 1), [[cx, cy]]);
+    return faces;
+  }
+  const len = (k: number) => Math.hypot(at(k + 1)[0] - at(k)[0], at(k + 1)[1] - at(k)[1]);
+  const long = len(0) + len(2) >= len(1) + len(3) ? 0 : 1;
+  const [l, w] = [(len(long) + len(long + 2)) / 2, (len(long + 1) + len(long + 3)) / 2];
+  const t = Math.min(0.5, (0.5 * w) / (l || 1));
+  const mid = (k: number): [number, number] => [(at(k)[0] + at(k + 1)[0]) / 2, (at(k)[1] + at(k + 1)[1]) / 2];
+  const [e0, e1] = [mid(long + 3), mid(long + 1)];
+  const r0: [number, number] = [e0[0] + (e1[0] - e0[0]) * t, e0[1] + (e1[1] - e0[1]) * t];
+  const r1: [number, number] = [e1[0] + (e0[0] - e1[0]) * t, e1[1] + (e0[1] - e1[1]) * t];
+  slope(at(long), at(long + 1), [r1, r0]);
+  slope(at(long + 1), at(long + 2), [r1]);
+  slope(at(long + 2), at(long + 3), [r0, r1]);
+  slope(at(long + 3), at(long + 4), [r0]);
+  return faces;
+}
+
 /**
  * Settlement fills and ink for one tile. `looks` (`TerrainPayload.siteLooks`) and `tileFt` (the tile's side in ft)
  * give the plan the walls' look by culture group: a stone wall's ink tinted by its stone, a palisade or rammed
@@ -446,6 +502,18 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
     if (isYard(polys.attrs[i])) yardTris += t;
     else tris += t;
   }
+  // Close enough to see them, pitched roofs have their slopes, lit from the upper left (`roofSlopes`).
+  const slopes: (RoofFace[] | null)[] = [];
+  if (tileFt > 0 && tileFt <= SLOPES_TILE_FT) {
+    for (let i = 0; i < n; i++) {
+      const attr = polys.attrs[i];
+      const piece = ((attr >>> 25) & 15) - 1;
+      const pitched = piece >= 0 ? piece <= 6 && !((piece === 3 || piece === 4) && ((attr >>> 29) & 3) === 0) : ((attr >> 20) & 15) !== FLAT_CLAY;
+      const faces = (attr & 0xff) === 0 && pitched ? roofSlopes(polys.verts, polys.starts[i], polys.starts[i + 1] - polys.starts[i]) : null;
+      slopes.push(faces);
+      if (faces) tris += faces.length - Math.max(0, polys.starts[i + 1] - polys.starts[i] - 2);
+    }
+  }
   const outlined = (kind: number) => kind === 0 || kind === 3 || kind === 4 || kind === 5 || kind === 6 || kind === 7 || kind === 9 || kind === 13 || kind === 14 || kind === 15 || kind === 23 || kind === 24 || kind === 25 || kind === 26 || kind === 29 || kind === 32 || kind === 33 || kind === 44 || kind === 45 || kind === 46 || kind === TOWER_KIND;
   let fill: SiteFill | null = null;
   let yard: SiteFill | null = null;
@@ -492,8 +560,8 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       else if (kind === 7) rgb = [0.72, 0.69, 0.62];
       else if (kind === 8) {
         // A camp's clearing: bare earth; a lone castle's yard (1): the same worn into its grass.
-        rgb = ward === 1 ? [0.76, 0.67, 0.5] : [0.72, 0.62, 0.47];
-        a = ward === 1 ? 0.55 : 0.7;
+        rgb = ward === 1 ? [0.66, 0.56, 0.4] : [0.72, 0.62, 0.47];
+        a = 0.7;
       } else if (kind === 9) rgb = [0.86, 0.8, 0.66];
       // A park's water (a pond fanned from its middle, a stream; not outlined), gravel, parterres
       // (hedged beds), trees' crowns and flowerbeds.
@@ -589,6 +657,21 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       const ink = (outlined(kind) || (kind === 2 && ((attr >> 16) & 3) !== 0)) && ((attr >>> 25) & 15) !== 10;
       const inks = kind === 24 || kind === 25 ? ward : -1;
       const inkEdge = (j: number) => ink && (j >= 8 || ((inks >> j) & 1) !== 0);
+      if (slopes[i]) {
+        const { pos, color, edge, index } = over;
+        for (const f of slopes[i]!) {
+          for (let c = 0; c < 3; c++) {
+            const v = over.v++;
+            pos[v * 2] = f.p[c * 2];
+            pos[v * 2 + 1] = f.p[c * 2 + 1];
+            color.set([rgb[0] * f.shade, rgb[1] * f.shade, rgb[2] * f.shade, a], v * 4);
+            // (Only its eaves, the side opposite the third corner, are the building's outline.)
+            for (let e = 0; e < 3; e++) edge[v * 3 + e] = f.eaves && ink && e === 2 ? (c === 2 ? 1 : 0) : 1;
+            index[v] = v;
+          }
+        }
+        continue;
+      }
       // Fan triangles (0, k, k+1): the edge k..k+1 is always the polygon's; 0..1 only for the
       // first triangle, k+1..0 only for the last.
       // A plot (kind 5) is often concave: ear-clipped, so no wedge crosses its notches (a fan would).

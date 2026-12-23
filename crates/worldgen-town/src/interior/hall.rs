@@ -287,7 +287,7 @@ impl Hall {
 
     /// Lanes of long tables with benches down both sides, mirrored: each lane's columns (bench,
     /// table, bench; -1 none), over rows `rows` (or, for a lane they hold none on, `more`): a table on
-    /// each run of rows its column is free on (2 rows or more; one over 8 rows split in two),
+    /// each run of rows its column is free on (2 rows or more; a long run several tables, `TABLE_MAX`),
     /// shortened until the hall stays whole; its benches along it wherever they are free.
     fn tables(&mut self, lanes: &[[isize; 3]], rows: (isize, isize), more: (isize, isize)) {
         for lane in lanes {
@@ -613,7 +613,11 @@ impl Hall {
                 while b - a + 1 >= 2 {
                     let m = self.mark();
                     let n = b - a + 1;
-                    let parts: Vec<(isize, isize)> = if n > 8 { vec![(a, a + (n - 1) / 2 - 1), (a + (n - 1) / 2 + 1, b)] } else { vec![(a, b)] };
+                    // (Tables of `TABLE_MAX` squares at the most, alike, a square's way through between them.)
+                    let m0 = (n + 1 + TABLE_MAX) / (TABLE_MAX + 1);
+                    let each = (n - (m0 - 1)) / m0;
+                    let from = a + (n - (each * m0 + m0 - 1)) / 2;
+                    let parts: Vec<(isize, isize)> = (0..m0).map(|q| (from + q * (each + 1), from + q * (each + 1) + each - 1)).collect();
                     let mut ok = true;
                     for &(p0, p1) in &parts {
                         ok = ok && self.pair("long_table", p0, lane[1], (p1 - p0 + 1) as usize, 1, None, None, false);
@@ -642,6 +646,9 @@ impl Hall {
         }
     }
 }
+
+/// The longest a hall's table is (squares): a long table is about 25 ft.
+const TABLE_MAX: isize = 5;
 
 /// Furnish room `ri` of `lvl` as a hall in frame `f` (`whole`: squares the outer wall as drawn leaves
 /// whole; `seed` picks scenes and colours). The pieces are added to `lvl.furniture`. The rest of the
@@ -929,6 +936,8 @@ pub fn furnish_hall(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4], ri: i
     } else {
         (1, if high_front { s_end - 3 } else if n_rows >= 4 { s_end - 2 } else { s_end - 1 })
     };
+    // (A long hall's tables stand by the dais, three deep: its lower end is open floor between pillars.)
+    let rows = if mess { rows } else { (rows.0.max(rows.1 - 3 * (TABLE_MAX + 1) + 2), rows.1) };
     // The runner up the axis from the door's end to the dais: the longest run of free rows on the
     // middle columns that reaches it.
     if !mess && !refectory && dais.is_some() {
@@ -1047,7 +1056,12 @@ pub fn furnish_hall(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4], ri: i
         }
         // Tables: the lanes (above), a bench each side of a table.
         if !bare && (rows.1 - rows.0 + 1 >= 2 || s_end >= 3) {
-            h.tables(&lanes, rows, if mess { rows } else { (0, s_end - 1) });
+            h.tables(&lanes, rows, if mess { rows } else { (rows.0.min(s_end - 1).saturating_sub(1), s_end - 1) });
+            if rows.0 > 6 && w >= 7 {
+                for s in (2..rows.0 - 2).step_by(4) {
+                    h.pair("pillar", s, 2, 1, 1, None, None, false);
+                }
+            }
         }
         // The hearth as near the middle of a long wall before the dais as the tables leave room for
         // (an outer wall first), with a tapestry across from it.
