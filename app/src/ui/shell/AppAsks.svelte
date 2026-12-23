@@ -8,7 +8,7 @@
   /** The question `pickEdits` asks, until answered (`sync`: mine are mapd's copy). */
   export type OpenAskState = { from: Source; sync: boolean; mine: string[]; theirs: string[]; canCancel: boolean; choose: (c: OpenChoice) => void };
   export type RestoreAskState = { plan: RestorePlan; choose: (c: 'keep' | 'replace' | 'cancel') => void };
-  export type VersionAskState = { from: number; kept: boolean; edited: boolean; played: boolean; anew: number | null; canCancel: boolean; choose: (c: VersionChoice) => void };
+  export type VersionAskState = { from: number; kept: boolean; edited: boolean; played: boolean; anew: number | null; reshaped: boolean; canCancel: boolean; choose: (c: VersionChoice) => void };
 </script>
 
 <script lang="ts">
@@ -64,7 +64,7 @@
     <p class="ws-muted">Use that one to take the other device’s table here; keep this one to save this table over it.</p>
   </Choice>
 {/if}
-{#if versionAsk}<VersionAsk from={versionAsk.from} to={GEN_VERSION} kept={versionAsk.kept} edited={versionAsk.edited} played={versionAsk.played} anew={versionAsk.anew} canCancel={versionAsk.canCancel} onChoose={versionAsk.choose} />{/if}
+{#if versionAsk}<VersionAsk from={versionAsk.from} to={GEN_VERSION} kept={versionAsk.kept} edited={versionAsk.edited} played={versionAsk.played} anew={versionAsk.anew} reshaped={versionAsk.reshaped} canCancel={versionAsk.canCancel} onChoose={versionAsk.choose} />{/if}
 {#if openAsk}
   {@const what = openAsk.from === 'link' ? 'link' : openAsk.from === 'library' ? 'saved world' : 'file'}
   <Choice title="This world has changes here already" icon="globe" buttons={openButtons} onChoose={openAsk.choose}>

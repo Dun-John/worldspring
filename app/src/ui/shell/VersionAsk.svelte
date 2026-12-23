@@ -7,6 +7,7 @@
   // generator's build, which the site keeps), or upgrade it to this one, where features may have
   // moved from under its edits.
   import Icon from '../Icon.svelte';
+  import { LAND_SAID } from '../../world/said';
   import { versionLabel } from '../../world/world';
 
   interface Props {
@@ -22,11 +23,13 @@
     /** A generator since `from` that makes every town and site anew (what was made on them is set
      * aside), else null. */
     anew: number | null;
+    /** The land itself is shaped otherwise since (`reshapedSince`). */
+    reshaped: boolean;
     /** Another world is showing, to go back to. */
     canCancel: boolean;
     onChoose: (c: VersionChoice) => void;
   }
-  let { from, to, kept, edited, played, anew, canCancel, onChoose }: Props = $props();
+  let { from, to, kept, edited, played, anew, reshaped, canCancel, onChoose }: Props = $props();
 </script>
 
 <div class="scrim" role="presentation"></div>
@@ -38,10 +41,10 @@
   {#if anew}
     <p>
       This world was made with version {versionLabel(from)} of the world generator; this is version {versionLabel(to)}. Since version {versionLabel(anew)}, every
-      town and site comes out anew: new names, streets, buildings and dungeons, some a few miles from where they
-      were{#if edited}. What you made on them (their names and notes, designed rooms and dungeons, changed streets and
+      town and site comes out anew: most stand somewhere else, with new names, streets, buildings and
+      dungeons{#if edited}. What you made on them (their names and notes, designed rooms and dungeons, changed streets and
       buildings, where NPCs and plot points are) is set aside; names and notes on coasts, rivers, ranges and forests are
-      kept, and objects, ground and crossings stay where you put them{/if}.
+      kept, and objects, ground, crossings and towns laid out by hand stay where you put them{/if}.
     </p>
   {:else}
     <p>
@@ -50,6 +53,7 @@
       designed sites) may no longer line up with them{/if}.
     </p>
   {/if}
+  {#if reshaped}<p>{LAND_SAID}</p>{/if}
   {#if played}
     <p>Your play session stays with version {versionLabel(from)}: upgraded, play starts afresh.</p>
   {/if}

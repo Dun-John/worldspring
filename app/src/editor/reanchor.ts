@@ -3,7 +3,7 @@
 // (`crates/worldgen/src/remap.rs`: `follow_json`), not here.
 import type { Edits, Feature, LinkEdit, Npc, Overlay, Plot, Stroke } from '../gen/protocol';
 import { LAYOUT_ID_FIELDS, PARKED_LAYOUT } from '../sync/ops';
-import { SETTLEMENT_KINDS, SITE_KINDS, WAS_ID } from '../ui/gazetteer';
+import { holdsRadius, SETTLEMENT_KINDS, SITE_KINDS, WAS_ID } from '../ui/gazetteer';
 
 /** Every id `edits` hold where a place is named (`LAYOUT_ID_FIELDS`: keys, a set's ids, where NPCs
  * are, plot points' places; a town's bare layout number as `t:<n>`, which no other id is). */
@@ -58,6 +58,7 @@ function renamed(edits: Edits, rename: (id: string, bare?: boolean) => string): 
   if (edits.notes) out.notes = rekeyed(edits.notes);
   if (edits.hidden) out.hidden = [...new Set(edits.hidden.map((k) => to(k)))].sort();
   if (edits.designs) out.designs = rekeyed(edits.designs);
+  if (edits.pockets) out.pockets = rekeyed(edits.pockets);
   if (edits.buildings) out.buildings = rekeyed(edits.buildings);
   if (edits.towns) out.towns = rekeyed(edits.towns, true);
   if (edits.cultures) out.cultures = rekeyed(edits.cultures, true);
@@ -213,6 +214,54 @@ export function upgradeEdits(edits: Edits, from: number): { edits: Edits; n: num
     const t = m ? to.get(Number(m[2])) : undefined;
     if (t !== undefined) return `${m![1]}${t}${m![3]}`;
     return !bare && madeAnew(id) ? `was:${from}:${id}` : id;
+  });
+  return r.n ? r : null;
+}
+
+/** What a town laid out by hand needs clear round it to come back (ft), past its own reach and its neighbour's. */
+const LAID_GAP = 1_000;
+
+/** A set-aside town laid out by hand, known by its number and centre. */
+const laidKey = (key: string, v: unknown) => `${key}@${(v as { origin?: unknown }).origin}`;
+const laidHeads = (e: Edits) => Object.entries(e.streets ?? {}).filter(([k]) => /^\d+$/.test(k) && Number(k) >= PARKED_LAYOUT);
+
+/** The towns laid out by hand that `e` keeps set aside (`laidKey`). */
+export const laidAside = (e: Edits): string[] => laidHeads(e).map(([k, v]) => laidKey(k, v));
+
+/** After an upgrade (`upgradeEdits`), the towns laid out by hand it set aside (`laid`: not one deleted before) come back where they were laid, with all that was made in
+ * them: each is laid from its records alone. One on a settlement made by hand takes the number its layout has now; one on
+ * a settlement of the old world's, which is gone, is the new world's settlement standing on its ground, if one does
+ * (under that one's name), or with open ground there a settlement made by hand (its old name isn't kept in its
+ * records). With anything else in the way it stays set aside. How many entries changed; null if none. */
+export function restoreLaid(edits: Edits, o: Overlay, laid: ReadonlySet<string>): { edits: Edits; n: number } | null {
+  const first = o.first_created;
+  if (first === undefined) return null;
+  const made = [...(edits.created ?? [])];
+  const to = new Map<number, number>();
+  const heads = laidHeads(edits).filter(([k, v]) => laid.has(laidKey(k, v)));
+  for (const [key, v] of heads.sort((a, b) => Number(a[0]) - Number(b[0]))) {
+    const { origin: at, extent = 0, reach = extent, culture } = v as { origin?: [number, number]; extent?: number; reach?: number; culture?: number };
+    if (!at) continue;
+    let li = -1;
+    const k = made.findIndex((c) => !c.removed && Math.hypot(c.x - at[0], c.y - at[1]) < 1);
+    if (k >= 0) li = first + k;
+    else {
+      // (Not what the user put by it: that stood there before.)
+      const by = o.features.filter((f) => !f.id.startsWith('c:') && (SETTLEMENT_KINDS.includes(f.kind) || SITE_KINDS.includes(f.kind)) && Math.hypot(f.x - at[0], f.y - at[1]) < reach + (SETTLEMENT_KINDS.includes(f.kind) ? holdsRadius(f) : 0) + LAID_GAP);
+      if (by.length === 1 && SETTLEMENT_KINDS.includes(by[0].kind) && Math.hypot(by[0].x - at[0], by[0].y - at[1]) < Math.max(extent, 500)) li = layoutsOf(o).list.indexOf(by[0]);
+      else if (!by.length) {
+        li = first + made.length;
+        const next = made.reduce((n, c) => Math.max(n, Number(/^c:(\d+)$/.exec(c.id)?.[1] ?? -1) + 1), made.length);
+        made.push({ id: `c:${next}`, kind: 'town', x: at[0], y: at[1], name: 'Hand-laid Town', ...(culture !== undefined ? { culture } : {}) });
+      }
+    }
+    if (li >= 0 && !edits.streets![String(li)] && ![...to.values()].includes(li)) to.set(Number(key), li);
+  }
+  if (!to.size) return null;
+  const r = renamed({ ...edits, created: made }, (id, bare) => {
+    const m = bare ? /^()(\d+)()$/.exec(id) : LOCAL_ID.exec(id);
+    const t = m ? to.get(Number(m[2])) : undefined;
+    return t === undefined ? id : `${m![1]}${t}${m![3]}`;
   });
   return r.n ? r : null;
 }

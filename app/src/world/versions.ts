@@ -33,11 +33,18 @@ export async function buildUrl(w: WorldFile, gen: number | null, search = ''): P
 /** Generators that make every town and site anew (their numbers, names, streets, buildings and
  * dungeons): what a world made before one has on them names other places after it, and is set
  * aside when the world is upgraded across it (`upgradeEdits`). */
-const RENUMBERED = [58, 59, 60, 63];
+const RENUMBERED = [58, 59, 60, 63, 68];
+
+/** Generators whose land itself looks otherwise (68: hills with a cliff to one side, castles on rock, farmland by
+ * region), said when a world made before one opens. */
+const RESHAPED = [68];
 
 /** Upgrading a world made with generator `from` to this one crosses a generator that makes every
  * town and site anew: that one (the newest such), else null. */
 export const renumberedSince = (from: number): number | null => RENUMBERED.filter((v) => from < v && v <= GEN_VERSION).pop() ?? null;
+
+/** Upgrading a world made with generator `from` to this one crosses a generator that reshapes the land. */
+export const reshapedSince = (from: number): boolean => RESHAPED.some((v) => from < v && v <= GEN_VERSION);
 
 /** The hash a world's own generator keeps its play session under (`world_hash`), for a world
  * made with another (this build's wasm, loaded once: fields added since are left out of the file

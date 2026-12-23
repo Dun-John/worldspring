@@ -11,7 +11,7 @@
   import AccountDialog from './ui/shell/AccountDialog.svelte';
   import { buildKeymap } from './ui/shell/keymap';
   import { createKeyHandler, focusKind } from './ui/shell/shortcuts';
-  import { layoutAt, restorePinned, upgradeEdits } from './editor/reanchor';
+  import { laidAside, layoutAt, restoreLaid, restorePinned, upgradeEdits } from './editor/reanchor';
   import { getImage, loadSession, putImage } from './play/session';
   import { hasSession, parseLoc } from './play/state';
   import { SketchPreview } from './editor/sketchPreview';
@@ -93,7 +93,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   import { openedOver, savesToAccount, trackWorld } from './online/saveStatus.svelte';
   import { attachTable } from './online/tableSync.svelte';
   import * as assetsMod from './world/assets';
-  import { buildUrl, keptVersions, ownHash, PINNED, renumberedSince } from './world/versions';
+  import { buildUrl, keptVersions, ownHash, PINNED, renumberedSince, reshapedSince } from './world/versions';
   import { asideCount, asideList, asideWhat, forgetAside } from './world/setaside';
   import type { VersionChoice } from './ui/shell/VersionAsk.svelte';
   import AppAsks, { type OpenAskState, type OpenChoice, type RestoreAskState, type Source, type VersionAskState } from './ui/shell/AppAsks.svelte';
@@ -938,13 +938,14 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     const own = await ownHash(w);
     const played = !!own && hasSession(await loadSession(own));
     const anew = renumberedSince(w.gen_version);
+    const reshaped = reshapedSince(w.gen_version);
     const kept = (await keptVersions()).includes(w.gen_version);
     // Development (bumped often), the newest build sent an upgrade, or nothing to lose: upgrade.
     const sent = upgradeSent;
     upgradeSent = false;
     if (!import.meta.env.DEV && !sent && (edited || played)) {
       for (;;) {
-        const c = await new Promise<VersionChoice>((choose) => (versionAsk = { from: w.gen_version, kept, edited, played, anew, canCancel: worldShown, choose }));
+        const c = await new Promise<VersionChoice>((choose) => (versionAsk = { from: w.gen_version, kept, edited, played, anew, reshaped, canCancel: worldShown, choose }));
         versionAsk = null;
         if (c === 'cancel') return null;
         if (c === 'made') return goTo(w.gen_version);
@@ -953,10 +954,16 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       }
     }
     // (Said once the world is made: `generate`.)
-    upgrading = { from: w.gen_version, anew, played, made: kept ? () => void goTo(w.gen_version) : null };
+    const laid = new Set<string>();
+    upgrading = { from: w.gen_version, anew, reshaped, played, laid, made: kept ? () => void goTo(w.gen_version) : null };
     // What was made on towns and sites a generator since makes anew is set aside (the version it
     // was made with keeps its own, as made).
-    const settle = (e: Edits) => (anew ? (upgradeEdits(e, w.gen_version)?.edits ?? e) : e);
+    const settle = (e: Edits) => {
+      const next = anew ? (upgradeEdits(e, w.gen_version)?.edits ?? e) : e;
+      const before = laidAside(e);
+      for (const k of laidAside(next)) if (!before.includes(k)) laid.add(k);
+      return next;
+    };
     // Upgraded: edits it brings, else those already made on this generator, else its own. (An
     // opened world brings its own, or none: asked about once it is upgraded.)
     const up = { ...w, gen_version: GEN_VERSION };
@@ -1209,10 +1216,14 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       moved = { edits: applyOps(kept, f.ops).edits, kept: f.kept, parked: f.parked, removed: f.removed };
       return moved.edits;
     };
-    // Upgraded across a generator that makes towns and sites anew: those drawn in the sketch take
+    // Upgraded across a generator that makes towns and sites anew: towns laid out by hand come back
+    // where they were laid (`restoreLaid`), and those drawn in the sketch take
     // back what was made on them (they stand where drawn in both).
     let pinned: Edits | null = null;
-    const repin = async (o: Overlay): Promise<Edits | null> => (pinned = restorePinned(kept, o.features, w.sketch?.strokes ?? [])?.edits ?? null);
+    const repin = async (o: Overlay): Promise<Edits | null> => {
+      const drawn = restorePinned(kept, o.features, w.sketch?.strokes ?? [])?.edits ?? null;
+      return (pinned = restoreLaid(drawn ?? kept, o, upgrade!.laid)?.edits ?? drawn);
+    };
     const started = performance.now();
     try {
       // (The view applies the world's edits: names, created sites, hidden labels.)
@@ -1281,7 +1292,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     // notice goes.)
     if (upgradeToast !== null) dismiss(upgradeToast);
     upgradeToast = null;
-    if (upgrade && (Object.keys(kept).length || upgrade.played)) upgradeToast = toast(upgradeSaid(upgrade, asideCount(edits)), undefined, { sticky: true, ...(upgrade.made ? { action: { label: `Open as version ${versionLabel(upgrade.from)} made it`, run: upgrade.made } } : {}) });
+    // (Where the land changed it is said of a world with nothing made on it too, for a while.)
+    if (upgrade && (Object.keys(kept).length || upgrade.played || upgrade.reshaped)) upgradeToast = toast(upgradeSaid(upgrade, asideCount(edits), Object.keys(kept).length > 0), undefined, { ...(Object.keys(kept).length || upgrade.played ? { sticky: true } : { ms: 15_000 }), ...(upgrade.made ? { action: { label: `Open as version ${versionLabel(upgrade.from)} made it`, run: upgrade.made } } : {}) });
     const said = playSaid(lastCarried);
     if (said && !quiet) toast(said, undefined, { ms: 12_000 });
     const n = overlay?.conflicts?.length ?? 0;

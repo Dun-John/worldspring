@@ -464,7 +464,8 @@ pub fn named_walls(world: &World, t0: &T0, layout: Option<usize>) -> Vec<(String
     };
     for (key, v) in e.streets.range(from..to) {
         let Some((li, rest)) = key.split_once('/') else { continue };
-        if !rest.starts_with('m') || rest[1..].parse::<u32>().is_err() || li.parse::<usize>().is_err() {
+        // (Not those of a town set aside: it stands nowhere.)
+        if !rest.starts_with('m') || rest[1..].parse::<u32>().is_err() || li.parse::<usize>().map_or(true, |li| li >= crate::world::PARKED_LAYOUT) {
             continue;
         }
         let Some(name) = v.get("name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()) else { continue };
