@@ -360,6 +360,120 @@ impl T0 {
     }
 }
 
+/// `T0::sample_ecotone` in a scan over a grid: the same values, what the nine cells round a sample hold kept
+/// from one to the next (a tile's samples lie many to a cell).
+pub struct EcotoneScan<'a> {
+    t0: &'a T0,
+    /// The cell in the middle of the nine kept.
+    at: (usize, usize),
+    mid: u32,
+    /// All nine alike.
+    even: bool,
+    kinds: Vec<u8>,
+    /// What each cell adds: to which of `kinds`, its column and row of the nine, how much of its weight.
+    adds: Vec<(usize, usize, usize, f64)>,
+    /// Each two of `kinds`: the first's colour, the way to the second's, that way's length squared.
+    pairs: Vec<(usize, usize, [f64; 3], [f64; 3], f64)>,
+}
+
+impl<'a> EcotoneScan<'a> {
+    pub fn new(t0: &'a T0) -> EcotoneScan<'a> {
+        EcotoneScan { t0, at: (usize::MAX, usize::MAX), mid: 0, even: false, kinds: Vec::new(), adds: Vec::new(), pairs: Vec::new() }
+    }
+
+    fn load(&mut self, i: usize, j: usize) {
+        let b = &self.t0.biome;
+        let (is, js) = ([i.saturating_sub(1), i.min(b.w - 1), (i + 1).min(b.w - 1)], [j.saturating_sub(1), j.min(b.h - 1), (j + 1).min(b.h - 1)]);
+        self.at = (i, j);
+        self.mid = b.get(is[1], js[1]);
+        self.even = js.iter().all(|&j| is.iter().all(|&i| b.get(i, j) == self.mid));
+        self.kinds.clear();
+        self.adds.clear();
+        self.pairs.clear();
+        if self.even {
+            return;
+        }
+        for (q, &j) in js.iter().enumerate() {
+            for (p, &i) in is.iter().enumerate() {
+                let c = b.get(i, j);
+                let half = 0.5 * ((c >> 16) & 0xff) as f64 / 255.0;
+                for (kind, share) in [(c as u8, 1.0 - half), ((c >> 8) as u8, half)] {
+                    if share > 0.0 && kind > Biome::Lake as u8 {
+                        let at = self.kinds.iter().position(|&k| k == kind).unwrap_or(self.kinds.len());
+                        if at == self.kinds.len() {
+                            self.kinds.push(kind);
+                        }
+                        self.adds.push((at, p, q, share));
+                    }
+                }
+            }
+        }
+        for k in 0..self.kinds.len() {
+            for l in k..self.kinds.len() {
+                let (p, q) = (MAP_RGB[(self.kinds[k] as usize).min(18)], MAP_RGB[(self.kinds[l] as usize).min(18)]);
+                let way = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+                let mut den = 0.0;
+                for w in way {
+                    den += w * w;
+                }
+                self.pairs.push((k, l, p, way, den));
+            }
+        }
+    }
+
+    #[inline]
+    pub fn at(&mut self, x_ft: f64, y_ft: f64, warp: (f64, f64), col: (usize, usize, f64), row: (usize, usize, f64)) -> [u8; 4] {
+        let t0 = self.t0;
+        let wx = (x_ft / t0.cell_ft + warp.0).clamp(0.0, (t0.biome.w - 1) as f64);
+        let wy = (y_ft / t0.cell_ft + warp.1).clamp(0.0, (t0.biome.h - 1) as f64);
+        let (i, j) = ((wx + 0.5) as usize, (wy + 0.5) as usize);
+        if self.at != (i, j) {
+            self.load(i, j);
+        }
+        if self.even {
+            return T0::biome_bytes(self.mid, bilinear_with(&t0.coast, col, row));
+        }
+        let spline = |f: f64| [0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f)];
+        let (ax, ay) = (spline(wx - i as f64), spline(wy - j as f64));
+        // (On a cell's very edge some weigh nothing and `kinds` would be fewer.)
+        if ax.iter().chain(&ay).any(|&a| a <= 0.0) {
+            return t0.sample_ecotone(x_ft, y_ft, warp, col, row);
+        }
+        let mut out = T0::biome_bytes(self.mid, bilinear_with(&t0.coast, col, row));
+        let mut sums = [0.0f64; 18];
+        for &(at, p, q, share) in &self.adds {
+            sums[at] += ax[p] * ay[q] * share;
+        }
+        let sums = &sums[..self.kinds.len()];
+        let total: f64 = sums.iter().sum();
+        if total <= 0.0 {
+            return out;
+        }
+        let mut want = [0.0f64; 3];
+        for (&q, v) in self.kinds.iter().zip(sums) {
+            for (w, c) in want.iter_mut().zip(MAP_RGB[(q as usize).min(18)]) {
+                *w += v / total * c;
+            }
+        }
+        let mut best = (f64::MAX, 0usize, 0usize, 0.0f64);
+        for &(a, b, p, way, den) in &self.pairs {
+            let mut num = 0.0;
+            for c in 0..3 {
+                num += (want[c] - p[c]) * way[c];
+            }
+            let t = if den > 0.0 { (num / den).clamp(0.0, 1.0) } else { 0.0 };
+            let err: f64 = (0..3).map(|c| (p[c] + way[c] * t - want[c]) * (p[c] + way[c] * t - want[c])).sum();
+            if err < best.0 - 1e-9 {
+                best = (err, a, b, t);
+            }
+        }
+        let (_, a, b, t) = best;
+        let (a, b, t) = if t > 0.5 { (b, a, 1.0 - t) } else { (a, b, t) };
+        (out[0], out[1], out[2]) = (self.kinds[a], self.kinds[b], (510.0 * t).min(255.0) as u8);
+        out
+    }
+}
+
 /// The map's colour of each biome (the app's `terrain.frag` PALETTE): what `sample_ecotone` mixes.
 const MAP_RGB: [[f64; 3]; 19] = [
     [0.54, 0.63, 0.66],

@@ -431,16 +431,19 @@ fn dry(world: &World, t0: &T0, b: &Bluff) -> bool {
 }
 
 /// The hills' height over the ground at every sample of a `w` x `w` grid from `origin` (ft),
-/// `s` ft apart: where two overlap, the higher.
-pub fn heights(hills: &Hills, origin: [f64; 2], s: f64, w: usize) -> Option<Vec<f32>> {
+/// `s` ft apart, for i in `is` and j in `js` (0 elsewhere): where two overlap, the higher.
+pub fn heights(hills: &Hills, origin: [f64; 2], s: f64, w: usize, is: std::ops::Range<usize>, js: std::ops::Range<usize>) -> Option<Vec<f32>> {
+    if is.is_empty() || js.is_empty() {
+        return None;
+    }
     let mut out: Option<Vec<f32>> = None;
     let mut lay = |at: [f64; 2], r: f64, h: &mut dyn FnMut(f64, f64) -> f64| {
-        let span = |c: f64, o: f64| {
-            let last = w as f64 - 1.0;
+        let span = |c: f64, o: f64, of: &std::ops::Range<usize>| {
+            let (first, last) = (of.start as f64, of.end as f64 - 1.0);
             let (a, z) = (crate::core::floor((c - r - o) / s), crate::core::floor((c + r - o) / s) + 1.0);
-            (z >= 0.0 && a <= last).then(|| (a.max(0.0) as usize, z.min(last) as usize))
+            (z >= first && a <= last).then(|| (a.max(first) as usize, z.min(last) as usize))
         };
-        let (Some((i0, i1)), Some((j0, j1))) = (span(at[0], origin[0]), span(at[1], origin[1])) else { return };
+        let (Some((i0, i1)), Some((j0, j1))) = (span(at[0], origin[0], &is), span(at[1], origin[1], &js)) else { return };
         let grid = out.get_or_insert_with(|| vec![0.0; w * w]);
         for j in j0..=j1 {
             let y = origin[1] + j as f64 * s;

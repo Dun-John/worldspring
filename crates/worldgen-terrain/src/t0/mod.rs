@@ -37,7 +37,7 @@ mod sample;
 use grids::*;
 use rivers::*;
 pub(crate) use sample::catmull_rom;
-pub use sample::lake_at;
+pub use sample::{EcotoneScan, lake_at};
 
 use crate::World;
 use crate::core::grid::Grid;

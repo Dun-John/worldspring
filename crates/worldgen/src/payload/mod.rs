@@ -87,6 +87,7 @@ pub fn pack_terrain(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) ->
         }
     }
     let thin = thin_water(key, s, tile);
+    let mut ecotone = crate::t0::EcotoneScan::new(t0);
     let mut tex = Vec::with_capacity(TILE_SAMPLES * TILE_SAMPLES * 4);
     let mut biome = Vec::with_capacity(TILE_SAMPLES * TILE_SAMPLES * 4);
     let mut grad_sq = 0.0f64;
@@ -112,7 +113,7 @@ pub fn pack_terrain(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) ->
             let lerp2 = |a: (f64, f64), b: (f64, f64), t: f64| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
             let top = lerp2(warp[gj * WN + gi], warp[gj * WN + gi + 1], fx);
             let bot = lerp2(warp[(gj + 1) * WN + gi], warp[(gj + 1) * WN + gi + 1], fx);
-            let b = t0.sample_ecotone(x, y, lerp2(top, bot, fy), coast_cols[i], coast_row);
+            let b = ecotone.at(x, y, lerp2(top, bot, fy), coast_cols[i], coast_row);
             // (Not on a coarse tile, where it is single samples: a row of pale dots.)
             if s < 60.0 && rock.get(k).copied().unwrap_or(false) && h[k] >= hw {
                 let a = crate::t0::biome::Biome::Alpine as u8;

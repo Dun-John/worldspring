@@ -181,7 +181,8 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
         None
     };
     let bare = hills.as_ref().and_then(|(list, from, o)| {
-        let over = bluffs::heights(list, *from, *o, PADDED)?;
+        let ([is, _], [_, js]) = (parent_reads(key.x), parent_reads(key.y));
+        let over = bluffs::heights(list, *from, *o, PADDED, is, js)?;
         Some(parent?.iter().zip(&over).map(|(h, b)| h - b).collect::<Vec<f32>>())
     });
     let parent = bare.as_deref().or(parent);
@@ -253,7 +254,7 @@ pub fn terrain_tile(world: &World, t0: &T0, key: &TileKey, parent: Option<&[f32]
             }
         }
     }
-    if let Some(over) = hills.and_then(|(list, ..)| bluffs::heights(&list, origin, s, PADDED)) {
+    if let Some(over) = hills.and_then(|(list, ..)| bluffs::heights(&list, origin, s, PADDED, 0..PADDED, 0..PADDED)) {
         padded.iter_mut().zip(&over).for_each(|(h, b)| *h += b);
     }
     TerrainOut { padded, river_water, still, pieces, roads: road_pieces, road_mask }
@@ -327,6 +328,14 @@ fn road_corridor(pieces: &[RoadPiece], key: &TileKey, s: f64) -> Vec<f32> {
     w
 }
 
+/// The parent's padded samples `refine` reads for a child at `at` (its tile x or y): by column, and by row.
+fn parent_reads(at: u32) -> [std::ops::Range<usize>; 2] {
+    let (n, h) = (TILE_N as i64, HALO as i64);
+    let off = (at & 1) as i64 * (n / 2);
+    let reads = |lo: i64, hi: i64| ((lo + h).max(0) as usize)..(((hi + h + 1) as usize).min(PADDED));
+    [reads(off - h / 2 - 1, off + n / 2 + h / 2 + 2), reads(off - h / 2 - 1, off + n / 2 + h / 2 + 1)]
+}
+
 /// The refined heights, and `T0::sample_water` per padded sample (looked up for the banks).
 fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Option<&[f32]>, relief: &Relief) -> (Padded, Vec<f32>) {
     assert_eq!(parent.len(), PADDED * PADDED);
@@ -346,8 +355,10 @@ fn refine(world: &World, t0: &T0, parent: &[f32], key: &TileKey, corridor: Optio
     // are taken off first.
     let (up, o) = (TileKey { level: key.level - 1, x: key.x / 2, y: key.y / 2, ..*key }, 2.0 * s);
     let corner = |k: &TileKey, s: f64| [(k.x as i64 * n - h) as f64 * s, (k.y as i64 * n - h) as f64 * s];
-    let reads = |lo: i64, hi: i64| ((lo + h).max(0) as usize)..(((hi + h + 1) as usize).min(PADDED));
-    let under = relief.kept_grid(corner(&up, o), o, PADDED).unwrap_or_else(|| relief.grid(t0, corner(&up, o), o, PADDED, reads(off_x - h / 2 - 1, off_x + n / 2 + h / 2 + 2), reads(pj_min, pj_max)).map(std::rc::Rc::new));
+    let under = relief.kept_grid(corner(&up, o), o, PADDED).unwrap_or_else(|| {
+        let ([is, _], [_, js]) = (parent_reads(key.x), parent_reads(key.y));
+        relief.grid(t0, corner(&up, o), o, PADDED, is, js).map(std::rc::Rc::new)
+    });
     let bared: Option<Vec<f32>> = under.map(|u| parent.iter().zip(u.iter()).map(|(p, u)| p - u).collect());
     let bared = bared.as_deref().unwrap_or(parent);
     let bare = |pi: i64, pj: i64| bared[padded_index(pi, pj)];
