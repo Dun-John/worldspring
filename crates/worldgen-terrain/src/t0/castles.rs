@@ -262,7 +262,7 @@ fn fit(world: &World, land: &T0, near: &Around, r: &RoadCurve, s: f64, great: bo
                 let off = if let (CragKind::Water, Some(d)) = (kind, shore) {
                     d + causeway + 0.92 * crags::half(&poi)
                 } else {
-                    let Some(c) = Crag::of(world, land, 0, &poi) else { continue };
+                    let Some(c) = Crag::without_bed(world, land, 0, &poi) else { continue };
                     let off = c.from_road();
                     match shore {
                         // (Its back on the shore: none where the road runs too near for the slope up.)
@@ -280,7 +280,7 @@ fn fit(world: &World, land: &T0, near: &Around, r: &RoadCurve, s: f64, great: bo
                 let turn = std::f64::consts::TAU * (seed & 255) as f64 / 256.0;
                 let up = [libm::cos(turn), libm::sin(turn)];
                 (poi.x, poi.y) = (crate::core::round(q[0] + up[0] * off), crate::core::round(q[1] + up[1] * off));
-                if Crag::of(world, land, 0, &poi).is_some_and(|c| fits(world, land, near, &c)) {
+                if Crag::without_bed(world, land, 0, &poi).is_some_and(|c| stands(world, land, near, &c)) && Crag::of(world, land, 0, &poi).is_some_and(|c| fits(world, land, near, &c)) {
                     return Some(poi);
                 }
             }
@@ -289,17 +289,41 @@ fn fit(world: &World, land: &T0, near: &Around, r: &RoadCurve, s: f64, great: bo
     None
 }
 
-/// Whether a castle's rock and the slope up to it leave everything else as it is, on dry ground.
-fn fits(world: &World, land: &T0, near: &Around, c: &Crag) -> bool {
+/// Whether a castle keeps off the map's edge, the towns and the sites, and one in the water has it all round: what
+/// is quickly told, before `fits`.
+fn stands(world: &World, land: &T0, near: &Around, c: &Crag) -> bool {
     let g = &world.geom;
     let r = c.reach() + 400.0;
-    let rect = [c.at[0] - r, c.at[1] - r, c.at[0] + r, c.at[1] + r];
-    if rect[0] < 0.0 || rect[1] < 0.0 || rect[2] > g.map_w_ft || rect[3] > g.map_h_ft {
+    if c.at[0] - r < 0.0 || c.at[1] - r < 0.0 || c.at[0] + r > g.map_w_ft || c.at[1] + r > g.map_h_ft {
         return false;
     }
     if near.settlements.iter().any(|t| dist([t.x, t.y], c.at) < FROM_TOWN) || near.pois.iter().any(|p| dist([p.x, p.y], c.at) < r + 1_200.0) {
         return false;
     }
+    // A water castle's walls stand in water all round, not too deep.
+    if c.kind != CragKind::Water {
+        return true;
+    }
+    let Some(level) = c.water else { return false };
+    let lattice = g.spacing_ft(g.first_refine_level.saturating_sub(1));
+    let edge = c.radius() + 35.0;
+    (-c.brow - c.radius()) <= crags::CAUSEWAY.1
+        && (0..32).all(|k| {
+            let a = std::f64::consts::TAU * k as f64 / 32.0;
+            [edge, 0.6 * edge].iter().all(|r| {
+                let p = [c.at[0] + r * libm::cos(a), c.at[1] + r * libm::sin(a)];
+                let (l, wet) = land.sample_lake(p[0], p[1]);
+                // (Some way behind the wet line it is the shore's own bank.)
+                wet >= 0.5 && (l as f64 - level).abs() < 0.5 && (1.0..70.0).contains(&(level - land.ground_at(p[0], p[1], lattice)))
+            })
+        })
+}
+
+/// Whether the rock of a castle that `stands` and the slope up to it leave everything else as it is, on dry ground.
+fn fits(world: &World, land: &T0, near: &Around, c: &Crag) -> bool {
+    let g = &world.geom;
+    let r = c.reach() + 400.0;
+    let rect = [c.at[0] - r, c.at[1] - r, c.at[0] + r, c.at[1] + r];
     // The ground slopes little, and the rock stands well over it all round.
     let lattice = g.spacing_ft(g.first_refine_level.saturating_sub(1));
     let round = c.radius() + 60.0;
@@ -329,22 +353,10 @@ fn fits(world: &World, land: &T0, near: &Around, c: &Crag) -> bool {
     }
     let sea = world.params().sea_level_ft;
     let w = land.height.w;
-    // A water castle's walls stand in water all round, not too deep; a stronghold over water on the
-    // shore, all of its yards on dry land.
     if c.kind == CragKind::Water {
-        let Some(level) = c.water else { return false };
-        let edge = c.radius() + 35.0;
-        return (-c.brow - c.radius()) <= crags::CAUSEWAY.1
-            && (0..32).all(|k| {
-                let a = std::f64::consts::TAU * k as f64 / 32.0;
-                [edge, 0.6 * edge].iter().all(|r| {
-                    let p = [c.at[0] + r * libm::cos(a), c.at[1] + r * libm::sin(a)];
-                    let (l, wet) = land.sample_lake(p[0], p[1]);
-                    // (Some way behind the wet line it is the shore's own bank.)
-                    wet >= 0.5 && (l as f64 - level).abs() < 0.5 && (1.0..70.0).contains(&(level - land.ground_at(p[0], p[1], lattice)))
-                })
-            });
+        return true;
     }
+    // A stronghold over water on the shore, all of its yards on dry land.
     let over_water = c.water.is_some();
     if over_water && (0..32).any(|k| {
         let (a, r) = (std::f64::consts::TAU * k as f64 / 32.0, c.radius() + 25.0);

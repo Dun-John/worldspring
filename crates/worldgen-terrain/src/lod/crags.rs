@@ -254,6 +254,22 @@ pub fn shore(t0: &T0, at: P, up: P, from: f64, to: f64, wet: bool) -> Option<f64
 impl Crag {
     /// The rock of point of interest `k`, if it is a castle of the world's own.
     pub fn of(world: &World, t0: &T0, k: usize, p: &Poi) -> Option<Crag> {
+        let mut c = Crag::without_bed(world, t0, k, p)?;
+        if c.kind == CragKind::Water {
+            let lattice = world.geom.spacing_ft(world.geom.first_refine_level.saturating_sub(1));
+            c.bed = (0..BED_N * BED_N)
+                .map(|k| {
+                    let q = c.world(((k % BED_N) as f64 - (BED_N / 2) as f64) * BED, ((k / BED_N) as f64 - (BED_N / 2) as f64) * BED);
+                    t0.ground_at(q[0], q[1], lattice)
+                })
+                .collect();
+        }
+        Some(c)
+    }
+
+    /// `of`, one in the water without the lake bed under it (`bed`, the most of its cost): enough to tell where
+    /// it stands and how high.
+    pub fn without_bed(world: &World, t0: &T0, k: usize, p: &Poi) -> Option<Crag> {
         if p.kind != PoiKind::Castle || p.stroke.is_some() {
             return None;
         }
@@ -382,12 +398,6 @@ impl Crag {
             }
             CragKind::Water => {
                 c.level = c.water.unwrap_or(0.0) + rise;
-                c.bed = (0..BED_N * BED_N)
-                    .map(|k| {
-                        let q = c.world(((k % BED_N) as f64 - (BED_N / 2) as f64) * BED, ((k / BED_N) as f64 - (BED_N / 2) as f64) * BED);
-                        g(q[0], q[1])
-                    })
-                    .collect();
                 c.back = APPROACH * (c.level - g(at[0] + c.brow * up[0], at[1] + c.brow * up[1])).max(4.0) + 60.0;
             }
             _ => {

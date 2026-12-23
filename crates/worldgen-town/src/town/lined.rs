@@ -271,14 +271,22 @@ pub(crate) fn yurt_door(l: &Layout, i: usize, mut ring: Vec<P>, lot: &[P], site:
     let mid = |e: usize| lerp(ring[e], ring[(e + 1) % m], 0.5);
     // (Open ground out to `out` ft from the side: under no other roof or ground of another's lot, on no water.)
     let me = l.buildings[i].id;
+    // (Those whose outline comes within the farthest strip of the yurt.)
+    let far = ring.iter().map(|p| dist(*p, c)).fold(0.0, f64::max) + YURT_CLEAR_FT.max(4.0) + 8.0;
+    let by = |poly: &[P]| {
+        let b = bbox(poly);
+        dist(poly[0], c) < 400.0 && b[0] <= c[0] + far && b[2] >= c[0] - far && b[1] <= c[1] + far && b[3] >= c[1] - far
+    };
+    let roofs: Vec<&Vec<P>> = l.buildings.iter().enumerate().filter(|(k, o)| *k != i && o.structure == Structure::Roofed && by(&o.poly)).map(|(_, o)| &o.poly).collect();
+    let lots: Vec<&Vec<P>> = l.grounds.iter().filter(|g| g.0 != me && by(&g.1) && !on_lot(&g.1, lot)).map(|g| &g.1).collect();
     let open = |e: usize, out: f64| {
         let d = sub(mid(e), c);
         let n = mul(d, 1.0 / len(d).max(1e-9));
         // (A strip 10 ft wide: the interior's door lands on a square beside the side's middle.)
         [0.25, 0.5, 0.75, 1.0].iter().flat_map(|&t| [-5.0, -2.5, 0.0, 2.5, 5.0].map(|w| (t, w))).all(|(t, w)| {
             let p = add(add(mid(e), mul(n, out * t)), mul([-n[1], n[0]], w));
-            !l.buildings.iter().enumerate().any(|(k, o)| k != i && o.structure == Structure::Roofed && dist(o.poly[0], c) < 400.0 && contains(&o.poly, p))
-                && !l.grounds.iter().any(|g| g.0 != me && dist(g.1[0], c) < 400.0 && !on_lot(&g.1, lot) && contains(&g.1, p))
+            !roofs.iter().any(|o| contains(o, p))
+                && !lots.iter().any(|g| contains(g, p))
                 && !site.is_some_and(|s| s.wet(sub(p, s.center)))
         })
     };
