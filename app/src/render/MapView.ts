@@ -2200,7 +2200,7 @@ export class MapView {
     warmHexes.destroy();
   }
 
-  /** The lean terrain shaders (`warmLeanTerrain`: under a second), then the underground shader
+  /** The lean terrain shaders (`warmLeanTerrain`: ~4 s), then the underground shader
    * compiled in the background and warmed (the reference laptop: ~12 s
    * of compiling, which held the main thread ~7 s when done in one go), then the battlemap's
    * ground with lava (`lavaGroundProgram`: only chunks by lava or a crater use it), after it, so the

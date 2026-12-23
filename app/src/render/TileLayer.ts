@@ -186,13 +186,16 @@ function gradeStep(tex: Uint16Array): number {
   return Math.sqrt(d2);
 }
 
-/** Compile the lean terrain shaders in the background, one by one; each draws from then on. */
+/** Compile the lean terrain shaders in the background, side by side (one by one they took ~10 s on the
+ * reference laptop, into the first flights over the map); each draws once it is ready. */
 export async function warmLeanTerrain(renderer: Renderer) {
   for (const l of LEAN) l.ready = false;
-  for (const l of LEAN) {
-    await precompile(renderer, [l.program]);
-    l.ready = true;
-  }
+  await Promise.all(
+    LEAN.map(async (l) => {
+      await precompile(renderer, [l.program]);
+      l.ready = true;
+    }),
+  );
 }
 
 const UV0 = 0.5 / TILE_SAMPLES;
