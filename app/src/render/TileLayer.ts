@@ -7,6 +7,7 @@ import { SITE_MIN_LEVEL, TILE_N, TILE_SAMPLES, halfToFloat, tileId, type Geom, t
 import { buildRiverGeometry, buildSiteGeometry, type RiverGeometry } from '../gen/tileGeometry';
 import type { Camera } from './camera';
 import terrainFragment from './shaders/terrain.frag?raw';
+import { groundTables } from './groundTables';
 import { liftTables } from './shaderTables';
 import vertex from './shaders/terrain.vert?raw';
 import riverFragment from './shaders/tileriver.frag?raw';
@@ -131,14 +132,17 @@ const lean = (name: string, ...has: (typeof PARTS)[number][]) => {
   return { parts, ready: false, program: GlProgram.from({ vertex, fragment: fragment.replace(/^(#version[^\n]*\n)/, `$1${defines}\n`), name }) };
 };
 /** Leanest first: battlemap zooms and the fade to them (each without the cliffs too, for tiles of
- * gentle ground: ~0.5 ms a frame), town zooms, then out to the region and the continent. */
+ * gentle ground, as further out: ~0.5 ms a frame), town zooms, then out to the region and the continent. */
 const LEAN = [
   lean('terrain-tile-near-gentle', 'tone'),
   lean('terrain-tile-near', 'tone', 'cliffs'),
   lean('terrain-tile-tufts-gentle', 'tone', 'forest'),
   lean('terrain-tile-tufts', 'tone', 'forest', 'cliffs'),
+  lean('terrain-tile-continent-gentle', 'forest', 'pattern', 'hills', 'afar'),
   lean('terrain-tile-continent', 'forest', 'pattern', 'cliffs', 'hills', 'afar'),
+  lean('terrain-tile-town-gentle', 'tone', 'forest', 'pattern', 'symbols'),
   lean('terrain-tile-town', 'tone', 'forest', 'pattern', 'symbols', 'cliffs'),
+  lean('terrain-tile-region-gentle', 'tone', 'forest', 'pattern', 'marks', 'hills'),
   lean('terrain-tile-region', 'tone', 'forest', 'pattern', 'cliffs', 'marks', 'hills'),
   lean('terrain-tile-far', 'tone', 'forest', 'pattern', 'cliffs', 'marks', 'hills', 'afar'),
   lean('terrain-tile-plain', ...PARTS),
@@ -255,6 +259,7 @@ export class TileLayer {
 
   /** Tundra's ground texture (shared by every tile). */
   private readonly tundra = tundraSource();
+  private readonly ground = groundTables();
 
   /** The active volcanoes' craters (the overlay's `craters`: x, y, radius, lava and scorch radius ft, edge phase), drawn glowing. */
   craters: number[][] = [];
@@ -627,7 +632,7 @@ export class TileLayer {
     });
     const shader = new Shader({
       glProgram: this.program,
-      resources: { uTex: source, uBio: biomeSource, uTundra: this.tundra, tileUniforms: uniforms, frameUniforms: this.frameUniforms, tables: terrainTables },
+      resources: { uTex: source, uBio: biomeSource, uTundra: this.tundra, ...this.ground, tileUniforms: uniforms, frameUniforms: this.frameUniforms, tables: terrainTables },
     });
     const mesh = new Mesh({ geometry: this.geometry, shader });
     mesh.visible = false;

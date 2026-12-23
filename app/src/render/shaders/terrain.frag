@@ -19,6 +19,11 @@ out vec4 finalColor;
 uniform highp sampler2D uTex;
 uniform highp sampler2D uBio;
 uniform highp sampler2D uTundra;
+// Hashes and noise worked out once (`groundTables.ts`): the lattices of `groundTone`'s octaves, and the marks' cells.
+uniform highp sampler2D uBroad;
+uniform highp sampler2D uMid;
+uniform highp sampler2D uFine;
+uniform highp sampler2D uMarks;
 
 // Per tile.
 uniform float uBase;
@@ -162,13 +167,19 @@ float pnoise(vec2 p, float period) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// `pnoise` over a lattice made beforehand, blended by the sampler.
+float latticeAt(highp sampler2D lattice, vec2 p, float period) {
+    vec2 f = fract(p);
+    return textureLod(lattice, (floor(p) + 0.5 + f * f * (3.0 - 2.0 * f)) / period, 0.0).r;
+}
+
 // The ground's own unevenness, fixed to the world: lush and dry patches a mile or more across,
 // broken by smaller ones (each octave left out where it would be a few pixels wide). -1 lush .. 1 dry.
 float groundTone(vec2 q, float ftPerPx) {
     float mid = 1.0 - smoothstep(50.0, 160.0, ftPerPx), fine = 1.0 - smoothstep(12.0, 40.0, ftPerPx);
-    float v = 1.1 * (pnoise(q / 16.0, 64.0) - 0.5);
-    if (mid > 0.0) v += 0.8 * mid * (pnoise(q / 4.0 + 0.37, 256.0) - 0.5);
-    if (fine > 0.0) v += 0.45 * fine * (pnoise(q + 0.71, 1024.0) - 0.5);
+    float v = 1.1 * (latticeAt(uBroad, q / 16.0, 64.0) - 0.5);
+    if (mid > 0.0) v += 0.8 * mid * (latticeAt(uMid, q / 4.0 + 0.37, 256.0) - 0.5);
+    if (fine > 0.0) v += 0.45 * fine * (latticeAt(uFine, q + 0.71, 1024.0) - 0.5);
     return clamp(v * 1.5, -1.0, 1.0);
 }
 
@@ -233,8 +244,8 @@ vec2 markAt(vec2 q, vec2 h) {
 
 // Tufts: a short drawn mark in some cells: a scallop (leafy), a caret (conifer), a double scallop
 // (jungle). (Apart from `openMark`: a branch not taken is run all the same, so the woods would pay for both.)
-float tuft(vec2 q, float per, float aa, int kind, float dens) {
-    vec2 h = hash22(mod(floor(q), per));
+// (`h`: the cell's `hash22`.)
+float tuft(vec2 q, vec2 h, float aa, int kind, float dens) {
     if (h.x > dens) return 1.0;
     vec2 d = markAt(q, h);
     float l;
@@ -252,8 +263,8 @@ float tuft(vec2 q, float per, float aa, int kind, float dens) {
 
 #if FOREST && MARKS
 // Open ground's marks (`openOf`), standing alone and drawn larger: grass blades, reeds over water lines, a stone.
-float openMark(vec2 q, float per, float aa, int kind, float dens) {
-    vec2 h = hash22(mod(floor(q), per));
+// (`h`: the cell's `hash22`.)
+float openMark(vec2 q, vec2 h, float aa, int kind, float dens) {
     if (h.x > dens) return 1.0;
     vec2 d = markAt(q, h) / 1.55;
     float l;
@@ -388,10 +399,10 @@ void main() {
                 float part = k == 0 ? 1.0 - uPatMix : uPatMix;
                 if (part < 0.02) continue;
                 vec2 q = diag * (k == 0 ? p0 : p1) * S;
-                vec2 c = mod(floor(q), per);
-                float keep = clamp((part * 1.1 - 0.05 - hash21(c + 13.1)) * 20.0, 0.0, 1.0);
-                float patchy = ok == 6 ? 1.0 : smoothstep(0.56, 0.7, pnoise((floor(q) + 0.5) / 8.0, per / 8.0));
-                if (keep > 0.0 && patchy > 0.0) t = min(t, mix(1.0, openMark(q, per, lw * (k == 0 ? uPat0.z : uPat1.z), ok, (ok == 6 ? 0.6 : 0.5) * patchy), keep));
+                vec4 cell = texelFetch(uMarks, ivec2(mod(floor(q), per)), 0);
+                float keep = clamp((part * 1.1 - 0.05 - cell.x) * 20.0, 0.0, 1.0);
+                float patchy = ok == 6 ? 1.0 : smoothstep(0.56, 0.7, cell.y);
+                if (keep > 0.0 && patchy > 0.0) t = min(t, mix(1.0, openMark(q, cell.zw, lw * (k == 0 ? uPat0.z : uPat1.z), ok, (ok == 6 ? 0.6 : 0.5) * patchy), keep));
             }
             col *= mix(1.0, t, openA * (ok == 5 ? 0.8 : ok == 6 ? 1.5 : 1.1));
         }
@@ -418,13 +429,15 @@ void main() {
             float dn = mix(TUFTS[wk], TUFTS[wk2], blend * 0.5);
             if (m < 0.98) {
                 vec2 c0 = mod(floor(q0), per);
-                float keep = clamp(((1.0 - m) * 1.1 - 0.05 - hash21(c0 + 13.1)) * 20.0, 0.0, 1.0);
-                if (keep > 0.0) tex0 = mix(1.0, tuft(q0, per, a0, hash21(c0 + 7.0) < blend * 0.5 ? wk2 : wk, dn), keep);
+                vec4 cell = texelFetch(uMarks, ivec2(c0), 0);
+                float keep = clamp(((1.0 - m) * 1.1 - 0.05 - cell.x) * 20.0, 0.0, 1.0);
+                if (keep > 0.0) tex0 = mix(1.0, tuft(q0, cell.zw, a0, hash21(c0 + 7.0) < blend * 0.5 ? wk2 : wk, dn), keep);
             }
             if (m > 0.02) {
                 vec2 c1 = mod(floor(q1), per);
-                float keep = clamp((m * 1.1 - 0.05 - hash21(c1 + 13.1)) * 20.0, 0.0, 1.0);
-                if (keep > 0.0) tex1 = mix(1.0, tuft(q1, per, a1, hash21(c1 + 7.0) < blend * 0.5 ? wk2 : wk, dn), keep);
+                vec4 cell = texelFetch(uMarks, ivec2(c1), 0);
+                float keep = clamp((m * 1.1 - 0.05 - cell.x) * 20.0, 0.0, 1.0);
+                if (keep > 0.0) tex1 = mix(1.0, tuft(q1, cell.zw, a1, hash21(c1 + 7.0) < blend * 0.5 ? wk2 : wk, dn), keep);
             }
             // Each octave's marks where its own are (darker of the two wins).
             float t = abs(tex0 - 1.0) > abs(tex1 - 1.0) ? tex0 : tex1;
