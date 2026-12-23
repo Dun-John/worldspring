@@ -200,6 +200,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
   let raised: Uint8Array | null = null;
   // v63 countryside: field squares' furrows (`battlemap::Chunk::field`), if the chunk has fields.
   let field: Uint8Array | null = null;
+  let crop: Uint8Array | null = null;
   let lava: Uint8Array | null = null;
   {
     let o = objOffset + nObj * 20 + 2 * nh + n * 2;
@@ -268,8 +269,10 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     o += n * 2;
     const nField = o + 4 <= buf.byteLength ? dv.getUint32(o, true) : 0;
     o += 4;
-    if (nField === n && o + n <= buf.byteLength) field = new Uint8Array(buf.slice(o, o + n));
-    if (nField <= n) o += nField;
+    if ((nField === n || nField === 2 * n) && o + nField <= buf.byteLength) field = new Uint8Array(buf.slice(o, o + n));
+    // (0.68: and what grows on each, `battle::Chunk::crop`.)
+    if (field && nField === 2 * n) crop = new Uint8Array(buf.slice(o + n, o + 2 * n));
+    if (nField <= 2 * n) o += nField;
     // (Roadmap 7, 199) Drawn lava's field (`battlemap::Chunk::lava_field`), if lava lies near.
     const nLava = o + 4 <= buf.byteLength ? dv.getUint32(o, true) : 0;
     o += 4;
@@ -320,7 +323,8 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
   const swamp = new Uint8Array(n);
   if (field) for (let k = 0; k < n; k++) swamp[k] = field[k] === 1 && surface[k] <= 11 && !building[k] ? 255 : 0;
   for (let k = 0; k < n; k++) {
-    data[k * 4] = shown[k];
+    // (A field's crop above its surface: `ground.frag` dataAt.)
+    data[k * 4] = shown[k] | (crop && shown[k] === FIELD ? crop[k] << 5 : 0);
     // (Bit 64: a plaza or market square, `URBAN_PLAZA`, whose cobbles the ground lays in fans;
     // bit 128: by the paving's edge, see `pavingEdges`; bit 8: small closed relief drawn soft, the
     // edges' bit 128 (`battlemap::soft_relief`), in place of their slope-edge-south bit, which

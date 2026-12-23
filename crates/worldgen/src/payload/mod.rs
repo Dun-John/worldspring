@@ -426,13 +426,20 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
                 }
             }
         }
+        // 0.68: the farmland past the settlements' own (`town::country`), under everything of theirs.
+        for l in crate::town::country::near(world, t0, [ox, oy, ox + size, oy + size]) {
+            for (k, f) in l.fields.iter().enumerate() {
+                push(f, crate::town::fields::plan_code(l.field_info.get(k)));
+            }
+            crate::town::rural::plan_polys(&l, &mut push);
+        }
         for (l, cut) in near.iter().zip(cuts) {
             // (Roadmap 6 R5: its decks and park paths removed by hand drawn nowhere: `cut`.)
             // (Roadmap 6 R6: the marks of corrals, pens and the churchyard's wall removed by hand
             // left out.)
             let fence_gone = crate::town::fence::FenceCut::of(world, t0, &l).map(|c| c.plan_gone(&l, t0)).unwrap_or_default();
-            for f in &l.fields {
-                push(f, 2);
+            for (k, f) in l.fields.iter().enumerate() {
+                push(f, crate::town::fields::plan_code(l.field_info.get(k)));
             }
             // v63 castles: a castle's moat, its pieces (24 wet, 25 a dry ditch).
             for m in &l.moats {

@@ -45,6 +45,8 @@ pub mod harbour;
 pub mod village;
 // v63 countryside
 pub mod fields;
+/// 0.68: the farmland past the settlements' own ground.
+pub mod country;
 // v63 countryside: hedgerows, orchards, copses, windmills, water wheels.
 pub mod rural;
 // R5 towns
@@ -1361,7 +1363,12 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
     }
     round_off(&mut l, Some(&site));
     fields::crofts_off_sand(&site, &mut l);
+    // (0.68: its share of the open country's farmland past its own, `country`.)
+    let lattice = country::fill(world, t0, index, s, &mut l);
     fields::assign(&site, s.seed, &mut l);
+    for (i, info) in lattice {
+        l.field_info[i] = info;
+    }
     rural::place(&site, s, &mut l);
     // (A town edited by hand keeps its windmills as generated, ids and all, where they still stand
     // clear of its buildings: in their places by id, before the ones the edit made.)

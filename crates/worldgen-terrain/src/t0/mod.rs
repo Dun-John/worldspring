@@ -790,6 +790,11 @@ impl T0 {
         self
     }
 
+    /// The seed of what is laid over the land by place alone (`town::country`'s fields).
+    pub fn land_seed(&self) -> u64 {
+        self.biome_seed ^ 0x1a2d
+    }
+
     /// The terrace weight at (x, y) ft (bilinear; 0 where the map has none).
     #[inline]
     pub fn landform_at(&self, x_ft: f64, y_ft: f64) -> f64 {

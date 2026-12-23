@@ -105,6 +105,17 @@ const DRAWN_ROOF_MIX = 0.9;
  * (`tileroad.frag` PAVED) and the water, so it holds as a bridge from the city zooms. Inked as a
  * timber deck. */
 const STONE_DECK_RGB: [number, number, number] = [0.48, 0.49, 0.5];
+/** A field's crop on the plan (`town::fields::Crop`): wheat, barley, green corn, beans, ploughed, flax; and its use
+ * where nothing is sown (`FieldUse`): pasture, fallow, orchard. */
+const CROP_RGB: [number, number, number][] = [
+  [0.85, 0.74, 0.44],
+  [0.86, 0.81, 0.58],
+  [0.62, 0.71, 0.4],
+  [0.5, 0.62, 0.37],
+  [0.66, 0.54, 0.4],
+  [0.66, 0.73, 0.66],
+];
+const USE_RGB: Record<number, [number, number, number]> = { 1: [0.6, 0.71, 0.42], 2: [0.72, 0.66, 0.46], 3: [0.52, 0.64, 0.36] };
 const WARD_RGB: [number, number, number][] = [
   [0.62, 0.56, 0.5], // plaza (unused for buildings)
   [0.5, 0.45, 0.42], // castle
@@ -445,10 +456,13 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       if (kind === TOWER_KIND) rgb = STONE_TONE[Math.min(ward, STONE_TONE.length - 1)];
       else if (kind === 1) rgb = [0.86, 0.82, 0.71];
       else if (kind === 2) {
-        // Fields: alternate crop tints.
-        const k = i % 3;
-        rgb = k === 0 ? [0.78, 0.77, 0.55] : k === 1 ? [0.72, 0.74, 0.5] : [0.8, 0.74, 0.52];
-        a = 0.55;
+        // Fields (`town::fields::plan_code`): by what grows on them, each a shade of its own.
+        const use = (attr >> 8) & 3;
+        const tone = 0.95 + 0.014 * ((attr >> 13) & 7);
+        const base = use === 0 ? CROP_RGB[(attr >> 10) & 7] ?? CROP_RGB[0] : USE_RGB[use];
+        rgb = [base[0] * tone, base[1] * tone, base[2] * tone];
+        // (By these two alphas `sitefill.frag` inks it in its own dark, not black. Grazing lets the land through.)
+        a = use === 1 ? 0.42 : 0.72;
       } else if (kind === 3) rgb = [0.62, 0.56, 0.5];
       else if (kind === 4) {
         // Ruin: roofless shell, pale rubble.
@@ -558,7 +572,8 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
         rgb = hasFunc ? [base[0] * 0.86, base[1] * 0.74, base[2] * 0.66] : [base[0] * shade, base[1] * shade, base[2] * shade];
       }
       // (A belfry's shadow not inked.)
-      const ink = outlined(kind) && ((attr >>> 25) & 15) !== 10;
+      // (A field's hedge or wall inked.)
+      const ink = (outlined(kind) || (kind === 2 && ((attr >> 16) & 3) !== 0)) && ((attr >>> 25) & 15) !== 10;
       const inks = kind === 24 || kind === 25 ? ward : -1;
       const inkEdge = (j: number) => ink && (j >= 8 || ((inks >> j) & 1) !== 0);
       // Fan triangles (0, k, k+1): the edge k..k+1 is always the polygon's; 0..1 only for the

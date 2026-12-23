@@ -94,6 +94,8 @@ pub struct Chunk {
     /// field here). On a water square (`Surface::Shallow`, `Deep`), `SWAMP_WATER` marks a swamp's own
     /// pools and channels (v67); on open natural ground (`Grass`..=`Dirt`), the shore round them.
     pub field: Vec<u8>,
+    /// 0.68: what grows on each field square (`town::fields::Crop`; 0 elsewhere; empty: no field here).
+    pub crop: Vec<u8>,
     /// (Roadmap 7, 199) Lava drawn by hand near the chunk: per square of the `LS`² grid (the chunk
     /// and a `LAVA_HALO`-square ring round it), the two bytes of `waters::lava_field_at` at its
     /// centre (empty: no such lava within the field's reach). The ground draws the lava's shore,
@@ -351,8 +353,11 @@ pub fn pack(world: &World, c: &Chunk) -> Vec<u8> {
         out.push(c.urban[k]);
     }
     // v63 countryside: the field squares' furrows, before the sprite table, which ends the payload (`Chunk::field`): count u32 (0 or SQ²), bytes.
-    out.extend_from_slice(&(c.field.len() as u32).to_le_bytes());
+    // (Then the crops, as many again, if any grow here.)
+    let crop = if c.crop.len() == c.field.len() { &c.crop[..] } else { &[] };
+    out.extend_from_slice(&((c.field.len() + crop.len()) as u32).to_le_bytes());
     out.extend_from_slice(&c.field);
+    out.extend_from_slice(crop);
     // (Roadmap 7, 199) Drawn lava's field (`Chunk::lava_field`): count u32 (0 or LS²), then (shore,
     // scorch edge) u8 pairs.
     out.extend_from_slice(&((c.lava_field.len() / 2) as u32).to_le_bytes());

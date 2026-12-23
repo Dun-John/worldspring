@@ -1,6 +1,6 @@
 //! Dev tool: the planned dungeons under great castles and capitals' (`under::planned`): for each its levels' rooms,
 //! locks, ways round, secret doors, vault, and what is amiss (a promise not kept, a key out of order).
-//! `cargo run --release -p worldgen --example dungeoncheck -- [seed...]`; PLAN=1 prints their ids for `under`.
+//! `cargo run --release -p worldgen --example dungeoncheck -- [seed...]`.
 use worldgen::under::{self, BOSS, design};
 use worldgen::{World, WorldFile, interior, town};
 

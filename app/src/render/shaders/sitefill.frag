@@ -34,6 +34,9 @@ void main() {
     float far = 1.0 - smoothstep(0.09, 0.22, uPpf);
     float a = max(vColor.a, ink) * uAlpha;
     if (a <= 0.001) discard;
-    vec3 col = mix(mix(vColor.rgb, PAPER, 0.2 * far) * grain, INK, ink);
+    // (A field's bound a hedge's dark green-brown, not ink: known by its fill's alpha, 0.72 or 0.42, which
+    // nothing else has, `tileGeometry`.)
+    vec3 line = abs(vColor.a - 0.72) < 0.006 || abs(vColor.a - 0.42) < 0.006 ? vColor.rgb * vec3(0.42, 0.50, 0.38) : INK;
+    vec3 col = mix(mix(vColor.rgb, PAPER, 0.2 * far) * grain, line, ink);
     finalColor = vec4(col * a, a);
 }

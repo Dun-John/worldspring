@@ -74,6 +74,16 @@ const vec3 SURF[23] = vec3[23](
     vec3(0.37, 0.30, 0.24)  // scorched rock (round a lava lake; drawn graded by `scorchLook` near a crater)
 );
 
+// A field's colour by its crop, over SURF[18] (`town::fields::Crop`).
+const vec3 CROP[6] = vec3[6](
+    vec3(1.14, 1.02, 0.82), // wheat
+    vec3(1.16, 1.12, 1.18), // barley
+    vec3(0.74, 0.94, 0.80), // green corn
+    vec3(0.60, 0.78, 0.68), // beans and roots
+    vec3(0.80, 0.66, 0.74), // ploughed
+    vec3(0.84, 0.98, 1.36)  // flax
+);
+
 // The nearest active crater: [0] (x, y, lava radius, scorch radius) in the chunk's squares (lava
 // radius 0: none), [1] (edge phase, 0, 0, 0). Its lake and ring are drawn from their edges, not
 // the squares (`BattlemapLayer`, `volcano::lava_at`).
@@ -210,7 +220,12 @@ float fbm3(vec2 p) {
 }
 
 vec4 dataAt(ivec2 s) {
-    return texelFetch(uData, clamp(s, ivec2(0), ivec2(int(N) - 1)), 0) * 255.0;
+    vec4 d = texelFetch(uData, clamp(s, ivec2(0), ivec2(int(N) - 1)), 0) * 255.0;
+    // (A field's crop, `town::fields::Crop`, lies above its surface: moved above its furrows.)
+    int r = int(d.r + 0.5);
+    d.r = float(r & 31);
+    d.a += float((r >> 5) * 256);
+    return d;
 }
 
 // A swamp's water mark at square s (4th data byte 255 on natural ground and water, `battlePrep`; a
@@ -423,21 +438,19 @@ vec3 groundColor(int s, vec2 w) {
         col = mix(col, col * (0.86 + 0.28 * peb), 0.55);
         col = mix(col, col * 0.84, smoothstep(0.6, 0.85, vnoise(w * 1.6)) * 0.35);
     } else if (s == 18) {
-        // Crop rows along the field's furrows (v63 countryside); an open field's strips each a shade
-        // of their own with a grass balk between; fallow rows faint, the ground browner.
+        // Crop rows along the field's furrows (v63 countryside); fallow rows faint, the ground
+        // browner. (0.68: an open field's strips are fields of their own, `town::country`.)
         int fb = int(gField + 0.5);
-        int mode = fb >> 6;
+        int mode = (fb >> 6) & 3;
+        int crop = fb >> 8;
+        // (0.68: corn gold, pale or green; beans dark; bare plough; flax.)
+        if (mode != 2) col *= CROP[clamp(crop, 0, 5)];
         float ang = float(fb & 63) * (3.14159265 / 64.0);
         float across = dot(w, vec2(-sin(ang), cos(ang)));
         // (Two flat tones, ridge and furrow, a narrow soft step between: painted, not noise.)
         float row = abs(fract(across * 0.9 + 0.2 * vnoise(w * 0.3)) - 0.5);
         col = mix(col * (mode == 2 ? 0.9 : 0.8), col * 1.1, smoothstep(0.17, 0.27, row));
-        if (mode == 1) {
-            float st = across / 7.6;
-            col *= 0.93 + 0.14 * hash21(vec2(floor(st), 5.1));
-            float balk = 1.0 - smoothstep(0.03, 0.07, min(fract(st), 1.0 - fract(st)));
-            col = mix(col, SURF[0] * 1.05, balk * 0.75);
-        } else if (mode == 2) {
+        if (mode == 2) {
             col = mix(col, vec3(0.56, 0.46, 0.33), 0.38);
         }
     } else if (s == 8) {

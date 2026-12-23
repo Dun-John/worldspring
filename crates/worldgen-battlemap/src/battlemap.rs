@@ -226,6 +226,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     let mut urb_h = vec![0u8; HS * HS];
     // v63 countryside: the fields' furrows per halo square (`town::fields::square_byte`).
     let mut fld_h = vec![0u8; HS * HS];
+    let mut crop_h = vec![0u8; HS * HS];
     // A village's green per halo square (1; 0 elsewhere): its cover is the green's own (`enforce`).
     let mut green_h = vec![0u8; HS * HS];
     // (R5 item 123: squares of a steppe town or one with yurts, packed dirt, not cobbles.)
@@ -387,6 +388,22 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // and gates' leaves, for `town::rural` below; the eraser's gaps.)
     let mut hand_fences = crate::town::rural::Battle::default();
     let fence_gaps: Vec<crate::model::fences::FenceGap> = world.file.edits.fence_gaps.values().cloned().collect();
+    // 0.68: the farmland past the settlements' own (`town::country`), under everything of theirs.
+    let country = crate::town::country::near(world, t0, [ox - SQUARE_FT, oy - SQUARE_FT, ox + (SQ + 1) as f64 * SQUARE_FT, oy + (SQ + 1) as f64 * SQUARE_FT]);
+    for (f, info) in country.iter().flat_map(|l| l.fields.iter().zip(&l.field_info)) {
+        let b = crate::town::geom::bbox(f);
+        let at = |v: f64, o: f64| ((v - o) / SQUARE_FT + 0.5).floor().clamp(-1.0, HS as f64);
+        for j in at(b[1], oy).max(0.0) as usize..=(at(b[3], oy) + 1.0).min(HS as f64 - 1.0).max(0.0) as usize {
+            for i in at(b[0], ox).max(0.0) as usize..=(at(b[2], ox) + 1.0).min(HS as f64 - 1.0).max(0.0) as usize {
+                if crate::town::geom::contains(f, [ox + (i as f64 - 0.5) * SQUARE_FT, oy + (j as f64 - 0.5) * SQUARE_FT]) {
+                    urb_h[j * HS + i] = URBAN_FIELD;
+                    fld_h[j * HS + i] = crate::town::fields::square_byte(info);
+                    crop_h[j * HS + i] = info.crop as u8;
+                }
+            }
+        }
+    }
+    rural_ls.extend(country);
     for (li, l) in near.into_iter().enumerate() {
         // (Roadmap 6 R5: its streets, lanes, decks and park paths removed by hand, drawn nowhere.)
         let cut = crate::town::cut::Cut::of(world, t0, &l);
@@ -799,6 +816,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             stamp_unpaved(f, URBAN_FIELD, &mut urb_h);
             if let Some(info) = l.field_info.get(fi) {
                 stamp(f, crate::town::fields::square_byte(info), &mut fld_h);
+                stamp(f, info.crop as u8, &mut crop_h);
             }
         }
         // Ways underground: the opening's ground stays clear; the chunk holding it draws it.
@@ -1860,6 +1878,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         yard: Vec::new(),
         stone: 0,
         field: Vec::new(),
+        crop: Vec::new(),
         lava_field: Vec::new(),
     };
     retier(&mut chunk, sea);
@@ -2009,6 +2028,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // v63 countryside
     if chunk.urban.contains(&URBAN_FIELD) {
         chunk.field = (0..n).map(|k| if chunk.urban[k] == URBAN_FIELD && (chunk.surface[k] == Surface::Field || (fld_h[(k / SQ + 1) * HS + k % SQ + 1] >> 6 == 3)) { fld_h[(k / SQ + 1) * HS + k % SQ + 1] } else { 0 }).collect();
+    }
+    if chunk.surface.contains(&Surface::Field) {
+        chunk.crop = (0..n).map(|k| if chunk.surface[k] == Surface::Field { crop_h[(k / SQ + 1) * HS + k % SQ + 1] } else { 0 }).collect();
     }
     // A swamp's own water (its pools and channels at its water table): `SWAMP_WATER` in `field` on
     // its wet squares (`Chunk::field`), which the ground draws murky.

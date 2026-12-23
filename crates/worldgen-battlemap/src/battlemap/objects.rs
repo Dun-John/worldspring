@@ -932,10 +932,10 @@ pub(super) fn enforce(c: &mut Chunk, biome: &[Biome], seed: u64, gsx: i64, gsy: 
             if cells.iter().any(|&k| dry(c, k) && c.tier[k] != t0) {
                 continue;
             }
-            // Mostly open plaza paving, or a park's: left to the windows below (a knoll or a feature
+            // Mostly open plaza paving, a park's or (0.68) farmland: left to the windows below (a knoll or a feature
             // where a window is flat, not one to every cell).
             let dry_n = cells.iter().filter(|&&k| dry(c, k)).count();
-            if cells.iter().filter(|&&k| dry(c, k) && (c.urban[k] == URBAN_PLAZA || in_park(k) != 0)).count() * 2 >= dry_n {
+            if cells.iter().filter(|&&k| dry(c, k) && (matches!(c.urban[k], URBAN_PLAZA | URBAN_FIELD) || in_park(k) != 0)).count() * 2 >= dry_n {
                 deferred = true;
                 continue;
             }

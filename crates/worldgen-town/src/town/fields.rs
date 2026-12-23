@@ -33,6 +33,24 @@ pub enum FieldBound {
     Wall = 2,
 }
 
+/// What grows on arable land (0.68): its colour on the map and the battlemap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Crop {
+    /// Ripe wheat, gold.
+    Wheat = 0,
+    /// Barley and rye, pale.
+    Barley = 1,
+    /// Corn still green.
+    Green = 2,
+    /// Beans, peas and roots, dark green.
+    Beans = 3,
+    /// Bare earth, new ploughed.
+    Ploughed = 4,
+    /// Flax in flower, a grey blue-green.
+    Flax = 5,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct FieldInfo {
     /// The way the furrows run (radians in [0, π), world axes).
@@ -46,6 +64,8 @@ pub struct FieldInfo {
     /// Hedgerows (or walls) across it (`rural::rows`): none on a pasture in a forest biome (open
     /// ground, its floor the forest's) or on a hot desert's watered fields.
     pub rows: bool,
+    /// What grows on it if arable.
+    pub crop: Crop,
 }
 
 /// How far a settlement's fields reach at `p` (local ft) as a share of the belt's plain radius
@@ -359,7 +379,10 @@ pub(super) fn assign(site: &Site, seed: u64, l: &mut Layout) {
         if fruit && !steep && !wet && !dry && kind != FieldUse::Pasture {
             near.push((far, i));
         }
-        let strips = village && !steep && matches!(kind, FieldUse::Arable | FieldUse::Fallow);
+        // (0.68: as the country round it is farmed, `country::style`: open strips on open-field
+        // land, hedges or walls round nearly every field elsewhere.)
+        let way = super::country::style(t0, l.center, biome, grade);
+        let strips = !steep && way == super::country::Style::Strips && matches!(kind, FieldUse::Arable | FieldUse::Fallow);
         // Furrows along the field's long side mostly, else across it, a little off square.
         let mut a = libm::atan2(o.axis[1], o.axis[0]);
         if strips {
@@ -374,7 +397,12 @@ pub(super) fn assign(site: &Site, seed: u64, l: &mut Layout) {
         let angle = a.rem_euclid(std::f64::consts::PI);
         // Bounds: walls on high, stony, dry or cold ground, hedges in temperate lowlands, some none
         // (open-field strips never, but for a village's closes); stock is fenced in more often than crops.
-        let (wall, hedge) = if steep { ((wall0 + 0.45).min(0.9), hedge0.min(0.1)) } else { (wall0, hedge0) };
+        let (wall, hedge) = match way {
+            _ if steep => ((wall0 + 0.45).min(0.9), hedge0.min(0.1)),
+            super::country::Style::Closes => (0.05, 0.9),
+            super::country::Style::Hill => (0.85, 0.1),
+            super::country::Style::Strips => (0.5 * wall0, 0.5 * hedge0),
+        };
         let keep = if kind == FieldUse::Pasture { 1.15 } else { 1.0 } * (1.0 - 0.4 * rim);
         let b = roll(5);
         // (Round a village, most of its small fields near it are hedged all round, strips too: a
@@ -383,7 +411,7 @@ pub(super) fn assign(site: &Site, seed: u64, l: &mut Layout) {
         let bound = if open {
             FieldBound::None
         } else if close {
-            if hedge0 >= wall0 { FieldBound::Hedge } else { FieldBound::Wall }
+            if hedge >= wall { FieldBound::Hedge } else { FieldBound::Wall }
         } else if strips {
             FieldBound::None
         } else if b < wall * keep {
@@ -393,7 +421,7 @@ pub(super) fn assign(site: &Site, seed: u64, l: &mut Layout) {
         } else {
             FieldBound::None
         };
-        info.push(FieldInfo { angle: angle as f32, kind, bound, strips, tone: (h >> 40) as u8 & 7, rows: !open });
+        info.push(FieldInfo { angle: angle as f32, kind, bound, strips, tone: (h >> 40) as u8 & 7, rows: !open, crop: super::country::crop(roll(7)) });
     }
     // A few orchards by the settlement's edge: the nearest fields that may hold one, about one in two.
     near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -428,6 +456,12 @@ pub fn square_byte(i: &FieldInfo) -> u8 {
         FieldUse::Arable => 0,
     };
     a | mode << 6
+}
+
+/// A field's code in a map tile's site polygons: kind 2, then its use (bits 8-9), crop (10-12), shade
+/// (13-15), bound (16-17) and whether it is an open strip (18).
+pub fn plan_code(i: Option<&FieldInfo>) -> u32 {
+    i.map_or(2, |i| 2 | (i.kind as u32) << 8 | (i.crop as u32) << 10 | (i.tone as u32 & 7) << 13 | (i.bound as u32) << 16 | (i.strips as u32) << 18)
 }
 
 /// Whether a field's square (by its byte, `square_byte`) is crop ground (furrows) and not grazing.
