@@ -43,7 +43,8 @@ import type { Camera } from './camera';
 import atmoFragment from './shaders/atmosphere.frag?raw';
 import colorMeshFragment from './shaders/colormesh.frag?raw';
 import colorMeshVertex from './shaders/colormesh.vert?raw';
-import groundFragment from './shaders/ground.frag?raw';
+import groundSource from './shaders/ground.frag?raw';
+import { liftTables } from './shaderTables';
 import vertex from './shaders/terrain.vert?raw';
 
 const CHUNK_CAP = 24;
@@ -1087,7 +1088,7 @@ export class BattlemapLayer {
     });
     const ground = new Mesh({
       geometry: this.quad,
-      shader: new Shader({ glProgram: c.lava || crater[2] > 0 ? lavaGroundProgram : this.groundProgram, resources: { uData: dataSrc, uHeights: hSrc, uLavaF: lavaSrc, uNoise: noiseSource(), chunk: uniforms, stairs: nStairs ? new UniformGroup({ uStairs: { value: stairs, type: 'vec4<f32>', size: STAIR_AXES * 2 } }) : noStairs(), battleFrame: this.frame } }),
+      shader: new Shader({ glProgram: c.lava || crater[2] > 0 ? lavaGroundProgram : this.groundProgram, resources: { uData: dataSrc, uHeights: hSrc, uLavaF: lavaSrc, uNoise: noiseSource(), chunk: uniforms, stairs: nStairs ? new UniformGroup({ uStairs: { value: stairs, type: 'vec4<f32>', size: STAIR_AXES * 2 } }) : noStairs(), battleFrame: this.frame, tables: groundTables } }),
     });
     ground.scale.set(SQ * PX);
     this.prewarm(ground);
@@ -1604,6 +1605,7 @@ function chunkLavaShore(surface: Uint8Array): number[] {
 /** The ground without its lava (`LAVA 0`): every chunk with no drawn lava and no crater near. With
  * the lava paths in, Direct3D ran the whole shader slower on every chunk (play's flights 60 -> 53
  * fps on the reference laptop), though no pixel took them. */
+const { src: groundFragment, tables: groundTables } = liftTables(groundSource);
 const plainGroundProgram = GlProgram.from({ vertex, fragment: groundFragment.replace(/^(#version[^\n]*\n)/, '$1#define LAVA 0\n'), name: 'battle-ground' });
 /** The ground with lava: the few chunks by drawn lava or an active crater (compiled in the background
  * after the map is up, with the underground's: `MapView.warmUnder`). */

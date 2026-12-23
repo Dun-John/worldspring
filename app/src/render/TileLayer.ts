@@ -6,7 +6,8 @@ import type { GenClient } from '../gen/client';
 import { SITE_MIN_LEVEL, TILE_N, TILE_SAMPLES, halfToFloat, tileId, type Geom, type Rect, type TileMsg, type WantTile } from '../gen/protocol';
 import { buildRiverGeometry, buildSiteGeometry, type RiverGeometry } from '../gen/tileGeometry';
 import type { Camera } from './camera';
-import fragment from './shaders/terrain.frag?raw';
+import terrainFragment from './shaders/terrain.frag?raw';
+import { liftTables } from './shaderTables';
 import vertex from './shaders/terrain.vert?raw';
 import riverFragment from './shaders/tileriver.frag?raw';
 import riverVertex from './shaders/tileriver.vert?raw';
@@ -114,6 +115,8 @@ export interface LayerStats {
   gpuTiles: number;
   queuedUploads: number;
 }
+
+const { src: fragment, tables: terrainTables } = liftTables(terrainFragment);
 
 /** The terrain shader without the parts a zoom has no use for (and without the craters: a tile by one
  * draws with the whole shader). Behind a uniform that is 0 a part draws nothing, but Direct3D runs
@@ -624,7 +627,7 @@ export class TileLayer {
     });
     const shader = new Shader({
       glProgram: this.program,
-      resources: { uTex: source, uBio: biomeSource, uTundra: this.tundra, tileUniforms: uniforms, frameUniforms: this.frameUniforms },
+      resources: { uTex: source, uBio: biomeSource, uTundra: this.tundra, tileUniforms: uniforms, frameUniforms: this.frameUniforms, tables: terrainTables },
     });
     const mesh = new Mesh({ geometry: this.geometry, shader });
     mesh.visible = false;
