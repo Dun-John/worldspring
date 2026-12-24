@@ -697,27 +697,38 @@ fn off_road_first(c: &Chunk, all: Vec<usize>, keep_off: &[bool]) -> Vec<usize> {
 fn flat_windows(c: &Chunk) -> Vec<(usize, usize)> {
     const W: usize = 32;
     let n = SQ - W + 1;
-    // Per row, each run of W squares: lowest and highest dry tier, and how many are wet.
-    let (mut lo, mut hi, mut wet) = (vec![i16::MAX; SQ * n], vec![i16::MIN; SQ * n], vec![0usize; SQ * n]);
-    for y in 0..SQ {
-        for x in 0..n {
-            for k in y * SQ + x..y * SQ + x + W {
-                if dry(c, k) {
-                    lo[y * n + x] = lo[y * n + x].min(c.tier[k]);
-                    hi[y * n + x] = hi[y * n + x].max(c.tier[k]);
-                }
-                wet[y * n + x] += (c.water_level[k] > c.height[k]) as usize;
+    // Each square's lowest and highest dry tier and whether it is wet, then of runs twice as long each time: along
+    // the rows, then down the columns.
+    let mut runs: Vec<(i16, i16, u16)> = (0..SQ * SQ)
+        .map(|k| {
+            let (a, b) = if dry(c, k) { (c.tier[k], c.tier[k]) } else { (i16::MAX, i16::MIN) };
+            (a, b, (c.water_level[k] > c.height[k]) as u16)
+        })
+        .collect();
+    let join = |a: (i16, i16, u16), b: (i16, i16, u16)| (a.0.min(b.0), a.1.max(b.1), a.2 + b.2);
+    let mut len = 1;
+    while len < W {
+        for y in 0..SQ {
+            for k in y * SQ..(y + 1) * SQ + 1 - 2 * len {
+                runs[k] = join(runs[k], runs[k + len]);
             }
         }
+        len *= 2;
+    }
+    let mut len = 1;
+    while len < W {
+        for y in 0..SQ + 1 - 2 * len {
+            for k in y * SQ..y * SQ + n {
+                runs[k] = join(runs[k], runs[k + len * SQ]);
+            }
+        }
+        len *= 2;
     }
     let mut out = Vec::new();
     for wy in 0..n {
         for wx in 0..n {
-            let (mut a, mut b, mut w) = (i16::MAX, i16::MIN, 0);
-            for y in wy..wy + W {
-                (a, b, w) = (a.min(lo[y * n + wx]), b.max(hi[y * n + wx]), w + wet[y * n + wx]);
-            }
-            if a == b && w * 2 < W * W {
+            let (a, b, w) = runs[wy * SQ + wx];
+            if a == b && w as usize * 2 < W * W {
                 out.push((wx, wy));
             }
         }

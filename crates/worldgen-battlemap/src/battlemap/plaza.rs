@@ -100,6 +100,8 @@ pub(super) struct Room<'a> {
     /// NaN till then) how far it is clear of the lanes (past their half width) and of buildings
     /// (ft; below 0 inside one).
     grid: Vec<([f64; 2], f64, std::cell::Cell<f64>, std::cell::Cell<f64>)>,
+    /// The spot being scored (`best`) and its depth: `depth` of it is asked again and again.
+    here: std::cell::Cell<([f64; 2], f64)>,
     seed: u64,
     /// How much was taken when it was made (what is taken after: set out on it since).
     base: usize,
@@ -118,7 +120,7 @@ impl<'a> Room<'a> {
             taken.push((mc, m.iter().map(|q| dist(*q, mc)).fold(0.0, f64::max) + 3.0));
         }
         let base = taken.len();
-        let mut room = Room { poly, c: centroid(poly), lanes, blds, taken, grid: Vec::new(), seed, base };
+        let mut room = Room { poly, c: centroid(poly), lanes, blds, taken, grid: Vec::new(), here: std::cell::Cell::new(([f64::NAN; 2], 0.0)), seed, base };
         // Square centres (by their global index on the world's 5-ft grid, as every chunk lays its
         // squares).
         let cell = |v: f64| crate::core::floor(v / SQUARE_FT) as i64;
@@ -147,6 +149,10 @@ impl<'a> Room<'a> {
     /// How far `p` lies inside the outline (ft; 0 outside it).
     fn depth(&self, p: [f64; 2]) -> f64 {
         use crate::town::geom::{contains, seg_dist};
+        let (at, depth) = self.here.get();
+        if at == p {
+            return depth;
+        }
         if !contains(self.poly, p) {
             return 0.0;
         }
@@ -184,6 +190,7 @@ impl<'a> Room<'a> {
         let mut best: Option<(f64, [f64; 2])> = None;
         for spot in &self.grid {
             if self.fits(spot, r, lanes) {
+                self.here.set((spot.0, spot.1));
                 let (p, s) = (spot.0, score(self, spot.0));
                 if best.is_none_or(|b| s > b.0) {
                     best = Some((s, p));
