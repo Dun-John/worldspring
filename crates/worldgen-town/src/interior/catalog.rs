@@ -204,6 +204,9 @@ pub const INDOOR_PROPS: &[&str] = &[
     "sacks", "rubble", "timber", "bones", "skeleton", "skulls", "urn", "coffin", "effigy", "brazier", "candles", "sconce",
     "lantern", "banner", "chains", "cobweb", "bedroll", "tools", "powder", "hoard", "offering", "glyph", "dais", "well",
     "fountain", "iron_maiden", "stocks", "rat_nest", "trap", "collapsed_wall", "key", "ballista",
+    // An arena's (`arena`)
+    "platform", "steps", "wall_stub", "fallen_column", "boulder", "pit", "spiked_pit", "flooded_pit", "sand_hatch",
+    "water_shallow", "water_deep",
 ];
 
 /// An item a building's design puts down, by kind or name: furniture (`FURNITURE`), else an
@@ -354,6 +357,9 @@ pub(super) fn furnishing(kind: &str) -> &'static [(&'static str, Place, u8, u16)
         "infirmary" => &[("cot", Wall(1, 2), 2, 6), ("table", Center(2, 1), 1, 0), ("shelf", Wall(2, 1), 1, 0)],
         "arena floor" => &[("pillar", Center(1, 1), 2, 40), ("barricade", Center(2, 1), 2, 30), ("trapdoor", Center(1, 1), 1, 30), ("cage", Center(1, 1), 1, 0)],
         "stands" => &[("bench", Wall(3, 1), 2, 6)],
+        // A playhouse's (`program`): the stage against a wall, benches before it; costumes and scenery behind.
+        "auditorium" => &[("stage", Wall(4, 2), 1, 0), ("bench", Center(3, 1), 3, 8), ("pillar", Center(1, 1), 0, 40)],
+        "backstage" => &[("wardrobe", Wall(2, 1), 1, 0), ("chest", Wall(1, 1), 1, 0), ("barricade", Wall(2, 1), 0, 20), ("chair", Wall(1, 1), 1, 0)],
         "tower room" => &[("weapon_rack", Wall(1, 1), 1, 0), ("crate", Wall(1, 1), 1, 0)],
         // A tower mill's floors (`program`): flour sacks and meal bins; the millstones; the grain
         // bins and the sack hoist's trap; the great spur wheel and the hoist under the cap.
@@ -482,6 +488,8 @@ pub const ROOM_KINDS: &[&str] = &[
     "larder", "dressing room", "bathroom", "nursery", "box room", "servants' bedroom",
     // A field barn's (`barn`)
     "threshing floor", "hay mow", "hayloft",
+    // A theater's
+    "auditorium", "backstage",
 ];
 
 /// A kind of room in a building, by name.

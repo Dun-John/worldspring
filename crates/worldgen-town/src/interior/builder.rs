@@ -142,7 +142,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
     let mut plan = if zoned { zone_plan(world, t0, l, settlement, b, &sh, corner) } else { None };
     // A flat roof (or one round a dome) is walked on too: a roof terrace inside its parapet (not on a
     // building laid out by zones: a palace's ranges round its court, a town hall's under its belfry).
-    let roof_terrace = if open_roof || zoned { None } else { terrace(l, b) };
+    let roof_terrace = if open_roof || zoned || arch == Arch::Arena { None } else { terrace(l, b) };
     if plan.is_none() && zoned && hub::kind_of(b, key, &sh, capital, city_of(t0, settlement)).is_some() {
         fell.extend(0..floors);
     }
@@ -251,6 +251,15 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                 ground_pre = Some(lvl);
             }
         }
+    }
+
+    // (An arena's sand, stands and gates: `arena`.)
+    let mut sands = false;
+    if arch == Arch::Arena
+        && let Some((lvl, st)) = arena::ground(inside, nx, ny, front, &ext_free, &mut rng)
+    {
+        (stairs, sands) = (st, true);
+        ground_pre = Some(lvl);
     }
 
     // (A tomb's none, a yurt's, a felt hall's (R5 towns): the block a design gives a building without stairs,
@@ -470,7 +479,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         let open_hall = lvl.rooms.iter().any(|r| r.kind == OPEN_BELOW && r.squares > 0);
         let galleries: Vec<i16> = (0..lvl.rooms.len() as i16).filter(|&ri| open_hall && lvl.rooms[ri as usize].kind == "minstrels' gallery").collect();
         let skip: Vec<i16> = halls.iter().map(|h| h.0).chain(galleries.iter().copied()).collect();
-        furnish_rooms(&mut lvl, nx, ny, stairs, None, Some(&floor), &skip, thrones, faith, &mut rng);
+        if !(sands && z == 0) {
+            furnish_rooms(&mut lvl, nx, ny, stairs, None, Some(&floor), &skip, thrones, faith, &mut rng);
+        }
         if yurt {
             // (Its door on the ring's first side, where the battlemap draws it: `battlePrep.yurtDoor`;
             // turned toward the lane or the centre by `town::round_off`.)
@@ -544,6 +555,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             Some(a) => lvl.furniture.iter_mut().filter(|it| it.kind == "guild_arms" && it.variant.is_none()).for_each(|it| it.variant = Some(a)),
             None => lvl.furniture.retain(|it| it.kind != "guild_arms"),
         }
+        arena::shape_floor(&mut lvl, nx);
         levels.push(lvl);
     }
     // (Roadmap 7 P8) A keep of pieces' round towers: each one's stair winds up its wall from the
@@ -574,7 +586,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         building: bi as u32,
         name: b.name.clone(),
         theme: None,
-        stone: 0,
+        stone: arena::build_of(l, b),
         look: 0,
         function: b.label(),
         origin,

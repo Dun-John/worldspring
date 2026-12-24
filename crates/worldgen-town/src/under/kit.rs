@@ -238,6 +238,9 @@ pub const PROPS: &[(&str, &str, u8, bool, f32, Option<&str>)] = &[
     ("cracked_floor", "cracked floor", 0, false, 0.0, Some("hidden (DC 14 Perception): gives way under a creature, 10 ft fall, 1d6 bludgeoning (DC 13 Dex to leap clear)")),
     // (Item 117 slice 2: a boss chamber's hazard, 1x1.)
     ("flooded_pit", "flooded pit", 0, false, 0.0, Some("hidden (DC 13 Perception): murky water over a 10-ft shaft; DC 12 Athletics to climb out")),
+    // An arena's (`interior::arena`): stakes under a canvas of sand, a hatch the winches drop from below.
+    ("spiked_pit", "spiked pit", 0, false, 0.0, Some("10 ft deep: 1d6 bludgeoning + 2d6 piercing (DC 13 Dex to catch the edge)")),
+    ("sand_hatch", "hidden trapdoor", 0, false, 0.0, Some("hidden (DC 14 Perception) until it opens: worked from the winch room; DC 13 Dex or drop 10 ft to the undercroft, 1d6")),
 ];
 
 /// Items that lie on the floor under a span: water, chasms, rubble slopes.

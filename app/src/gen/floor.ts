@@ -41,7 +41,10 @@ export function sheer(f: Floor, a: number, b: number): number {
 }
 
 /** Whether one steps between neighbouring floor squares a and b at all (the same room, or an open natural level). */
-const joined = (lv: InteriorLevel, a: number, b: number) => lv.cells[a] >= 0 && lv.cells[b] >= 0 && (lv.natural || lv.cells[a] === lv.cells[b]);
+const joined = (lv: InteriorLevel, a: number, b: number) => lv.cells[a] >= 0 && lv.cells[b] >= 0 && (lv.natural || lv.cells[a] === lv.cells[b] || openBetween(lv.rooms[lv.cells[a]].kind, lv.rooms[lv.cells[b]].kind));
+
+/** Rooms with no wall between them (`interior::arena::open_between`): an arena's sand below its stands. */
+const openBetween = (a: string, b: string) => (a === 'arena floor' && b === 'stands') || (a === 'stands' && b === 'arena floor');
 
 /** The biggest sheer drop from square (i, j) to a square beside it (ft, positive; 0 none): the square is a lip. */
 export function lipDrop(f: Floor, lv: InteriorLevel, i: number, j: number): number {

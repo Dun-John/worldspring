@@ -173,13 +173,14 @@ mod cemeteries;
 mod squares;
 mod handwalls;
 mod steppe;
+mod arenas;
 mod patterns;
 mod planning;
 mod wedges;
 mod stairs;
 
 fn main() {
-    const MODES: [&str; 38] = ["squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
+    const MODES: [&str; 39] = ["arenas", "squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
     let args = common::args();
     let keeps = args.pos.iter().any(|a| a == "--keeps");
     let mut modes: Vec<&str> = args.pos.iter().filter_map(|a| MODES.iter().find(|m| **m == a.as_str()).copied()).collect();
@@ -254,6 +255,7 @@ fn main() {
                 "villages" => villages(&mut ctx, &mut r),
                 "walls" => walls(&mut ctx, &mut r),
                 "steppe" => steppe(&mut ctx, &mut r),
+                "arenas" => arenas::arenas(&mut ctx, &mut r),
                 "horseparks" => horseparks(&mut ctx, &mut r),
                 "cemeteries" => cemeteries(&mut ctx, &mut r),
                 "squares" => squares::squares(&mut ctx, &mut r),

@@ -8,6 +8,14 @@ pub(super) fn assign_functions(site: &Site, s: &Settlement, on_water: bool, rng:
     for (fi, f) in CATALOG.iter().enumerate() {
         let n = catalog::required_count(f, tier, on_water);
         needs.extend(std::iter::repeat_n(fi, n));
+        // (An arena clears its own ground: `arena::place`. A town's draw once went to its fighting pit: still drawn, so
+        // that its other businesses stay as they were.)
+        if f.key == "arena" {
+            if tier == Tier::Town {
+                rng.next_f64();
+            }
+            continue;
+        }
         if n == 0 && tier >= f.min_tier && (!f.water || on_water) && tier != Tier::Metropolis && rng.next_f64() < 0.3 {
             needs.push(fi);
         }

@@ -14,6 +14,7 @@
 
 use serde::Serialize;
 
+pub mod arena;
 mod barn;
 pub mod design;
 mod felt;
@@ -63,7 +64,8 @@ pub struct Interior {
     /// Underground: the site's theme (`under::THEMES`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<&'static str>,
-    /// A city's sewers: the walkway's stonework (`under::sewer_stone`), 0 for the rest.
+    /// A city's sewers: the walkway's stonework (`under::sewer_stone`); an arena: what its stands are built of
+    /// (`arena::build_of`); 0 for the rest.
     #[serde(skip_serializing_if = "no_stone")]
     pub stone: u8,
     /// A cave's look from the biome at its mouth (`under::look_of`): 0 rock, 1 green, 2 dry, 3 cold.

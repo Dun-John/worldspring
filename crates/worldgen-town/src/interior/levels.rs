@@ -15,6 +15,8 @@ pub(super) enum Arch {
     Mansion,
     Keep,
     Arena,
+    /// A playhouse: the house round its stage, the players' rooms behind.
+    Theater,
     Tower,
     /// Breweries, wineries, distilleries: a brewhouse and a taproom.
     Brewery,
@@ -47,7 +49,8 @@ pub(super) fn arch_of(b: &town::Building) -> Arch {
         Some("prison") => Arch::Prison,
         Some("castle" | "barracks" | "gatehouse") => Arch::Keep,
         Some("palace") => Arch::Mansion,
-        Some("arena" | "fighting_pit" | "theater") => Arch::Arena,
+        Some("arena") => Arch::Arena,
+        Some("theater") => Arch::Theater,
         Some("observatory" | "arcane_academy" | "mages_guild") if round_ish(b) => Arch::Tower,
         Some(
             "town_hall" | "courthouse" | "guard_post" | "harbor_master" | "merchant_guild" | "craft_guild" | "adventurers_guild" | "mages_guild" | "thieves_guild" | "library"
@@ -96,7 +99,8 @@ pub(super) fn program(arch: Arch, z: i8, top: bool, key: Option<&str>) -> LevelP
             Temple => p("Crypt", &[("crypt", 3.0), ("ossuary", 1.0)], Some("crypt"), false),
             Keep => cells("Dungeon", "guardroom"),
             Prison => cells("Oubliettes", "torture chamber"),
-            Arena => p("Undercroft", &[("holding pen", 2.0), ("armory", 1.0), ("beast pen", 2.0)], Some("holding pen"), true),
+            Arena => p("Undercroft", &[("holding pen", 2.0), ("armory", 1.0), ("beast pen", 2.0), ("winch room", 1.0)], Some("holding pen"), true),
+            Theater => p("Cellar", &[("wardrobe", 1.0), ("storeroom", 2.0)], Some("storeroom"), false),
             Tavern | Inn | Brewery => p("Cellar", &[("keg cellar", 2.0), ("storeroom", 1.0)], None, false),
             Mansion => p("Cellar", &[("wine cellar", 2.0), ("storeroom", 1.0)], Some("storeroom"), false),
             Hall if matches!(key, Some("bank" | "thieves_guild")) => p("Vault", &[("vault", 2.0), ("storeroom", 1.0)], None, false),
@@ -215,6 +219,8 @@ pub(super) fn program(arch: Arch, z: i8, top: bool, key: Option<&str>) -> LevelP
         (Keep, _) => p("Upper floor", &[("servants' quarters", 1.5), ("wardrobe", 1.0), ("storeroom", 1.0)], Some("servants' quarters"), true),
         (Arena, 0) => p("Arena", &[("arena floor", 1.0)], None, false),
         (Arena, _) => p("Gallery", &[("gallery", 1.0)], None, false),
+        (Theater, 0) => p("House", &[("auditorium", 6.0), ("backstage", 1.5), ("foyer", 1.0)], None, false),
+        (Theater, _) => p("Upper floor", &[("gallery", 3.0), ("dressing room", 1.0)], Some("dressing room"), false),
     }
 }
 

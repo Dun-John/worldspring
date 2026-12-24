@@ -167,7 +167,7 @@ export function floorColor(kind: string, z: number, natural = false, raise = 0):
   }
   if (kind === 'boss chamber') return 0x8d8579;
   if (kind === 'sewer tunnel' || kind === 'service passage') return 0x8a7d6c;
-  if (['arena floor'].includes(kind)) return 0xc8b184;
+  if (kind === 'arena floor') return SAND;
   if (['kitchen', 'scullery', 'baths', 'forge', 'brewhouse'].includes(kind)) return 0x8f8a80;
   // (A palace's court a lawn (its gravel walks laid on it), its ballroom's parquet the lightest wood.)
   if (kind === 'courtyard' || kind === 'garth') return LAWN;
@@ -195,9 +195,16 @@ const LAWN = 0x7f9a56;
 const PLASTER = 0xc4ad88;
 /** A yurt's floor of undyed felt (`floorColor`): no joints. */
 const FELT_FLOOR = 0xb39d78;
+/** An arena's sand; its stands by what they are built of (`Interior.stone`: timber, stone, mudbrick, a turfed bank). */
+const SAND = 0xc8b184;
+const [MUDBRICK, BANK] = [0xa98a62, 0x868050];
+const STANDS = [0x8a7a64, 0x94703f, 0x9d978c, MUDBRICK, BANK];
+export const standsColor = (stone: number): number => STANDS[stone] ?? STANDS[0];
+/** Floors with no joints. */
+const PLAIN = new Set([LAWN, PLASTER, FELT_FLOOR, SAND, MUDBRICK, BANK]);
 /** A floor square's pattern in its colour: planks along x on wood, flagstone joints on stone, none on a lawn. */
 export function floorPattern(i: number, j: number, c: number): [Pt, Pt][] {
-  if (c === LAWN || c === PLASTER || c === FELT_FLOOR) return [];
+  if (PLAIN.has(c)) return [];
   if (!STONE(c)) return [1, 2, 3].map((k): [Pt, Pt] => [[i, j + k / 4], [i + 1, j + k / 4]]);
   const odd = ((j % 2) + 2) % 2;
   return [

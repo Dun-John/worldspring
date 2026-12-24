@@ -81,58 +81,6 @@ pub(super) fn layout_level(inside: &[bool], nx: usize, ny: usize, prog: &LevelPr
     let mut leaves: Vec<(R, usize)> = Vec::new();
     let mut hall: Option<R> = None;
 
-    if arch == Arch::Arena && ground {
-        // A pit in the middle, stands around it.
-        let inset = (nx.min(ny) / 4).clamp(1, 4);
-        let pit = R { x: inset, y: inset, w: nx.saturating_sub(2 * inset).max(1), h: ny.saturating_sub(2 * inset).max(1) };
-        let mut rooms = vec![Room { kind: "stands", squares: 0, raise_ft: 5.0, center: [0.0; 2], shape: 0 }, Room { kind: "arena floor", squares: 0, raise_ft: 0.0, center: [0.0; 2], shape: 0 }];
-        for j in 0..ny {
-            for i in 0..nx {
-                if inside[j * nx + i] {
-                    let in_pit = i >= pit.x && i < pit.x + pit.w && j >= pit.y && j < pit.y + pit.h;
-                    let on_stairs = i >= st[0] && i < st[0] + st[2] && j >= st[1] && j < st[1] + st[3];
-                    cells[j * nx + i] = if in_pit && !on_stairs { 1 } else { 0 };
-                }
-            }
-        }
-        // On an odd footprint the pit can cut the stands in two (or the stands the pit): each
-        // smaller piece joins the other room, so both stay one room each.
-        for _ in 0..2 {
-            let mut comp = vec![usize::MAX; nx * ny];
-            let mut sizes: Vec<(i16, usize)> = Vec::new();
-            for k0 in 0..nx * ny {
-                if cells[k0] < 0 || comp[k0] != usize::MAX {
-                    continue;
-                }
-                let (id, room) = (sizes.len(), cells[k0]);
-                let (mut stack, mut n) = (vec![k0], 0);
-                comp[k0] = id;
-                while let Some(k) = stack.pop() {
-                    n += 1;
-                    let (i, j) = (k % nx, k / nx);
-                    for (a, b) in [(i.wrapping_sub(1), j), (i + 1, j), (i, j.wrapping_sub(1)), (i, j + 1)] {
-                        if a < nx && b < ny && cells[b * nx + a] == room && comp[b * nx + a] == usize::MAX {
-                            comp[b * nx + a] = id;
-                            stack.push(b * nx + a);
-                        }
-                    }
-                }
-                sizes.push((room, n));
-            }
-            let main = |room: i16| (0..sizes.len()).filter(|&c| sizes[c].0 == room).max_by_key(|&c| (sizes[c].1, std::cmp::Reverse(c)));
-            let keep = [main(0), main(1)];
-            for k in 0..nx * ny {
-                if cells[k] >= 0 && Some(comp[k]) != keep[cells[k] as usize] {
-                    cells[k] = 1 - cells[k];
-                }
-            }
-        }
-        finish_rooms(&mut rooms, &cells, nx);
-        let mut lvl = connect(cells, rooms, nx, ny, st, front, ground, None, ext_free, rng);
-        windows(&mut lvl, nx, ny, ground);
-        return lvl;
-    }
-
     if prog.cells
         && nx >= 7
         && ny >= 5
@@ -156,7 +104,7 @@ pub(super) fn layout_level(inside: &[bool], nx: usize, ny: usize, prog: &LevelPr
         };
     }
     // Large floors: a grid of corridors, every room opening onto one.
-    let large = !prog.cells && area >= 150 && nx.min(ny) >= 12 && prog.rooms.len() >= 2 && !(ground && matches!(arch, Arch::Warehouse | Arch::Temple)) && !matches!(arch, Arch::Tower | Arch::Arena);
+    let large = !prog.cells && area >= 150 && nx.min(ny) >= 12 && prog.rooms.len() >= 2 && !(ground && matches!(arch, Arch::Warehouse | Arch::Temple)) && !matches!(arch, Arch::Tower | Arch::Theater) && !(ground && arch == Arch::Arena);
     let mut rooms: Vec<Room> = if large {
         let (gc, gr) = grid_rooms(inside, nx, ny, prog, st, front, ground, rng);
         cells = gc;

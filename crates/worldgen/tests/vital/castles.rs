@@ -4,7 +4,8 @@ use super::*;
 
 //// Every city's castle in seeds 1 to 8 holds together (`castle_works`: its keep laid out by zones,
 /// about half its halls open two storeys), an inner curtain in about half of them, each at least
-/// `GATES_APART` (90 ft) from its outer gate.
+/// `GATES_APART` (90 ft) from its outer gate. Every metropolis has its arena, and every arena's fight floor keeps
+/// its rules (`interior::arena::check`).
 #[test]
 fn castles_guarantee() {
     use worldgen::t0::settle::Tier;
@@ -20,6 +21,14 @@ fn castles_guarantee() {
                 assert!(l.plaza_patch != Some(cp), "#{si} (seed {seed}): the castle on the market square's patch {cp}");
                 assert!(!l.castles.is_empty(), "#{si} (seed {seed}): the castle planned on patch {cp} has no curtain");
             }
+            let mut arenas = 0;
+            for b in l.buildings.iter().filter(|b| b.func.is_some_and(|f| town::catalog::CATALOG[f as usize].key == "arena")) {
+                let it = worldgen::interior::generate_id(&w, &t, &format!("b:{si}:{}", b.id)).expect("an arena one can enter");
+                let faults = worldgen::interior::arena::check(&it);
+                assert!(faults.is_empty(), "#{si} (seed {seed}): arena {}: {faults:?}", b.id);
+                arenas += 1;
+            }
+            assert!(arenas == 1 || (arenas == 0 && t.settlements[si].tier < Tier::Metropolis), "#{si} (seed {seed}): {arenas} arenas");
             if l.castles.is_empty() {
                 continue;
             }

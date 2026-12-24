@@ -410,7 +410,7 @@ fn shape_of(l: &Layout, b: &Building, yard: bool) -> Option<(Vec<P>, Form)> {
     }
     // (Its roof one the battlemap draws over ranges, `roofMesh.ts`: pitched, or flat behind a parapet;
     // `roof::look` takes a shaped building's lot's area, so it stays as it is here.)
-    if super::palace::merges(l, b) || !matches!(roof::look(l, b).shape, roof::Shape::Hip | roof::Shape::Gable | roof::Shape::Flat) {
+    if super::palace::merges(l, b) || super::arena::is_arena(l, b) || !matches!(roof::look(l, b).shape, roof::Shape::Hip | roof::Shape::Gable | roof::Shape::Flat) {
         return None;
     }
     // (The sides at x = 0 and x = X: the next side round and the one before.)

@@ -478,6 +478,38 @@ export function trap(g: Graphics, f: InteriorItem, rnd: () => number) {
   g.circle(x + 0.5, y + 0.64, 0.04).fill(0xd8301e);
 }
 
+/** An arena's pit, cut square into the sand over its whole length: timber-lipped, its far walls lit, stakes in its
+ * bottom where it is spiked. */
+export function cutPit(g: Graphics, f: InteriorItem, light: Light, rnd: () => number, spikes: boolean) {
+  const [x0, y0, x1, y1] = [f.x + 0.06, f.y + 0.06, f.x + f.w - 0.06, f.y + f.h - 0.06];
+  const box = (m: number, dx = 0, dy = 0) => quad([x0 + m + dx, y0 + m + dy, x1 - m + dx, y1 - m + dy], rnd, 0.012);
+  g.poly(box(0)).fill(0x7a5c3a).stroke({ width: LINE, color: INK, join: 'round' });
+  g.poly(box(0.1)).fill(0x5a4632).stroke({ width: LINE, color: INK, join: 'round' });
+  // (The bottom drawn toward the light: the walls across from it show.)
+  const [dx, dy] = [light[0] * 0.07, light[1] * 0.07];
+  g.poly(box(0.2, dx, dy)).fill(0x221a13);
+  if (!spikes) return void g.poly(box(0.32, dx, dy)).fill(0x120d09);
+  for (let j = 0; j < f.h * 2; j++) {
+    for (let i = 0; i < f.w * 2; i++) {
+      const [cx, cy] = [f.x + 0.28 + i * ((f.w - 0.56) / (f.w * 2 - 1)) + (rnd() - 0.5) * 0.08, f.y + 0.32 + j * ((f.h - 0.56) / (f.h * 2 - 1)) + (rnd() - 0.5) * 0.08];
+      g.poly([cx - 0.055, cy + 0.07, cx + 0.055, cy + 0.07, cx + 0.01, cy - 0.13]).fill(0xa98a5e).stroke({ width: 0.014, color: INK, join: 'round' });
+      g.poly([cx - 0.055, cy + 0.07, cx - 0.015, cy + 0.07, cx + 0.01, cy - 0.13]).fill(0xcdb284);
+    }
+  }
+}
+
+/** A trapdoor hidden under the sand (the DM's: marked as a trap is): two leaves and their hinges, dusted over. */
+export function sandHatch(g: Graphics, f: InteriorItem, rnd: () => number) {
+  const { x, y } = f;
+  trap(g, f, rnd);
+  g.poly(quad([x + 0.2, y + 0.2, x + 0.8, y + 0.8], rnd, 0.004)).fill(0x8a6a44).stroke({ width: 0.025, color: INK });
+  for (const u of [0.35, 0.65]) g.moveTo(x + u, y + 0.22).lineTo(x + u, y + 0.78);
+  g.stroke({ width: 0.014, color: INK, alpha: 0.6 });
+  g.moveTo(x + 0.5, y + 0.2).lineTo(x + 0.5, y + 0.8).stroke({ width: 0.03, color: INK });
+  for (const v of [0.32, 0.68]) for (const u of [0.24, 0.68]) g.rect(x + u, y + v - 0.02, 0.08, 0.04).fill(0x3f4448);
+  for (let i = 0; i < 14; i++) g.circle(x + 0.2 + 0.6 * rnd(), y + 0.2 + 0.6 * rnd(), 0.02 + 0.02 * rnd()).fill({ color: 0xd6c197, alpha: 0.8 });
+}
+
 /** An unstable ceiling (players see it too): grit and small stones fallen on the floor beneath it, cracks
  * in the floor where bigger ones struck. */
 export function caveIn(g: Graphics, f: InteriorItem, rnd: () => number) {

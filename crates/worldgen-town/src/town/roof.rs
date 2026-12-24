@@ -293,7 +293,10 @@ pub fn look(l: &Layout, b: &Building) -> Look {
     // A tower mill: its battered walls rising to the cap, seen from above as a cone (the cap drawn
     // over it with the sails): lime-washed in the south and the dry lands, else tarred boards,
     // stone or weatherboard.
-    let (material, shape) = if key == "windmill" {
+    let (material, shape) = if key == "arena" {
+        // (Open to the sky: its stands' timber, stone, mudbrick or banked turf, `roofMesh.ts`.)
+        ([Plank, Plank, Stone, FlatClay, Turf][culture as usize], Flat)
+    } else if key == "windmill" {
         (if matches!(culture, 2 | 3) { Whitewash } else { pick(u0, &[(Plank, 4), (Slate, 3), (Shingle, 3)]) }, Cone)
     } else if matches!(key, "watchtower" | "lighthouse" | "castle_tower") {
         // (R5 M20: an islet's watchtower and a breakwater's lighthouse round towers under a slate cone.)

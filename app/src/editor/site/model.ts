@@ -189,7 +189,7 @@ export function fits(d: SiteDesign, li: number, x: number, y: number, w: number,
       if (st && i >= st[0] && i < st[0] + st[2] && j >= st[1] && j < st[1] + st[3]) return 'bad';
     }
   }
-  if (isBuilding(d) ? PLATFORMS.has(kind) : !blocks) return 'ok';
+  if (isBuilding(d) ? PLATFORMS.has(kind) || kind === 'steps' : !blocks) return 'ok';
   for (const [dx, dy, side] of lv.doors) {
     const e = doorEdge(dx, dy, side);
     if ([e.a, e.b].some(([i, j]) => i >= x && i < x + w && j >= y && j < y + h)) return 'doorway';

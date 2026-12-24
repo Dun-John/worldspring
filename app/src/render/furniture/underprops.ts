@@ -3,7 +3,7 @@ import type { InteriorItem } from '../../gen/protocol';
 import { rng } from '../atlas';
 import { type Light } from './common';
 import { arcaneFocus, arcaneWorkbench, boneMound, climbLadder, crackedFloor, fallenColumn, floodedPit, scaffold, stoneSteps, stoneThrone, totem, wallStub } from './ruins';
-import { basaltColumns, beastNest, caveBoulder, caveIn, caveMoss, cobweb, crystal, drainLight, glassPool, grateLadder, grille, guano, iceFormation, iceSheet, ladder, obsidianShards, outfall, pipe, pit, ratNest, rockColumn, scorchedRemains, stairsUp, stalagmite, steamVent, sulfurCrust, trap, tunnel, web, well } from './under';
+import { basaltColumns, beastNest, caveBoulder, caveIn, caveMoss, cobweb, crystal, cutPit, sandHatch, drainLight, glassPool, grateLadder, grille, guano, iceFormation, iceSheet, ladder, obsidianShards, outfall, pipe, pit, ratNest, rockColumn, scorchedRemains, stairsUp, stalagmite, steamVent, sulfurCrust, trap, tunnel, web, well } from './under';
 import { fungus, giantMushrooms, myceliumCarpet, shelfFungus, toadstools } from './fungi';
 import { bedroll, grainSacks, hangingLantern, miningTools, oreCart, oreVein, powderKegs, rails } from './mine';
 import { tatteredBanner } from './hangings';
@@ -62,7 +62,14 @@ export function drawUnderProp(
       well(g, f, light, rnd);
       break;
     case 'pit':
-      pit(g, f, light, rnd);
+      if (f.w === f.h) pit(g, f, light, rnd);
+      else cutPit(g, f, light, rnd, false);
+      break;
+    case 'spiked_pit':
+      cutPit(g, f, light, rnd, true);
+      break;
+    case 'sand_hatch':
+      sandHatch(g, f, rnd);
       break;
     case 'trap':
       trap(g, f, rnd);

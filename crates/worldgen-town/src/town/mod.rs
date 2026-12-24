@@ -27,6 +27,7 @@ pub mod moat;
 pub mod sites;
 pub mod lone;
 pub mod palace;
+pub mod arena;
 pub mod roof;
 pub mod squares;
 pub mod stairs;
@@ -1348,6 +1349,7 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
         palace::merge(&site, &mut l, [0.0, 0.0], s.capital, s.tier, &[], None);
         palace::approach(&site, &mut l, [0.0, 0.0], s.capital, &[], None);
         palace::gardens(&site, &mut l, [0.0, 0.0]);
+        arena::place(&site, s, &mut l);
     }
     to_world(&mut l, center);
     // Temples on their lots in pieces (world ft, so that a town laid out anew shapes them alike), a shrine

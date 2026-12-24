@@ -29,10 +29,11 @@ import { nearestWall, wallDistance, type WallDistance } from './wallField';
 import { drawMass, drawnDoorsOf, drawnWindows, drawOpening, drawShapedFloors, shapedWalls, massOf, WALL_OUT, fromSquares, insetParts, shapedPlanOf, shapeIndex, undergroundWalls, yurtRing, YURT_ROOMS, WALL_HALF, wallTangent, within, type Pt, type ShapedPlan } from './roomShapes';
 import { drawWinders, winderLinks } from './interior/winder';
 import { LAMP_ROOM, drawLampFloor, drawLampGlass, isLampTop } from './interior/lamp';
-import { ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCATTERED, INK, lockColor, TERRAIN_KINDS, SPAN_KINDS, hash2, IRON, padlock, keyGlyph, blob, COVER, underProgram, yardProgram, UNDER_DIM, itemAt, inOutfallWall, itemVariant, BANNERS, floorColor, floorPattern, OPEN_TOP, itemColor, wallTone, GLASS } from './interior/look';
+import { ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCATTERED, INK, lockColor, TERRAIN_KINDS, SPAN_KINDS, hash2, IRON, padlock, keyGlyph, blob, COVER, underProgram, yardProgram, UNDER_DIM, itemAt, inOutfallWall, itemVariant, BANNERS, floorColor, floorPattern, standsColor, OPEN_TOP, itemColor, wallTone, GLASS } from './interior/look';
 import { SQUARE_FT } from './scale';
 import { RAIL_SQUARES, drawRails, drawArcade, drawGatePassage } from './interior/rails';
 import { roundVoids, drawRoofs } from './interior/roofs';
+import { platformTop } from './interior/arena';
 import { MADDER, ROOM_FELT, KHANA, yurtRugs, khana, yurtDoor } from './interior/yurt';
 
 export { ON_WALL, BACKED, SCATTERED, LOCK_COLORS, lockColor, sharedKind, underProgram, UNDER_DIM } from './interior/look';
@@ -963,7 +964,7 @@ export class InteriorLayer {
     this.plan.addChild(g);
     const { nx, ny } = it;
     // (A coaching inn's yard and its arch lane are the street's own paving, the battlemap ground's cobbles or earth showing through: no floor over them.)
-    const colorOf = (r: number) => (lv.rooms[r].kind === 'inn yard' || lv.rooms[r].kind === 'dirt yard' ? -1 : floorColor(lv.rooms[r].kind, lv.z, lv.natural, lv.rooms[r].raise_ft));
+    const colorOf = (r: number) => (lv.rooms[r].kind === 'inn yard' || lv.rooms[r].kind === 'dirt yard' ? -1 : lv.rooms[r].kind === 'stands' ? standsColor(it.stone ?? 0) : floorColor(lv.rooms[r].kind, lv.z, lv.natural, lv.rooms[r].raise_ft));
     // A footprint off the grid's rectangle, or shaped rooms: drawn to the walls as they stand.
     const sp = this.underground ? null : shapedPlanOf(it, this.level);
     // A hall open two storeys: the floor below shows through its open height, dimmed (over the
@@ -1056,6 +1057,7 @@ export class InteriorLayer {
     }
     if (!this.underground) {
       // Raised floors (arena stands): an inked edge where they drop to a lower room.
+      const shade: [number, number, number, number][] = [];
       for (let j = 0; j < ny; j++) {
         for (let i = 0; i < nx; i++) {
           const r = lv.cells[j * nx + i];
@@ -1065,11 +1067,14 @@ export class InteriorLayer {
             if (q >= 0 && lv.rooms[q].raise_ft < lv.rooms[r].raise_ft) {
               const [x0, y0, x1, y1] = di === 1 ? [i + 1, j, i + 1, j + 1] : di === -1 ? [i, j, i, j + 1] : dj === 1 ? [i, j + 1, i + 1, j + 1] : [i, j, i + 1, j];
               g.moveTo(x0, y0).lineTo(x1, y1);
+              // (The stands' shade on an arena's sand, 10 ft below them.)
+              if (lv.rooms[r].kind === 'stands') shade.push([Math.min(x0, x1, x0 + di * 0.4), Math.min(y0, y1, y0 + dj * 0.4), di ? 0.4 : 1, dj ? 0.4 : 1]);
             }
           }
         }
       }
       g.stroke({ width: 0.18, color: INK });
+      for (const [x, y, w, h] of shade) g.rect(x, y, w, h).fill({ color: 0x000000, alpha: 0.28 });
       // A roof's slopes inside its parapet walk (after that stroke: one with nothing new would go
       // round the last shapes drawn).
       drawRoofs(g, lv, nx, ny, sp);
@@ -1139,6 +1144,7 @@ export class InteriorLayer {
     // Water, chasms and rubble lie on the floor (underground the shader paints them, from
     // `underField`), the rope bridges and stepping stones over them (vector, not atlas: they can be big).
     for (const pass of this.underground ? [SPAN_KINDS] : [TERRAIN_KINDS, SPAN_KINDS]) for (const f of lv.furniture) if (pass.has(f.kind)) this.drawTerrain(g, f);
+    if (!this.underground) for (const f of lv.furniture) if (f.kind === 'platform') platformTop(g, f);
     // (A platform under what stands on it.)
     for (const f of [...lv.furniture].sort((a, b) => +PLATFORMS.has(b.kind) - +PLATFORMS.has(a.kind))) {
       if (!this.drawnAsItem(f)) continue;

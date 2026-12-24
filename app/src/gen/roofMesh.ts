@@ -174,6 +174,12 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
       archMouth(g, roof, tint, flat);
       continue;
     }
+    // An arena: its stands stepping down to the sand, open to the sky.
+    const sand = roof.parts.find((p) => p.kind === SAND);
+    if (sand && sand.pts.length === roof.pts.length) {
+      arenaRing(g, roof.pts, sand.pts, tint);
+      continue;
+    }
     // (A city's town hall on its arcade: the piers along its front, the roof's eave over them.)
     // (A coaching inn's carriage arch is no arcade: a roofed passage under the range's own roof, `archMouth`.)
     if (!roof.parts.some((p) => p.kind === RANGE)) arcadePiers(g, roof);
@@ -298,6 +304,8 @@ const CROSS_WING = 6;
 const MAIN_RANGE = 7;
 /** A range of an L, a U or a court (`battlemap::RANGE_PART`). */
 const RANGE = 11;
+/** An arena's sand inside its stands (`battlemap::SAND_PART`), corner by corner with its footprint. */
+const SAND = 12;
 /** A temple's pieces (`town::temple`): its body (nave and choir), its transept, its apse
  * (`battlemap::APSE_PART`). */
 const BODY = 0;
@@ -801,6 +809,42 @@ function templeRoof(g: MeshBuilder, roof: Roof, tint: number) {
   const sq = [cx - ex * r - vx * r, cy - ey * r - vy * r, cx + ex * r - vx * r, cy + ey * r - vy * r, cx + ex * r + vx * r, cy + ey * r + vy * r, cx - ex * r + vx * r, cy - ey * r + vy * r];
   withMat(g, 1, () => coneRoof(g, sq, 0x4e5660));
   g.outline(sq, INK_OUT, ROOF_INK);
+}
+
+/** The sand of an arena seen from above. */
+const SAND_RGB = 0xc9b388;
+
+/** An arena from above: its outer wall's top, three tiers of stands stepping down inside it (each side lit as a
+ * slope facing in), the sand with the shade of the stands across its lit side. `o` and `s` corner by corner. */
+function arenaRing(g: MeshBuilder, o: number[], s: number[], tint: number) {
+  const m = o.length / 2;
+  const at = (t: number) => o.map((v, i) => v + (s[i] - v) * t);
+  const ccw = signedArea(o) > 0;
+  const band = (a: number[], b: number[], k: number, sloped: boolean) => {
+    for (let i = 0; i < m; i++) {
+      const j = (i + 1) % m;
+      // (The tiers face in: lit as the slope across from them.)
+      const c = sloped ? faceShade(a[i * 2], a[i * 2 + 1], a[j * 2], a[j * 2 + 1], !ccw, shadeHex(tint, k)) : shadeHex(tint, k);
+      g.poly([a[i * 2], a[i * 2 + 1], a[j * 2], a[j * 2 + 1], b[j * 2], b[j * 2 + 1], b[i * 2], b[i * 2 + 1]], c);
+    }
+  };
+  const rings = [0, 0.16, 0.44, 0.72, 1].map(at);
+  band(rings[0], rings[1], 1.12, false);
+  band(rings[1], rings[2], 0.98, true);
+  band(rings[2], rings[3], 0.9, true);
+  band(rings[3], rings[4], 0.82, true);
+  g.poly(s, SAND_RGB);
+  const d = 0.5 * PX;
+  for (let i = 0; i < m; i++) {
+    const j = (i + 1) % m;
+    const [ax, ay, bx, by] = [s[i * 2], s[i * 2 + 1], s[j * 2], s[j * 2 + 1]];
+    const l = Math.hypot(bx - ax, by - ay) || 1;
+    const nw = ((ccw ? -1 : 1) * (by - ay - (bx - ax))) / l / Math.SQRT2;
+    if (nw > 0.1) g.poly([ax, ay, bx, by, bx + d * nw, by + d * nw, ax + d * nw, ay + d * nw], 0x000000, 0.22);
+  }
+  for (const r of rings.slice(1, 4)) g.outline(r, INK_LINE, ROOF_INK, 0.55);
+  g.outline(s, INK_LINE, ROOF_INK);
+  g.outline(o, INK_OUT, ROOF_INK);
 }
 
 /** A palace round its court: the ranges along its sides, each between a side of its footprint and

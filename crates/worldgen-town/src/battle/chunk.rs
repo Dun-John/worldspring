@@ -257,6 +257,9 @@ pub const ARCADE_PART: u8 = 10;
 /// (Roadmap 7, 163) A range of an L, a U or a court (`town::wings::arms`): each hipped or gabled, the
 /// ranges overlapping where they meet, valleys there.
 pub const RANGE_PART: u8 = 11;
+/// An arena's sand, open to the sky inside its stands (`interior::arena::sand_outline`): its corners each by the
+/// footprint's in the same place.
+pub const SAND_PART: u8 = 12;
 
 /// Binary payload for the renderer (little-endian):
 ///   0 magic "BATL" | 4 level | 8 x | 12 y | 16 n_objects | 20 atmosphere | 24 sea f32 | 28 stone u32

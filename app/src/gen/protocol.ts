@@ -122,8 +122,8 @@ export const OPEN_BELOW = 'open to below';
 export const ROOF_SLOPE = 'roof';
 /** A flat roof walked on inside its parapet (`interior::TERRACE`). */
 export const TERRACE = 'roof terrace';
-/** Pieces others stand on (`interior::hall::is_platform`): the kinds another piece may overlap (a low dais, a court's gravel walk). */
-export const PLATFORMS = new Set(['low_dais', 'garden_path']);
+/** Pieces others stand on (`interior::hall::is_platform`, `arena::underfoot`): the kinds another piece may overlap (a low dais, a court's gravel walk). */
+export const PLATFORMS = new Set(['low_dais', 'garden_path', 'platform']);
 
 export const TILE_N = 256;
 /** Tile levels that draw site layouts (`payload::SITE_MIN_LEVEL`). */

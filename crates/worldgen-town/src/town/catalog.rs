@@ -178,8 +178,7 @@ pub const CATALOG: &[Func] = &[
     f("smugglers_den", "Smugglers' den", GUILD, City, Some(City), [0, 0, 1, 1], &[Docks, Slum], Sign, false, false, "Den"),
     f("gambling_den", "Gambling den", GUILD, Town, Some(City), [0, 0, 1, 2], &[Slum, Common], Sign, false, false, "Dice House"),
     // Entertainment & oddities.
-    f("arena", "Arena", FUN, City, Some(City), [0, 0, 1, 1], &[Common, Military], Institution, false, true, "Arena"),
-    f("fighting_pit", "Fighting pit", FUN, Town, Some(City), [0, 0, 1, 1], &[Slum], Sign, false, false, "Pit"),
+    f("arena", "Arena", FUN, City, None, [0, 0, 0, 0], &[Common, Military, Slum], Institution, false, true, "Arena"),
     f("theater", "Theater", FUN, City, Some(City), [0, 0, 1, 2], &[Merchant, Noble, Plaza], Institution, false, true, "Playhouse"),
     f("bathhouse", "Bathhouse", FUN, Town, Some(City), [0, 0, 1, 2], &[Common, Merchant], Sign, false, true, "Baths"),
     f("menagerie", "Menagerie", FUN, City, Some(Metropolis), [0, 0, 0, 1], &[Noble, Park], Institution, false, true, "Menagerie"),
@@ -230,7 +229,7 @@ pub fn residential_for(ward: Ward, big: bool) -> usize {
 
 /// Copies of `func` this settlement is guaranteed.
 pub fn required_count(func: &Func, tier: Tier, on_water: bool) -> usize {
-    if matches!(func.key, "windmill" | "tomb" | "watchtower" | "lighthouse" | "keepers_cottage" | "oil_store" | "castle_tower" | "hall" | "chapel") {
+    if matches!(func.key, "windmill" | "tomb" | "watchtower" | "lighthouse" | "keepers_cottage" | "oil_store" | "castle_tower" | "hall" | "chapel" | "arena") {
         return 0;
     }
     if func.water && !on_water {
@@ -245,7 +244,9 @@ pub fn required_count(func: &Func, tier: Tier, on_water: bool) -> usize {
     }
 }
 
+/// The place in `CATALOG` of a function by its key (a fighting pit saved by an older world: an arena).
 pub fn index_of(key: &str) -> Option<usize> {
+    let key = if key == "fighting_pit" { "arena" } else { key };
     CATALOG.iter().position(|f| f.key == key)
 }
 

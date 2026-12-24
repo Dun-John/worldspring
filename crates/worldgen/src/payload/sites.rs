@@ -183,6 +183,10 @@ pub(super) fn building_marks(world: &World, t0: &T0, l: &crate::town::Layout, b:
             return;
         }
         push(&b.poly, plain);
+        // An arena open to the sky: its sand inside its stands.
+        if let Some(sand) = crate::interior::arena::sand_outline(&l, b) {
+            push(&sand, 12);
+        }
         // A keep's round corner towers (as the battlemap draws them), standing a
         // little proud of its walls; each tile keeps the ones it owns.
         if let Some(t) = crate::interior::battlements(b)

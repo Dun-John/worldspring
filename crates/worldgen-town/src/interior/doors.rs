@@ -289,7 +289,7 @@ pub fn wall_runs(cells: &[i16], rooms: &[Room], nx: usize, ny: usize, doors: &[D
     let kind = |r: i16| rooms.get(r as usize).map_or("", |r| r.kind);
     // (A coaching inn's gallery railed onto its yard open to the sky.)
     let rail = |a: i16, b: i16| (a >= 0 && b >= 0 && railed(&rooms[a as usize], &rooms[b as usize])) || ((a < 0) != (b < 0) && kind(a.max(b)) == "yard gallery");
-    let eave = |a: i16, b: i16| a >= 0 && b >= 0 && (kind(a) == ROOF_SLOPE || kind(b) == ROOF_SLOPE);
+    let eave = |a: i16, b: i16| a >= 0 && b >= 0 && (kind(a) == ROOF_SLOPE || kind(b) == ROOF_SLOPE || arena::open_between(kind(a), kind(b)));
     let mut h_edges: Vec<(usize, usize, bool, bool)> = Vec::new(); // (x, y line, exterior, rail) horizontal unit edges at y
     let mut v_edges: Vec<(usize, usize, bool, bool)> = Vec::new(); // (x line, y, exterior, rail)
     let is_door = |a: [f32; 2], b: [f32; 2]| doors.iter().any(|d| (d.a == a && d.b == b) || (d.a == b && d.b == a));

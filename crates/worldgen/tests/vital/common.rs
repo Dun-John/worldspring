@@ -259,8 +259,8 @@ pub(super) fn check_interior(world: &World, t0: &worldgen::t0::T0, l: &worldgen:
             for j in f.y as usize..(f.y + f.h) as usize {
                 for i in f.x as usize..(f.x + f.w) as usize {
                     assert!(!lv.has_stairs || !on_stairs(i, j), "{tag} {}: {} on the stairs", lv.name, f.name);
-                    // (A platform, walked over, may lie in a doorway.)
-                    assert!(interior::hall::is_platform(f.kind) || !lv.doors.iter().any(|d| door_sq(d).contains(&(i as isize, j as isize))), "{tag} {}: {} in a doorway", lv.name, f.name);
+                    // (A platform or an arena's steps, walked over, may lie in a doorway.)
+                    assert!(interior::arena::underfoot(f.kind) || !lv.doors.iter().any(|d| door_sq(d).contains(&(i as isize, j as isize))), "{tag} {}: {} in a doorway", lv.name, f.name);
                     if f.blocks_move {
                         blocked[j * nx + i] = true;
                     }

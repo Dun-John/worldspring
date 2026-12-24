@@ -192,7 +192,7 @@ fn takes(o: &Building) -> bool {
 /// homes it takes in and its corners (anticlockwise in axes with y up when `ccw`). Its own lot's
 /// ground it does not cover is open ground.
 #[allow(clippy::too_many_arguments)]
-fn clear_ground(site: &Site, l: &Layout, p: &Building, u: P, ccw: bool, off: P, gone: &[u32], sizes: &[(usize, usize)], alleys: bool) -> Option<(Vec<usize>, Vec<P>)> {
+pub(super) fn clear_ground(site: &Site, l: &Layout, p: &Building, u: P, ccw: bool, off: P, gone: &[u32], sizes: &[(usize, usize)], alleys: bool) -> Option<(Vec<usize>, Vec<P>)> {
     const SQ: f64 = 5.0;
     const N: usize = 96;
     let v = [-u[1], u[0]];
@@ -1065,7 +1065,7 @@ fn is_alley(r: &(Vec<P>, u8, f64), block: &[P]) -> bool {
 /// The alleys of layout `l` that reach across rectangle `rect` (a monastery's footprint where it cleared
 /// its block: `is_alley` in the block holding its middle; more than a foot into it, as no lane may lie
 /// by a building) cut back to it, the pieces left a foot long or more.
-fn cut_alleys(l: &mut Layout, rect: &[P]) {
+pub(super) fn cut_alleys(l: &mut Layout, rect: &[P]) {
     let c = centroid(rect);
     let Some(block) = l.blocks.iter().find(|b| contains(b, c)).cloned() else { return };
     let mut out: Vec<(Vec<P>, u8, f64)> = Vec::new();
@@ -1209,34 +1209,38 @@ fn clear_open(l: &mut Layout, hull: &[P]) {
 /// generated), the rest gone. The palaces' (and monasteries') ids kept so.
 pub(super) fn follow(site: &Site, l: &mut Layout, generated: &Layout, off: P, capital: bool) -> Vec<u32> {
     let mut kept = Vec::new();
-    for gp in generated.buildings.iter().filter(|b| merges(generated, b) && b.structure == Structure::Roofed && b.ward != Ward::Castle && b.parts.is_empty()) {
+    for gp in generated.buildings.iter().filter(|b| (merges(generated, b) || super::arena::is_arena(generated, b)) && b.structure == Structure::Roofed && b.ward != Ward::Castle && b.parts.is_empty()) {
         // (A monastery kept as the capital's palace is, whatever its patch is laid out as; a coaching
         // inn likewise, but on homes outside a castle's ward, never on open ground.)
         let coach = is_coaching(generated, gp);
-        let capital = capital || is_monastery(gp) || coach;
+        // (An arena as a monastery, the lot it cleared for its footprint: `arena::place`.)
+        let arena = super::arena::is_arena(generated, gp);
+        let monk = is_monastery(gp) || arena;
+        let lot: &Vec<P> = generated.grounds.iter().find(|g| arena && g.0 == gp.id).map_or(&gp.poly, |g| &g.1);
+        let capital = capital || monk || coach;
         // (What stands under it, measured about the site's origin as it was grown: no rounding of
         // world ft taken for a sliver.)
         let at_origin = |poly: &[P]| -> Vec<P> { poly.iter().map(|p| sub(*p, off)).collect() };
-        let own = at_origin(&gp.poly);
+        let own = at_origin(lot);
         let under: Vec<usize> = (0..l.buildings.len()).filter(|&k| on(&own, &at_origin(&l.buildings[k].poly))).collect();
         let home = |o: &Building| takes(o) && ((capital && !(coach && o.ward == Ward::Castle)) || o.ward == gp.ward);
-        let c0 = centroid(&gp.poly);
+        let c0 = centroid(lot);
         let crossing: Vec<usize> = (0..l.roads.len())
             .filter(|&ri| {
                 let (pts, _, w) = &l.roads[ri];
-                pts.windows(2).any(|s| super::geom::seg_dist(c0, s[0], s[1]) < 400.0 && poly_seg_dist(&gp.poly, s[0], s[1]) < 0.5 * w - 1.0)
+                pts.windows(2).any(|s| super::geom::seg_dist(c0, s[0], s[1]) < 400.0 && poly_seg_dist(lot, s[0], s[1]) < 0.5 * w - 1.0)
             })
             .collect();
         // (The capital's: across its patch's streets, not a main street or a road.)
-        let clear = crossing.is_empty() || capital && gp.poly.len() == 4 && crossing.iter().all(|&ri| l.roads[ri].1 == 3);
-        let local: Vec<P> = gp.poly.iter().map(|p| sub(*p, off)).collect();
-        if (under.is_empty() && (!capital || coach)) || !clear || !under.iter().all(|&k| home(&l.buildings[k])) || !(if is_monastery(gp) { site.terraced(&local) } else { site.buildable(&local) }) {
+        let clear = crossing.is_empty() || capital && lot.len() == 4 && crossing.iter().all(|&ri| l.roads[ri].1 == 3);
+        let local: Vec<P> = lot.iter().map(|p| sub(*p, off)).collect();
+        if (under.is_empty() && (!capital || coach)) || !clear || !under.iter().all(|&k| home(&l.buildings[k])) || !(if monk { site.terraced(&local) } else { site.buildable(&local) }) {
             continue;
         }
         let mut pieces: Vec<(Vec<P>, u8, f64)> = Vec::new();
         for &ri in &crossing {
             let (pts, class, w) = l.roads[ri].clone();
-            pieces.extend(cut_out(&pts, &gp.poly, 0.5 * w + 0.05).into_iter().map(|p| (p, class, w)));
+            pieces.extend(cut_out(&pts, lot, 0.5 * w + 0.05).into_iter().map(|p| (p, class, w)));
         }
         let mut k = 0;
         l.roads.retain(|_| {
@@ -1287,7 +1291,7 @@ pub(super) fn follow(site: &Site, l: &mut Layout, generated: &Layout, off: P, ca
         (l.buildings[k0].poly, l.buildings[k0].pad_ft) = (gp.poly.clone(), site.pad(&local));
         // (A monastery's ground as generated, `Layout::grounds`: the homes on it gone, as `merge` took
         // them in; a piece another building stands on left out.)
-        let ground: Vec<Vec<P>> = generated.grounds.iter().filter(|g| g.0 == gp.id && (is_monastery(gp) || coach)).map(|g| g.1.clone()).collect();
+        let ground: Vec<Vec<P>> = generated.grounds.iter().filter(|g| g.0 == gp.id && (monk || coach)).map(|g| g.1.clone()).collect();
         let on_ground = |o: &Building, g: &[P]| on_lot(&at_origin(g), &at_origin(&o.poly));
         let more: Vec<usize> = (0..l.buildings.len()).filter(|&k| k != k0 && !gone.contains(&k) && takes(&l.buildings[k]) && ground.iter().any(|g| on_ground(&l.buildings[k], g))).collect();
         gone.extend(more);

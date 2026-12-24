@@ -3039,6 +3039,14 @@ farms outside the walls) cut into lots. The ward editor changes that layout with
   slope (no pond or rise: a gazebo on its top with a bench looking down), planned as a `park` ward and counted
   among them, two at most, none beside another; any other steep block is a terraced garden with a house here and
   there, as before.
+- **Arenas:** a metropolis has one and about one city in three: an open ring of seats round sunken sand, in a
+  common, military or poor ward, never on the main square or by the castle. It clears the homes of part of a block
+  and is built as its people build: timber, stone, mudbrick or a turfed bank. Inside, the stands are 10 ft above
+  the sand and can be fought in; below are the fighters' cells, beast pens, an armory and the winch room. The sand
+  is laid as one of five floors (ruins, high ground, pits, flooded, a beast hunt), each with cover within three
+  squares of anywhere, no clear shot from end to end and two ways round, and a few hazards (a hidden one is the
+  DM's until it opens). `arena` as a building's function makes one anywhere: too small for stands (about 20 by 16
+  squares), it is a walled floor with cover. A `fighting_pit` in an older world is a small arena.
 - **Squares** open where three streets or more meet between built-up patches (a corner's `junction`, inside the
   walls and off the water): the lots at the corner of every block round it are trimmed back, and the ground they
   leave is a `crossroads` (widened, with a signpost, lamps, a trough), a `well` square (the well on a plinth), a

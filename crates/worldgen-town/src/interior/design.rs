@@ -268,6 +268,7 @@ pub fn level_of(d: &SiteDesign, li: usize, inside: Option<&[bool]>, sprites: &mu
     if !lv.roof {
         windows(&mut level, nx, ny, lv.z == 0);
     }
+    super::arena::shape_floor(&mut level, nx);
     level
 }
 
@@ -303,7 +304,7 @@ pub fn build(world: &World, d: &SiteDesign, t0: &T0, l: &Layout, settlement: usi
         name: b.name.clone(),
         function: b.label(),
         theme: None,
-        stone: 0,
+        stone: super::arena::build_of(l, b),
         look: 0,
         origin: sh.origin,
         axis: sh.u,
@@ -396,7 +397,7 @@ pub fn check(it: &Interior, sh: &Shell, want: &[&str]) -> Vec<Problem> {
         // walked over, it may lie in a doorway.)
         let mut under = vec![false; nx * ny];
         for f in &lv.furniture {
-            let platform = super::hall::is_platform(f.kind);
+            let platform = super::arena::underfoot(f.kind);
             for j in f.y as usize..(f.y + f.h) as usize {
                 for i in f.x as usize..(f.x + f.w) as usize {
                     if i >= nx || j >= ny {
