@@ -2,9 +2,10 @@
 // GPU-ready texture arrays, sort the objects and tessellate the pitched roofs into one
 // vertex-coloured mesh, so the main thread only creates GPU objects (no parsing, no
 // Graphics tessellation in a frame).
-import { PX, roofMesh } from './roofMesh';
+import { PX, roofMesh, SAND } from './roofMesh';
 export { PX, ROOF_INK } from './roofMesh';
 import { BLOCKS, DIFFICULT, OPAQUE } from '../play/vision';
+import { ARENA_PIECE, arenaPiece } from './protocol';
 
 export const SQ = 128;
 export const HS = SQ + 2;
@@ -126,6 +127,8 @@ export interface PreparedChunk {
   roofMesh: ColorMesh | null;
   /** Flat battlemented roofs (few; drawn as Graphics over the mesh). */
   battlements: Roof[];
+  /** The outlines (px) of the arenas' sands on it: open ground, the grid over them. */
+  sands: number[][];
   shapes: Shape[];
   /** Uploaded sprites (object kinds `SPRITE_KIND` + index). */
   sprites: ChunkSprite[];
@@ -374,7 +377,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
   });
 
   return {
-    flags: tacticalFlags(data, surface, raised, objs, kinds, sprites),
+    flags: arenaFlags(tacticalFlags(data, surface, raised, objs, kinds, sprites), shapes),
     nObj,
     atmosphere,
     sea,
@@ -389,6 +392,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     objs,
     roofMesh: roofs.length ? roofMesh(roofs) : null,
     battlements: roofs.filter((r) => r.battlements),
+    sands: roofs.flatMap((r) => r.parts.filter((p) => p.kind === SAND && !r.battlements).map((p) => p.pts)),
     shapes,
     sprites,
     lava,
@@ -531,6 +535,35 @@ function tacticalFlags(data: Uint8Array, surface: Uint8Array, raised: Uint8Array
     for (let j = Math.max(0, Math.floor(y - reach)); j <= Math.min(SQ - 1, Math.floor(y + reach)); j++) {
       for (let i = Math.max(0, Math.floor(x - reach)); i <= Math.min(SQ - 1, Math.floor(x + reach)); i++) {
         if ((i + 0.5 - x) ** 2 + (j + 0.5 - y) ** 2 <= reach * reach) f[j * SQ + i] |= v;
+      }
+    }
+  }
+  return f;
+}
+
+/** An arena's pieces on its open sand, their rules put on the squares they cover (each unit of a piece the square its
+ * middle is on, and every square whose middle it covers). */
+function arenaFlags(f: Uint8Array, shapes: PreparedChunk['shapes']): Uint8Array {
+  for (const s of shapes) {
+    if (s.kind !== ARENA_PIECE) continue;
+    const p = arenaPiece(s.pts, PX);
+    const v = (p.rules & 2 ? OPAQUE : 0) | (p.rules & 1 ? BLOCKS : 0) | (p.rules & 4 ? DIFFICULT : 0);
+    if (!(p.rules & 8) || !v) continue;
+    const [ox, oy, ux, uy] = [p.at[0] / PX, p.at[1] / PX, p.axis[0], p.axis[1]];
+    const mark = (i: number, j: number) => {
+      if (i >= 0 && j >= 0 && i < SQ && j < SQ) f[j * SQ + i] |= v;
+    };
+    for (let y = p.y; y < p.y + p.h; y++) {
+      for (let x = p.x; x < p.x + p.w; x++) {
+        const [i, j] = [Math.floor(ox + ux * (x + 0.5) - uy * (y + 0.5)), Math.floor(oy + uy * (x + 0.5) + ux * (y + 0.5))];
+        mark(i, j);
+        for (let b = j - 1; b <= j + 1; b++) {
+          for (let a = i - 1; a <= i + 1; a++) {
+            const [dx, dy] = [a + 0.5 - ox, b + 0.5 - oy];
+            const [gx, gy] = [dx * ux + dy * uy - x, dy * ux - dx * uy - y];
+            if (gx >= 0 && gy >= 0 && gx < 1 && gy < 1) mark(a, b);
+          }
+        }
       }
     }
   }

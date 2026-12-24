@@ -270,6 +270,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // The capital's palace's court's squares (halo-indexed): a lawn, nothing added on it but what it
     // sets out.
     let mut court_h = vec![false; HS * HS];
+    // (An arena's sand; empty: none here.)
+    let mut sand_h: Vec<bool> = Vec::new();
     // Round raised features on town squares: (centre, radius ft, kind, steps angle).
     let mut features: Vec<([f64; 2], f64, PlazaFeature, f64)> = Vec::new();
     let mut in_town = vec![false; HS * HS];
@@ -1101,6 +1103,23 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
             courts.push((b.id, c, arch));
         }
+        // An arena's sand open ground, with what stands on it, as its ground floor has them (`interior::arena::open`).
+        let mut arenas: Vec<(u32, crate::interior::arena::Open)> = Vec::new();
+        for b in l.buildings.iter().filter(|b| crate::interior::arena::is(b) && overlaps(bbox(&b.poly))) {
+            let Some(o) = crate::interior::arena::open(world, t0, &l, b, true) else { continue };
+            let (i0, j0, i1, j1) = range(bbox(&o.sand));
+            if i1 >= 0.0 && j1 >= 0.0 {
+                sand_h.resize(HS * HS, false);
+                for j in j0..=j1 as usize {
+                    for i in i0..=i1 as usize {
+                        if crate::town::geom::contains(&o.sand, center(i, j)) {
+                            (urb_h[j * HS + i], court_h[j * HS + i], sand_h[j * HS + i]) = (URBAN_PLAZA, true, true);
+                        }
+                    }
+                }
+            }
+            arenas.push((b.id, o));
+        }
         // (Roadmap 7, 164) An inn round its yard (a U or a court, `town::wings`): the yard cobbled as a
         // coaching inn's, as its interior shows it (`Interior::yard`).
         for b in l.buildings.iter().filter(|b| crate::town::palace::is_inn(b)) {
@@ -1251,9 +1270,16 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 }
             }
             let (court, church) = court.map_or((None, None), |c| (Some(c.court), c.church));
+            let arena = arenas.iter().position(|a| a.0 == b.id).map(|k| arenas.swap_remove(k).1);
+            if let Some(o) = &arena {
+                arena_shapes(o, ox, oy, &mut shapes);
+            }
+            let open_ground = court.as_ref().or(arena.as_ref().map(|o| &o.sand));
+            // (An arena's walls where its floor plan has them.)
+            let foot = arena.as_ref().map_or(&b.poly, |o| &o.wall);
             for j in j0..=j1 as usize {
                 for i in i0..=i1 as usize {
-                    if crate::town::geom::contains(&b.poly, center(i, j)) && !court.as_ref().is_some_and(|q| crate::town::geom::contains(q, center(i, j))) {
+                    if crate::town::geom::contains(foot, center(i, j)) && !open_ground.is_some_and(|q| crate::town::geom::contains(q, center(i, j))) {
                         if id == 0 {
                             // (R5 M20: a building on a deck stands at the deck's level.)
                             if b.deck.is_none() {
@@ -1265,7 +1291,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                             // (A castle's keep with no pieces: its top in the high two bits.)
                             let top = if battlements.is_some() { crate::town::plain_keep_top(b, world.stream("keep.tops")) } else { 0 };
                             polys.push((
-                                b.poly.iter().map(|p| [((p[0] - ox) / SQUARE_FT) as f32, ((p[1] - oy) / SQUARE_FT) as f32]).collect(),
+                                foot.iter().map(|p| [((p[0] - ox) / SQUARE_FT) as f32, ((p[1] - oy) / SQUARE_FT) as f32]).collect(),
                                 b.floors,
                                 roof_byte(b, battlements.is_some()),
                                 crate::core::round(battlements.unwrap_or(0.0) / SQUARE_FT) as u8 | top << 6,
@@ -1287,9 +1313,11 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                             if let Some(front) = crate::interior::arcade_front(world, t0, &l, b).or_else(|| arch.take().unwrap_or_else(|| crate::interior::arch_front(world, t0, &l, b))) {
                                 parts.push((ARCADE_PART, front.iter().map(local).collect()));
                             }
-                            // (An arena: its sand inside its stands.)
-                            if let Some(sand) = crate::interior::arena::sand_outline(&l, b) {
-                                parts.push((SAND_PART, sand.iter().map(local).collect()));
+                            // (An arena: its sand inside its stands, the passages through them.)
+                            if let Some(o) = &arena {
+                                parts.push((SAND_PART | crate::interior::arena::build_of(&l, b) << 4, o.sand.iter().map(local).collect()));
+                                parts.extend(o.gates.iter().map(|q| (ARENA_GATE_PART, q.iter().map(local).collect())));
+                                parts.extend(o.door.iter().map(|q| (ARENA_DOOR_PART, q.iter().map(local).collect())));
                             }
                             // (An L, a U or a court: its ranges, `town::wings`.)
                             for q in crate::town::wings::ranges(&l, b).into_iter().flatten() {
@@ -2047,6 +2075,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                         chunk.surface[k] = surface_for(b, slope[k]);
                     }
                 }
+                URBAN_PLAZA if sand_h.get((k / SQ + 1) * HS + k % SQ + 1) == Some(&true) => chunk.surface[k] = Surface::Sand,
                 // (A coaching inn's yard takes its street's surface, as its ground floor has it: cobbles in a
                 // town, packed earth in a village.)
                 URBAN_PLAZA if court_h[(k / SQ + 1) * HS + k % SQ + 1] => chunk.surface[k] = if paved { Surface::Cobble } else { Surface::Road },
@@ -2413,6 +2442,10 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // Nothing generated grows or stands on a dry ditch's floor (its sides and floor kept clear to
     // read): cleared before the guarantee counts it as cover, and kept off after (`keep_off`).
     chunk.objects.retain(|o| !dug.ditch[((o.y.max(0.0) as usize).min(SQ - 1) + 1) * HS + (o.x.max(0.0) as usize).min(SQ - 1) + 1]);
+    // (Nor on an arena's sand but its own pieces: a barrel by a street's wall.)
+    if !sand_h.is_empty() {
+        chunk.objects.retain(|o| !sand_h[((o.y.max(0.0) as usize).min(SQ - 1) + 1) * HS + (o.x.max(0.0) as usize).min(SQ - 1) + 1]);
+    }
     let keep_off: Vec<bool> = (0..n)
         .map(|k| {
             let (x, y) = ((k % SQ) as i64, (k / SQ) as i64);
@@ -2704,3 +2737,36 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     chunk
 }
 
+/// An arena's pieces as the battlemap draws them (`ShapeKind::ArenaPiece`), those that touch the chunk at (ox, oy).
+fn arena_shapes(o: &crate::interior::arena::Open, ox: f64, oy: f64, shapes: &mut Vec<VectorShape>) {
+    use crate::town::geom::{add, contains, mul};
+    let across = [-o.axis[1], o.axis[0]];
+    let at = |x: f64, y: f64| {
+        let p = add(o.origin, add(mul(o.axis, x * SQUARE_FT), mul(across, y * SQUARE_FT)));
+        [(p[0] - ox) / SQUARE_FT, (p[1] - oy) / SQUARE_FT]
+    };
+    let side = SQ as f64;
+    for it in &o.pieces {
+        let (x, y, w, h) = (it.x as f64, it.y as f64, it.w as f64, it.h as f64);
+        let q = [at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)];
+        let span = |k: usize| q.iter().fold((f64::MAX, f64::MIN), |m, p| (m.0.min(p[k]), m.1.max(p[k])));
+        let ((x0, x1), (y0, y1)) = (span(0), span(1));
+        if x1 < 0.0 || y1 < 0.0 || x0 > side || y0 > side {
+            continue;
+        }
+        let Some(kind) = crate::interior::arena::PIECES.iter().position(|k| *k == it.kind) else { continue };
+        let mid = at(x + 0.5 * w, y + 0.5 * h);
+        let owned = mid[0] >= 0.0 && mid[1] >= 0.0 && mid[0] < side && mid[1] < side;
+        // (As play has them indoors, `play/vision.ts`; a hidden trap is no difficult ground.)
+        let hidden = it.hazard.is_some_and(|z| z.starts_with("hidden"));
+        let on_sand = contains(&o.sand, add(o.origin, add(mul(o.axis, (x + 0.5) * SQUARE_FT), mul(across, (y + 0.5) * SQUARE_FT))));
+        let rules = it.blocks_move as u8
+            | ((it.blocks_move && it.height_ft >= 6.0) as u8) << 1
+            | ((!it.blocks_move && !hidden && (it.height_ft >= 1.0 || it.hazard.is_some())) as u8) << 2
+            | (on_sand as u8) << 3
+            | it.cover << 4;
+        let f = |p: [f64; 2]| [p[0] as f32, p[1] as f32];
+        let pts = vec![f(at(0.0, 0.0)), f(at(1.0, 0.0)), [x as f32, y as f32], [w as f32, h as f32], [kind as f32, it.back.map_or(-1.0, f32::from)], [rules as f32, it.height_ft]];
+        shapes.push(VectorShape { kind: ShapeKind::ArenaPiece, size: owned as u8 as f32, pts });
+    }
+}

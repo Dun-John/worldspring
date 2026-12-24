@@ -1,4 +1,4 @@
-import { ROOF_SLOPE, OPEN_BELOW, TERRACE, type InteriorItem, type InteriorLevel } from '../../gen/protocol';
+import { ARENA_SAND_RGB, STANDS_RGB, ROOF_SLOPE, OPEN_BELOW, TERRACE, type InteriorItem, type InteriorLevel } from '../../gen/protocol';
 import { VARIED, UNDER_DRAWN, PLATFORMS } from '../furniture';
 import { Graphics, GlProgram } from 'pixi.js';
 import { INK } from '../pen';
@@ -196,10 +196,9 @@ const PLASTER = 0xc4ad88;
 /** A yurt's floor of undyed felt (`floorColor`): no joints. */
 const FELT_FLOOR = 0xb39d78;
 /** An arena's sand; its stands by what they are built of (`Interior.stone`: timber, stone, mudbrick, a turfed bank). */
-const SAND = 0xc8b184;
-const [MUDBRICK, BANK] = [0xa98a62, 0x868050];
-const STANDS = [0x8a7a64, 0x94703f, 0x9d978c, MUDBRICK, BANK];
-export const standsColor = (stone: number): number => STANDS[stone] ?? STANDS[0];
+const SAND = ARENA_SAND_RGB;
+const [MUDBRICK, BANK] = [STANDS_RGB[3], STANDS_RGB[4]];
+export const standsColor = (stone: number): number => STANDS_RGB[stone] ?? STANDS_RGB[0];
 /** Floors with no joints. */
 const PLAIN = new Set([LAWN, PLASTER, FELT_FLOOR, SAND, MUDBRICK, BANK]);
 /** A floor square's pattern in its colour: planks along x on wood, flagstone joints on stone, none on a lawn. */

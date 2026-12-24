@@ -3042,7 +3042,8 @@ farms outside the walls) cut into lots. The ward editor changes that layout with
 - **Arenas:** a metropolis has one and about one city in three: an open ring of seats round sunken sand, in a
   common, military or poor ward, never on the main square or by the castle. It clears the homes of part of a block
   and is built as its people build: timber, stone, mudbrick or a turfed bank. Inside, the stands are 10 ft above
-  the sand and can be fought in; below are the fighters' cells, beast pens, an armory and the winch room. The sand
+  the sand and can be fought in, with rows of benches facing it; the battlemap outside shows the same floor, square
+  for square, cover and all (its rules count there too); below are the fighters' cells, beast pens, an armory and the winch room. The sand
   is laid as one of five floors (ruins, high ground, pits, flooded, a beast hunt), each with cover within three
   squares of anywhere, no clear shot from end to end and two ways round, and a few hazards (a hidden one is the
   DM's until it opens). `arena` as a building's function makes one anywhere: too small for stands (about 20 by 16

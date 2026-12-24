@@ -1,7 +1,7 @@
 // Roof meshes, run in the generator workers (`battlePrep.ts`): pitched, domed and flat roofs
 // tessellated into one vertex-coloured mesh.
 import earcut from 'earcut';
-import { FELT, roofRgb, ROOF_MATERIAL_RGB, YURT_FELT } from './protocol';
+import { ARENA_SAND_RGB, FELT, roofRgb, ROOF_MATERIAL_RGB, STANDS_RGB, YURT_FELT } from './protocol';
 import { domeSpots, frame, isConvex, rangesRoof, ridgeEnds, roofParts, roundOutline as roundEaves, signedArea, straighten, unionEdges } from './roofGeom';
 import type { ColorMesh, Roof } from './battlePrep';
 import { PX } from '../render/scale';
@@ -176,8 +176,8 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
     }
     // An arena: its stands stepping down to the sand, open to the sky.
     const sand = roof.parts.find((p) => p.kind === SAND);
-    if (sand && sand.pts.length === roof.pts.length) {
-      arenaRing(g, roof.pts, sand.pts, tint);
+    if (sand) {
+      arenaRing(g, roof.pts, sand.pts, STANDS_RGB[sand.top] ?? tint, sand.top, roof.parts.filter((p) => p.kind === ARENA_GATE).map((p) => p.pts), tint, roof.parts.find((p) => p.kind === ARENA_DOOR)?.pts);
       continue;
     }
     // (A city's town hall on its arcade: the piers along its front, the roof's eave over them.)
@@ -304,8 +304,11 @@ const CROSS_WING = 6;
 const MAIN_RANGE = 7;
 /** A range of an L, a U or a court (`battlemap::RANGE_PART`). */
 const RANGE = 11;
-/** An arena's sand inside its stands (`battlemap::SAND_PART`), corner by corner with its footprint. */
-const SAND = 12;
+/** An arena's sand inside its stands (`battlemap::SAND_PART`), and a roofed passage through them (`ARENA_GATE_PART`). */
+export const SAND = 12;
+const ARENA_GATE = 13;
+/** Its street door (`ARENA_DOOR_PART`): the ends of its opening. */
+const ARENA_DOOR = 14;
 /** A temple's pieces (`town::temple`): its body (nave and choir), its transept, its apse
  * (`battlemap::APSE_PART`). */
 const BODY = 0;
@@ -811,40 +814,82 @@ function templeRoof(g: MeshBuilder, roof: Roof, tint: number) {
   g.outline(sq, INK_OUT, ROOF_INK);
 }
 
-/** The sand of an arena seen from above. */
-const SAND_RGB = 0xc9b388;
-
-/** An arena from above: its outer wall's top, three tiers of stands stepping down inside it (each side lit as a
- * slope facing in), the sand with the shade of the stands across its lit side. `o` and `s` corner by corner. */
-function arenaRing(g: MeshBuilder, o: number[], s: number[], tint: number) {
-  const m = o.length / 2;
-  const at = (t: number) => o.map((v, i) => v + (s[i] - v) * t);
-  const ccw = signedArea(o) > 0;
-  const band = (a: number[], b: number[], k: number, sloped: boolean) => {
-    for (let i = 0; i < m; i++) {
-      const j = (i + 1) % m;
-      // (The tiers face in: lit as the slope across from them.)
-      const c = sloped ? faceShade(a[i * 2], a[i * 2 + 1], a[j * 2], a[j * 2 + 1], !ccw, shadeHex(tint, k)) : shadeHex(tint, k);
-      g.poly([a[i * 2], a[i * 2 + 1], a[j * 2], a[j * 2 + 1], b[j * 2], b[j * 2 + 1], b[i * 2], b[i * 2 + 1]], c);
+/** An arena from above, as one finds it inside: its outer wall, the flat deck of its stands (`deck` its colour, boarded
+ * in timber (`stone` 1), flagged in stone (2)), the sand's edge square by square with the stands' shade on it, a roof
+ * in `tint` over each passage and the dark of its portcullis. */
+function arenaRing(g: MeshBuilder, o: number[], s: number[], deck: number, stone: number, gates: number[][], tint: number, door?: number[]) {
+  g.poly(o, deck);
+  g.poly(s, ARENA_SAND_RGB);
+  // Boards and joints along the arena's own axes, between its wall and the sand (`along`: a line's ends by the sides it crosses).
+  const a0 = Math.atan2(s[3] - s[1], s[2] - s[0]);
+  const [ux, uy] = [Math.cos(a0), Math.sin(a0)];
+  const [ox, oy] = [s[0], s[1]];
+  const grid = (p: number[]) => p.map((_, i) => (i % 2 ? (p[i] - oy) * ux - (p[i - 1] - ox) * uy : (p[i] - ox) * ux + (p[i + 1] - oy) * uy));
+  const rings = [grid(o), grid(s)];
+  const lines = (across: boolean, step: number, a: number, inside: number[][]) => {
+    const vs = rings[0].filter((_, i) => i % 2 === (across ? 0 : 1));
+    for (let v = Math.ceil(Math.min(...vs) / step) * step; v < Math.max(...vs); v += step) {
+      const cuts: number[] = [];
+      for (const r of inside) {
+        for (let i = 0; i < r.length; i += 2) {
+          const j = (i + 2) % r.length;
+          const [p, q, x, y] = across ? [r[i], r[j], r[i + 1], r[j + 1]] : [r[i + 1], r[j + 1], r[i], r[j]];
+          if (p > v !== q > v) cuts.push(x + ((y - x) * (v - p)) / (q - p));
+        }
+      }
+      cuts.sort((x, y) => x - y);
+      for (let i = 0; i + 1 < cuts.length; i += 2) {
+        const [p, q] = across ? [[v, cuts[i]], [v, cuts[i + 1]]] : [[cuts[i], v], [cuts[i + 1], v]];
+        g.line(ox + p[0] * ux - p[1] * uy, oy + p[0] * uy + p[1] * ux, ox + q[0] * ux - q[1] * uy, oy + q[0] * uy + q[1] * ux, 0.03 * PX, 0x000000, a);
+      }
     }
   };
-  const rings = [0, 0.16, 0.44, 0.72, 1].map(at);
-  band(rings[0], rings[1], 1.12, false);
-  band(rings[1], rings[2], 0.98, true);
-  band(rings[2], rings[3], 0.9, true);
-  band(rings[3], rings[4], 0.82, true);
-  g.poly(s, SAND_RGB);
-  const d = 0.5 * PX;
+  // (A hair off the squares' own lines, so none runs along the sand's edge.)
+  if (stone === 1) lines(false, PX / 4 + 1e-3, 0.22, rings);
+  else if (stone === 2) {
+    lines(false, PX / 2 + 1e-3, 0.2, rings);
+    lines(true, PX + 1e-3, 0.12, rings);
+  }
+  // (The stands' shade, 10 ft down on the sand, along the sides toward the light.)
+  const ccw = signedArea(s) > 0;
+  const m = s.length / 2;
   for (let i = 0; i < m; i++) {
     const j = (i + 1) % m;
     const [ax, ay, bx, by] = [s[i * 2], s[i * 2 + 1], s[j * 2], s[j * 2 + 1]];
     const l = Math.hypot(bx - ax, by - ay) || 1;
-    const nw = ((ccw ? -1 : 1) * (by - ay - (bx - ax))) / l / Math.SQRT2;
-    if (nw > 0.1) g.poly([ax, ay, bx, by, bx + d * nw, by + d * nw, ax + d * nw, ay + d * nw], 0x000000, 0.22);
+    const [nx, ny] = [((ccw ? -1 : 1) * (by - ay)) / l, ((ccw ? 1 : -1) * (bx - ax)) / l];
+    const d = 0.4 * PX * Math.max(0, nx + ny);
+    if (d > 1) g.poly([ax, ay, bx, by, bx + nx * d, by + ny * d, ax + nx * d, ay + ny * d], 0x000000, 0.26);
   }
-  for (const r of rings.slice(1, 4)) g.outline(r, INK_LINE, ROOF_INK, 0.55);
-  g.outline(s, INK_LINE, ROOF_INK);
-  g.outline(o, INK_OUT, ROOF_INK);
+  g.outline(s, 0.16 * PX, ROOF_INK);
+  for (const q of gates) {
+    // (Held to the outer wall: an oval's passage is cut short at its corners.)
+    let r = q;
+    const out = signedArea(o) > 0 ? 1 : -1;
+    for (let i = 0; i < o.length; i += 2) {
+      const j = (i + 2) % o.length;
+      r = clipHalf(r, o[i], o[i + 1], out * (o[j + 1] - o[i + 1]), -out * (o[j] - o[i]));
+    }
+    // (The portcullis' mouth on the sand: the middle two squares.)
+    const w = Math.hypot(q[2] - q[0], q[3] - q[1]);
+    const [ex, ey] = [(q[2] - q[0]) / w, (q[3] - q[1]) / w];
+    const [ix, iy] = [(q[0] - q[6]) / Math.hypot(q[0] - q[6], q[1] - q[7]), (q[1] - q[7]) / Math.hypot(q[0] - q[6], q[1] - q[7])];
+    const [cx, cy] = [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2];
+    const [e, f] = [PX, 0.3 * PX];
+    g.poly([cx - ex * e, cy - ey * e, cx + ex * e, cy + ey * e, cx + ex * e + ix * f, cy + ey * e + iy * f, cx - ex * e + ix * f, cy - ey * e + iy * f], 0x1c1713, 0.85);
+    flatRoof(g, r, shadeHex(tint, 0.82));
+    g.outline(r, INK_OUT, ROOF_INK);
+  }
+  // The outer wall, as thick as it is inside.
+  g.outline(o, 0.45 * PX, ROOF_INK);
+  g.outline(o, 0.35 * PX, shadeHex(deck, 0.72));
+  // (The street door: two leaves shut in the wall, between its jambs.)
+  if (door) {
+    const [ax, ay, bx, by] = door;
+    const [mx, my] = [(ax + bx) / 2, (ay + by) / 2];
+    g.line(ax, ay, bx, by, 0.5 * PX, ROOF_INK, 1, 0.08 * PX);
+    for (const [px, py] of [[ax, ay], [bx, by]]) g.line(px + (mx - px) * 0.08, py + (my - py) * 0.08, px + (mx - px) * 0.94, py + (my - py) * 0.94, 0.3 * PX, 0x7a4a26, 1);
+  }
 }
 
 /** A palace round its court: the ranges along its sides, each between a side of its footprint and

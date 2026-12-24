@@ -124,6 +124,47 @@ export const ROOF_SLOPE = 'roof';
 export const TERRACE = 'roof terrace';
 /** Pieces others stand on (`interior::hall::is_platform`, `arena::underfoot`): the kinds another piece may overlap (a low dais, a court's gravel walk). */
 export const PLATFORMS = new Set(['low_dais', 'garden_path', 'platform']);
+/** A piece of an arena's floor on the battlemap (`ShapeKind::ArenaPiece`), and the kinds it names by their place (`arena::PIECES`, the same list). */
+export const ARENA_PIECE = 37;
+export const ARENA_PIECES = [
+  'platform', 'water_shallow', 'water_deep', 'pit', 'spiked_pit', 'flooded_pit', 'sand_hatch', 'steps', 'rubble', 'collapsed_wall', 'fallen_column', 'wall_stub', 'bones', 'barricade', 'crate', 'cage', 'timber',
+  'pillar', 'boulder', 'brazier', 'bench', 'barrel', 'barrels', 'statue', 'stalagmite',
+];
+/** What an arena's stands are built of (`Interior.stone`: timber, stone, mudbrick, a turfed bank), indoors and from above. */
+export const STANDS_RGB = [0x8a7a64, 0x94703f, 0x9d978c, 0xa98a62, 0x868050];
+export const ARENA_SAND_RGB = 0xc8b184;
+
+export interface ArenaPiece {
+  kind: string;
+  /** The grid it lies on: its corner (chunk px) and the way its x runs (unit). */
+  at: [number, number];
+  axis: [number, number];
+  /** Its corner on that grid, its size (squares) and the way its back faces (0-3, -1 none). */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  back: number;
+  /** 1 blocks movement, 2 blocks sight, 4 difficult, 8 on the open sand. */
+  rules: number;
+  cover: number;
+  height_ft: number;
+}
+
+/** An `ARENA_PIECE` shape read (its numbers came through as chunk px, `px` a square). */
+export function arenaPiece(pts: number[], px: number): ArenaPiece {
+  const n = (i: number) => Math.round(pts[i] / px);
+  const l = Math.hypot(pts[2] - pts[0], pts[3] - pts[1]) || 1;
+  return {
+    kind: ARENA_PIECES[n(8)] ?? '',
+    at: [pts[0], pts[1]],
+    axis: [(pts[2] - pts[0]) / l, (pts[3] - pts[1]) / l],
+    x: n(4), y: n(5), w: n(6), h: n(7), back: n(9),
+    rules: n(10) & 15,
+    cover: n(10) >> 4,
+    height_ft: pts[11] / px,
+  };
+}
 
 export const TILE_N = 256;
 /** Tile levels that draw site layouts (`payload::SITE_MIN_LEVEL`). */

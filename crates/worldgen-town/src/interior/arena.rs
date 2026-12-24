@@ -19,6 +19,11 @@ pub const COVER_REACH: usize = 3;
 const TRIES: usize = 12;
 pub const LAYOUTS: [&str; 5] = ["ruins", "high ground", "pits and bridges", "flooded", "beast hunt"];
 
+/// Whether a building is an arena.
+pub fn is(b: &town::Building) -> bool {
+    func_key(b) == Some("arena")
+}
+
 /// Whether two rooms lie open to each other with no wall between: the sand below its stands.
 pub fn open_between(a: &str, b: &str) -> bool {
     matches!((a, b), ("arena floor", "stands") | ("stands", "arena floor"))
@@ -66,29 +71,141 @@ pub fn ring(inside: &[bool], nx: usize, ny: usize) -> usize {
     }).unwrap_or(0)
 }
 
-/// Building `b` (an arena) as the maps draw it from above: the sand's outline inside its stands (world ft, corner by
-/// corner with the footprint's). None where it is too small for stands, roofed like any other building.
-pub fn sand_outline(l: &Layout, b: &town::Building) -> Option<Vec<P>> {
-    if func_key(b) != Some("arena") || b.structure != Structure::Roofed || !b.parts.is_empty() || b.poly.len() < 4 {
+/// An arena as the maps draw it from above, from the ground floor one walks into (as a coaching inn's yard:
+/// `plans::court_plan`).
+pub struct Open {
+    /// The middle of its outer wall as its floor plans draw it (world ft; `Shell::outline`).
+    pub wall: Vec<P>,
+    /// The sand's outline, square by square as the floor has it (world ft).
+    pub sand: Vec<P>,
+    /// The roofed passages through the stands, the street's and the beasts' (world ft), each from its side on the sand.
+    pub gates: Vec<[P; 4]>,
+    /// The street door's opening (world ft), its two ends.
+    pub door: Option<[P; 2]>,
+    /// What stands on the sand and on the stands, as the ground floor has it (grid squares).
+    pub pieces: Vec<Item>,
+    /// The grid the pieces lie on: its corner (world ft) and the way its x runs (unit).
+    pub origin: P,
+    pub axis: P,
+}
+
+/// The pieces an arena's battlemap draws (`ShapeKind::ArenaPiece`), by their place here (`protocol.ts` has the same list).
+pub const PIECES: [&str; 25] = [
+    "platform", "water_shallow", "water_deep", "pit", "spiked_pit", "flooded_pit", "sand_hatch", "steps", "rubble", "collapsed_wall", "fallen_column", "wall_stub", "bones", "barricade", "crate", "cage", "timber",
+    "pillar", "boulder", "brazier", "bench", "barrel", "barrels", "statue", "stalagmite",
+];
+
+/// Building `b` as `Open`, if it is an arena with stands; `pieces`: with what stands in it (its floor laid whole).
+pub fn open(world: &World, t0: &T0, l: &Layout, b: &town::Building, pieces: bool) -> Option<Open> {
+    if !is(b) || b.structure != Structure::Roofed || !b.parts.is_empty() || b.poly.len() < 4 {
         return None;
     }
     let sh = Shell::of(l, b);
-    let r = ring(&sh.inside, sh.nx, sh.ny) as f64;
-    if r == 0.0 {
+    let (nx, ny) = (sh.nx, sh.ny);
+    if ring(&sh.inside, nx, ny) == 0 {
         return None;
     }
-    let mid = sh.world_at(0.5 * sh.nx as f64, 0.5 * sh.ny as f64);
-    let (hx, hy) = (0.5 * sh.nx as f64, 0.5 * sh.ny as f64);
-    Some(b.poly.iter().map(|p| {
-        let d = sub(*p, mid);
-        add(mid, add(mul(sh.u, dot(d, sh.u) * (hx - r) / hx), mul(sh.v, dot(d, sh.v) * (hy - r) / hy)))
-    }).collect())
+    let designed = (!world.file.edits.designs.is_empty()).then(|| world.file.edits.designs.get(&format!("b:{}:{}", l.index, b.id))).flatten().and_then(|d| design::designed(world, t0, l, l.index as usize, b, d));
+    let (cells, kinds, items, doors): (Vec<i16>, Vec<&'static str>, Vec<Item>, Vec<Door>) = match designed {
+        Some(it) => {
+            let lv = it.levels.into_iter().find(|lv| lv.z == 0)?;
+            (lv.cells, lv.rooms.iter().map(|r| r.kind).collect(), lv.furniture, lv.doors)
+        }
+        None => {
+            let front = builder::street_front(l, b, &sh).0;
+            let free = |i: isize, j: isize| sh.ext_free(i, j);
+            if pieces {
+                let (lv, _) = ground(&sh.inside, &sh.whole, nx, ny, front, &free, floor_seed(world, t0, l, b))?;
+                (lv.cells, lv.rooms.iter().map(|r| r.kind).collect(), lv.furniture, lv.doors)
+            } else {
+                let deep = ring(&sh.inside, nx, ny);
+                let from_wall = depths(&sh.inside, nx, ny);
+                let (s, d) = sides(front).find_map(|side| {
+                    let f = Frame { side, nx, ny };
+                    let s = shape(&sh.inside, f, deep, &from_wall)?;
+                    front_door(&f, &sh.inside, &s.cells, s.c0..s.c0 + s.wide, &free).map(|d| (s, d))
+                })?;
+                (s.cells, ROOMS.to_vec(), Vec::new(), vec![d])
+            }
+        }
+    };
+    let kind = |k: usize| if cells[k] < 0 { "" } else { kinds[cells[k] as usize] };
+    let sand: Vec<bool> = (0..nx * ny).map(|k| kind(k) == "arena floor").collect();
+    if !kinds.contains(&"stands") {
+        return None;
+    }
+    let outline = around(&sand, nx, ny)?.into_iter().map(|(x, y)| sh.world_at(x as f64, y as f64)).collect();
+    let mut gates = Vec::new();
+    for r in 0..kinds.len() as i16 {
+        let sq: Vec<usize> = (0..nx * ny).filter(|&k| cells[k] == r && matches!(kinds[r as usize], "gate passage" | "beast pen")).collect();
+        let (Some(x0), Some(x1), Some(y0), Some(y1)) = (sq.iter().map(|k| k % nx).min(), sq.iter().map(|k| k % nx + 1).max(), sq.iter().map(|k| k / nx).min(), sq.iter().map(|k| k / nx + 1).max()) else { continue };
+        let q = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+        // (The side it meets the sand on: the most of its squares there.)
+        let meets = |side: usize| {
+            sq.iter().filter(|&&k| {
+                let (x, y) = (k % nx, k / nx);
+                match side {
+                    0 => y > 0 && sand[k - nx],
+                    1 => x + 1 < nx && sand[k + 1],
+                    2 => y + 1 < ny && sand[k + nx],
+                    _ => x > 0 && sand[k - 1],
+                }
+            }).count()
+        };
+        let Some(side) = (0..4).max_by_key(|&s| (meets(s), 4 - s)).filter(|&s| meets(s) > 0) else { continue };
+        gates.push([0, 1, 2, 3].map(|i| q[(side + i) % 4]).map(|(x, y)| sh.world_at(x as f64, y as f64)));
+    }
+    let pieces = items.into_iter().filter(|it| matches!(kind(it.y as usize * nx + it.x as usize), "arena floor" | "stands") && PIECES.contains(&it.kind)).collect();
+    let door = doors.iter().find(|d| d.kind == "front").map(|d| [d.a, d.b].map(|p| sh.world_at(p[0] as f64, p[1] as f64)));
+    let wall = if sh.outline.is_empty() { b.poly.clone() } else { sh.outline.iter().map(|p| sh.world_at(p[0], p[1])).collect() };
+    Some(Open { wall, sand: outline, gates, door, pieces, origin: sh.origin, axis: sh.u })
+}
+
+/// The outline round a set of squares (grid corners, straight runs as one side): the longest way round where there are several.
+fn around(on: &[bool], nx: usize, ny: usize) -> Option<Vec<(usize, usize)>> {
+    let is = |x: isize, y: isize| x >= 0 && y >= 0 && (x as usize) < nx && (y as usize) < ny && on[y as usize * nx + x as usize];
+    // (Each side once, the squares on its right.)
+    let mut from: std::collections::BTreeMap<(usize, usize), Vec<(usize, usize)>> = Default::default();
+    for k in (0..nx * ny).filter(|&k| on[k]) {
+        let (x, y) = (k % nx, k / nx);
+        let (i, j) = (x as isize, y as isize);
+        for (open, a, b) in [(!is(i, j - 1), (x, y), (x + 1, y)), (!is(i + 1, j), (x + 1, y), (x + 1, y + 1)), (!is(i, j + 1), (x + 1, y + 1), (x, y + 1)), (!is(i - 1, j), (x, y + 1), (x, y))] {
+            if open {
+                from.entry(a).or_default().push(b);
+            }
+        }
+    }
+    let mut best: Vec<(usize, usize)> = Vec::new();
+    while let Some((&start, _)) = from.iter().find(|e| !e.1.is_empty()) {
+        let (mut at, mut way) = (start, vec![start]);
+        while let Some(next) = from.get_mut(&at).and_then(|v| v.pop()) {
+            at = next;
+            if at == start {
+                break;
+            }
+            way.push(at);
+        }
+        if way.len() > best.len() {
+            best = way;
+        }
+    }
+    let n = best.len();
+    let turns: Vec<(usize, usize)> = (0..n).filter(|&i| {
+        let (a, b, c) = (best[(i + n - 1) % n], best[i], best[(i + 1) % n]);
+        !(a.0 == b.0 && b.0 == c.0 || a.1 == b.1 && b.1 == c.1)
+    }).map(|i| best[i]).collect();
+    (turns.len() >= 4).then_some(turns)
+}
+
+/// The seed an arena's floor is laid from: its own, so that the maps lay the same one without the floors round it.
+pub(super) fn floor_seed(world: &World, t0: &T0, l: &Layout, b: &town::Building) -> u64 {
+    hash3(world.stream("interior.arena"), town::rng_key(t0, l.index as usize), b.id as i64, 0xa2e)
 }
 
 /// What an arena's stands are built of (`Interior::stone`): 1 timber (the north, the west), 2 stone (the south), 3
 /// mudbrick (the dry lands), 4 a turfed bank (the steppe); 0 for any other building.
-pub(super) fn build_of(l: &Layout, b: &town::Building) -> u8 {
-    if func_key(b) == Some("arena") { [1, 1, 2, 3, 4][(l.culture % 5) as usize] } else { 0 }
+pub fn build_of(l: &Layout, b: &town::Building) -> u8 {
+    if is(b) { [1, 1, 2, 3, 4][(l.culture % 5) as usize] } else { 0 }
 }
 
 /// `Level::floor` and `Level::ramps` of an arena's ground floor (generated or designed): its stands, platforms, steps.
@@ -151,14 +268,18 @@ fn door(frame: &Frame, cells: &[i16], k: usize, to: usize, kind: &'static str) -
 }
 
 /// The ground floor of an arena, and its stair block; None where no front can be had (its plain floor instead).
-pub(super) fn ground(inside: &[bool], nx: usize, ny: usize, front: usize, ext_free: &dyn Fn(isize, isize) -> bool, rng: &mut Pcg32) -> Option<(Level, [usize; 4])> {
+pub(super) fn ground(inside: &[bool], whole: &[bool], nx: usize, ny: usize, front: usize, ext_free: &dyn Fn(isize, isize) -> bool, seed: u64) -> Option<(Level, [usize; 4])> {
     let deep = ring(inside, nx, ny);
-    let seed = ((rng.next_u32() as u64) << 32) | rng.next_u32() as u64;
-    std::iter::once(front).chain((0..4).filter(|&s| s != front)).find_map(|side| {
+    sides(front).find_map(|side| {
         let f = Frame { side, nx, ny };
         let mut rng = Pcg32::new(hash3(seed, side as i64, 0, 0xa2e), 79);
-        if deep > 0 { with_stands(inside, f, deep, ext_free, &mut rng) } else { bare(inside, f, ext_free, &mut rng) }
+        if deep > 0 { with_stands(inside, whole, f, deep, ext_free, &mut rng) } else { bare(inside, f, ext_free, &mut rng) }
     })
+}
+
+/// The sides its front is tried on, in order.
+fn sides(front: usize) -> impl Iterator<Item = usize> {
+    std::iter::once(front).chain((0..4).filter(move |&s| s != front))
 }
 
 /// The front door of the gate passage: the open edge of it nearest the middle of its front.
@@ -194,10 +315,23 @@ fn block(f: &Frame, d: usize, a: usize) -> [usize; 4] {
     [x, y, (p % f.nx).abs_diff(q % f.nx) + 1, (p / f.nx).abs_diff(q / f.nx) + 1]
 }
 
-fn with_stands(inside: &[bool], f: Frame, deep: usize, ext_free: &dyn Fn(isize, isize) -> bool, rng: &mut Pcg32) -> Option<(Level, [usize; 4])> {
+/// The rooms of a ground floor with stands, by their numbers in its cells.
+const ROOMS: [&str; 5] = ["gate passage", "arena floor", "stands", "stands", "beast pen"];
+
+/// A ground floor with stands before anything is put on it: its cells (`ROOMS`), the gates' columns (`wide` from `c0`,
+/// the portcullis on `gate` and the next), the last row of the passage and the first of the beast gate.
+struct Shape {
+    cells: Vec<i16>,
+    c0: usize,
+    wide: usize,
+    gate: usize,
+    d1: usize,
+    d4: usize,
+}
+
+fn shape(inside: &[bool], f: Frame, deep: usize, from_wall: &[usize]) -> Option<Shape> {
     let (nx, ny) = (f.nx, f.ny);
     let (nd, na) = f.size();
-    let from_wall = depths(inside, nx, ny);
     // The gates' columns: six or seven in the middle, the portcullis on the middle two.
     let wide = 6 + na % 2;
     let c0 = (na - wide) / 2;
@@ -224,9 +358,15 @@ fn with_stands(inside: &[bool], f: Frame, deep: usize, ext_free: &dyn Fn(isize, 
     let ok = d1 + 1 >= deep
         && [gate, gate + 1].iter().all(|&a| cells[at(d1 + 1, a)] == 1 && cells[at(d4 - 1, a)] == 1 && cells[at(d1, a)] == 0 && cells[at(d4, a)] == 4)
         && [c0, c0 + 1].iter().all(|&a| cells[at(d1, a)] == 0);
-    if !ok || !rooms_whole(&cells, nx, ny) {
-        return None;
-    }
+    (ok && rooms_whole(&cells, nx, ny)).then_some(Shape { cells, c0, wide, gate, d1, d4 })
+}
+
+fn with_stands(inside: &[bool], whole: &[bool], f: Frame, deep: usize, ext_free: &dyn Fn(isize, isize) -> bool, rng: &mut Pcg32) -> Option<(Level, [usize; 4])> {
+    let (nx, ny) = (f.nx, f.ny);
+    let (nd, _) = f.size();
+    let from_wall = depths(inside, nx, ny);
+    let Shape { cells, c0, wide, gate, d1, d4 } = shape(inside, f, deep, &from_wall)?;
+    let at = |d: usize, a: usize| f.at(d, a);
     let mut doors = vec![front_door(&f, inside, &cells, c0..c0 + wide, ext_free)?];
     for a in [gate, gate + 1] {
         doors.push(door(&f, &cells, at(d1, a), 1, "portcullis")?);
@@ -247,7 +387,7 @@ fn with_stands(inside: &[bool], f: Frame, deep: usize, ext_free: &dyn Fn(isize, 
     let st = block(&f, d1, c0);
     let sand: Vec<bool> = cells.iter().map(|&c| c == 1).collect();
     let floor = Sand::laid(f, sand, gate, true, rng);
-    let rooms = vec![room("gate passage", 0.0), room("arena floor", 0.0), room("stands", RISE_FT), room("stands", RISE_FT), room("beast pen", 0.0)];
+    let rooms = ROOMS.map(|k| room(k, if k == "stands" { RISE_FT } else { 0.0 })).to_vec();
     let mut lvl = level(cells, rooms, doors, nx, ny);
     lvl.furniture = floor.items;
     let put = |lvl: &mut Level, kind: &str, k: usize, back: Option<u8>| {
@@ -263,24 +403,80 @@ fn with_stands(inside: &[bool], f: Frame, deep: usize, ext_free: &dyn Fn(isize, 
             put(&mut lvl, "cage", at(d, a), None);
         }
     }
-    // Benches along the stands, a pillar behind them every so often, the steps and the lip left clear.
-    let mut seats = 0;
-    for k in 0..nx * ny {
-        let r = lvl.cells[k];
-        if !matches!(r, 2 | 3) || f.of(k).0 == sd && steps.iter().any(|s| s.0.abs_diff(k) <= 1 || s.0.abs_diff(k) == nx) || steps.iter().any(|s| s.0 == k) {
-            continue;
-        }
-        let (d, a) = f.of(k);
-        if from_wall[k] == 1 && (d + 2 * a) % 6 == 0 && deep > 1 {
-            put(&mut lvl, "pillar", k, None);
-        } else if from_wall[k] == deep.min(2) && deep > 2 {
-            seats += 1;
-            if seats % 5 != 0 {
-                put(&mut lvl, "bench", k, None);
+    seats(&mut lvl, nx, ny, &from_wall, whole, deep, &steps.iter().map(|s| s.0).collect::<Vec<_>>());
+    reaches_all(&lvl, nx, ny, st).then_some((lvl, st))
+}
+
+/// The shortest straight stretch of a stand that has benches (squares).
+const ROW: usize = 4;
+
+/// Rows of benches along the stands, each beside the wall it follows and backed to it: every row but the one at the lip
+/// (the way along). An aisle runs through all the rows every fourth square, counted out from the middle of a side, a
+/// pillar at its head; the corners (stretches under `ROW` squares, squares the outer wall cuts) and the ground round
+/// the steps stay clear.
+fn seats(lvl: &mut Level, nx: usize, ny: usize, from_wall: &[usize], whole: &[bool], deep: usize, steps: &[usize]) {
+    let stand = |k: usize| matches!(lvl.cells[k], 2 | 3);
+    let near_steps = |k: usize| steps.iter().any(|&s| (s % nx).abs_diff(k % nx) + (s / nx).abs_diff(k / nx) <= 1);
+    let mut out: Vec<Item> = Vec::new();
+    // (The back of a bench: 0 north 1 east 2 south 3 west.)
+    for back in 0..4u8 {
+        let along_x = back % 2 == 0;
+        let (lines, len) = if along_x { (ny, nx) } else { (nx, ny) };
+        let at = |line: usize, i: usize| if along_x { line * nx + i } else { i * nx + line };
+        // (The square `n` further out, None off the grid.)
+        let outward = |k: usize, n: usize| {
+            let (x, y) = (k % nx, k / nx);
+            match back {
+                0 => y.checked_sub(n).map(|y| y * nx + x),
+                1 => (x + n < nx).then_some(k + n),
+                2 => (y + n < ny).then_some(k + n * nx),
+                _ => x.checked_sub(n).map(|x| y * nx + x),
+            }
+        };
+        // (On this side's straight: the wall right behind it, and the same to left and right of it.)
+        let own = |k: usize| stand(k) && whole[k] && from_wall[k] < deep.max(2) && outward(k, from_wall[k]).is_none_or(|m| from_wall[m] == 0) && (1..from_wall[k]).all(|n| outward(k, n).is_some_and(|m| from_wall[m] + n == from_wall[k]));
+        let aisle = |i: usize| ((2 * i + 1).abs_diff(len) / 2) % 4 == 3;
+        for line in 0..lines {
+            // (How long the straight stretch square `i` is on runs.)
+            let mut stretch = vec![0; len];
+            let mut i = 0;
+            while i < len {
+                let n = (i..len).take_while(|&q| own(at(line, q)) && lvl.cells[at(line, q)] == lvl.cells[at(line, i)]).count();
+                stretch[i..i + n].fill(n);
+                i += n.max(1);
+            }
+            let mut i = 0;
+            while i < len {
+                let k = at(line, i);
+                if stretch[i] < ROW || near_steps(k) {
+                    i += 1;
+                    continue;
+                }
+                if aisle(i) {
+                    if from_wall[k] == 1 {
+                        out.extend(building_item("pillar", k % nx, k / nx, 1, 1));
+                    }
+                    i += 1;
+                    continue;
+                }
+                let n = (i..len).take(3).take_while(|&q| stretch[q] == stretch[i] && !near_steps(at(line, q)) && !aisle(q) && lvl.cells[at(line, q)] == lvl.cells[k]).count();
+                if n >= 2 {
+                    let (w, h) = if along_x { (n, 1) } else { (1, n) };
+                    out.extend(building_item("bench", k % nx, k / nx, w, h).map(|it| Item { back: Some(back), ..it }));
+                }
+                i += n.max(1);
             }
         }
     }
-    reaches_all(&lvl, nx, ny, st).then_some((lvl, st))
+    // (A corner square may be on two sides' straights: the first one's.)
+    let mut held = vec![false; nx * ny];
+    for it in out {
+        let sq: Vec<usize> = (it.y..it.y + it.h).flat_map(|y| (it.x..it.x + it.w).map(move |x| y as usize * nx + x as usize)).collect();
+        if sq.iter().all(|&k| !held[k]) {
+            sq.iter().for_each(|&k| held[k] = true);
+            lvl.furniture.push(it);
+        }
+    }
 }
 
 /// Too small for stands: a gate passage two squares deep and the sand behind it.
@@ -733,7 +929,7 @@ pub fn check(it: &Interior) -> Vec<String> {
 
 /// The ground floor laid on a bare grid, every side open (the QA sweep: sizes and shapes no town has yet).
 pub fn trial(inside: &[bool], nx: usize, ny: usize, front: usize, seed: u64) -> Option<Level> {
-    ground(inside, nx, ny, front, &|_, _| true, &mut Pcg32::new(seed, 71)).map(|(mut lvl, _)| {
+    ground(inside, inside, nx, ny, front, &|_, _| true, seed).map(|(mut lvl, _)| {
         shape_floor(&mut lvl, nx);
         lvl
     })

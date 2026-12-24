@@ -26,6 +26,13 @@ fn castles_guarantee() {
                 let it = worldgen::interior::generate_id(&w, &t, &format!("b:{si}:{}", b.id)).expect("an arena one can enter");
                 let faults = worldgen::interior::arena::check(&it);
                 assert!(faults.is_empty(), "#{si} (seed {seed}): arena {}: {faults:?}", b.id);
+                // (The battlemap and the town map show the floor one walks into.)
+                let [whole, plain] = [true, false].map(|p| worldgen::interior::arena::open(&w, &t, &l, b, p).expect("an arena with stands"));
+                let g = &it.levels[it.entry_level];
+                let on = |f: &&worldgen::interior::Item| matches!(g.rooms[g.cells[f.y as usize * it.nx + f.x as usize] as usize].kind, "arena floor" | "stands");
+                let json = |f: Vec<&worldgen::interior::Item>| serde_json::to_string(&f).unwrap();
+                assert_eq!(json(whole.pieces.iter().collect()), json(g.furniture.iter().filter(on).collect()), "#{si} (seed {seed}): arena {} from above", b.id);
+                assert!(whole.wall == plain.wall && whole.sand == plain.sand && whole.gates == plain.gates && whole.door == plain.door && whole.gates.len() == 2, "#{si} (seed {seed}): arena {}'s outline", b.id);
                 arenas += 1;
             }
             assert!(arenas == 1 || (arenas == 0 && t.settlements[si].tier < Tier::Metropolis), "#{si} (seed {seed}): {arenas} arenas");

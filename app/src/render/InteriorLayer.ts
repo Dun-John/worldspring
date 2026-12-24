@@ -33,7 +33,7 @@ import { ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCA
 import { SQUARE_FT } from './scale';
 import { RAIL_SQUARES, drawRails, drawArcade, drawGatePassage } from './interior/rails';
 import { roundVoids, drawRoofs } from './interior/roofs';
-import { platformTop } from './interior/arena';
+import { platformTop, waterPatch } from './interior/arena';
 import { MADDER, ROOM_FELT, KHANA, yurtRugs, khana, yurtDoor } from './interior/yurt';
 
 export { ON_WALL, BACKED, SCATTERED, LOCK_COLORS, lockColor, sharedKind, underProgram, UNDER_DIM } from './interior/look';
@@ -2038,24 +2038,8 @@ export class InteriorLayer {
     const { x, y, w, h, kind } = f;
     switch (kind) {
       case 'water_shallow':
-        g.rect(x, y, w, h).fill({ color: 0x6fb8b0, alpha: 0.55 });
-        for (let j = 0; j < h; j++) {
-          for (let i = 0; i < w; i++) {
-            const [px, py] = [x + i + 0.2 + hash2(x + i, y + j, 1) * 0.5, y + j + 0.25 + hash2(x + i, y + j, 2) * 0.5];
-            g.moveTo(px, py).lineTo(px + 0.25, py);
-          }
-        }
-        g.stroke({ width: 0.03, color: 0xe4f6f2, alpha: 0.6 });
-        break;
       case 'water_deep':
-        g.rect(x, y, w, h).fill({ color: 0x1b4a78, alpha: 0.92 });
-        for (let j = 0; j < h; j++) {
-          for (let i = 0; i < w; i++) {
-            const [px, py] = [x + i + 0.2 + hash2(x + i, y + j, 3) * 0.4, y + j + 0.3 + hash2(x + i, y + j, 4) * 0.4];
-            g.moveTo(px, py).lineTo(px + 0.3, py);
-          }
-        }
-        g.stroke({ width: 0.03, color: 0x4f8ab8, alpha: 0.5 });
+        waterPatch(g, f, kind === 'water_deep');
         break;
       case 'chasm':
         g.rect(x, y, w, h).fill(0x060505);

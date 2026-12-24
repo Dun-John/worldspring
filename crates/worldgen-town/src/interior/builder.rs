@@ -22,50 +22,10 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
     // (Roadmap 7, 164: an inn round its yard galleried onto it above its ground floor, `layout_level`.)
     let galleried = sh.yard(b).filter(|_| town::palace::is_inn(b));
     let ext_free = |i: isize, j: isize| sh.ext_free(i, j);
-    let is_in = |i: isize, j: isize| i >= 0 && j >= 0 && (i as usize) < nx && (j as usize) < ny && inside[j as usize * nx + i as usize];
-    // Open exterior squares along each side (0 top, 1 right, 2 bottom, 3 left).
-    let open_on = |side: usize| -> usize {
-        let (di, dj) = [(0isize, -1isize), (1, 0), (0, 1), (-1, 0)][side];
-        (0..ny as isize).flat_map(|j| (0..nx as isize).map(move |i| (i, j))).filter(|&(i, j)| is_in(i, j) && !is_in(i + di, j + dj) && ext_free(i + di, j + dj)).count()
-    };
-
-    // The front: the open grid side nearest a street (else nearest the settlement centre).
-    let sides = [[0.5 * nx as f64, 0.0], [nx as f64, 0.5 * ny as f64], [0.5 * nx as f64, ny as f64], [0.0, 0.5 * ny as f64]];
-    // (Only a distance under 80 ft counts: segments whose box lies further off are passed over.)
-    let street_d = |p: P| {
-        let mut d = f64::MAX;
-        for (pts, _, w) in &l.roads {
-            for s in pts.windows(2) {
-                let gx = (s[0][0].min(s[1][0]) - p[0]).max(p[0] - s[0][0].max(s[1][0]));
-                let gy = (s[0][1].min(s[1][1]) - p[1]).max(p[1] - s[0][1].max(s[1][1]));
-                if gx.max(gy) - 0.5 * w > 80.0 + 1e-6 {
-                    continue;
-                }
-                d = d.min(geom::seg_dist(p, s[0], s[1]) - 0.5 * w);
-            }
-        }
-        d.min(town::village::front_d(l, p))
-    };
-    let open: Vec<usize> = (0..4).map(open_on).collect();
-    let any_open = open.iter().any(|&n| n > 0);
-    // (A temple's, a shrine's or a monastery's with no street near: a side open all along before one a
-    // neighbour stands against, so that its door doesn't open into the gap between them.)
-    let edge_on = |side: usize| -> usize {
-        let (di, dj) = [(0isize, -1isize), (1, 0), (0, 1), (-1, 0)][side];
-        (0..ny as isize).flat_map(|j| (0..nx as isize).map(move |i| (i, j))).filter(|&(i, j)| is_in(i, j) && !is_in(i + di, j + dj)).count()
-    };
     let faith = town::temple::is_faith(b);
-    let score = |k: usize| {
-        let p = world_at(sides[k][0], sides[k][1]);
-        let d = street_d(p);
-        let shut = if faith && open[k] < edge_on(k) { 1e5 } else { 0.0 };
-        if d < 80.0 { d } else { 1e4 + shut + geom::dist(p, l.center) }
-    };
-    let front = (0..4)
-        .filter(|&k| !any_open || open[k] > 0)
-        .map(|k| (k, score(k)))
-        .min_by(|x, y| x.1.total_cmp(&y.1))
-        .map_or(0, |x| x.0);
+    let (front, open) = street_front(l, b, &sh);
+    let sides = sides_of(nx, ny);
+    let any_open = open.iter().any(|&n| n > 0);
     // R5 towns: a cemetery's tomb, one chamber on one storey, its door on its footprint's first side
     // (toward its walk: `town::cemetery`).
     let tomb = key == Some("tomb");
@@ -256,7 +216,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
     // (An arena's sand, stands and gates: `arena`.)
     let mut sands = false;
     if arch == Arch::Arena
-        && let Some((lvl, st)) = arena::ground(inside, nx, ny, front, &ext_free, &mut rng)
+        && let Some((lvl, st)) = arena::ground(inside, &sh.whole, nx, ny, front, &ext_free, arena::floor_seed(world, t0, l, b))
     {
         (stairs, sands) = (st, true);
         ground_pre = Some(lvl);
@@ -825,4 +785,62 @@ fn chapel_door(lvl: &mut Level, nx: usize, ny: usize, stairs: [usize; 4], ri: i1
     }
     lvl.furniture.extend(kept);
     None
+}
+
+/// The middles of a grid's sides (grid units): top, right, bottom, left.
+fn sides_of(nx: usize, ny: usize) -> [P; 4] {
+    [[0.5 * nx as f64, 0.0], [nx as f64, 0.5 * ny as f64], [0.5 * nx as f64, ny as f64], [0.0, 0.5 * ny as f64]]
+}
+
+/// A building's front: the open grid side nearest a street, else nearest the settlement's centre (0 top, 1 right,
+/// 2 bottom, 3 left); and how many open squares lie along each side.
+pub(super) fn street_front(l: &Layout, b: &town::Building, sh: &Shell) -> (usize, Vec<usize>) {
+    let (nx, ny, inside) = (sh.nx, sh.ny, &sh.inside);
+    let world_at = |x: f64, y: f64| sh.world_at(x, y);
+    let ext_free = |i: isize, j: isize| sh.ext_free(i, j);
+    let is_in = |i: isize, j: isize| i >= 0 && j >= 0 && (i as usize) < nx && (j as usize) < ny && inside[j as usize * nx + i as usize];
+    // Open exterior squares along each side (0 top, 1 right, 2 bottom, 3 left).
+    let open_on = |side: usize| -> usize {
+        let (di, dj) = [(0isize, -1isize), (1, 0), (0, 1), (-1, 0)][side];
+        (0..ny as isize).flat_map(|j| (0..nx as isize).map(move |i| (i, j))).filter(|&(i, j)| is_in(i, j) && !is_in(i + di, j + dj) && ext_free(i + di, j + dj)).count()
+    };
+
+    // The front: the open grid side nearest a street (else nearest the settlement centre).
+    let sides = sides_of(nx, ny);
+    // (Only a distance under 80 ft counts: segments whose box lies further off are passed over.)
+    let street_d = |p: P| {
+        let mut d = f64::MAX;
+        for (pts, _, w) in &l.roads {
+            for s in pts.windows(2) {
+                let gx = (s[0][0].min(s[1][0]) - p[0]).max(p[0] - s[0][0].max(s[1][0]));
+                let gy = (s[0][1].min(s[1][1]) - p[1]).max(p[1] - s[0][1].max(s[1][1]));
+                if gx.max(gy) - 0.5 * w > 80.0 + 1e-6 {
+                    continue;
+                }
+                d = d.min(geom::seg_dist(p, s[0], s[1]) - 0.5 * w);
+            }
+        }
+        d.min(town::village::front_d(l, p))
+    };
+    let open: Vec<usize> = (0..4).map(open_on).collect();
+    let any_open = open.iter().any(|&n| n > 0);
+    // (A temple's, a shrine's or a monastery's with no street near: a side open all along before one a
+    // neighbour stands against, so that its door doesn't open into the gap between them.)
+    let edge_on = |side: usize| -> usize {
+        let (di, dj) = [(0isize, -1isize), (1, 0), (0, 1), (-1, 0)][side];
+        (0..ny as isize).flat_map(|j| (0..nx as isize).map(move |i| (i, j))).filter(|&(i, j)| is_in(i, j) && !is_in(i + di, j + dj)).count()
+    };
+    let faith = town::temple::is_faith(b);
+    let score = |k: usize| {
+        let p = world_at(sides[k][0], sides[k][1]);
+        let d = street_d(p);
+        let shut = if faith && open[k] < edge_on(k) { 1e5 } else { 0.0 };
+        if d < 80.0 { d } else { 1e4 + shut + geom::dist(p, l.center) }
+    };
+    let front = (0..4)
+        .filter(|&k| !any_open || open[k] > 0)
+        .map(|k| (k, score(k)))
+        .min_by(|x, y| x.1.total_cmp(&y.1))
+        .map_or(0, |x| x.0);
+    (front, open)
 }

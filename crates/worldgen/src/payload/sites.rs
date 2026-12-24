@@ -182,11 +182,21 @@ pub(super) fn building_marks(world: &World, t0: &T0, l: &crate::town::Layout, b:
             whole.set(None);
             return;
         }
-        push(&b.poly, plain);
-        // An arena open to the sky: its sand inside its stands.
-        if let Some(sand) = crate::interior::arena::sand_outline(&l, b) {
-            push(&sand, 12);
+        // An arena open to the sky: its walls as its floor plan has them, its sand inside its stands, the roofed passages
+        // through them.
+        let arena = crate::interior::arena::open(world, t0, &l, b, false);
+        if let Some(o) = arena {
+            // (All in the tile holding its middle.)
+            whole.set(Some(owns(crate::town::geom::centroid(&b.poly))));
+            push(&o.wall, plain);
+            push(&o.sand, 12);
+            for q in &o.gates {
+                push(q, plain);
+            }
+            whole.set(None);
+            return;
         }
+        push(&b.poly, plain);
         // A keep's round corner towers (as the battlemap draws them), standing a
         // little proud of its walls; each tile keeps the ones it owns.
         if let Some(t) = crate::interior::battlements(b)

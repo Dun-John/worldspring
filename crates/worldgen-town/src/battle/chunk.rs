@@ -225,6 +225,11 @@ pub enum ShapeKind {
     /// 0.68: a field barn's roof (`town::farmyard`): its four corners, the first side its front with the doors,
     /// then `[look, 0]` (`Farmyard::look`). Its squares are raised as a wall's.
     Barn = 36,
+    /// A piece of an arena's floor (`interior::arena::Open::pieces`), drawn as its interior draws it: the grid's corner,
+    /// a point one square along its x; the piece's corner on that grid and its size; `[kind, back]` (its place in
+    /// `arena::PIECES`; the way its back faces, 0-3, -1 none); `[rules, height ft]` (1 blocks movement, 2 blocks sight,
+    /// 4 difficult, 8 on the open sand, cover << 4). In every chunk it touches; `size` 1 in the one that draws it.
+    ArenaPiece = 37,
 }
 
 /// Flags on a wall's or tower's last point (`[flags, 0]`): the wall's first or last end stands
@@ -257,9 +262,13 @@ pub const ARCADE_PART: u8 = 10;
 /// (Roadmap 7, 163) A range of an L, a U or a court (`town::wings::arms`): each hipped or gabled, the
 /// ranges overlapping where they meet, valleys there.
 pub const RANGE_PART: u8 = 11;
-/// An arena's sand, open to the sky inside its stands (`interior::arena::sand_outline`): its corners each by the
-/// footprint's in the same place.
+/// An arena's sand, open to the sky inside its stands (`interior::arena::Open::sand`: square by square as its ground
+/// floor has it); what the stands are built of in the high four bits (`Interior::stone`).
 pub const SAND_PART: u8 = 12;
+/// A roofed passage through an arena's stands (`Open::gates`): four corners, the first side on the sand.
+pub const ARENA_GATE_PART: u8 = 13;
+/// An arena's street door (`Open::door`): the two ends of its opening in the outer wall.
+pub const ARENA_DOOR_PART: u8 = 14;
 
 /// Binary payload for the renderer (little-endian):
 ///   0 magic "BATL" | 4 level | 8 x | 12 y | 16 n_objects | 20 atmosphere | 24 sea f32 | 28 stone u32

@@ -30,7 +30,8 @@ import { type BridgeGround, deckGrid, drawDeck, drawFerry, drawFord, drawRoadBri
 import { BARN, boundAt, boundPieces, isBound, SAILS } from './countryside';
 import { drawBreakwaterArmour, drawCog, drawLantern, drawQuayCoping } from './harbourShapes';
 import { caveScale, drawCaveMark, drawFall, drawFallCave, drawFallCaveThrough, mistScale, sheetRun } from './fallShapes';
-import type { GenFall } from '../gen/protocol';
+import { ARENA_PIECE, type GenFall } from '../gen/protocol';
+import { arenaPieceAt, arenaPieces, sandGrid } from './interior/arena';
 import { drawBastion, drawDitchBank, drawDrawbridge, drawDrawbridgeSill, drawGravelWalk, drawRaisedDrawbridge, topGrid } from './walls';
 import { customReady, customTexture, onLoaded } from './customAtlas';
 import { noiseSource } from './noise';
@@ -82,6 +83,8 @@ interface ChunkView {
   roofMesh: Mesh<Geometry, Shader> | null;
   /** Battlemented and leaded roofs (keeps, castle ranges, towers' flats): hidden with the roof mesh. */
   battleRoofs: Graphics;
+  /** What stands in an arena on it (`arenaPieces`), over every chunk's roofs: hidden with them. */
+  arena: Graphics[];
   /** The grids over bridge and pier decks, wall walks, tower tops and gravel walks, shown and hidden
    * with the ground's. */
   grids: Graphics[];
@@ -670,7 +673,7 @@ export class BattlemapLayer {
       }
     }
     // (A hedgerow, a dry-stone wall or a fence: cover, seen over.)
-    const bound = object ? null : boundAt(c.bounds, sx * PX, sy * PX);
+    const bound = object ? null : (arenaPieceAt(c.bounds, sx * PX, sy * PX, this.player) ?? boundAt(c.bounds, sx * PX, sy * PX));
     if (bound) object = { name: bound.name, cover: COVER[bound.cover], notes: bound.notes };
     // Walls, towers and decks stand on the drawn ground: report their top.
     const lift = c.raised ? c.raised[k * 2] : 0;
@@ -893,6 +896,7 @@ export class BattlemapLayer {
     for (const ch of this.chunks.values()) {
       if (ch.roofMesh) ch.roofMesh.visible = on;
       ch.battleRoofs.visible = on;
+      for (const g of ch.arena) g.visible = on;
     }
   }
 
@@ -1298,6 +1302,10 @@ export class BattlemapLayer {
     });
     const towerG = drawStructures(c.shapes.filter((s) => s.kind === 1 || s.kind === SAILS || s.kind === BARN));
     const gateG = gates.length ? drawStructures(gates) : null;
+    const arenaGs = arenaPieces(c.shapes, this.player);
+    const sandGridG = c.sands.length ? new Graphics() : null;
+    for (const s of c.sands) sandGrid(sandGridG!, s, SQ * PX);
+    for (const g of arenaGs) g.visible = this.roofsOn;
     // A star bastion's earth top: over the flat objects, under the low ones (its props) and its curtain (drawn over its edge).
     const bastionG = new Graphics();
     for (const s of c.shapes) if (s.kind === 20) drawBastion(bastionG, s);
@@ -1308,8 +1316,8 @@ export class BattlemapLayer {
     const topGridG = new Graphics();
     const pathGridG = new Graphics();
     for (const s of c.shapes) topGrid(s.kind === 1 ? topGridG : s.kind === 9 ? gateGridG : s.kind === 13 || s.kind === 20 ? pathGridG : walkGridG, s);
-    for (const gr of [gridG, walkGridG, topGridG, pathGridG, gateGridG]) gr.visible = this.frame.uniforms.uGrid > 0;
-    for (const part of [roofMesh, bastionG, daisG, pathGridG, battleG, bridgeG, gridG, ...boundGs, structG, ...bridges.flatMap((b) => [b.deck, b.stub]), structHigh, walkGridG, gateG, gateGridG, towerG, topGridG]) {
+    for (const gr of [gridG, walkGridG, topGridG, pathGridG, gateGridG, ...(sandGridG ? [sandGridG] : [])]) gr.visible = this.frame.uniforms.uGrid > 0;
+    for (const part of [roofMesh, bastionG, daisG, pathGridG, battleG, bridgeG, gridG, ...boundGs, structG, ...bridges.flatMap((b) => [b.deck, b.stub]), structHigh, walkGridG, gateG, gateGridG, towerG, topGridG, sandGridG, ...arenaGs]) {
       if (!part) continue;
       this.prewarm(part);
       yield;
@@ -1331,7 +1339,7 @@ export class BattlemapLayer {
         }
         holder.addChild(battleG);
       }
-      if (i === 3) holder.addChild(towerG, topGridG);
+      if (i === 3) holder.addChild(...(sandGridG ? [sandGridG] : []), ...arenaGs, towerG, topGridG);
       this.layers[i].addChild(holder);
       return holder;
     });
@@ -1447,7 +1455,8 @@ export class BattlemapLayer {
       roofGeometry,
       roofMesh,
       battleRoofs: battleG,
-      grids: [gridG, walkGridG, topGridG, pathGridG, gateGridG, ...bridges.map((b) => b.grid)],
+      arena: arenaGs,
+      grids: [gridG, walkGridG, topGridG, pathGridG, gateGridG, ...(sandGridG ? [sandGridG] : []), ...bridges.map((b) => b.grid)],
       decks,
       atmo,
       atmoUniforms,
@@ -1469,7 +1478,7 @@ export class BattlemapLayer {
       raised: c.raised,
       sea: c.sea,
       objs,
-      bounds: c.shapes.filter((s) => isBound(s.kind) || s.kind === BARN),
+      bounds: c.shapes.filter((s) => isBound(s.kind) || s.kind === BARN || s.kind === ARENA_PIECE),
       sprites: c.sprites,
       bridges: bridges.map(({ key, deck, stub }) => ({ key, deck, stub })),
       bridgeOrig: null,
