@@ -118,6 +118,7 @@ pub fn road_seed(world_seed: u64, pts: &[[f64; 2]]) -> u64 {
     hash2(hash2(world_seed, (a[0] / 10.0) as i64, (a[1] / 10.0) as i64), (b[0] / 10.0) as i64, (b[1] / 10.0) as i64 ^ 0x20AD)
 }
 
+#[derive(Clone)]
 pub struct RoadNet {
     pub roads: Vec<RoadCurve>,
     bin_ft: f64,

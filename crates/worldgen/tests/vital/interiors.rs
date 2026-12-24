@@ -14,7 +14,7 @@ fn interiors_guarantee() {
     use worldgen::t0::settle::Tier;
     use worldgen::town::{self, Structure};
     let world = World::from_json(&world_json(1)).unwrap();
-    let t0 = worldgen::t0::T0::generate(&world);
+    let t0 = made_t0(&world);
     let by_tier = |t: Tier| (0..t0.settlements.len()).filter(|&i| t0.settlements[i].tier == t).max_by_key(|&i| t0.settlements[i].population);
     let mut picks: Vec<usize> = [Tier::Metropolis, Tier::City, Tier::Town, Tier::Village].iter().filter_map(|&t| by_tier(t)).collect();
     if let Some(p) = t0.pois.iter().position(|p| p.kind == worldgen::t0::settle::PoiKind::Tower) {

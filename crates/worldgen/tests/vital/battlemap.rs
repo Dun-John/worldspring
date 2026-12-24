@@ -11,11 +11,11 @@ use super::*;
 fn battlemap_guarantee() {
     use worldgen::battlemap::{self, SQ};
     const W: usize = 32;
-    let mut biomes_seen = std::collections::BTreeSet::new();
-    for seed in [3u32, 99] {
+    let biomes = in_parallel([3u32, 99], |seed| {
+        let mut biomes_seen = std::collections::BTreeSet::new();
         let world = World::from_json(&world_json(seed)).unwrap();
         let g = world.geom.clone();
-        let mut ex = Executor::new(world);
+        let mut ex = executor(world);
         let mut rng = worldgen::core::rng::Pcg32::new(seed as u64, 1);
         let mut checked = 0;
         // Built-up chunks first (the largest settlement and a village), then random land.
@@ -145,7 +145,9 @@ fn battlemap_guarantee() {
             }
         }
         assert!(checked >= 20, "seed {seed}: only {checked} land chunks found");
-    }
+        biomes_seen
+    });
+    let biomes_seen: std::collections::BTreeSet<_> = biomes.into_iter().flatten().collect();
     assert!(biomes_seen.len() >= 4, "too few biomes sampled: {biomes_seen:?}");
 }
 

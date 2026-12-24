@@ -36,7 +36,7 @@ fn sketch_guarantee() {
     let file: WorldFile = serde_json::from_value(serde_json::json!({ "gen_version": worldgen::world::GEN_VERSION, "seed": 5, "sketch": { "strokes": strokes } })).unwrap();
     let world = World::new(file).unwrap();
     let start = std::time::Instant::now();
-    let t0 = worldgen::t0::T0::generate(&world);
+    let t0 = made_t0(&world);
     println!("sketched T0 in {:.1} s", start.elapsed().as_secs_f64());
     let extra = t0.extra.as_ref().unwrap();
     let sea = world.params().sea_level_ft;
@@ -157,7 +157,7 @@ fn sketch_rivers_and_ports() {
     let params = serde_json::json!({ "width_mi": 420.0, "height_mi": 300.0, "max_elev_ft": 1000.0, "ruggedness": 0.1, "settlement_density": 0.0 });
     let file: WorldFile = serde_json::from_value(serde_json::json!({ "gen_version": worldgen::world::GEN_VERSION, "seed": 7, "params": params, "sketch": { "strokes": strokes } })).unwrap();
     let world = World::new(file).unwrap();
-    let t0 = worldgen::t0::T0::generate(&world);
+    let t0 = made_t0(&world);
     let extra = t0.extra.as_ref().unwrap();
     let hydro = &extra.hydro;
     let sea = world.params().sea_level_ft;
@@ -240,7 +240,7 @@ fn sketch_relief_and_lakes() {
     let params = serde_json::json!({ "width_mi": 600.0, "height_mi": 400.0, "procedural_mountains": 0.0, "volcanoes": 0 });
     let file: WorldFile = serde_json::from_value(serde_json::json!({ "gen_version": worldgen::world::GEN_VERSION, "seed": 5, "params": params, "sketch": { "strokes": strokes } })).unwrap();
     let world = World::new(file).unwrap();
-    let t0 = worldgen::t0::T0::generate(&world);
+    let t0 = made_t0(&world);
     let extra = t0.extra.as_ref().unwrap();
     let hydro = &extra.hydro;
     let sea = world.params().sea_level_ft;
@@ -388,7 +388,7 @@ fn sketch_names_and_sites() {
         let f: WorldFile = serde_json::from_value(serde_json::json!({ "gen_version": worldgen::world::GEN_VERSION, "seed": 9, "params": params, "sketch": { "strokes": strokes } })).unwrap();
         World::new(f).unwrap()
     };
-    let mut ex = Executor::new(file(&strokes));
+    let mut ex = executor(file(&strokes));
     // The painted blighted woods and ashlands make battlemaps, with their objects.
     for (x, y) in [(470.0, 110.0), (150.0, 290.0)] {
         let size = ex.world.geom.tile_size_ft(ex.world.geom.max_level);
@@ -474,7 +474,7 @@ fn sketch_names_and_sites() {
     let id = feats.iter().find(|f| f.name == "Barrow of Kings").expect("the site lost its name").id.clone();
     strokes.push(serde_json::json!({ "tool": "pin", "tier": "village", "name": "Elsewhere", "pts": [p(520.0, 120.0)] }));
     let world2 = file(&strokes);
-    let mut t2 = worldgen::t0::T0::generate(&world2);
+    let mut t2 = made_t0(&world2);
     t2.apply_edits(&world2);
     let (_, kind2, x2, y2, under2, seed2) = site(&t2);
     assert!(kind2 == kind && under2 == under && (x2 - x).abs() < 1.0 && (y2 - y).abs() < 1.0 && seed2 == seed, "the site changed with the sketch elsewhere");
@@ -488,7 +488,7 @@ fn sketch_names_and_sites() {
         let mut f = file(strokes).file;
         f.params.generated_roads = false;
         let w = World::new(f).unwrap();
-        let t = worldgen::t0::T0::generate(&w);
+        let t = made_t0(&w);
         (w, t)
     };
     let roads = &strokes[strokes.len() - 3..strokes.len() - 1];

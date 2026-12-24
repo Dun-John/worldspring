@@ -3,20 +3,16 @@
 
 use super::*;
 
-/// M6: every underground site opens where its entrance is on the surface, has at least two
-/// levels joined by a way down and a way up on the same square, can be walked end to end
-/// (around blocking furniture), and ends in one boss chamber on its deepest level that is a
-/// dead end (nothing else on the level is reached through it) apart from at most one side way in
-/// (a door, secret or not, or an arch on a natural level). Sewers match the streets above:
-/// their tunnels lie under paved streets, and the streets over dry ground have sewer beneath.
-/// Each site generates within 300 ms.
-#[test]
-fn underground_guarantee() {
-    use worldgen::interior::{self, Level};
-    use worldgen::town::{self, geom};
+/// Seed 1 with every theme of site at every size, for the tests of what lies underground.
+fn themed_world() -> &'static (World, worldgen::t0::T0) {
+    static MADE: std::sync::OnceLock<(World, worldgen::t0::T0)> = std::sync::OnceLock::new();
+    MADE.get_or_init(make_themed)
+}
+
+fn make_themed() -> (World, worldgen::t0::T0) {
+    use worldgen::town;
     use worldgen::under::{SiteSize, THEMES};
-    let base = World::from_json(&world_json(1)).unwrap();
-    let mut t0 = worldgen::t0::T0::generate(&base);
+    let (base, mut t0) = first_world();
     // Every theme at every size, as created sites (bare entrances on dry land clear of other
     // layouts); the huge ones as deep as a site goes, the rest 1 to 6 levels.
     let sea = base.params().sea_level_ft;
@@ -47,10 +43,34 @@ fn underground_guarantee() {
     }
     let world = World::new(file).unwrap();
     t0.apply_edits(&world);
-    let t0 = t0;
-    let (mut worst_ms, mut kinds) = (0.0f64, std::collections::BTreeMap::<&str, usize>::new());
-    let (mut designed, mut shaped_rooms) = (0, 0);
-    let (mut pockets, mut sections) = (0usize, 0usize);
+    (world, t0)
+}
+
+#[test]
+fn designed_sites_guarantee() {
+    let (world, t0) = themed_world();
+    designed_site(world, t0);
+}
+
+#[test]
+fn cellars_and_paired_links() {
+    let (world, t0) = themed_world();
+    designed_cellars(world, t0);
+    paired_links(world, t0);
+}
+
+/// M6: every underground site opens where its entrance is on the surface, has at least two
+/// levels joined by a way down and a way up on the same square, can be walked end to end
+/// (around blocking furniture), and ends in one boss chamber on its deepest level that is a
+/// dead end (nothing else on the level is reached through it) apart from at most one side way in
+/// (a door, secret or not, or an arch on a natural level). Sewers match the streets above:
+/// their tunnels lie under paved streets, and the streets over dry ground have sewer beneath.
+/// Each site generates within 300 ms.
+#[test]
+fn underground_guarantee() {
+    use worldgen::interior::{self, Level};
+    use worldgen::town::{self, geom};
+    let (world, t0) = themed_world();
     // Squares reached from `start` over floor, stepping between rooms only through doors (any
     // step on a natural level), never onto `blocked`.
     let flood = |lv: &Level, nx: usize, ny: usize, start: usize, blocked: &dyn Fn(usize) -> bool| {
@@ -82,7 +102,7 @@ fn underground_guarantee() {
     let links_back = |tag: &str, it: &interior::Interior| {
         for lv in &it.levels {
             for k in &lv.links {
-                let there = interior::generate_id(&world, &t0, &k.to).unwrap_or_else(|| panic!("{tag}: a way to {} that doesn't exist", k.to));
+                let there = interior::generate_id(world, t0, &k.to).unwrap_or_else(|| panic!("{tag}: a way to {} that doesn't exist", k.to));
                 assert!(there.levels.iter().any(|l2| l2.links.iter().any(|b| b.to == it.id)), "{tag}: {} has no way back", k.to);
             }
         }
@@ -166,7 +186,7 @@ fn underground_guarantee() {
             let reach = worldgen::under::SEWER_REACH_FT + 0.01;
             // (Or the tunnel out to an outfall: from a street to its mouth.)
             let corner = interior::to_world(it, 0.0, 0.0);
-            let mouths = worldgen::under::outfalls(&world, &t0, l, worldgen::under::sewer_section([corner[0] + 1.0, corner[1] + 1.0]));
+            let mouths = worldgen::under::outfalls(world, t0, l, worldgen::under::sewer_section([corner[0] + 1.0, corner[1] + 1.0]));
             let out = |c: [f64; 2]| {
                 mouths.iter().any(|o| {
                     let mid = |q: [usize; 2]| interior::to_world(it, q[0] as f64 + 0.5, q[1] as f64 + 0.5);
@@ -202,12 +222,16 @@ fn underground_guarantee() {
             assert!(missed * 50 <= points.max(50), "{tag}: {missed} of {points} street points have no sewer beneath");
         }
     };
-    for li in 0..town::layout_count(&t0) {
-        let l = town::layout(&world, &t0, li);
+    // (Its slowest site, sites by kind, sites designed, shaped rooms, pockets, sewer sections.)
+    let found = in_parallel(0..town::layout_count(t0), |li| {
+        let (mut worst_ms, mut kinds) = (0.0f64, std::collections::BTreeMap::<&str, usize>::new());
+        let (mut designed, mut shaped_rooms) = (0, 0);
+        let (mut pockets, mut sections) = (0usize, 0usize);
+        let l = town::layout(world, t0, li);
         for (k, e) in l.entrances.iter().enumerate() {
             let tag = format!("u:{li}:{k} ({})", e.kind.name());
             let t = std::time::Instant::now();
-            let it = interior::generate_id(&world, &t0, &format!("u:{li}:{k}")).unwrap_or_else(|| panic!("{tag}: no site"));
+            let it = interior::generate_id(world, t0, &format!("u:{li}:{k}")).unwrap_or_else(|| panic!("{tag}: no site"));
             worst_ms = worst_ms.max(t.elapsed().as_secs_f64() * 1e3);
             *kinds.entry(e.kind.name()).or_default() += 1;
             check(&tag, &it, &l, Some(e.at));
@@ -216,12 +240,12 @@ fn underground_guarantee() {
             if e.kind != worldgen::under::UnderKind::Sewer {
                 use worldgen::under::design;
                 // (As generated: a planned dungeon's hidden stair is put in afterwards, on either.)
-                let it = interior::generated_id(&world, &t0, &it.id).unwrap();
+                let it = interior::generated_id(world, t0, &it.id).unwrap();
                 let d = design::SiteDesign::from_interior(&it);
                 let problems = design::check(&it, Some(d.entry));
                 assert!(problems.is_empty(), "{tag}: the designer finds {problems:?}");
                 let mut again = d.build(&it.id, it.settlement, it.building, &Default::default());
-                worldgen::sitelinks::dress(&world, &t0, li, &mut again);
+                worldgen::sitelinks::dress(world, t0, li, &mut again);
                 assert_eq!(serde_json::to_string(&again).unwrap(), serde_json::to_string(&it).unwrap(), "{tag}: its design builds something else");
                 let text = design::to_text(&d, &|_, _| None).unwrap_or_else(|e| panic!("{tag}: {e}"));
                 // (Over the same site emptied: the text says it all.)
@@ -263,11 +287,11 @@ fn underground_guarantee() {
                             assert!(next == shaped, "{tag}: a shape refused, yet the design changed");
                             continue;
                         }
-                        if next.problems(&world, &t0, &it.id).unwrap().1.iter().all(|p| !p.blocking) {
+                        if next.problems(world, t0, &it.id).unwrap().1.iter().all(|p| !p.blocking) {
                             shaped = next;
                         } else {
                             let before = shaped.clone();
-                            assert!(shaped.set_shape_checked(&world, &t0, &it.id, li2, ri, code).is_err() && shaped == before, "{tag}: a shape that breaks a rule is taken");
+                            assert!(shaped.set_shape_checked(world, t0, &it.id, li2, ri, code).is_err() && shaped == before, "{tag}: a shape that breaks a rule is taken");
                         }
                     }
                 }
@@ -302,7 +326,7 @@ fn underground_guarantee() {
         // Every section of a city's sewers, grate or not.
         let streets = worldgen::under::street_segments(&l);
         if !l.entrances.iter().any(|e| e.kind == worldgen::under::UnderKind::Sewer) {
-            continue;
+            return (worst_ms, kinds, designed, shaped_rooms, pockets, sections);
         }
         let s = worldgen::under::SEWER_SECTION_FT;
         let sec = |v: f64| (v / s).floor() as i64;
@@ -313,14 +337,14 @@ fn underground_guarantee() {
             for sx in x0..=x1 {
                 let id = format!("w:{li}:{sx}:{sy}");
                 let t = std::time::Instant::now();
-                let Some(it) = interior::generate_id(&world, &t0, &id) else { continue };
+                let Some(it) = interior::generate_id(world, t0, &id) else { continue };
                 worst_ms = worst_ms.max(t.elapsed().as_secs_f64() * 1e3);
                 let grate = l.entrances.iter().find(|e| e.kind == worldgen::under::UnderKind::Sewer && worldgen::under::sewer_section(e.at) == [sx as f64 * s, sy as f64 * s]).map(|e| e.at);
                 check(&format!("{id} (sewer section)"), &it, &l, grate);
                 n_sec += 1;
                 // Its mouths in the banks (`under::outfalls`): each a way out standing at its tunnel's end, by
                 // its mouth on the surface, on dry ground; and no others.
-                let mouths = worldgen::under::outfalls(&world, &t0, &l, [sx as f64 * s, sy as f64 * s]);
+                let mouths = worldgen::under::outfalls(world, t0, &l, [sx as f64 * s, sy as f64 * s]);
                 let ends: Vec<_> = it.levels[it.levels.len() - 1].furniture.iter().filter(|f| f.kind == "outfall").collect();
                 assert_eq!(ends.len(), mouths.len(), "{id}: outfalls below and in the banks");
                 *kinds.entry("outfalls").or_default() += mouths.len();
@@ -342,7 +366,7 @@ fn underground_guarantee() {
                 let yid = worldgen::under::pocket_id(li, sx, sy);
                 if let Some(down) = top.links.iter().find(|k| k.to == yid) {
                     let t = std::time::Instant::now();
-                    let deep = interior::generate_id(&world, &t0, &yid).unwrap_or_else(|| panic!("{yid}: no deep site under the threshold"));
+                    let deep = interior::generate_id(world, t0, &yid).unwrap_or_else(|| panic!("{yid}: no deep site under the threshold"));
                     worst_ms = worst_ms.max(t.elapsed().as_secs_f64() * 1e3);
                     *kinds.entry("deep pockets").or_default() += 1;
                     let at = interior::to_world(&it, down.x as f64 + 0.5, down.y as f64 + 0.5);
@@ -350,7 +374,7 @@ fn underground_guarantee() {
                     assert!((2..=4).contains(&deep.levels.len()), "{yid}: {} levels", deep.levels.len());
                     // (Designed like any site: its generated plan read back as a design breaks no rule.)
                     if kinds["deep pockets"] <= 3 {
-                        let v: serde_json::Value = serde_json::from_str(&worldgen::under::design::design_json(&world, &t0, &yid, None, None)).unwrap();
+                        let v: serde_json::Value = serde_json::from_str(&worldgen::under::design::design_json(world, t0, &yid, None, None)).unwrap();
                         assert!(v["error"].is_null() && v["problems"].as_array().is_some_and(|p| p.is_empty()), "{yid}: as a design: {} {}", v["error"], v["problems"]);
                     }
                 }
@@ -358,8 +382,8 @@ fn underground_guarantee() {
                     pockets += 1;
                     assert!(rooms.iter().all(|&q| (4..nx - 4).contains(&(q % nx)) && (4..ny - 4).contains(&(q / nx))), "{id}: a pocket within 4 squares of the section's edge");
                     if pockets % 4 == 1 {
-                        let _ = interior::generate_id(&world, &t0, &format!("w:{li}:{}:{sy}", sx + 1));
-                        let again = interior::generate_id(&world, &t0, &id).unwrap();
+                        let _ = interior::generate_id(world, t0, &format!("w:{li}:{}:{sy}", sx + 1));
+                        let again = interior::generate_id(world, t0, &id).unwrap();
                         assert_eq!(serde_json::to_string(&again).unwrap(), serde_json::to_string(&it).unwrap(), "{id}: its pocket differs a second time");
                     }
                 }
@@ -373,15 +397,15 @@ fn underground_guarantee() {
             if interior::has_deep_dungeon(&l.buildings[k]) {
                 let id = format!("k:{li}:{bi}");
                 let t = std::time::Instant::now();
-                let it = interior::generate_id(&world, &t0, &id).unwrap_or_else(|| panic!("{id}: no deep dungeons"));
+                let it = interior::generate_id(world, t0, &id).unwrap_or_else(|| panic!("{id}: no deep dungeons"));
                 worst_ms = worst_ms.max(t.elapsed().as_secs_f64() * 1e3);
                 *kinds.entry("deep dungeons").or_default() += 1;
                 check(&format!("{id} (deep dungeons)"), &it, &l, None);
                 // A great castle's or a capital's is planned: a lock on every level, and the hidden stair from its
                 // foot to the keep's upper floors, each end leading to the other.
-                if worldgen::under::planned(&world, &t0, &l, b).is_some() {
+                if worldgen::under::planned(world, t0, &l, b).is_some() {
                     assert!(it.levels.len() == 3 && it.levels.iter().all(|lv| lv.doors.iter().any(|d| d.lock != 0)), "{id}: a planned level with no lock");
-                    let keep = interior::generate_id(&world, &t0, &format!("b:{li}:{bi}")).unwrap();
+                    let keep = interior::generate_id(world, t0, &format!("b:{li}:{bi}")).unwrap();
                     let end = |it: &interior::Interior, to: &str| it.levels.iter().enumerate().find_map(|(li2, lv)| lv.links.iter().find(|k| k.to == to && k.far.is_some()).map(|k| (li2, k.x, k.y, k.far.clone().unwrap())));
                     let (Some(foot), Some(head)) = (end(&it, &keep.id), end(&keep, &id)) else { panic!("{id}: no hidden stair") };
                     assert!((foot.3.level, foot.3.x, foot.3.y) == (head.0, head.1, head.2) && (head.3.level, head.3.x, head.3.y) == (foot.0, foot.1, foot.2), "{id}: the hidden stair's ends differ");
@@ -389,14 +413,23 @@ fn underground_guarantee() {
                     *kinds.entry("planned dungeons").or_default() += 1;
                 }
             }
-            if worldgen::under::sewer_link_of(&t0, &l, &l.buildings[k]).is_some() {
+            if worldgen::under::sewer_link_of(t0, &l, &l.buildings[k]).is_some() {
                 let id = format!("b:{li}:{bi}");
-                let it = interior::generate_id(&world, &t0, &id).unwrap();
+                let it = interior::generate_id(world, t0, &id).unwrap();
                 assert!(it.levels[0].links.iter().any(|k| k.to.starts_with("w:")), "{id}: no way into the sewers");
                 links_back(&id, &it);
                 *kinds.entry("sewer cellars").or_default() += 1;
             }
         }
+        (worst_ms, kinds, designed, shaped_rooms, pockets, sections)
+    });
+    let (mut worst_ms, mut kinds) = (0.0f64, std::collections::BTreeMap::<&str, usize>::new());
+    let (mut designed, mut shaped_rooms) = (0, 0);
+    let (mut pockets, mut sections) = (0usize, 0usize);
+    for (ms, k, d, r, p, s) in found {
+        worst_ms = worst_ms.max(ms);
+        k.into_iter().for_each(|(kind, n)| *kinds.entry(kind).or_default() += n);
+        (designed, shaped_rooms, pockets, sections) = (designed + d, shaped_rooms + r, pockets + p, sections + s);
     }
     for kind in ["dungeon", "crypt", "cave", "mine", "lava tube", "sewer", "catacombs", "deep dungeons", "sewer cellars", "deep pockets", "planned dungeons"] {
         assert!(kinds.get(kind).copied().unwrap_or(0) > 0, "no {kind} in the world: {kinds:?}");
@@ -408,9 +441,6 @@ fn underground_guarantee() {
     assert!((0.3..=0.5).contains(&rate), "sewer pockets in {pockets} of {sections} sections");
     assert!(designed > 0, "no site to design");
     assert!(shaped_rooms > 100, "too few shaped rooms built ({shaped_rooms})");
-    designed_site(&world, &t0);
-    designed_cellars(&world, &t0);
-    paired_links(&world, &t0);
 }
 
 /// Links put down by hand (`Edits::links`): between a site's deepest level and a sewer section,
@@ -786,7 +816,7 @@ fn r5_no_climb(tag: &str, lv: &worldgen::interior::Level, nx: usize, ny: usize, 
 fn underground_index_matches_sites() {
     for (seed, spread, all_kinds) in [(1, 2, true)] {
         let world = World::from_json(&world_json(seed)).unwrap();
-        let t0 = worldgen::t0::T0::generate(&world);
+        let t0 = made_t0(&world);
         let sites = worldgen::undersearch::sites(&world, &t0);
         assert!(sites.iter().any(|s| s.id.starts_with("u:")), "seed {seed}: no site underground in the index");
         if seed == 1 {
@@ -835,7 +865,7 @@ fn entrance_in_a_cellar_links_both_ways() {
     let file: WorldFile = serde_json::from_str(&world_json(1)).unwrap();
     // (The towns are the same with or without the entrance: pick the building in a world that has the entrance far off.)
     let (bid, bi, li, mid, el) = {
-        let ex = Executor::new(World::new(file.clone()).unwrap());
+        let ex = executor(World::new(file.clone()).unwrap());
         let t0 = &ex.t0;
         let li = (0..t0.settlements.len()).max_by_key(|&i| (t0.settlements[i].tier as u8, t0.settlements[i].population)).unwrap();
         let l = town::layout(&ex.world, t0, li);
@@ -846,7 +876,7 @@ fn entrance_in_a_cellar_links_both_ways() {
         let mut f = file.clone();
         let name = "Undermountain".to_string();
         f.edits.created.push(Created { id: "c:0".into(), kind: "entrance".into(), x: mid[0], y: mid[1], name, in_building, way: Some("stairs".into()), ..Default::default() });
-        Executor::new(World::new(f).unwrap())
+        executor(World::new(f).unwrap())
     };
     let (mut ex, mut plain) = (made(Some(bid.clone())), made(None));
     assert!(ex.world.file.edits.created[0].check().is_ok());
@@ -885,7 +915,7 @@ fn sewer_pocket_edits() {
     use worldgen::under::{self, is_pocket_room};
     use worldgen::world::PocketEdit;
     let world = World::from_json(&world_json(1)).unwrap();
-    let t0 = worldgen::t0::T0::generate(&world);
+    let t0 = made_t0(&world);
     let with = |id: &str, e: PocketEdit| {
         let mut f = world.file.clone();
         f.edits.pockets.insert(id.to_string(), e);

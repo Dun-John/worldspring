@@ -14,7 +14,7 @@ fn created_settlements_move_nothing_else() {
     use worldgen::world::Created;
     use worldgen::town;
     let file: WorldFile = serde_json::from_str(&world_json(1)).unwrap();
-    let mut ex0 = Executor::new(World::new(file.clone()).unwrap());
+    let mut ex0 = executor(World::new(file.clone()).unwrap());
     let first = ex0.t0.settlements.len() + ex0.t0.base_pois;
     // Spots 3 to 6 miles round the world's settlements where each may be added.
     let spots = |ex: &Executor, kind: &str, id: &str| {
@@ -36,16 +36,16 @@ fn created_settlements_move_nothing_else() {
     let v = spots(&ex0, "village", "c:0");
     let mut a = file.clone();
     a.edits.created = vec![entry(&ex0, "village", "c:0", v)];
-    let ev = Executor::new(World::new(a.clone()).unwrap());
+    let ev = executor(World::new(a.clone()).unwrap());
     let t = spots(&ev, "town", "c:1");
     a.edits.created.push(entry(&ev, "town", "c:1", t));
-    let mut ea = Executor::new(World::new(a.clone()).unwrap());
+    let mut ea = executor(World::new(a.clone()).unwrap());
     assert_eq!(ea.t0.made.len(), 2, "both settlements made");
     assert!(town::is_settlement(&ea.t0, first) && town::is_settlement(&ea.t0, first + 1) && !town::is_settlement(&ea.t0, first + 2));
 
     // T0 and its network roads as the world made them.
     let bytes0 = ex0.t0.to_bytes();
-    let mut back = Executor::new(World::new(a.clone()).unwrap());
+    let mut back = executor(World::new(a.clone()).unwrap());
     back.t0.apply_edits(&ex0.world);
     assert!(back.t0.to_bytes() == bytes0, "T0 changed under created settlements");
     assert_eq!(ea.t0.roads.roads.len(), ex0.t0.roads.roads.len());
@@ -143,7 +143,7 @@ fn created_settlements_move_nothing_else() {
     // Removed, the world is as it was (its place in the list kept).
     let mut r = a.clone();
     r.edits.created.iter_mut().for_each(|c| c.removed = true);
-    let mut er = Executor::new(World::new(r).unwrap());
+    let mut er = executor(World::new(r).unwrap());
     assert!(er.t0.made.is_empty() && !town::is_settlement(&er.t0, first));
     assert_eq!(print(&er.battlemap(centre)), print(&ex0.battlemap(centre)), "removing the village left its ground");
     assert!(worldgen::t0::made::spot(&er.world, &er.t0, "village", "c:0", v).is_ok(), "its spot is free again");
@@ -154,7 +154,7 @@ fn created_settlements_move_nothing_else() {
     let far = ex0.t0.settlements.iter().max_by(|p, q| geom_dist([p.x, p.y], v).total_cmp(&geom_dist([q.x, q.y], v))).map(|s| [s.x + 3_000.0, s.y]).unwrap();
     let mut b = a.clone();
     b.sketch.strokes.push(serde_json::from_value(serde_json::json!({ "tool": "site", "kind": "ruin", "pts": [far] })).unwrap());
-    let eb = Executor::new(World::new(b).unwrap());
+    let eb = executor(World::new(b).unwrap());
     let fb = eb.t0.settlements.len() + eb.t0.base_pois;
     assert_eq!(fb, first + 1);
     for k in 0..2 {
@@ -181,7 +181,7 @@ fn a_remade_world_keeps_changes_on_their_places() {
     use worldgen::world::{Note, PARKED_LAYOUT, layout_in_id};
     let mut file: WorldFile = serde_json::from_str(&world_json(2)).unwrap();
     let old = World::new(file.clone()).unwrap();
-    let t0 = T0::generate(&old);
+    let t0 = made_t0(&old);
     let first = t0.settlements.len() + t0.base_pois;
     let what = |w: &World, t0: &T0, li: usize| format!("{}:{}", layout_print(w, t0, li), layout_identity(t0, li));
     for li in 0..first {
@@ -213,11 +213,11 @@ fn a_remade_world_keeps_changes_on_their_places() {
 /// and the town is planned from the roads and the street pattern its edit kept.
 #[test]
 fn a_road_into_an_edited_town_keeps_its_edit() {
-    use worldgen::t0::{T0, remap, settle::Tier};
+    use worldgen::t0::{remap, settle::Tier};
     use worldgen::town::wards;
     let mut file: WorldFile = serde_json::from_str(&world_json(2)).unwrap();
     let w0 = World::new(file.clone()).unwrap();
-    let t0 = T0::generate(&w0);
+    let t0 = made_t0(&w0);
     let n = t0.settlements.len();
     let ci = (0..n).filter(|&i| t0.settlements[i].tier >= Tier::City).max_by_key(|&i| t0.settlements[i].population).expect("a city");
     let plan = wards::plan_json(&w0, &t0, ci).unwrap();
@@ -279,12 +279,12 @@ fn a_road_into_an_edited_town_keeps_its_edit() {
 #[test]
 fn a_pin_takes_only_the_changes_at_its_spot() {
     use worldgen::t0::remap::{self, Place, Places, Pinned};
-    use worldgen::t0::{T0, settle::SettleKind};
+    use worldgen::t0::settle::SettleKind;
     use worldgen::world::Note;
     // A pin on a town: the same place, a fishing village now.
     let mut file: WorldFile = serde_json::from_str(&world_json(2)).unwrap();
     let old = World::new(file.clone()).unwrap();
-    let t0 = T0::generate(&old);
+    let t0 = made_t0(&old);
     let li = t0.settlements.iter().position(|s| s.tier.name() == "town" && s.planned.name() == "town" && s.coastal && s.pin.is_none()).expect("a town by the sea");
     let s = &t0.settlements[li];
     let id = worldgen::agent::feature_of_layout(&old, &t0, li).unwrap();
@@ -382,7 +382,7 @@ fn harbour_ground() {
     use worldgen::town::{self, geom, harbour};
     // (The first of seeds 1-8 with a big port whose breakwater was built.)
     let mut ex = (1..=8)
-        .map(|seed| Executor::new(World::from_json(&world_json(seed)).unwrap()))
+        .map(|seed| executor(World::from_json(&world_json(seed)).unwrap()))
         .find(|ex| (0..ex.t0.settlements.len()).any(|i| ex.t0.settlements[i].tier >= worldgen::t0::settle::Tier::City && !town::layout(&ex.world, &ex.t0, i).moles.is_empty()))
         .expect("a world with a breakwater");
     let g = ex.world.geom.clone();
@@ -546,7 +546,7 @@ fn harbour_ground() {
     };
     let mut seed = 1;
     if !towered(&ex) {
-        (seed, ex) = (2..=8).map(|seed| (seed, Executor::new(World::new(serde_json::from_str(&world_json(seed)).unwrap()).unwrap()))).find(|(_, ex)| towered(ex)).expect("a world with an islet tower and a river islet");
+        (seed, ex) = (2..=8).map(|seed| (seed, executor(World::new(serde_json::from_str(&world_json(seed)).unwrap()).unwrap()))).find(|(_, ex)| towered(ex)).expect("a world with an islet tower and a river islet");
     }
     let islets: Vec<_> = worldgen::t0::islets::islets(&ex.t0).to_vec();
     let river = islets.iter().find(|i| i.river).expect("a river islet");
@@ -574,7 +574,7 @@ fn a_culture_change_moves_nothing_else() {
     use worldgen::town::{self, culture};
     use worldgen::world::{BuildingEdit, PARKED_LAYOUT};
     let file: WorldFile = serde_json::from_str(&world_json(1)).unwrap();
-    let mut ex = Executor::new(World::new(file.clone()).unwrap());
+    let mut ex = executor(World::new(file.clone()).unwrap());
     let li = (0..ex.t0.settlements.len()).find(|&i| ex.t0.settlements[i].tier == Tier::Town && ex.t0.settlements[i].culture != 4).expect("a town not of the steppe");
     let was = ex.t0.settlements[li].culture;
     let laid = |ex: &Executor, i: usize| format!("{:?}", *town::layout(&ex.world, &ex.t0, i));

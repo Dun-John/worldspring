@@ -232,7 +232,7 @@ pub(super) fn bridge_shops(base: &World) {
     use worldgen::battlemap::{HS, SQ, SQUARE_FT};
     use worldgen::world::{Created, Crossing, CrossingKind};
     use worldgen::{agent, interior, town, wharf};
-    let mut ex = Executor::new(World::new(base.file.clone()).unwrap());
+    let mut ex = executor(World::new(base.file.clone()).unwrap());
     let (g, first) = (ex.world.geom.clone(), ex.t0.settlements.len() + ex.t0.base_pois);
     // A river 50-150 ft wide, its banks found from its middle across its way; a 50-ft bridge
     // from 10 ft up one bank to 10 ft up the other.

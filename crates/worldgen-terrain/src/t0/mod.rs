@@ -56,6 +56,7 @@ const UP_REF: f64 = 1.0;
 /// Ocean distance encoded in the biome texture saturates here (ft).
 pub const COAST_ENCODE_FT: f64 = 250_000.0;
 
+#[derive(Clone)]
 pub struct T0 {
     pub height: Grid<f32>,
     /// Water surface elevation (sea / lake level) or `hydro::DRY`.
@@ -149,6 +150,7 @@ struct Shaped {
     landform: Vec<f32>,
 }
 
+#[derive(Clone)]
 pub struct T0Extra {
     pub temp: Vec<f32>,
     pub precip: Vec<f32>,

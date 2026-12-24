@@ -6,6 +6,36 @@ pub(super) fn world_json(seed: u32) -> String {
     serde_json::to_string(&WorldFile { seed, ..Default::default() }).unwrap()
 }
 
+/// Default worlds of the seeds most tests use, generated once for all of them (by hash, which leaves
+/// edits out: they never reach generation, `agent_edits_guarantee`).
+static KEPT: std::sync::Mutex<std::collections::BTreeMap<u64, std::sync::Arc<std::sync::OnceLock<worldgen::t0::T0>>>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+const KEPT_SEEDS: u32 = 4;
+
+/// `T0::generate`, a copy of the one kept where the world is one of `KEPT`'s: for tests of what is
+/// built on a world. One that generation itself repeats calls `T0::generate`.
+pub(super) fn made_t0(world: &World) -> worldgen::t0::T0 {
+    let seed = world.file.seed;
+    if seed > KEPT_SEEDS || World::from_json(&world_json(seed)).unwrap().hash != world.hash {
+        return worldgen::t0::T0::generate(world);
+    }
+    let kept = KEPT.lock().unwrap().entry(world.hash).or_default().clone();
+    kept.get_or_init(|| worldgen::t0::T0::generate(world)).clone()
+}
+
+/// `Executor::new` on `made_t0`.
+pub(super) fn executor(world: World) -> Executor {
+    let mut t0 = made_t0(&world);
+    t0.apply_edits(&world);
+    Executor::from_parts(world, t0)
+}
+
+/// The world of seed 1, no edits.
+pub(super) fn first_world() -> (World, worldgen::t0::T0) {
+    let world = World::from_json(&world_json(1)).unwrap();
+    let t0 = made_t0(&world);
+    (world, t0)
+}
+
 /// A layout's roofed buildings by 100-ft bucket, for "does this door open into a neighbour's wall".
 pub(super) fn building_buckets(l: &worldgen::town::Layout) -> std::collections::HashMap<(i64, i64), Vec<usize>> {
     use worldgen::town::Structure;
@@ -357,6 +387,64 @@ pub(super) fn check_interior(world: &World, t0: &worldgen::t0::T0, l: &worldgen:
         }
     }
     (ms, drinking, cells)
+}
+
+/// Threads all the running tests may add between them (`in_parallel`), on top of the harness's own.
+static SPARE: std::sync::Mutex<usize> = std::sync::Mutex::new(4);
+
+struct Permit;
+
+impl Permit {
+    fn take() -> Option<Permit> {
+        let mut n = SPARE.lock().unwrap();
+        *n = n.checked_sub(1)?;
+        Some(Permit)
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        *SPARE.lock().unwrap() += 1;
+    }
+}
+
+/// `check` on each of `parts` (worlds, layouts), several at a time while there are threads to spare;
+/// the results in the order given. For parts that share nothing they change.
+pub(super) fn in_parallel<P: Send, R: Send>(parts: impl IntoIterator<Item = P>, check: impl Fn(P) -> R + Sync) -> Vec<R> {
+    use std::sync::Mutex;
+    let queue = Mutex::new(parts.into_iter().enumerate().collect::<std::collections::VecDeque<_>>());
+    let done = Mutex::new(Vec::new());
+    let one = || {
+        let next = queue.lock().unwrap().pop_front();
+        let Some((i, p)) = next else { return false };
+        let r = check(p);
+        done.lock().unwrap().push((i, r));
+        true
+    };
+    std::thread::scope(|s| {
+        let mut added = Vec::new();
+        loop {
+            // (Before each of its own, this thread adds what helpers it can for the rest.)
+            while added.iter().filter(|h: &&std::thread::ScopedJoinHandle<()>| !h.is_finished()).count() + 1 < queue.lock().unwrap().len() {
+                let Some(permit) = Permit::take() else { break };
+                added.push(s.spawn(|| {
+                    let _permit = permit;
+                    while one() {}
+                }));
+            }
+            if !one() {
+                break;
+            }
+        }
+        for h in added {
+            if let Err(e) = h.join() {
+                std::panic::resume_unwind(e);
+            }
+        }
+    });
+    let mut done = done.into_inner().unwrap();
+    done.sort_by_key(|d| d.0);
+    done.into_iter().map(|d| d.1).collect()
 }
 
 pub(super) fn geom_dist(a: [f64; 2], b: [f64; 2]) -> f64 {

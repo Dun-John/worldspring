@@ -17,7 +17,7 @@ fn road_removal() {
     use worldgen::world::TownEdit;
     type P = [f64; 2];
     let file: WorldFile = serde_json::from_str(&world_json(1)).unwrap();
-    let mut ex = Executor::new(World::new(file).unwrap());
+    let mut ex = executor(World::new(file).unwrap());
     let g = ex.world.geom.clone();
     let base_edits = ex.world.file.edits.clone();
     let seed = ex.world.stream("battlemap");
@@ -276,7 +276,7 @@ fn fence_edits() {
     use worldgen::world::{BuildingEdit, TownEdit};
     type P = [f64; 2];
     let file: WorldFile = serde_json::from_str(&world_json(1)).unwrap();
-    let mut ex = Executor::new(World::new(file).unwrap());
+    let mut ex = executor(World::new(file).unwrap());
     let g = ex.world.geom.clone();
     let base_edits = ex.world.file.edits.clone();
     let seed = ex.world.stream("battlemap");

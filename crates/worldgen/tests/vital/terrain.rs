@@ -8,7 +8,8 @@ use super::*;
 #[test]
 fn determinism_repeatable() {
     let json = world_json(7);
-    assert_eq!(det_report(&json).unwrap(), det_report(&json).unwrap());
+    let reports = in_parallel([(), ()], |_| det_report(&json).unwrap());
+    assert_eq!(reports[0], reports[1]);
     let world = World::from_json(&json).unwrap();
     let bytes = worldgen::t0::T0::generate(&world).to_bytes();
     assert!(worldgen::t0::T0::from_bytes(&bytes).unwrap().to_bytes() == bytes, "T0 bytes round trip differs");
@@ -20,9 +21,9 @@ fn determinism_repeatable() {
 #[test]
 fn rivers_flow_downhill() {
     let small = serde_json::to_string(&serde_json::json!({ "gen_version": worldgen::world::GEN_VERSION, "seed": 99, "params": { "width_mi": 200.0, "height_mi": 150.0, "volcanoes": 3 } })).unwrap();
-    for (seed, json) in [(3u32, world_json(3)), (99, world_json(99)), (99, small)] {
+    in_parallel([(3u32, world_json(3)), (99, world_json(99)), (99, small)], |(seed, json)| {
         let world = World::from_json(&json).unwrap();
-        let t0 = worldgen::t0::T0::generate(&world);
+        let t0 = made_t0(&world);
         let extra = t0.extra.as_ref().unwrap();
         let hydro = &extra.hydro;
         let sea = world.params().sea_level_ft as f32;
@@ -51,7 +52,7 @@ fn rivers_flow_downhill() {
                 }
             }
         }
-    }
+    });
 }
 
 /// A point on the biggest river (by discharge), mid-course: seams and consistency are
@@ -70,7 +71,7 @@ fn big_river_point(ex: &Executor) -> (f64, f64) {
 fn tile_seams_consistent() {
     let world = World::from_json(&world_json(11)).unwrap();
     let g = world.geom.clone();
-    let mut ex = Executor::new(world);
+    let mut ex = executor(world);
     let (rx, ry) = big_river_point(&ex);
     let mut levels = vec![g.first_refine_level.saturating_sub(1), g.first_refine_level, g.first_refine_level + 4, g.max_level - 2, g.max_level];
     levels.dedup();
@@ -104,7 +105,7 @@ fn tile_seams_consistent() {
 fn zoom_consistency() {
     let world = World::from_json(&world_json(5)).unwrap();
     let g = world.geom.clone();
-    let mut ex = Executor::new(world);
+    let mut ex = executor(world);
     let (rx, ry) = big_river_point(&ex);
     let n = TILE_N as i64;
 
@@ -172,7 +173,7 @@ fn zoom_consistency() {
 fn roads_within_grade() {
     let world = World::from_json(&world_json(1)).unwrap();
     let g = world.geom.clone();
-    let mut ex = Executor::new(world);
+    let mut ex = executor(world);
     let mut steepest = (0.0f64, 0usize, 0usize);
     let mut checked = 0;
     for (ri, r) in ex.t0.roads.roads.iter().enumerate() {
@@ -228,7 +229,7 @@ fn roads_within_grade() {
 fn settlements_on_their_water() {
     use worldgen::t0::settle::SettleKind;
     let world = World::from_json(&world_json(1)).unwrap();
-    let t0 = worldgen::t0::T0::generate(&world);
+    let t0 = made_t0(&world);
     let mut checked = 0;
     for (i, s) in t0.settlements.iter().enumerate() {
         if !matches!(s.kind, SettleKind::Port | SettleKind::Fishing) {
@@ -272,12 +273,12 @@ fn settlements_on_their_water() {
 fn dwarven_crag_seams() {
     use worldgen::battlemap::{HS, SQ, SQUARE_FT};
     use worldgen::under::surface::{Crag, STYLE_RUNE_GATE, entrance_style};
-    let mut found = 0;
-    for seed in [1u32, 3] {
+    let found = in_parallel([1u32, 3], |seed| {
+        let mut found = 0;
         let world = World::from_json(&world_json(seed)).unwrap();
         let size = world.geom.tile_size_ft(world.geom.max_level);
         let level = world.geom.max_level;
-        let mut ex = Executor::new(world);
+        let mut ex = executor(world);
         let n = ex.t0.settlements.len();
         let gates: Vec<_> = (n..n + ex.t0.pois.len())
             .flat_map(|i| {
@@ -313,8 +314,9 @@ fn dwarven_crag_seams() {
             }
             assert!(cliff, "seed {seed}: no cliff behind the dwarven gate at {:?}", e.at);
         }
-    }
-    assert!(found > 0, "no dwarven hall gate with a crag in seeds 1 and 3");
+        found
+    });
+    assert!(found.iter().sum::<usize>() > 0, "no dwarven hall gate with a crag in seeds 1 and 3");
 }
 
 // R5 underground
@@ -327,11 +329,11 @@ fn dwarven_crag_seams() {
 #[test]
 fn waterfalls_drop_and_cave_reachable() {
     // (Two worlds' first eight caves: each one reached by its shelf, `rivers::ledge`.)
-    for seed in [1, 3] {
+    in_parallel([1, 3], |seed| {
         let world = World::from_json(&world_json(seed)).unwrap();
         let g = world.geom.clone();
-        let bytes = worldgen::t0::T0::generate(&world).to_bytes();
-        let mut ex = Executor::new(world);
+        let bytes = made_t0(&world).to_bytes();
+        let mut ex = executor(world);
         let falls = ex.t0.rivers.falls.clone();
         assert!(!falls.is_empty(), "no waterfalls");
         let features = &ex.t0.extra.as_ref().unwrap().overlay.features;
@@ -401,5 +403,5 @@ fn waterfalls_drop_and_cave_reachable() {
             }
             assert!(edge, "fall {}: cave at ({:.0}, {:.0}) can't be walked to from its chunk's edge", f.id, c[0], c[1]);
         }
-    }
+    });
 }

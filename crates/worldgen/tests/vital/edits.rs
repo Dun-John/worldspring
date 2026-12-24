@@ -3,6 +3,30 @@
 
 use super::*;
 
+#[test]
+fn ward_edits_guarantee() {
+    let (base, t0) = first_world();
+    ward_edits(&base, &t0);
+}
+
+#[test]
+fn ward_castles_guarantee() {
+    let (base, t0) = first_world();
+    ward_castles_by_the_wall(&base, &t0);
+}
+
+#[test]
+fn ground_edits_guarantee() {
+    ground_edits(&first_world().0);
+}
+
+#[test]
+fn islets_decks_and_bridge_shops() {
+    let (base, _) = first_world();
+    islet_and_deck_edits(&base);
+    bridge_shops(&base);
+}
+
 /// Agent edits: a created ruin is a real site (laid out where it was put, its crypt a full
 /// underground site ending in a boss chamber, on the battlemap there); a removed one is gone;
 /// edits never change the world hash (nothing generated moves); renames, search and routes
@@ -13,12 +37,7 @@ fn agent_edits_guarantee() {
     use worldgen::{agent, interior, town, town::geom};
     let mut file: WorldFile = serde_json::from_str(&world_json(1)).unwrap();
     let base = World::new(file.clone()).unwrap();
-    let t0 = worldgen::t0::T0::generate(&base);
-    ward_edits(&base, &t0);
-    ward_castles_by_the_wall(&base, &t0);
-    ground_edits(&base);
-    islet_and_deck_edits(&base);
-    bridge_shops(&base);
+    let t0 = made_t0(&base);
     let sea = base.params().sea_level_ft;
     // Dry open land two miles from a town, clear of every layout.
     let spot = (0..t0.settlements.len() * 8)
@@ -38,7 +57,7 @@ fn agent_edits_guarantee() {
     file.edits.renames.insert(city.clone(), "Agentholm".into());
     let world = World::new(file).unwrap();
     assert_eq!(world.hash, base.hash, "edits changed the world hash");
-    let ex = Executor::new(world);
+    let ex = executor(world);
     let (world, t0) = (&ex.world, &ex.t0);
 
     let li = agent::layout_of(world, t0, "c:0").expect("the created ruin's layout");
@@ -53,7 +72,7 @@ fn agent_edits_guarantee() {
     let g = &world.geom;
     let size = g.tile_size_ft(g.max_level);
     let key = TileKey::surface(g.max_level, (spot[0] / size) as u32, (spot[1] / size) as u32);
-    let chunk = Executor::new(World::from_json(&serde_json::to_string(&world.file).unwrap()).unwrap()).battlemap(key);
+    let chunk = executor(World::from_json(&serde_json::to_string(&world.file).unwrap()).unwrap()).battlemap(key);
     assert!(chunk.urban.iter().any(|&u| u == worldgen::battlemap::URBAN_RUIN), "the ruin is not on the battlemap");
     // The removed cave is laid out nowhere.
     let near = town::layouts_near(world, t0, [spot[0] + 2_000.0, spot[1] - 1_000.0, spot[0] + 4_000.0, spot[1] + 1_000.0]);
@@ -136,7 +155,7 @@ fn agent_edits_guarantee() {
     // uploaded sprite's, turned by hand), the payload names the sprite, and the app's entries
     // survive mapd.
     let gen_chunk = |f: &WorldFile| {
-        let mut ex = Executor::new(World::new(f.clone()).unwrap());
+        let mut ex = executor(World::new(f.clone()).unwrap());
         let c = ex.battlemap(key);
         let packed = worldgen::battlemap::pack(&ex.world, &c);
         (c, packed)
@@ -211,7 +230,7 @@ fn agent_edits_guarantee() {
         assert_eq!(serde_json::to_value(e.created.last().unwrap()).unwrap(), v, "a building changed on the round trip");
     }
     let f = WorldFile { edits: e, ..w3.file.clone() };
-    let mut ex = Executor::new(World::new(f).unwrap());
+    let mut ex = executor(World::new(f).unwrap());
     assert_eq!(ex.world.hash, base.hash, "buildings changed the world hash");
     for (c, levels, roof) in [(&inn, 4, 1 | 2 << 2), (&tower, 5, 2)] {
         let li = agent::layout_of(&ex.world, &ex.t0, &c.id).expect("the building's layout");
@@ -280,7 +299,7 @@ fn agent_edits_guarantee() {
     let back = serde_json::to_value(&e).unwrap();
     assert_eq!(serde_json::from_value::<worldgen::world::Edits>(back).unwrap(), e, "building edits changed on the round trip");
     let f = WorldFile { edits: e, ..world.file.clone() };
-    let mut ex = Executor::new(World::new(f.clone()).unwrap());
+    let mut ex = executor(World::new(f.clone()).unwrap());
     assert_eq!(ex.world.hash, base.hash, "building edits changed the world hash");
     let l = town::layout(&ex.world, &ex.t0, ci);
     assert!(l.building(gone.id as usize).is_none() && l.buildings.len() == base_l.buildings.len() - 1, "a removed building is still laid out");
@@ -367,7 +386,7 @@ fn agent_edits_guarantee() {
     // A building drawn by hand is one place: an NPC at its created id, a note under its building id.
     e.npcs.insert("n:cook".into(), worldgen::world::Npc { name: "Cook".into(), location: Some(worldgen::world::NpcPlace { id: inn_id.clone(), ..Default::default() }), ..Default::default() });
     e.notes.insert(ib.clone(), worldgen::world::Note { text: "Rooms upstairs".into(), tags: vec!["inn".into()], at: None });
-    let ex = Executor::new(World::new(WorldFile { edits: e, ..f.clone() }).unwrap());
+    let ex = executor(World::new(WorldFile { edits: e, ..f.clone() }).unwrap());
     let (world, t0) = (&ex.world, &ex.t0);
     assert_eq!(world.hash, base.hash, "castles and walls changed the world hash");
     // The inn is the city's: its settlement (and its building's), among the city's sites and
@@ -434,6 +453,8 @@ fn agent_edits_guarantee() {
     let hut = geom::circle(on_wall, 8.0, 12);
     assert!(agent::building_spot(world, t0, &hut, None, "c:99", None).is_err_and(|e| e.contains("wall")), "a building on a wall is allowed");
     assert!(agent::works_spot(world, t0, &works("castle", "c:99".into(), rect_at(castle_spot), vec![]), "c:99", None).is_err(), "a castle over a castle is allowed");
+    // With all these edits the world generates the same (what `made_t0` stands on).
+    assert!(worldgen::t0::T0::generate(world).to_bytes() == made_t0(&base).to_bytes(), "edits changed what is generated");
 }
 
 /// (Roadmap 6 P7) A castle drawn by hand on a concave outline: its curtain keeps inside the outline
@@ -447,7 +468,7 @@ fn hand_castle_options() {
     use worldgen::town::{self, geom};
     use worldgen::world::Created;
     use worldgen::agent;
-    let mut ex = Executor::new(World::from_json(&world_json(1)).unwrap());
+    let mut ex = executor(World::from_json(&world_json(1)).unwrap());
     let sea = ex.world.params().sea_level_ft;
     let first = ex.t0.settlements.len() + ex.t0.base_pois;
     let n0 = ex.world.file.edits.created.len();
@@ -543,6 +564,18 @@ fn hand_castle_options() {
     assert!(l.moats.len() == 1 && l.buildings.iter().any(|b| b.func == Some(fi)), "the castle lost its keep or moat to the building drawn in its yard");
 }
 
+/// A layout, an interior or a site underground as JSON, its layout index left out (ids).
+fn plain(s: String, li: usize) -> String {
+    ["b", "t", "u", "k", "w", "d"].iter().fold(s, |s, p| s.replace(&format!("\"{p}:{li}:"), &format!("\"{p}:#:"))).replace(&format!("\"settlement\":{li},"), "\"settlement\":#,")
+}
+
+fn laid(ex: &Executor, li: usize) -> String {
+    let mut l = (*worldgen::town::layout(&ex.world, &ex.t0, li)).clone();
+    assert_eq!(l.index as usize, li);
+    l.index = 0;
+    format!("{l:?}")
+}
+
 /// Places created by hand stay put when the world is remade: keyed by their ids, not by where
 /// they fall in the list of layouts, a created ruin's layout and dungeon and a drawn building's
 /// layout and interior come out the same after a site drawn in the sketch far away moves them
@@ -554,7 +587,7 @@ fn created_sites_survive_a_remade_world() {
     use worldgen::{agent, interior, town};
     let file: WorldFile = serde_json::from_str(&world_json(1)).unwrap();
     let base = World::new(file.clone()).unwrap();
-    let t0 = worldgen::t0::T0::generate(&base);
+    let t0 = made_t0(&base);
     let sea = base.params().sea_level_ft;
     // Dry open land two miles from a town, clear of every layout; the far settlement from it.
     let spot = (0..t0.settlements.len() * 8)
@@ -584,17 +617,9 @@ fn created_sites_survive_a_remade_world() {
     // The same world remade with a site drawn far away: one more of the world's own sites.
     let mut b = a.clone();
     b.sketch.strokes.push(serde_json::from_value(serde_json::json!({ "tool": "site", "kind": "ruin", "pts": [far] })).unwrap());
-    let (ea, eb) = (Executor::new(World::new(a).unwrap()), Executor::new(World::new(b).unwrap()));
+    let (ea, eb) = (executor(World::new(a).unwrap()), executor(World::new(b).unwrap()));
     let first = |ex: &Executor| ex.t0.settlements.len() + ex.t0.base_pois;
     assert_eq!(first(&eb), first(&ea) + 1, "the sketch's site did not move the created places along");
-    // A layout, an interior or a site underground as JSON, its layout index left out (ids).
-    let plain = |s: String, li: usize| ["b", "t", "u", "k", "w", "d"].iter().fold(s, |s, p| s.replace(&format!("\"{p}:{li}:"), &format!("\"{p}:#:"))).replace(&format!("\"settlement\":{li},"), "\"settlement\":#,");
-    let laid = |ex: &Executor, li: usize| {
-        let mut l = (*town::layout(&ex.world, &ex.t0, li)).clone();
-        assert_eq!(l.index as usize, li);
-        l.index = 0;
-        format!("{l:?}")
-    };
     for k in 0..2 {
         let (la, lb) = (first(&ea) + k, first(&eb) + k);
         assert_eq!(laid(&ea, la), laid(&eb, lb), "c:{k}: laid out anew when the world was remade");
@@ -607,6 +632,31 @@ fn created_sites_survive_a_remade_world() {
     let inside = |ex: &Executor, li: usize| plain(serde_json::to_string(&interior::generate_id(&ex.world, &ex.t0, &format!("b:{li}:0")).expect("the inn's interior")).unwrap(), li);
     assert_eq!(inside(&ea, ra + 1), inside(&eb, rb + 1), "the drawn inn's interior was rolled again when the world was remade");
 
+    // One created entry changed (the camp moved): only its layout is forgotten.
+    let mut ex = ea;
+    let f = first(&ex);
+    let kept: Vec<_> = (0..3).map(|k| town::layout(&ex.world, &ex.t0, f + k)).collect();
+    let old = ex.world.file.edits.created.clone();
+    ex.world.file.edits.created[2].x += 200.0;
+    ex.t0.apply_edits(&ex.world);
+    town::forget_created(&old, &ex.world.file.edits.created, f);
+    let now: Vec<_> = (0..3).map(|k| town::layout(&ex.world, &ex.t0, f + k)).collect();
+    assert!(std::rc::Rc::ptr_eq(&kept[0], &now[0]) && std::rc::Rc::ptr_eq(&kept[1], &now[1]), "an unchanged created place was laid out again");
+    assert!(!std::rc::Rc::ptr_eq(&kept[2], &now[2]) && geom_dist(now[2].center, [old[2].x + 200.0, old[2].y]) < 1.0, "the moved camp kept its old layout");
+    town::forget_from(0);
+    for k in 0..3 {
+        let cold = town::layout(&ex.world, &ex.t0, f + k);
+        assert_eq!(format!("{:?}", now[k]), format!("{cold:?}"), "c:{k}: the cached layout is not what a cold rebuild makes");
+    }
+}
+
+/// A world of pinned towns alone remade with one more: what is drawn alike is laid out the same.
+#[test]
+fn a_pin_more_keeps_the_sites() {
+    use worldgen::interior;
+    use worldgen::town;
+    let (base, t0) = first_world();
+    let (file, sea) = (base.file.clone(), base.params().sea_level_ft);
     // With the Settlements dial at None only pins make towns: a world of three pins remade with a
     // fourth (on the dry land farthest from them) has one more settlement, so the world's own sites
     // move along a number. Each drawn from the same seed (`layout_identity`) is laid out the same,
@@ -616,7 +666,7 @@ fn created_sites_survive_a_remade_world() {
         let mut v = serde_json::to_value(&file).unwrap();
         v["params"]["settlement_density"] = serde_json::json!(0.0);
         v["sketch"] = serde_json::json!({ "strokes": pins });
-        Executor::new(World::new(serde_json::from_value(v).unwrap()).unwrap())
+        executor(World::new(serde_json::from_value(v).unwrap()).unwrap())
     };
     let ep = pinned(&pins);
     let g = &ep.world.geom;
@@ -654,7 +704,15 @@ fn created_sites_survive_a_remade_world() {
         }
     }
     assert!(along > 0 && dungeons > 0, "no site moved along and stayed alike ({alike} alike, {along} moved, {dungeons} underground)");
+}
 
+/// A world remade with a town added: the others stand, are laid out and named as they were.
+#[test]
+fn an_added_town_keeps_the_others() {
+    use worldgen::interior;
+    use worldgen::town;
+    let (base, t0) = first_world();
+    let (file, sea) = (base.file.clone(), base.params().sea_level_ft);
     // The world as generated, remade with a town added (as Edit › Places adds one: a pin beside
     // the world's own) on the dry land farthest from every settlement: every village and site
     // after it moves along a number, and none is pushed out. Settlements and sites are drawn from
@@ -673,7 +731,7 @@ fn created_sites_survive_a_remade_world() {
         .expect("dry land");
     let mut d = file.clone();
     d.sketch.strokes.push(serde_json::from_value(serde_json::json!({ "tool": "pin", "tier": "town", "added": true, "pts": [pin] })).unwrap());
-    let (e0, ed) = (Executor::new(World::new(file.clone()).unwrap()), Executor::new(World::new(d).unwrap()));
+    let (e0, ed) = (executor(World::new(file.clone()).unwrap()), executor(World::new(d).unwrap()));
     assert!(ed.t0.settlements.iter().any(|s| s.pin.is_some() && geom_dist([s.x, s.y], pin) < 5_280.0), "the added town");
     let (s0, sd) = (e0.t0.settlements.len(), ed.t0.settlements.len());
     let (mut alike, mut along, mut laid_same, mut insides) = (0, 0, 0, 0);
@@ -713,13 +771,22 @@ fn created_sites_survive_a_remade_world() {
     let (n0, nd) = (names(&e0), names(&ed));
     let renamed = n0.iter().filter(|(id, name)| nd.get(*id).is_some_and(|m| m != *name)).count();
     assert!(renamed * 100 <= n0.len(), "an added town renamed {renamed} of {} places", n0.len());
+}
 
+/// How near the world's own settlements a town may be added, and which give way to it.
+#[test]
+fn an_added_town_and_its_neighbours() {
+    use worldgen::t0::settle::Tier;
+    use worldgen::town;
+    let (base, t0) = first_world();
+    let (file, sea) = (base.file.clone(), base.params().sea_level_ft);
+    let e0 = executor(World::new(file.clone()).unwrap());
+    let n = e0.t0.settlements.len();
     // An added town 5 miles from one of the world's own villages (and no other settlement within
     // 10): that village moves away (the least room kept round a settlement), another is placed in
     // its stead, and every other settlement is drawn as before, each from its own cell, not from
     // how many were placed before it. One drawn on a town is refused. (Not an isolated realm's
     // village: a pin beside a realm moves the realm.)
-    use worldgen::t0::settle::Tier;
     let near_village = t0.settlements.iter().enumerate().filter(|(_, s)| s.tier == Tier::Village && !s.isolated).find_map(|(i, s)| {
         (0..8).map(|k| (k as f64) * std::f64::consts::TAU / 8.0).map(|a| [s.x + 26_400.0 * libm::cos(a), s.y + 26_400.0 * libm::sin(a)]).find(|p| {
             let h = t0.sample(p[0], p[1], 20.0);
@@ -730,7 +797,7 @@ fn created_sites_survive_a_remade_world() {
     let added_at = |p: [f64; 2]| {
         let mut f = file.clone();
         f.sketch.strokes.push(serde_json::from_value(serde_json::json!({ "tool": "pin", "tier": "town", "added": true, "pts": [p] })).unwrap());
-        Executor::new(World::new(f).unwrap())
+        executor(World::new(f).unwrap())
     };
     let ev = added_at(at);
     let v = &t0.settlements[vi];
@@ -759,30 +826,13 @@ fn created_sites_survive_a_remade_world() {
     let (v12, at12) = past.expect("dry land 12 miles from a lone village");
     let e12 = added_at(at12);
     assert!(e12.t0.settlements.iter().any(|s| s.tier == Tier::Village && geom_dist([s.x, s.y], v12) < 1.0), "a village 12 miles from an added town moved away");
-
-    // One created entry changed (the camp moved): only its layout is forgotten.
-    let mut ex = ea;
-    let f = first(&ex);
-    let kept: Vec<_> = (0..3).map(|k| town::layout(&ex.world, &ex.t0, f + k)).collect();
-    let old = ex.world.file.edits.created.clone();
-    ex.world.file.edits.created[2].x += 200.0;
-    ex.t0.apply_edits(&ex.world);
-    town::forget_created(&old, &ex.world.file.edits.created, f);
-    let now: Vec<_> = (0..3).map(|k| town::layout(&ex.world, &ex.t0, f + k)).collect();
-    assert!(std::rc::Rc::ptr_eq(&kept[0], &now[0]) && std::rc::Rc::ptr_eq(&kept[1], &now[1]), "an unchanged created place was laid out again");
-    assert!(!std::rc::Rc::ptr_eq(&kept[2], &now[2]) && geom_dist(now[2].center, [old[2].x + 200.0, old[2].y]) < 1.0, "the moved camp kept its old layout");
-    town::forget_from(0);
-    for k in 0..3 {
-        let cold = town::layout(&ex.world, &ex.t0, f + k);
-        assert_eq!(format!("{:?}", now[k]), format!("{cold:?}"), "c:{k}: the cached layout is not what a cold rebuild makes");
-    }
 }
 
 /// P6 6b: a generated islet taken away (`Edits.hidden`) is no longer one (it leaves the shore and the ground, its id is
 /// stable and brings it back), and a hand bridge's deck climbs from end to end, at most `DECK_GRADE_MAX`.
 fn islet_and_deck_edits(base: &World) {
     use worldgen::world::{Crossing, CrossingKind};
-    let mut ex = Executor::new(World::new(base.file.clone()).unwrap());
+    let mut ex = executor(World::new(base.file.clone()).unwrap());
     let isl = worldgen::t0::islets::islets(&ex.t0).iter().find(|i| i.river).expect("a river islet").clone();
     assert!(isl.id.starts_with("i:") && isl.id.len() == 10, "an islet's id: {}", isl.id);
     let r = [isl.at[0] - 5.0, isl.at[1] - 5.0, isl.at[0] + 5.0, isl.at[1] + 5.0];
@@ -823,7 +873,7 @@ fn town_membership() {
     use worldgen::world::{Created, Members};
     let file: WorldFile = serde_json::from_str(&world_json(1)).unwrap();
     let base = World::new(file.clone()).unwrap();
-    let mut t0 = T0::generate(&base);
+    let mut t0 = made_t0(&base);
     let (n, first) = (t0.settlements.len(), t0.settlements.len() + t0.base_pois);
     let pos: Vec<[f64; 2]> = t0.settlements.iter().map(|s| [s.x, s.y]).collect();
     let towns: Vec<bool> = t0.settlements.iter().map(|s| s.tier.name() == "town").collect();

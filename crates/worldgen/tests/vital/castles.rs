@@ -9,10 +9,10 @@ use super::*;
 fn castles_guarantee() {
     use worldgen::t0::settle::Tier;
     use worldgen::town::{self, geom};
-    let (mut castles, mut inner, mut open_halls, mut closed_halls) = (0, 0, 0, 0);
-    for seed in 1..=8 {
+    let found = in_parallel(1..=8, |seed| {
+        let (mut castles, mut inner, mut open_halls, mut closed_halls) = (0, 0, 0, 0);
         let w = World::from_json(&world_json(seed)).unwrap();
-        let t = worldgen::t0::T0::generate(&w);
+        let t = made_t0(&w);
         for si in (0..t.settlements.len()).filter(|&i| t.settlements[i].tier >= Tier::City) {
             let l = town::layout(&w, &t, si);
             // A castle the town planned stands on its own patch, never the market square's, and is built.
@@ -59,7 +59,9 @@ fn castles_guarantee() {
                 }
             }
         }
-    }
+        [castles, inner, open_halls, closed_halls]
+    });
+    let [castles, inner, open_halls, closed_halls] = std::array::from_fn(|k| found.iter().map(|f| f[k]).sum::<usize>());
     assert!(castles >= 40, "too few castles checked ({castles})");
     // About half the keeps with a floor over the hall have it open two storeys.
     assert!(open_halls * 4 >= open_halls + closed_halls && closed_halls * 4 >= open_halls + closed_halls, "{open_halls} halls open two storeys, {closed_halls} not");
@@ -489,10 +491,10 @@ fn castle_reach_by(l: &worldgen::town::Layout, si: usize, moat: &dyn Fn([f64; 2]
 fn castle_moats() {
     use worldgen::battlemap::{HS, SQ, SQUARE_FT, Surface};
     use worldgen::t0::settle::Tier;
-    let (mut wet, mut dry) = (0, 0);
-    for seed in 1..=4u32 {
+    let found = in_parallel(1..=4u32, |seed| {
+        let (mut wet, mut dry) = (0, 0);
         let world = World::from_json(&world_json(seed)).unwrap();
-        let mut ex = Executor::new(world);
+        let mut ex = executor(world);
         let size = ex.world.geom.tile_size_ft(ex.world.geom.max_level);
         let max = ex.world.geom.max_level;
         let cities: Vec<usize> = (0..ex.t0.settlements.len()).filter(|&i| ex.t0.settlements[i].tier >= Tier::City).collect();
@@ -557,7 +559,9 @@ fn castle_moats() {
             assert!(!m.wet || deep * 3 >= band, "{tag}: {deep} of its {band} squares deep water");
             assert!(deck > 0, "{tag}: no drawbridge deck");
         }
-    }
+        (wet, dry)
+    });
+    let (wet, dry) = found.iter().fold((0, 0), |a, f| (a.0 + f.0, a.1 + f.1));
     assert!(wet >= 1 && dry >= 1 && wet + dry >= 8, "{wet} wet and {dry} dry moats");
 }
 

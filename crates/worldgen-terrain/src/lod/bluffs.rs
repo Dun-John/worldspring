@@ -241,6 +241,13 @@ impl<'a> Drawn<'a> {
 #[derive(Default)]
 pub struct Settled(std::sync::Mutex<FastMap<(i32, i32), Option<Bluff>>>, std::sync::OnceLock<Vec<TownCliff>>, std::sync::OnceLock<Vec<Crag>>);
 
+/// A copy starts empty: what is kept here is worked out again from the world as it is asked for.
+impl Clone for Settled {
+    fn clone(&self) -> Settled {
+        Settled::default()
+    }
+}
+
 impl Settled {
     /// The lone castles' rock (`crags::all`), made by `make` the first time.
     pub(super) fn crags(&self, make: impl FnOnce() -> Vec<Crag>) -> &[Crag] {

@@ -16,14 +16,14 @@ pub(in super::super) fn ground_edits(base: &World) {
     // (The towns laid out grown, as when these checks were written: a planned grid moves the
     // shores, fronts and squares they look at. Below, `pinned` stands for no edits.)
     let pinned = {
-        let t0 = worldgen::t0::T0::generate(base);
+        let t0 = made_t0(base);
         let mut e = Edits::default();
         e.planning = (0..t0.settlements.len()).map(|i| (i.to_string(), 0)).collect();
         e
     };
     let mut file = base.file.clone();
     file.edits = pinned.clone();
-    let mut ex = Executor::new(World::new(file).unwrap());
+    let mut ex = executor(World::new(file).unwrap());
     let g = ex.world.geom.clone();
     let lvl = g.max_level;
     let size = g.tile_size_ft(lvl);

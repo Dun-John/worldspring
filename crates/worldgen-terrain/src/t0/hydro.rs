@@ -84,6 +84,7 @@ pub struct River {
     pub into: Option<usize>,
 }
 
+#[derive(Clone)]
 pub struct Hydro {
     /// Water surface elevation per cell (sea level, lake level) or `DRY`.
     pub water: Vec<f32>,

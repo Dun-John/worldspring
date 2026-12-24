@@ -10,7 +10,7 @@ use super::*;
 fn towns_meet_roads_and_water() {
     use worldgen::t0::settle::Tier;
     use worldgen::town::{self, geom};
-    let mut ex = Executor::new(World::from_json(&world_json(1)).unwrap());
+    let mut ex = executor(World::from_json(&world_json(1)).unwrap());
     let (world, t0) = (&ex.world, &ex.t0);
     // Isolated realms (world 1 has some): each walled, with one track and one gate, no other road
     // within 20 miles of it or of its track but where that joins them, no town or king's road
@@ -236,7 +236,7 @@ fn towns_meet_roads_and_water() {
     }
     // Seed 1's cities stand on flat river and harbour sites: steep streets are found in a world
     // whose cities have them (seed 13), its cities' flights checked as above.
-    let mut sx = Executor::new(World::from_json(&world_json(13)).unwrap());
+    let mut sx = executor(World::from_json(&world_json(13)).unwrap());
     let mut steep: Vec<(usize, Vec<[f64; 2]>, f32)> = Vec::new();
     for i in (0..sx.t0.settlements.len()).filter(|&i| sx.t0.settlements[i].tier >= town::stairs::STAIR_TIER) {
         let l = town::layout(&sx.world, &sx.t0, i);
@@ -393,7 +393,7 @@ fn towns_meet_roads_and_water() {
 fn settlement_catalog_guarantees() {
     use worldgen::town::{self, catalog::{CATALOG, required_count}};
     let world = World::from_json(&world_json(1)).unwrap();
-    let t0 = worldgen::t0::T0::generate(&world);
+    let t0 = made_t0(&world);
     let inn = CATALOG.iter().position(|f| f.key == "inn").unwrap();
     assert!(t0.settlements.len() > 50, "too few settlements ({})", t0.settlements.len());
     // The economy's re-tiering keeps each tier's count, moves a place a tier at most, keeps the
@@ -447,7 +447,7 @@ fn hand_town_guarantee() {
     use worldgen::t0::{T0, remap, settle::Tier};
     use worldgen::town::{self, Layout, hand, handedit};
     let base = World::from_json(&world_json(3)).unwrap();
-    let t0 = T0::generate(&base);
+    let t0 = made_t0(&base);
     let ask = |w: &World, t0: &T0, li: usize, req: &str| -> World {
         let asked: handedit::HandRequest = serde_json::from_str(req).unwrap();
         let (ch, _) = handedit::change(w, t0, li, &asked).unwrap_or_else(|e| panic!("L{li} {req}: {e}"));
@@ -525,7 +525,7 @@ fn hand_town_guarantee() {
     {
         use worldgen::battlemap::{self, HS, SQ};
         let s = &t0.settlements[li];
-        let mut ex = Executor::new(World::new(ab.file.clone()).unwrap());
+        let mut ex = executor(World::new(ab.file.clone()).unwrap());
         let g = ex.world.geom.clone();
         let size = g.tile_size_ft(g.max_level);
         let key = TileKey::surface(g.max_level, (s.x / size) as u32, (s.y / size) as u32);
@@ -589,7 +589,7 @@ fn acceptance_city() {
     let mut file: WorldFile = serde_json::from_str(include_str!("../fixtures/acceptcity.json")).unwrap();
     file.gen_version = worldgen::world::GEN_VERSION;
     let start = std::time::Instant::now();
-    let mut ex = Executor::new(World::new(file).unwrap());
+    let mut ex = executor(World::new(file).unwrap());
     let t_t0 = start.elapsed().as_secs_f64();
     let head = |from: &str| ex.world.file.edits.streets.iter().find(|(k, v)| k.parse::<usize>().is_ok() && v["from"] == from).map(|(k, _)| k.parse::<usize>().unwrap()).unwrap_or_else(|| panic!("no {from} hand town"));
     let (city, blank) = (head("generated"), head("blank"));
