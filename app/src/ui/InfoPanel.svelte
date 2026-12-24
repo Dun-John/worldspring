@@ -209,8 +209,8 @@
       {:else}
         {@const b = selection.hit}
         {@const w = buildingWhere(b.settlement, b.district, b.district_id, b.id)}
-        <div>{b.floors} {b.floors === 1 ? 'storey' : 'storeys'}{drawn ? '' : ` · ${b.ward} ward`}</div>
-        <div>in {w.within}{#if w.town}{w.within ? ', ' : ''}{@render link(w.town)}{/if}</div>
+        <div>{b.floors} {b.floors === 1 ? 'storey' : 'storeys'}{drawn ? '' : b.id.startsWith('fb:') ? ' and a hayloft' : ` · ${b.ward} ward`}</div>
+        <div>{b.id.startsWith('fb:') ? 'in the fields near' : 'in'} {w.within}{#if w.town}{w.within ? ', ' : ''}{@render link(w.town)}{/if}</div>
         <div class="muted">{mi(b.x)} mi E, {mi(b.y)} mi S</div>
       {/if}
     </div>

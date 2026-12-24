@@ -13,7 +13,7 @@ import { gravelWalk } from './under';
 import { armchair, billiardTable, dresser, longClock, piano, washstand } from './victorian';
 import { lifeSize } from './lifesize';
 import { VARIED } from './tables';
-import { barrels, cart } from '../atlas/yard';
+import { barrels, cart, haystack } from '../atlas/yard';
 import { waterTrough } from '../atlas/street';
 import { PX } from '../scale';
 
@@ -21,7 +21,7 @@ import { PX } from '../scale';
  * radius, squares, as `atlas/build` draws them), centred on the item along its longer side (a square
  * one along x), as the battlemap turns them in the yard; so the yard reads the same inside and out. */
 function yardThing(g: Graphics, f: InteriorItem, v: number) {
-  const [id, r, draw] = f.kind === 'cart' ? [35, 1.3, cart] : f.kind === 'barrels' ? [33, 0.5, barrels] : [46, 0.75, waterTrough];
+  const [id, r, draw] = f.kind === 'cart' ? [35, 1.3, cart] : f.kind === 'barrels' ? [33, 0.5, barrels] : f.kind === 'hay' ? [38, 0.5, haystack] : [46, 0.75, waterTrough];
   const k = 1 / PX;
   const [c, s] = f.w >= f.h ? [k, 0] : [0, k];
   const turn = s ? Math.PI / 2 : 0;
@@ -281,6 +281,7 @@ function drawKind(g: Graphics, f: InteriorItem, light: Light, v: number, rnd: ()
     case 'water_trough':
     case 'barrels':
     case 'cart':
+    case 'hay':
       yardThing(g, f, v);
       break;
     case 'dance_floor':

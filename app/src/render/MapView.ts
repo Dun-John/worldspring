@@ -1572,7 +1572,7 @@ export class MapView {
     }
     // Inside a building over it: shown as it now stands (its floors follow the ground).
     const inside = this.interior?.interior;
-    if (inside && ground.length && /^[btck]:/.test(inside.id) && inside.id !== this.designing) {
+    if (inside && ground.length && /^(?:[btck]|fb):/.test(inside.id) && inside.id !== this.designing) {
       const [x, y] = inside.origin;
       if (ground.some((r) => x >= r[0] - REACH && x <= r[2] + REACH && y >= r[1] - REACH && y <= r[3] + REACH)) reenter = true;
     }

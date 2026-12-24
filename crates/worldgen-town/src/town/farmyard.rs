@@ -6,6 +6,8 @@ use super::fields::FieldUse;
 use super::tracks::foot;
 use super::geom::*;
 use super::{Layout, Structure};
+use crate::World;
+use crate::t0::T0;
 use crate::core::rng::{hash3, unit};
 
 /// A yard's length along its field's side and its depth from it (ft).
@@ -50,6 +52,11 @@ impl Farmyard {
     pub fn barn(&self) -> [P; 4] {
         let grow = 4.0 * unit(self.key ^ 0xba);
         self.area(-25.0 - grow, 31.0, 17.0 + grow, 55.0)
+    }
+    /// Its barn's id: the world foot its middle stands on (it keeps it whatever else is laid out round it).
+    pub fn id(&self) -> String {
+        let c = centroid(&self.barn());
+        format!("fb:{}:{}", crate::core::round(c[0]) as i64, crate::core::round(c[1]) as i64)
     }
     /// The pen by it, its first side the front, a gap for its gate in it.
     pub fn pen(&self) -> [P; 4] {
@@ -123,6 +130,25 @@ pub(super) fn choose(l: &Layout, rise: &dyn Fn(P, P) -> f64, ways: &[(P, P, f64)
         }
     }
     out
+}
+
+/// The farmyard whose barn stands on `p` (world ft), a settlement's or the open country's.
+pub fn at(world: &World, t0: &T0, p: P) -> Option<Farmyard> {
+    let on = |l: &Layout| l.farmyards.iter().find(|y| contains(&y.barn(), p)).cloned();
+    let r = [p[0], p[1], p[0], p[1]];
+    super::layouts_near(world, t0, r).iter().find_map(|l| on(l)).or_else(|| super::country::near(world, t0, r).iter().find_map(|l| on(l)))
+}
+
+/// The farmyard of the barn `id` (`Farmyard::id`).
+pub fn by_id(world: &World, t0: &T0, id: &str) -> Option<Farmyard> {
+    let (x, y) = id.strip_prefix("fb:")?.split_once(':')?;
+    let p = [x.parse::<i64>().ok()? as f64, y.parse::<i64>().ok()? as f64];
+    at(world, t0, p).filter(|y| y.id() == id)
+}
+
+/// The settlement nearest `p` (its layout).
+pub fn nearest(t0: &T0, p: P) -> u32 {
+    (0..t0.settlements.len()).min_by(|&a, &b| dist([t0.settlements[a].x, t0.settlements[a].y], p).total_cmp(&dist([t0.settlements[b].x, t0.settlements[b].y], p))).unwrap_or(0) as u32
 }
 
 /// The farmyard on field `i`, if any.

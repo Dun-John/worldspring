@@ -972,9 +972,9 @@ export function drawBarn(g: Graphics, s: Shape) {
   const look = Math.round((s.pts[8] ?? 0) / PX);
   const [dark, mid, light, course] = BARN_ROOF[look] ?? BARN_ROOF[0];
   const seed = Math.round(f.a * 31 + f.ux * 997 + f.uy * 613);
-  // (Eaves past the walls; the porch: its half width, how far out it comes, where its ridge dies into the roof.)
+  // (Eaves past the walls; the porch, over the doors in the middle (`interior::barn`): its half width, how far out it comes, where its ridge dies into the roof.)
   const [A, B] = [f.a + FT * 1.2, f.b + FT * 1.6];
-  const porch = { w: FT * 6.5, out: -B - FT * 4.5, top: -FT * 3, u: (hash(seed, 1, 0) - 0.5) * f.a * 0.5 };
+  const porch = { w: FT * 6.5, out: -B - FT * 4.5, top: -FT * 3, u: 0 };
   const P = (u: number, v: number) => f.at(u, v);
   const flat = (pts: Pt[]) => pts.flat();
   const outline = [P(-A, -B), P(porch.u - porch.w, -B), P(porch.u - porch.w, porch.out), P(porch.u + porch.w, porch.out), P(porch.u + porch.w, -B), P(A, -B), P(A, B), P(-A, B)];

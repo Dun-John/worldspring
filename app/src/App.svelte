@@ -2571,7 +2571,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       }
       return;
     }
-    if (/^[btuwk]:/.test(place.id)) {
+    if (/^(?:[btuwk]|fb):/.test(place.id)) {
       const lv = place.level;
       if (view.interior?.interior.id === place.id) {
         if (lv !== undefined) view.setInteriorLevel(lv);

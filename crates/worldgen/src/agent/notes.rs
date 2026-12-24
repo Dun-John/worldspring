@@ -204,6 +204,7 @@ pub fn position(world: &World, t0: &T0, id: &str) -> Option<P> {
         ("y", [li, sx, sy]) if *li < town::layout_count(t0) => crate::under::pocket_threshold(world, t0, *li, *sx as i64, *sy as i64).map(|t| t.0),
         ("w", [li, sx, sy]) if town::is_settlement(t0, *li) => Some([(*sx as f64 + 0.5) * crate::under::SEWER_SECTION_FT, (*sy as f64 + 0.5) * crate::under::SEWER_SECTION_FT]),
         ("sq" | "gt", _) => town::places::find(world, t0, id).map(|x| x.1.at),
+        ("fb", _) => town::farmyard::by_id(world, t0, id).map(|y| geom::centroid(&y.barn())),
         _ => feature_spot(world, t0, id).map(|f| f.1),
     }
 }
@@ -393,6 +394,7 @@ fn generated_name(world: &World, t0: &T0, id: &str) -> Option<String> {
         (Some("k"), [li, bi]) if *li < town::layout_count(t0) => town::layout(world, t0, *li).building(*bi).filter(|b| crate::interior::has_deep_dungeon(b)).map(|_| "Deep dungeons".into()),
         (Some("w" | "y"), [li, ..]) if *li < town::layout_count(t0) => crate::interior::generate_id(world, t0, id).map(|it| it.name.unwrap_or_else(|| it.function.to_string())),
         (Some("sq" | "gt"), _) => town::places::find(world, t0, id).map(|x| x.1.name),
+        (Some("fb"), _) => town::farmyard::by_id(world, t0, id).map(|_| "Barn".into()),
         _ => match world.file.edits.created.iter().find(|c| c.id == id) {
             Some(c) => Some(c.name.clone()),
             None => match &t0.extra {

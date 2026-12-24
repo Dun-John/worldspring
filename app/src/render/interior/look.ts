@@ -174,7 +174,7 @@ export function floorColor(kind: string, z: number, natural = false, raise = 0):
   // (A coaching inn's yard and its arch cobbled.)
   if (kind === 'inn yard') return 0x958f83;
   // (A village inn's yard and its arch: packed earth, as the street it opens on.)
-  if (kind === 'dirt yard') return 0x9a8667;
+  if (kind === 'dirt yard' || kind === 'threshing floor') return 0x9a8667;
   if (kind === 'ballroom') return 0xbb8d5c;
   // (A roof's squares: the walk's stone, under the roof drawn over them, `drawRoofs`.)
   if (kind === 'battlements' || kind === 'wall walk' || kind === ROOF_SLOPE) return 0xa8a296;
@@ -210,7 +210,7 @@ export function floorPattern(i: number, j: number, c: number): [Pt, Pt][] {
 export const OPEN_TOP = new Set(['battlements', 'wall walk', 'tower top', ROOF_SLOPE]);
 /** Rooms that are ways about a floor (`interior::is_circulation`): a railing along a hall's open
  * height where it meets one. */
-export const CIRCULATION = new Set(['hall', 'corridor', 'landing', 'screens passage', 'mural passage', 'entrance hall', 'cloister walk', 'keep yard', 'nave', "minstrels' gallery", 'gate passage', 'courtyard', 'long gallery', 'stair hall']);
+export const CIRCULATION = new Set(['hall', 'corridor', 'landing', 'screens passage', 'mural passage', 'entrance hall', 'cloister walk', 'keep yard', 'nave', "minstrels' gallery", 'gate passage', 'courtyard', 'long gallery', 'stair hall', 'hayloft']);
 /** Furniture fill by kind. */
 export 
 function itemColor(kind: string): number {

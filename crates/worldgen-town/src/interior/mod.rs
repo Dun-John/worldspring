@@ -14,6 +14,7 @@
 
 use serde::Serialize;
 
+mod barn;
 pub mod design;
 mod felt;
 pub mod hall;
@@ -311,11 +312,11 @@ pub fn is_way_through(kind: &str) -> bool {
 }
 
 /// Rooms parted by a railing rather than a wall: a hall's height left open from a way about the
-/// floor (`OPEN_BELOW`), a temple's sanctuary in its apse (drawn so) and a side chapel from its nave
+/// floor (`OPEN_BELOW`) or a barn's hayloft, a temple's sanctuary in its apse (drawn so) and a side chapel from its nave
 /// (an altar rail), a cloister's garth from its walk (its arcade). It stops a step, not the eye.
 pub fn railed(a: &Room, b: &Room) -> bool {
     let one = |a: &Room, b: &Room| {
-        (a.kind == OPEN_BELOW && is_circulation(b.kind))
+        (a.kind == OPEN_BELOW && (is_circulation(b.kind) || b.kind == "hayloft"))
             || (b.kind == "nave" && (a.kind == "side chapel" || (a.kind == "sanctuary" && matches!(a.shape, shape::APSE_N..=shape::APSE_W))))
             || (a.kind == "garth" && b.kind == "cloister walk")
     };
@@ -446,6 +447,9 @@ pub fn generated_id(world: &World, t0: &T0, id: &str) -> Option<Interior> {
         let n: Vec<&str> = rest.split(':').collect();
         let [l, sx, sy] = n.as_slice() else { return None };
         return crate::under::pocket_site(world, t0, l.parse().ok()?, sx.parse().ok()?, sy.parse().ok()?);
+    }
+    if id.starts_with("fb:") {
+        return barn::generate(world, t0, id);
     }
     let mut parts = id.split(':');
     let kind = parts.next()?;

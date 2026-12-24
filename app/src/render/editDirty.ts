@@ -115,7 +115,7 @@ export function editDirty(prev: Edits, next: Edits, changed?: Record<string, str
   let roadNames = prev.hidden !== next.hidden && [...(prev.hidden ?? []), ...(next.hidden ?? [])].some((h) => h.startsWith('rd:'));
   // (Fields that are the same object are unchanged: edits are never changed in place.)
   if (pr !== nr || createdChanged) for (const id of createdChanged ? new Set([...Object.keys(pr), ...Object.keys(nr)]) : keys('renames', pr, nr)) {
-    if (pr[id] !== nr[id] && /^[lrbtuwk]:/.test(id)) renamedInside = true;
+    if (pr[id] !== nr[id] && /^(?:[lrbtuwk]|fb):/.test(id)) renamedInside = true;
     if (pr[id] !== nr[id] || (createdChanged && id.startsWith('c:'))) relabel.push([id, nr[id] ?? null]);
     if (pr[id] !== nr[id] && id.startsWith('rd:')) roadNames = true;
   }

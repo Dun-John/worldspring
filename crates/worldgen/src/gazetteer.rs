@@ -228,6 +228,24 @@ pub fn query(world: &World, t0: &T0, x: f64, y: f64) -> Option<Hit> {
             }
         }
     }
+    // 0.68: a barn out in the fields.
+    if let Some(b) = town::farmyard::at(world, t0, [x, y]) {
+        let c = geom::centroid(&b.barn());
+        return Some(Hit::Building {
+            id: b.id(),
+            settlement: town::farmyard::nearest(t0, c),
+            name: None,
+            function: "Barn",
+            category: Some("farm"),
+            ward: "farmland",
+            district: None,
+            district_id: None,
+            floors: 1,
+            x: c[0],
+            y: c[1],
+            size_ft: 50.0,
+        });
+    }
     // A wall drawn by hand (or a castle's curtain) is picked on its line.
     for l in layouts.iter().filter(|l| l.site) {
         if l.walls.iter().any(|w| w.windows(2).any(|s| geom::seg_dist([x, y], s[0], s[1]) <= 6.0)) {

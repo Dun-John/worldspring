@@ -23,6 +23,8 @@ pub const FURNITURE: &[(&str, &str, u8, bool, f32)] = &[
     ("water_trough", "water trough", 1, true, 2.5),
     ("barrels", "barrels", 2, true, 3.5),
     ("cart", "cart", 2, true, 5.0),
+    // (A field barn's, `barn`.)
+    ("hay", "heap of hay", 1, true, 4.0),
     ("keg_rack", "keg rack", 2, true, 5.0),
     ("crate", "crate stack", 2, true, 5.0),
     ("workbench", "workbench", 1, true, 3.0),
@@ -418,6 +420,10 @@ pub(super) fn furnishing(kind: &str) -> &'static [(&'static str, Place, u8, u16)
         "belfry stair" | "belfry" => &[],
         // A stables' stalls in a row along its walls, their mangers to the wall.
         "stables" => &[("stable_stall", Wall(1, 2), 2, 4), ("barrel", Wall(1, 1), 1, 0)],
+        // A field barn's (`barn`).
+        "threshing floor" => &[("sacks", Wall(1, 1), 1, 10), ("tools", Wall(1, 1), 1, 0)],
+        "hay mow" => &[("hay", Wall(1, 1), 3, 4), ("barrel", Wall(1, 1), 1, 0)],
+        "hayloft" => &[("hay", Wall(1, 1), 4, 5), ("sacks", Wall(1, 1), 1, 0)],
         "tack room" => &[("rack", Wall(2, 1), 1, 0), ("chest", Wall(1, 1), 1, 0), ("shelf", Wall(2, 1), 1, 0)],
         "bunk room" => &[("cot", Wall(1, 2), 2, 4), ("chest", Wall(1, 1), 1, 8)],
         // A big inn's (`hub::inn`): the snug a drinking room of its own, the private dining room's
@@ -474,6 +480,8 @@ pub const ROOM_KINDS: &[&str] = &[
     // A Victorian house's (`hub::villa`)
     "drawing room", "morning room", "music room", "smoking room", "boudoir", "sitting room", "conservatory", "billiard room", "butler's pantry",
     "larder", "dressing room", "bathroom", "nursery", "box room", "servants' bedroom",
+    // A field barn's (`barn`)
+    "threshing floor", "hay mow", "hayloft",
 ];
 
 /// A kind of room in a building, by name.

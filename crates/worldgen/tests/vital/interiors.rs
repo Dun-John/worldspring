@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Interiors (M5): every enterable building and wall/gate tower in a sample of settlements (the capital, a city,
+/// Interiors (M5): every enterable building, wall/gate tower and field barn in a sample of settlements (the capital, a city,
 /// a town, a village, a wizard's tower) opens with at least two levels, stairs on the same
 /// squares on every level, one front door on the ground floor, no furniture on a doorway (but a
 /// low dais, walked over) or the stairs, and every door and room reachable from the front door across open floor
@@ -20,6 +20,7 @@ fn interiors_guarantee() {
     if let Some(p) = t0.pois.iter().position(|p| p.kind == worldgen::t0::settle::PoiKind::Tower) {
         picks.push(t0.settlements.len() + p);
     }
+    let mut barns = 0;
     let (mut checked, mut worst_ms, mut drinking, mut towers, mut cells, mut thrones_looked) = (0, 0.0f64, 0, 0, 0, 0);
     for si in picks {
         let l = town::layout(&world, &t0, si);
@@ -34,6 +35,9 @@ fn interiors_guarantee() {
             .collect();
         towers += interior::towers(&l).len();
         let buckets = building_buckets(&l);
+        // (0.68: and the barns out in its fields.)
+        let ids = ids.into_iter().chain(l.farmyards.iter().map(|y| y.id()));
+        barns += l.farmyards.len();
         for id in ids {
             let (ms, drinks, n) = check_interior(&world, &t0, &l, si, &id, &buckets);
             worst_ms = worst_ms.max(ms);
@@ -71,6 +75,7 @@ fn interiors_guarantee() {
     designed_building(&world, &t0, by_tier(Tier::Town).expect("a town"));
     assert!(checked > 500, "too few interiors ({checked})");
     assert!(drinking > 10, "too few inns and taverns checked ({drinking})");
+    assert!(barns > 3, "too few field barns checked ({barns})");
     assert!(towers > 20, "too few wall towers checked ({towers})");
     assert!(cells > 50, "too few prison cells checked ({cells})");
     // The M5 budget (an interior opens within 300 ms); typical is well under 1 ms.
