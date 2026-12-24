@@ -318,7 +318,8 @@ export class InteriorLayer {
   /** The building's walls' tone (`wallTone`), for a secret door drawn as wall. */
   private wallColor = INK;
   /** The other levels' furniture going into the item atlas a little a frame (`update`), so that
-   * changing level finds it drawn; null once done (or never: peeks, ghosts, sewer sections). */
+   * changing level finds it drawn; or a sewer section's own before it is drawn (`drawSoon`); null once done (or
+   * never: peeks, ghosts). */
   private warming: Iterator<boolean> | null = null;
 
   /** `peek`: the ground floor shown through a faded roof while hovering (no dimming or
@@ -338,6 +339,8 @@ export class InteriorLayer {
     start?: number,
     /** The plan `fields` were worked out from (else `interior`). */
     fieldsOf?: Interior,
+    /** Not drawn yet: its props go into the item atlas a little a frame first (`drawSoon`). */
+    later = false,
   ) {
     this.shown = interior;
     this.conceal();
@@ -357,6 +360,10 @@ export class InteriorLayer {
     const [lx, ly] = [-Math.SQRT1_2, -Math.SQRT1_2];
     const la = Math.round(Math.atan2(lx * interior.across[0] + ly * interior.across[1], lx * interior.axis[0] + ly * interior.axis[1]) / (Math.PI / 4)) * (Math.PI / 4);
     this.light = [Math.cos(la), Math.sin(la)];
+    if (later && InteriorLayer.renderer) {
+      this.warming = this.warmLevel(this.level);
+      return;
+    }
     this.draw();
     if (!peek && !ghost && !tile && interior.levels.length > 1 && InteriorLayer.renderer) this.warming = this.warmLevels();
   }
@@ -365,23 +372,52 @@ export class InteriorLayer {
    * the order of how near each level is to the one shown; an underground level waits (yielding
    * false) for its textures from the worker (`prefetch`), which its props are fitted to. */
   private *warmLevels(): Generator<boolean> {
-    const atlas = ItemAtlas.for(InteriorLayer.renderer!);
     const start = this.level;
     const order = this.shown.levels.map((_, li) => li).filter((li) => li !== start).sort((a, b) => Math.abs(a - start) - Math.abs(b - start) || a - b);
     for (const li of order) {
       while (this.underground && !this.fields.has(li)) yield false;
-      for (const f of this.shown.levels[li].furniture) {
-        if (f.sprite || !this.drawnAsItem(f, li)) continue;
-        const keep = this.level;
-        this.level = li;
-        try {
-          atlas.get(this.itemKey(f), (ig) => this.drawItem(ig, f), [f.x, f.y]);
-        } finally {
-          this.level = keep;
-        }
-        yield true;
-      }
+      yield* this.warmLevel(li);
     }
+  }
+
+  /** One level's (`warmLevels`). */
+  private *warmLevel(li: number): Generator<boolean> {
+    const atlas = ItemAtlas.for(InteriorLayer.renderer!);
+    for (const f of this.shown.levels[li].furniture) {
+      if (f.sprite || !this.drawnAsItem(f, li)) continue;
+      const keep = this.level;
+      this.level = li;
+      try {
+        atlas.get(this.itemKey(f), (ig) => this.drawItem(ig, f), [f.x, f.y]);
+      } finally {
+        this.level = keep;
+      }
+      yield true;
+    }
+  }
+
+  /** Go on with the furniture into the item atlas for about `ms` of drawing (and its flush, up to as much again). */
+  private warmFor(ms: number) {
+    const t0 = performance.now();
+    let drawn = false;
+    while (this.warming && performance.now() - t0 < ms) {
+      const step = this.warming.next();
+      if (step.done) this.warming = null;
+      else if (!step.value) break;
+      else drawn = true;
+    }
+    if (drawn) ItemAtlas.for(InteriorLayer.renderer!).flush();
+  }
+
+  /** For a layer made `later`: a frame's work towards drawing it; true once it is drawn. (A big sewer section drawn
+   * whole on the frame it came in held that frame 50-80 ms, most of it looks of props not seen before.) */
+  drawSoon(): boolean {
+    const t0 = performance.now();
+    this.warmFor(2);
+    // (Drawn on a frame of its own, unless there was next to nothing to do before it.)
+    if (this.warming || performance.now() - t0 > 1.5) return false;
+    this.redraw();
+    return true;
   }
 
   /** Whether a piece of furniture is drawn as an item (from the item atlas, or from its uploaded
@@ -624,20 +660,7 @@ export class InteriorLayer {
     }
     // The other levels' furniture into the atlas, ~1.5 ms of drawing a frame (and its flush,
     // about as much again), so a change of level doesn't draw a whole level's on one frame.
-    if (this.warming) {
-      const t0 = performance.now();
-      let drawn = false;
-      while (performance.now() - t0 < 1.5) {
-        const step = this.warming.next();
-        if (step.done) {
-          this.warming = null;
-          break;
-        }
-        if (!step.value) break;
-        drawn = true;
-      }
-      if (drawn) ItemAtlas.for(InteriorLayer.renderer!).flush();
-    }
+    if (this.warming) this.warmFor(1.5);
     // (Over the whole screen, the view turned or not: `Camera.turn`.)
     const span = Math.hypot(cam.width, cam.height);
     this.dim.position.set((cam.width - span) / 2, (cam.height - span) / 2);

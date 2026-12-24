@@ -81,8 +81,10 @@ export class Sewers {
   private readonly dim = new Sprite(Texture.WHITE);
   private readonly sections = new Map<string, Section>();
   private readonly asked = new Set<string>();
-  /** Sections arrived and prepared, not drawn yet (one is drawn a frame); `rock`: none there. */
+  /** Sections arrived and prepared, not drawn yet (one at a time, over a few frames); `rock`: none there. */
   private readonly ready: { it: Interior; field: UnderField; of: Interior; rock: boolean }[] = [];
+  /** The one being drawn (`InteriorLayer.drawSoon`). */
+  private making: { key: string; layer: InteriorLayer; rock: boolean } | null = null;
   private dead = false;
   private inFlight = 0;
   /** Whether a section is round the view now (the last `update`). */
@@ -170,14 +172,21 @@ export class Sewers {
         } else this.asked.delete(key);
       }).catch(() => this.asked.delete(key)).finally(() => this.inFlight--);
     }
-    // Draw one new section a frame (its textures and props), forgetting those out of view.
-    let next;
-    while ((next = this.ready.shift())) {
+    // Draw the new sections one after another, each over a few frames (its props, then the rest at once), forgetting
+    // those out of view.
+    if (this.making && !near(...(this.making.key.split(',').map(Number) as [number, number]))) this.unmake(true);
+    while (!this.making && this.ready.length) {
+      const next = this.ready.shift()!;
       const [sx, sy] = Sewers.sectionOf(next.it.origin[0] + 1, next.it.origin[1] + 1);
-      if (near(sx, sy)) break;
-      this.asked.delete(`${sx},${sy}`);
+      const key = `${sx},${sy}`;
+      if (!near(sx, sy)) this.asked.delete(key);
+      else if (!this.sections.get(key)?.layer) this.making = { key, layer: this.layerFor(next.it, next.field, next.of, true), rock: next.rock };
     }
-    if (next) this.add(next.it, next.field, next.rock, next.of);
+    if (this.making?.layer.drawSoon()) {
+      const { key, layer, rock } = this.making;
+      this.making = null;
+      this.put(key, layer, rock);
+    }
     for (const [key, s] of this.sections) {
       const [sx, sy] = key.split(',').map(Number);
       const show = near(sx, sy);
@@ -202,6 +211,7 @@ export class Sewers {
     const key = `${sx},${sy}`;
     this.sections.get(key)?.layer?.destroy();
     this.sections.delete(key);
+    if (this.making?.key === key) this.unmake();
     this.asked.delete(key);
     this.ready.splice(0, this.ready.length, ...this.ready.filter((r) => Sewers.sectionOf(r.it.origin[0] + 1, r.it.origin[1] + 1).join() !== key));
   }
@@ -228,19 +238,36 @@ export class Sewers {
 
   destroy() {
     this.dead = true;
+    this.unmake();
     for (const s of this.sections.values()) s.layer?.destroy();
     this.sections.clear();
     this.container.destroy({ children: true });
   }
 
+  /** Drop the section being drawn; `again`: to be asked for anew. */
+  private unmake(again = false) {
+    if (!this.making) return;
+    this.making.layer.destroy();
+    if (again) this.asked.delete(this.making.key);
+    this.making = null;
+  }
+
+  private layerFor(it: Interior, field?: UnderField, of?: Interior, later = false): InteriorLayer {
+    return new InteriorLayer(it, this.sea, false, false, this.style, true, field ? new Map([[it.entry_level, field]]) : undefined, undefined, of, later);
+  }
+
+  /** A section drawn now, whole. */
   private add(it: Interior, field?: UnderField, rock = false, of?: Interior): InteriorLayer {
-    const [sx, sy] = Sewers.sectionOf(it.origin[0] + 1, it.origin[1] + 1);
-    const key = `${sx},${sy}`;
+    const key = Sewers.sectionOf(it.origin[0] + 1, it.origin[1] + 1).join();
     const have = this.sections.get(key);
     if (have?.layer) return have.layer;
-    const layer = new InteriorLayer(it, this.sea, false, false, this.style, true, field ? new Map([[it.entry_level, field]]) : undefined, undefined, of);
+    if (this.making?.key === key) this.unmake();
+    return this.put(key, this.layerFor(it, field, of), rock);
+  }
+
+  private put(key: string, layer: InteriorLayer, rock: boolean): InteriorLayer {
     this.container.addChild(layer.container);
-    this.sections.set(key, { it: rock ? null : it, layer, lastUsed: performance.now() });
+    this.sections.set(key, { it: rock ? null : layer.interior, layer, lastUsed: performance.now() });
     this.asked.add(key);
     if (!rock) this.loaded++;
     return layer;
