@@ -17,6 +17,10 @@ const SHADOW_PX = 36 * TEXEL_PX;
 const PAN_PX = 100;
 /** Zoom steps the grid is kept for (octaves). */
 const ZOOM_STEP = 1 / 12;
+/** While the view zooms or tiles come in, the light there is stays this long (ms) if it still covers the view
+ * and is within `KEEP_ZOOM` octaves: worked out on every such frame it cost the zoom its frame rate. */
+const KEEP_MS = 120;
+const KEEP_ZOOM = 1 / 3;
 /** The sun's height: how far its rays drop per foot of ground. */
 const SUN_DROP = 0.62;
 
@@ -44,6 +48,8 @@ export class ReliefShade {
   private readonly shadeUniforms: UniformGroup;
   /** The grid: its corner (ft), ft per texel, the zoom step and the tiles (`version`) it is of. */
   private at = { x: 0, y: 0, texel: 0, zoom: NaN, version: -1 };
+  /** When it was drawn (ms). */
+  private drawn = 0;
   /** Heights can be drawn to (float render targets), else no shade at all. */
   private readonly able: boolean;
 
@@ -81,7 +87,10 @@ export class ReliefShade {
     const [w, h] = [cells(cam.width), cells(cam.height)];
     const a = this.at;
     const covers = this.shade?.width === w && this.shade.height === h && a.x <= vx0 - pad && a.y <= vy0 - pad && a.x + w * a.texel >= vx1 + pad && a.y + h * a.texel >= vy1 + pad;
-    if (!covers || a.zoom !== zoom || a.version !== version) {
+    const now = performance.now();
+    const keep = covers && a.version >= 0 && Math.abs(a.zoom - zoom) <= KEEP_ZOOM && now - this.drawn < KEEP_MS;
+    if (!keep && (!covers || a.zoom !== zoom || a.version !== version)) {
+      this.drawn = now;
       // (Its corner a whole number of texels from the world's: the same ground, the same light.)
       const x = Math.round((cam.cx - (w * texel) / 2) / texel) * texel;
       const y = Math.round((cam.cy - (h * texel) / 2) / texel) * texel;
