@@ -370,7 +370,8 @@ void main() {
         col = mix(PALETTE[b1], PALETTE[b2], blend * 0.5);
 #if TONE
         // Lush hollows and dry, thin-soiled slopes (none on ice or salt; gone by region zoom).
-        float toned = 1.0 - smoothstep(110.0, 300.0, uFtPerPx);
+        // (Gone too as the battlemap starts to fade in, from 0.62 ft a pixel: both draw there, the dearest frames of all.)
+        float toned = smoothstep(0.62, 1.2, uFtPerPx) * (1.0 - smoothstep(110.0, 300.0, uFtPerPx));
         if (toned > 0.0 && b1 != 2 && b1 != 16) {
             float dry = clamp(groundTone(uTone.xy + vLocal * uTone.z, uFtPerPx) + 0.7 * smoothstep(0.1, 0.45, slope), -1.0, 1.0);
             col *= mix(vec3(1.0), dry > 0.0 ? vec3(1.06, 1.02, 0.94) : vec3(0.90, 0.96, 0.90), toned * abs(dry));

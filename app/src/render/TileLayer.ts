@@ -134,8 +134,8 @@ const lean = (name: string, ...has: (typeof PARTS)[number][]) => {
 /** Leanest first: battlemap zooms and the fade to them (each without the cliffs too, for tiles of
  * gentle ground, as further out: ~0.5 ms a frame), town zooms, then out to the region and the continent. */
 const LEAN = [
-  lean('terrain-tile-near-gentle', 'tone'),
-  lean('terrain-tile-near', 'tone', 'cliffs'),
+  lean('terrain-tile-near-gentle'),
+  lean('terrain-tile-near', 'cliffs'),
   lean('terrain-tile-tufts-gentle', 'tone', 'forest'),
   lean('terrain-tile-tufts', 'tone', 'forest', 'cliffs'),
   lean('terrain-tile-continent-gentle', 'forest', 'pattern', 'hills', 'afar'),
@@ -150,7 +150,7 @@ const LEAN = [
 
 /** Which of the parts of 0.68's ground show at `ft` ft a screen px (each fades to nothing at these bounds in
  * terrain.frag: `openA`, `hill`, `toned`, `afar`). */
-const shows = (ft: number) => ({ marks: ft > 5 && ft < 420, hills: ft > 24 && ft < 5000, tone: ft < 300, afar: ft > 250 });
+const shows = (ft: number) => ({ marks: ft > 5 && ft < 420, hills: ft > 24 && ft < 5000, tone: ft > 0.62 && ft < 300, afar: ft > 250 });
 
 /** f16 bits to their value, for `gradeStep`. */
 let HALF: Float32Array | null = null;
