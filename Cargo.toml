@@ -29,9 +29,11 @@ lto = true
 codegen-units = 1
 
 # `npm run wasm -- --quick`: the same code built fast for checking work in progress (no LTO, many
-# codegen units, incremental, no wasm-opt). Slower to run and bigger; never published.
+# codegen units, incremental, no wasm-opt). Slower to run and bigger; never published. `lto = "off"` also skips the
+# pass across a crate's own codegen units (on by default), which was most of an incremental rebuild.
 [profile.wasm-quick]
 inherits = "release"
+lto = "off"
 codegen-units = 256
 incremental = true
 
@@ -40,6 +42,7 @@ incremental = true
 # anything timed run on release.
 [profile.fast]
 inherits = "release"
+lto = "off"
 incremental = true
 codegen-units = 256
 
