@@ -21,6 +21,8 @@ export const HEDGE = 14;
 export const DRY_WALL = 15;
 export const FENCE = 16;
 export const SAILS = 17;
+/** 0.68: a field barn (`town::farmyard`). */
+export const BARN = 36;
 
 /** Whether a shape is one of these bounds (drawn with the walls, under the roofs). */
 export const isBound = (kind: number) => kind === HEDGE || kind === DRY_WALL || kind === FENCE;
@@ -932,9 +934,138 @@ export function drawSails(g: Graphics, s: Shape) {
   g.poly(flat([P(front - hub * 0.6, -hub * 0.6 * litSide), P(front + hub * 0.6, -hub * 0.6 * litSide), P(front + hub * 0.6, 0), P(front - hub * 0.6, 0)])).fill(WOOD[1]);
 }
 
+/** A barn's roof by its look (thatch, shingles, stone slates, tiles): shaded, middle and lit tones, the courses' width (ft). */
+const BARN_ROOF: [number, number, number, number][] = [
+  [0x8d7444, 0xb49a62, 0xd2ba80, 2.6],
+  [0x5a4a3a, 0x7d6a54, 0x9d8a70, 1.5],
+  [0x4d535a, 0x6d747b, 0x8f969b, 1.9],
+  [0x7c4030, 0xa05a42, 0xc07a5c, 1.4],
+];
+
+/** A barn's middle, its half length and depth (px), and the ways along its front and in from it. */
+function barnFrame(s: Shape) {
+  const p = s.pts;
+  const [cx, cy] = [(p[0] + p[4]) / 2, (p[1] + p[5]) / 2];
+  const a = Math.hypot(p[2] - p[0], p[3] - p[1]) / 2 || 1;
+  const b = Math.hypot(p[4] - p[2], p[5] - p[3]) / 2 || 1;
+  const [ux, uy, vx, vy] = [(p[2] - p[0]) / (2 * a), (p[3] - p[1]) / (2 * a), (p[4] - p[2]) / (2 * b), (p[5] - p[3]) / (2 * b)];
+  return {
+    a,
+    b,
+    ux,
+    uy,
+    vx,
+    vy,
+    at: (u: number, v: number): Pt => [cx + ux * u + vx * v, cy + uy * u + vy * v],
+    /** A point as shares of the half length and depth. */
+    to: (x: number, y: number): Pt => [((x - cx) * ux + (y - cy) * uy) / a, ((x - cx) * vx + (y - cy) * vy) / b],
+  };
+}
+
+/**
+ * A field barn from straight above (`pts`: its corners, the first side its front, then its roof's look × PX): a long
+ * gabled roof, the slope toward the light lit, laid in its courses; the wagon porch's gable out of its front, a ridge
+ * cap along both, a patch or two of newer covering; its shadow to the south-east.
+ */
+export function drawBarn(g: Graphics, s: Shape) {
+  const f = barnFrame(s);
+  const look = Math.round((s.pts[8] ?? 0) / PX);
+  const [dark, mid, light, course] = BARN_ROOF[look] ?? BARN_ROOF[0];
+  const seed = Math.round(f.a * 31 + f.ux * 997 + f.uy * 613);
+  // (Eaves past the walls; the porch: its half width, how far out it comes, where its ridge dies into the roof.)
+  const [A, B] = [f.a + FT * 1.2, f.b + FT * 1.6];
+  const porch = { w: FT * 6.5, out: -B - FT * 4.5, top: -FT * 3, u: (hash(seed, 1, 0) - 0.5) * f.a * 0.5 };
+  const P = (u: number, v: number) => f.at(u, v);
+  const flat = (pts: Pt[]) => pts.flat();
+  const outline = [P(-A, -B), P(porch.u - porch.w, -B), P(porch.u - porch.w, porch.out), P(porch.u + porch.w, porch.out), P(porch.u + porch.w, -B), P(A, -B), P(A, B), P(-A, B)];
+  for (const [d, alpha] of [
+    [FT * 4.2, 0.14],
+    [FT * 2.4, 0.16],
+  ] as const) g.poly(flat(outline).map((c) => c + d)).fill({ color: 0x000000, alpha });
+  // A slope: four corners from its eave (e0, e1) up to its ridge (r1, r0), the way it faces.
+  const slope = (e0: Pt, e1: Pt, r1: Pt, r0: Pt, nx: number, ny: number, rows: number, salt: number) => {
+    const lit = nx * LX + ny * LY;
+    const tone = lit > 0 ? mix(mid, light, Math.min(1, lit * 0.95)) : mix(mid, dark, Math.min(1, -lit * 0.95));
+    g.poly([...e0, ...e1, ...r1, ...r0]).fill(tone);
+    const on = (s: number, t: number): Pt => {
+      const [x0, y0] = [e0[0] + (r0[0] - e0[0]) * t, e0[1] + (r0[1] - e0[1]) * t];
+      const [x1, y1] = [e1[0] + (r1[0] - e1[0]) * t, e1[1] + (r1[1] - e1[1]) * t];
+      return [x0 + (x1 - x0) * s, y0 + (y1 - y0) * s];
+    };
+    const long = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]);
+    // Weathered and newer pieces.
+    for (let k = 0; k < Math.round(long / (FT * 13)); k++) {
+      const [s0, t0] = [hash(seed, k, salt + 1) * 0.86, Math.floor(hash(seed, k, salt + 2) * rows * 0.8) / rows];
+      const [ds, dt] = [(FT * (2.5 + 4 * hash(seed, k, salt + 3))) / long, (1 + Math.floor(hash(seed, k, salt + 4) * 2)) / rows];
+      const [s1, t1] = [Math.min(0.99, s0 + ds), Math.min(0.96, t0 + dt)];
+      g.poly([...on(s0, t0), ...on(s1, t0), ...on(s1, t1), ...on(s0, t1)]).fill({ color: hash(seed, k, salt + 5) < 0.55 ? mix(tone, light, 0.4) : mix(tone, dark, 0.45), alpha: 0.75 });
+    }
+    const line = mix(tone, INK, 0.38);
+    if (look === 0) {
+      // Thatch: straws down the slope in ragged courses.
+      const n = Math.round((long / FT) * 1.4);
+      for (const [part, color] of [
+        [0, line],
+        [1, mix(tone, 0xf4e6b8, 0.4)],
+      ] as const) {
+        for (let k = part; k < n; k += 2) {
+          for (let c = 0; c < rows; c++) {
+            const [sx, t] = [Math.min(0.995, (k + hash(k, c, salt)) / n), (c + 0.9 * hash(k, c, salt + 7)) / rows];
+            const to = Math.min(0.98, t + (0.35 + 0.4 * hash(k, c, salt + 8)) / rows);
+            g.moveTo(...on(sx, t)).lineTo(...on(sx, to));
+          }
+        }
+        g.stroke({ width: 1.3, color, alpha: 0.55 });
+      }
+    } else {
+      // Courses, and the joints between their pieces, broken from one to the next.
+      const piece = [0, 1.1, 1.9, 0.95][look] * FT;
+      for (let c = 1; c < rows; c++) g.moveTo(...on(0, c / rows)).lineTo(...on(1, c / rows));
+      g.stroke({ width: 1.8, color: line, alpha: 0.75 });
+      const n = Math.round(long / piece);
+      for (let c = 0; c < rows; c++)
+        for (let k = 1; k < n; k++) {
+          const sx = (k + (c & 1 ? 0.5 : 0) + (hash(k, c, salt) - 0.5) * 0.3) / n;
+          if (sx < 0.995) g.moveTo(...on(sx, c / rows)).lineTo(...on(sx, (c + 1) / rows));
+        }
+      g.stroke({ width: 1.1, color: line, alpha: 0.55 });
+    }
+    // The eave's edge in the light, or its shade.
+    g.moveTo(...on(0, 0.025)).lineTo(...on(1, 0.025)).stroke({ width: FT * 0.35, color: lit > 0 ? light : dark, alpha: 0.7 });
+  };
+  const rows = Math.max(3, Math.round(B / (FT * course)));
+  slope(P(-A, B), P(A, B), P(A, 0), P(-A, 0), f.vx, f.vy, rows, 10);
+  slope(P(-A, -B), P(A, -B), P(A, 0), P(-A, 0), -f.vx, -f.vy, rows, 30);
+  // The ridge.
+  const ridge = (p: Pt, q: Pt) => {
+    for (const [width, color] of [
+      [FT * 1.15 + 3, INK],
+      [FT * 1.15, look === 0 ? mix(light, 0xf4e6b8, 0.35) : light],
+    ] as const) g.moveTo(...p).lineTo(...q).stroke({ width, color, cap: 'butt' });
+  };
+  ridge(P(-A, 0), P(A, 0));
+  // The porch over the front slope: two small slopes, valleys where they meet the roof.
+  const { u, w, out, top } = porch;
+  const [tip, end] = [P(u, top), P(u, out)];
+  const small = Math.max(2, Math.round(w / (FT * course)));
+  g.poly(flat([P(u - w, out), P(u + w, out), P(u + w, -B), tip, P(u - w, -B)]).map((c) => c + FT * 1.1)).fill({ color: 0x000000, alpha: 0.16 });
+  for (const sd of [-1, 1]) {
+    const eave: Pt = P(u + sd * w, -B);
+    slope(P(u + sd * w, out), eave, tip, end, sd * f.ux, sd * f.uy, small, 50 + sd);
+    g.moveTo(...eave).lineTo(...tip).stroke({ width: 2.6, color: INK, alpha: 0.85 });
+  }
+  ridge(tip, end);
+  g.poly(flat(outline), true).stroke({ width: 4.4, color: INK, join: 'round' });
+}
+
 /** Tactical info for a bound under a point (chunk px), if one is within half a square of it. */
 export function boundAt(shapes: Shape[], x: number, y: number): { name: string; cover: number; notes: string } | null {
   for (const s of shapes) {
+    if (s.kind === BARN) {
+      const [u, v] = barnFrame(s).to(x, y);
+      if (Math.abs(u) < 1 && Math.abs(v) < 1) return { name: 'barn', cover: 3, notes: 'blocks movement · blocks sight · 14 ft tall' };
+      continue;
+    }
     if (!isBound(s.kind)) continue;
     const [x0, y0, x1, y1] = s.pts;
     const [dx, dy] = [x1 - x0, y1 - y0];

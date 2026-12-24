@@ -31,6 +31,34 @@ pub enum FieldBound {
     Hedge = 1,
     /// A low dry-stone wall.
     Wall = 2,
+    /// Post and rail.
+    Fence = 3,
+    /// Wattle hurdles.
+    Wattle = 4,
+}
+
+/// What bounds a field where the country's way is `main` (a hedge or a wall): mostly that, by `roll` one of the others,
+/// stock behind rails or hurdles more often than crops; timber in the north woods, hurdles and rails on dry plains.
+pub(super) fn mixed(main: FieldBound, biome: Biome, grazed: bool, roll: f64) -> FieldBound {
+    use FieldBound::*;
+    // (The shares of hedge, wall and fence; the rest hurdles.)
+    let (hedge, wall, fence) = match (main, biome) {
+        (None, _) => return None,
+        (Hedge, Biome::Taiga) => (0.2, 0.1, 0.62),
+        (Wall, Biome::Taiga) => (0.0, 0.62, 0.34),
+        (Hedge, Biome::Steppe | Biome::Savanna | Biome::HotDesert) => (0.2, 0.15, 0.4),
+        (Hedge, Biome::Jungle | Biome::Swamp) => (0.5, 0.0, 0.2),
+        (Hedge, _) if grazed => (0.42, 0.08, 0.4),
+        (Hedge, _) => (0.56, 0.1, 0.24),
+        (_, _) if grazed => (0.05, 0.68, 0.24),
+        _ => (0.06, 0.74, 0.18),
+    };
+    match roll {
+        r if r < hedge => Hedge,
+        r if r < hedge + wall => Wall,
+        r if r < hedge + wall + fence => Fence,
+        _ => Wattle,
+    }
 }
 
 /// What grows on arable land (0.68): its colour on the map and the battlemap.
@@ -408,7 +436,7 @@ pub(super) fn assign(site: &Site, seed: u64, l: &mut Layout) {
         // (Round a village, most of its small fields near it are hedged all round, strips too: a
         // bocage of little closes.)
         let close = village && far < 1.7 && area(f).abs() < 20000.0 && roll(6) < 0.65;
-        let bound = if open {
+        let main = if open {
             FieldBound::None
         } else if close {
             if hedge >= wall { FieldBound::Hedge } else { FieldBound::Wall }
@@ -421,6 +449,9 @@ pub(super) fn assign(site: &Site, seed: u64, l: &mut Layout) {
         } else {
             FieldBound::None
         };
+        // (Neighbours bounded alike more often than not: one farmer's.)
+        let farm = hash3(seed, crate::core::floor(c[0] / 700.0) as i64, crate::core::floor(c[1] / 700.0) as i64, 0xfa12);
+        let bound = mixed(main, biome, kind == FieldUse::Pasture, if roll(9) < 0.5 { unit(farm) } else { roll(10) });
         info.push(FieldInfo { angle: angle as f32, kind, bound, strips, tone: (h >> 40) as u8 & 7, rows: !open, crop: super::country::crop(roll(7)) });
     }
     // A few orchards by the settlement's edge: the nearest fields that may hold one, about one in two.
@@ -459,9 +490,9 @@ pub fn square_byte(i: &FieldInfo) -> u8 {
 }
 
 /// A field's code in a map tile's site polygons: kind 2, then its use (bits 8-9), crop (10-12), shade
-/// (13-15), bound (16-17) and whether it is an open strip (18).
+/// (13-15), bound (16-17: hurdles as a fence) and whether it is an open strip (18).
 pub fn plan_code(i: Option<&FieldInfo>) -> u32 {
-    i.map_or(2, |i| 2 | (i.kind as u32) << 8 | (i.crop as u32) << 10 | (i.tone as u32 & 7) << 13 | (i.bound as u32) << 16 | (i.strips as u32) << 18)
+    i.map_or(2, |i| 2 | (i.kind as u32) << 8 | (i.crop as u32) << 10 | (i.tone as u32 & 7) << 13 | (i.bound as u32).min(3) << 16 | (i.strips as u32) << 18)
 }
 
 /// Whether a field's square (by its byte, `square_byte`) is crop ground (furrows) and not grazing.

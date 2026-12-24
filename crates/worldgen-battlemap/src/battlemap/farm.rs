@@ -5,9 +5,14 @@
 //! to the side of the way in. None on arable, in orchards or copses, or out on wild ground; a field
 //! touching no lane or farmstead has none. Each keyed by its place (world ft), so a chunk's share
 //! never depends on which chunk asks.
+//!
+//! 0.68: also what stands about a farmyard among the fields (`dress`: a hen house and its hens, ricks, a cart, a
+//! trough, pigs in the pen) and the herds out on the pastures, keyed the same way.
 
 use crate::core::rng::{hash3, unit};
+use crate::battle::Kind;
 use crate::town::Layout;
+use crate::town::farmyard;
 use crate::town::fields::FieldUse;
 use crate::town::geom::{add, bbox, boxes_meet, centroid, contains, dist, grow, lerp, mul, outline_dist, seg_dist, sub};
 use crate::town::village::PlotKind;
@@ -116,6 +121,7 @@ pub(super) fn stacks(l: &Layout, rect: [f64; 4], out: &mut Vec<(P, f32, f32)>) {
         .iter()
         .flat_map(|(pts, _, w)| pts.windows(2).map(move |q| (q[0], q[1], 0.5 * w)))
         .chain(l.streets.iter().flat_map(|st| st.windows(2).map(|q| (q[0], q[1], 0.5 * LANE_W))))
+        .chain(l.tracks.iter().flat_map(|t| t.windows(2).map(|q| (q[0], q[1], 1.5))))
         .collect();
     for (i, f) in l.fields.iter().enumerate() {
         let Some(info) = l.field_info.get(i) else { continue };
@@ -124,7 +130,8 @@ pub(super) fn stacks(l: &Layout, rect: [f64; 4], out: &mut Vec<(P, f32, f32)>) {
         }
         let c = centroid(f);
         let h = key(c, 2);
-        if unit(h) >= 0.55 {
+        // (A farmyard's stacks are in it: `dress`.)
+        if unit(h) >= 0.55 || farmyard::on_field(l, i).is_some() {
             continue;
         }
         // The outline's nearest point to a lane or a road (every 4 ft along it), else to a farmstead.
@@ -168,5 +175,115 @@ pub(super) fn stacks(l: &Layout, rect: [f64; 4], out: &mut Vec<(P, f32, f32)>) {
         let copse = crate::town::rural::copse(l, i);
         let keep = |p: P| copse.is_none_or(|(cc, r)| dist(p, cc) > r + 8.0);
         put(&group(at, t, n_in, count, unit(h ^ 0x9) < 0.6, h), h, f, &keep);
+    }
+}
+
+/// Something of a farm's: what, where (world ft), which way it is turned, how big, which look.
+pub(super) struct Prop {
+    pub kind: Kind,
+    pub at: P,
+    pub rot: f32,
+    pub scale: f32,
+    pub variant: u8,
+}
+
+/// The share of the pastures with stock out on them.
+const GRAZED: f64 = 0.62;
+
+/// What farmyards hold and what grazes the pastures of `l`, with their middles in `rect`.
+pub(super) fn dress(l: &Layout, rect: [f64; 4], out: &mut Vec<Prop>) {
+    let inside = |p: P| p[0] >= rect[0] && p[0] < rect[2] && p[1] >= rect[1] && p[1] < rect[3];
+    let mut put = |kind: Kind, at: P, rot: f64, scale: f64, h: u64| {
+        if inside(at) {
+            out.push(Prop { kind, at, rot: rot as f32, scale: scale as f32, variant: (h >> 44) as u8 & 15 });
+        }
+    };
+    for y in l.farmyards.iter().filter(|y| boxes_meet(bbox(&y.outline()), rect)) {
+        let h = y.key;
+        let roll = |k: i64| unit(hash3(h, k, 0, 0xfa));
+        let face = libm::atan2(y.along[1], y.along[0]);
+        // (The hen house at the far end from the pen, its flock before it.)
+        put(Kind::ChickenCoop, y.at(-45.0, 41.0), face, 1.0, h);
+        for j in 0..2 + (roll(1) < 0.6) as i64 {
+            put(Kind::Hens, y.at(-46.0 + 13.0 * j as f64 + 5.0 * roll(20 + j), 15.0 + 11.0 * roll(30 + j)), roll(40 + j) * std::f64::consts::TAU, 0.9 + 0.2 * roll(50 + j), hash3(h, j, 1, 2));
+        }
+        // (A cart by the barn's doors, a trough by the pen, ricks behind the gate's far side.)
+        if roll(2) < 0.75 {
+            put(Kind::Cart, y.at(-19.0 + 6.0 * roll(3), 17.0), face + 0.5 * (roll(4) - 0.5), 1.0, h.rotate_left(9));
+        }
+        put(Kind::WaterTrough, y.at(23.0, 23.0), face, 0.9, h.rotate_left(5));
+        for j in 0..1 + (roll(5) < 0.7) as i64 {
+            put(Kind::Haystack, y.at(39.0 + 9.0 * j as f64, 10.0 + 2.0 * roll(60 + j)), roll(70 + j) * std::f64::consts::TAU, if j == 0 { 1.0 } else { 0.72 }, hash3(h, j, 3, 2));
+        }
+        if roll(6) < 0.6 {
+            put(Kind::RefuseHeap, y.at(22.0, 45.0), roll(7) * std::f64::consts::TAU, 0.8, h.rotate_left(17));
+        }
+        // (The pen: pigs, else goats, else a horse.)
+        let (kind, n) = if roll(8) < 0.6 { (Kind::Pig, 3 + (roll(9) * 3.0) as i64) } else if roll(8) < 0.85 { (Kind::Goat, 3) } else { (Kind::Horse, 1) };
+        for j in 0..n {
+            let (u, v) = (34.0 + 8.0 * (j % 3) as f64 + 3.0 * (roll(80 + j) - 0.5), 35.0 + 12.0 * (j / 3) as f64 + 5.0 * (roll(90 + j) - 0.5) + if n <= 3 { 6.0 } else { 0.0 });
+            put(kind, y.at(u, v), roll(100 + j) * std::f64::consts::TAU, if kind == Kind::Pig && j > 1 { 0.75 } else { 1.0 }, hash3(h, j, 4, 2));
+        }
+    }
+    // (The buildings a beast keeps off: those by the fields here, found once.)
+    let grazing = |i: usize, f: &[P]| f.len() >= 3 && l.field_info.get(i).is_some_and(|x| matches!(x.kind, FieldUse::Pasture | FieldUse::Fallow)) && boxes_meet(bbox(f), rect);
+    let wide = l.fields.iter().enumerate().filter(|(i, f)| grazing(*i, f)).map(|(_, f)| bbox(f)).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+    let Some(wide) = wide else { return };
+    let built: Vec<(&[P], [f64; 4])> = l.buildings.iter().map(|b| (&b.poly[..], grow(bbox(&b.poly), 6.0))).filter(|b| boxes_meet(b.1, wide)).collect();
+    // Herds: one kind to a field, loose groups drifting the same way as they graze; a few beasts gleaning a fallow.
+    for (i, f) in l.fields.iter().enumerate() {
+        let Some(info) = l.field_info.get(i) else { continue };
+        if !grazing(i, f) {
+            continue;
+        }
+        let c = centroid(f);
+        let h = key(c, 5);
+        let roll = |k: i64| unit(hash3(h, k, 0, 0xfb));
+        let sq = crate::town::geom::area(f).abs();
+        if roll(1) >= if info.kind == FieldUse::Pasture { GRAZED } else { 0.18 } || sq < 6_000.0 {
+            continue;
+        }
+        // (Dry-walled ground is sheep's and goats', the rest cattle's as much.)
+        let walled = info.bound == crate::town::fields::FieldBound::Wall;
+        let r = roll(2) * if walled { 0.75 } else { 1.0 };
+        let (kind, most, per, apart) = if r < 0.42 {
+            (Kind::Sheep, 22.0, 5_500.0, 7.5)
+        } else if r < 0.5 {
+            (Kind::Goat, 9.0, 9_000.0, 9.0)
+        } else if r < 0.88 {
+            (Kind::Cow, 12.0, 9_000.0, 13.0)
+        } else if r < 0.96 {
+            (Kind::Horse, 5.0, 16_000.0, 17.0)
+        } else {
+            (Kind::Pig, 8.0, 8_000.0, 8.0)
+        };
+        let n = (sq / per * (0.6 + 0.8 * roll(3))).clamp(2.0, most) as i64;
+        let groups = 1 + (n > 5) as i64 + (n > 12) as i64;
+        let b = bbox(f);
+        let copse = crate::town::rural::copse(l, i);
+        let yard = farmyard::on_field(l, i).map(|y| y.outline());
+        let free = |p: P| contains(f, p) && outline_dist(f, p) > 8.0 && copse.is_none_or(|(cc, r)| dist(p, cc) > r + 5.0) && yard.is_none_or(|o| !contains(&o, p) && outline_dist(&o, p) > 7.0) && !built.iter().any(|(b, bb)| p[0] >= bb[0] && p[0] <= bb[2] && p[1] >= bb[1] && p[1] <= bb[3] && (contains(b, p) || outline_dist(b, p) < 6.0));
+        let way = roll(4) * std::f64::consts::TAU;
+        let mut had: Vec<P> = Vec::new();
+        for g in 0..groups {
+            // (A group's middle: the first free of a few places in the field's box.)
+            let Some(m) = (0..12).map(|t| [b[0] + (b[2] - b[0]) * roll(1000 + 40 * g + 2 * t), b[1] + (b[3] - b[1]) * roll(1001 + 40 * g + 2 * t)]).find(|&p| free(p)) else { continue };
+            let mine = n / groups + (g < n % groups) as i64;
+            let wide = apart * (1.1 + crate::core::sqrt(mine as f64));
+            for j in 0..mine {
+                let spot = (0..6).map(|t| {
+                    let k = 2000 + 600 * g + 14 * j + 2 * t;
+                    let (a, d) = (roll(k) * std::f64::consts::TAU, wide * crate::core::sqrt(roll(k + 1)));
+                    add(m, [d * libm::cos(a), d * libm::sin(a)])
+                });
+                let Some(p) = spot.into_iter().find(|&p| free(p) && had.iter().all(|&q| dist(p, q) > apart)) else { continue };
+                had.push(p);
+                let s = hash3(h, g, j, 6);
+                let turn = if unit(s) < 0.7 { way + 1.1 * (unit(s ^ 5) - 0.5) } else { unit(s ^ 5) * std::f64::consts::TAU };
+                // (Now and then a young one.)
+                let scale = if unit(s ^ 9) < 0.18 { 0.68 } else { 0.94 + 0.12 * unit(s ^ 7) };
+                put(kind, p, turn, scale, s);
+            }
+        }
     }
 }

@@ -47,6 +47,9 @@ pub mod village;
 pub mod fields;
 /// 0.68: the farmland past the settlements' own ground.
 pub mod country;
+/// 0.68: the tracks between fields, and the farmyards out among them.
+pub mod tracks;
+pub mod farmyard;
 // v63 countryside: hedgerows, orchards, copses, windmills, water wheels.
 pub mod rural;
 // R5 towns
@@ -289,6 +292,9 @@ pub struct Layout {
     pub fields: Vec<Vec<P>>,
     /// v63 countryside: what each of `fields` is (furrows, use, bound; `fields::assign`), in step.
     pub field_info: Vec<fields::FieldInfo>,
+    /// 0.68: the farm tracks between them (`tracks`) and the farmyards on some (`farmyard`).
+    pub tracks: Vec<Vec<P>>,
+    pub farmyards: Vec<farmyard::Farmyard>,
     /// Built-up patches (streets are the ground inside these that no building covers).
     pub districts: Vec<Vec<P>>,
     /// Built blocks (ward patches minus their streets): drawn instead of buildings when
@@ -711,6 +717,8 @@ impl Layout {
             parks: Vec::new(),
             fields: Vec::new(),
             field_info: Vec::new(),
+            tracks: Vec::new(),
+            farmyards: Vec::new(),
             districts: Vec::new(),
             blocks: Vec::new(),
             buildings: Vec::new(),
@@ -1212,7 +1220,7 @@ fn to_world(l: &mut Layout, center: P) {
     for st in &mut l.stairs {
         st.pts.iter_mut().for_each(tw);
     }
-    for poly in l.walls.iter_mut().chain(&mut l.bastions).chain(&mut l.streets).chain(l.plazas.iter_mut().map(|p| &mut p.pts)).chain(&mut l.fields).chain(&mut l.districts).chain(&mut l.blocks).chain(&mut l.bridges).chain(&mut l.piers).chain(l.quays.iter_mut().map(|q| &mut q.pts)) {
+    for poly in l.walls.iter_mut().chain(&mut l.bastions).chain(&mut l.streets).chain(l.plazas.iter_mut().map(|p| &mut p.pts)).chain(&mut l.fields).chain(&mut l.tracks).chain(&mut l.districts).chain(&mut l.blocks).chain(&mut l.bridges).chain(&mut l.piers).chain(l.quays.iter_mut().map(|q| &mut q.pts)) {
         poly.iter_mut().for_each(tw);
     }
     l.towers.iter_mut().chain(&mut l.gates).chain(&mut l.gate_towers).for_each(tw);
@@ -1371,6 +1379,9 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
         l.field_info[i] = info;
     }
     rural::place(&site, s, &mut l);
+    // (0.68: farmyards last, clear of the windmills; the world's roads by the settlement are ways to them too.)
+    let others = country::others(world, t0, index, s, center);
+    l.farmyards = farmyard::choose(&l, &|a, b| site.height(sub(b, center)) - site.height(sub(a, center)), &[], &|p| others.iter().any(|(f, b)| country::in_box(*b, p) && contains(f, p)), &|p, h| country::roof_look(t0, p, h));
     // (A town edited by hand keeps its windmills as generated, ids and all, where they still stand
     // clear of its buildings: in their places by id, before the ones the edit made.)
     if edit.is_some() {

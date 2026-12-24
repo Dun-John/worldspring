@@ -124,6 +124,13 @@ const CROP_RGB: [number, number, number][] = [
   [0.66, 0.54, 0.4],
   [0.57, 0.67, 0.46],
 ];
+/** A field barn's roof: thatch, shingles, stone slates, tiles (`town::farmyard::Farmyard::look`). */
+const BARN_RGB: [number, number, number][] = [
+  [0.71, 0.6, 0.4],
+  [0.52, 0.45, 0.37],
+  [0.47, 0.49, 0.52],
+  [0.65, 0.41, 0.31],
+];
 const USE_RGB: Record<number, [number, number, number]> = { 1: [0.6, 0.71, 0.42], 2: [0.72, 0.66, 0.46], 3: [0.52, 0.64, 0.36] };
 const WARD_RGB: [number, number, number][] = [
   [0.62, 0.56, 0.5], // plaza (unused for buildings)
@@ -176,6 +183,19 @@ const PLAN_HEADSTONE = 20;
 
 /** Plan kind of a town graveyard's grave mark (not from the generator). */
 const GRAVE_KIND = 0xfd;
+
+/** Whether a fan from a polygon's first corner folds back over itself (a hollow in its outline). */
+function fanFolds(verts: Float32Array, first: number, m: number): boolean {
+  const [x0, y0] = [verts[first * 2], verts[first * 2 + 1]];
+  let [left, right] = [false, false];
+  for (let k = 1; k + 1 < m; k++) {
+    const [i, j] = [(first + k) * 2, (first + k + 1) * 2];
+    const c = (verts[i] - x0) * (verts[j + 1] - y0) - (verts[j] - x0) * (verts[i + 1] - y0);
+    if (c > 1e-9) left = true;
+    else if (c < -1e-9) right = true;
+  }
+  return left && right;
+}
 
 /** Ear-clip triangulation of a simple polygon's `m` corners from `first` in `verts` (local corner indices;
  * m - 2 triangles). A degenerate ring falls back to the fan. */
@@ -542,8 +562,9 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
         const tone = 0.95 + 0.014 * ((attr >> 13) & 7);
         const base = use === 0 ? CROP_RGB[(attr >> 10) & 7] ?? CROP_RGB[0] : USE_RGB[use];
         rgb = [base[0] * tone, base[1] * tone, base[2] * tone];
-        // (By these two alphas `sitefill.frag` inks it in its own dark, not black. Grazing lets the land through.)
-        a = use === 1 ? 0.42 : 0.72;
+        // (By its alpha `sitefill.frag` inks it in its bound's own colour, not black: a hedge's, a wall's, a fence's
+        // 0.02 apart. Grazing lets the land through.)
+        a = (use === 1 ? 0.42 : 0.72) + 0.02 * Math.max(0, ((attr >> 16) & 3) - 1);
       } else if (kind === 3) rgb = [0.62, 0.56, 0.5];
       else if (kind === 4) {
         // Ruin: roofless shell, pale rubble.
@@ -572,6 +593,11 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       // haystack (3) a straw round; a hitching rail or a cart (4) a timber tick.
       else if (kind === 34) {
         [rgb, a] = HORSE_PARK_PLAN[ward] ?? HORSE_PARK_PLAN[0];
+      }
+      // 0.68: a farm's track, its yard's trodden ground (1) and its barn by its roof (`town::tracks::PLAN_TRACK`).
+      else if (kind === 35) {
+        rgb = ward < 2 ? [0.75, 0.65, 0.47] : (BARN_RGB[ward - 2] ?? BARN_RGB[0]);
+        a = ward < 2 ? 0.8 : 1;
       }
       // A kurgan mound (kind 33): a low grassy barrow, a shade darker than a cemetery plot, lightly inked.
       else if (kind === 33) {
@@ -654,7 +680,7 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       }
       // (A belfry's shadow not inked.)
       // (A field's hedge or wall inked.)
-      const ink = (outlined(kind) || (kind === 2 && ((attr >> 16) & 3) !== 0)) && ((attr >>> 25) & 15) !== 10;
+      const ink = (outlined(kind) || (kind === 2 && ((attr >> 16) & 3) !== 0) || (kind === 35 && ward > 1)) && ((attr >>> 25) & 15) !== 10;
       const inks = kind === 24 || kind === 25 ? ward : -1;
       const inkEdge = (j: number) => ink && (j >= 8 || ((inks >> j) & 1) !== 0);
       if (slopes[i]) {
@@ -676,8 +702,8 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       // first triangle, k+1..0 only for the last.
       // A plot (kind 5) is often concave: ear-clipped, so no wedge crosses its notches (a fan would).
       // (A timber quay band (6) and a breakwater's outline (45) bend along its line, and an L, U or courtyard building's (a roofed
-      // building over 4 corners: `town::wings`) turns in on itself: ear-clipped too.)
-      const ears = (kind === 5 || kind === 6 || kind === 45 || (kind === 0 && m > 4)) && m > 3 ? earClip(polys.verts, s0, m) : null;
+      // building over 4 corners: `town::wings`) turns in on itself: ear-clipped too; a field whose fan folds over itself.)
+      const ears = (kind === 5 || kind === 6 || kind === 45 || (kind === 0 && m > 4) || (kind === 2 && fanFolds(polys.verts, s0, m))) && m > 3 ? earClip(polys.verts, s0, m) : null;
       for (let k = 1; k + 1 < m; k++) {
         const t = ears ? ears[k - 1] : [0, k, k + 1];
         const corners = [s0 + t[0], s0 + t[1], s0 + t[2]];

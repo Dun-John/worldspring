@@ -114,6 +114,8 @@ const GARDEN_WALL_FT: f32 = 4.0;
 const PIER_FT: f32 = 8.0;
 /// (Roadmap 6 R6) A high wall's height (ft).
 const HIGH_WALL_FT: f32 = 8.0;
+/// How tall a field barn stands (ft; `town::farmyard`).
+const BARN_FT: f32 = 14.0;
 /// Eave height per storey (ft): a building's squares stand this much per floor above its pad.
 const STOREY_FT: f32 = 10.0;
 
@@ -1844,6 +1846,67 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
         }
     }
+    // 0.68: the farm tracks and farmyards' trodden ground (halo, cover as `road_cover`'s), the yards' own ground and the
+    // barns, raised as walls are.
+    let mut track_h: Vec<f32> = Vec::new();
+    for l in &rural_ls {
+        let tracks = l.tracks.iter().flat_map(|t| t.windows(2).map(|s| (s[0], s[1], 0.5 * crate::town::tracks::TRACK_W)));
+        for (a, b, half) in tracks.chain(l.farmyards.iter().flat_map(|y| y.trodden())) {
+            let r = half + SQUARE_FT;
+            let bb = (a[0].min(b[0]) - r, a[1].min(b[1]) - r, a[0].max(b[0]) + r, a[1].max(b[1]) + r);
+            if !overlaps(bb) {
+                continue;
+            }
+            let (i0, j0, i1, j1) = range(bb);
+            if i1 < 0.0 || j1 < 0.0 {
+                continue;
+            }
+            if track_h.is_empty() {
+                track_h = vec![0.0; HS * HS];
+            }
+            for j in j0..=j1 as usize {
+                for i in i0..=i1 as usize {
+                    let d = half - crate::town::geom::seg_dist(center(i, j), a, b);
+                    let h = j * HS + i;
+                    if d > -5.0 && road_h[h] == 0 && bld_h[h] == 0 && !ent_h[h] && hw[h] <= hh[h] && matches!(urb_h[h], 0 | URBAN_FIELD | URBAN_CROFT) {
+                        track_h[h] = track_h[h].max((0.5 + 0.1 * d).min(0.85) as f32);
+                    }
+                }
+            }
+        }
+        for y in &l.farmyards {
+            let (o, barn) = (y.outline(), y.barn());
+            let b = bbox(&o);
+            if !overlaps(b) {
+                continue;
+            }
+            let (i0, j0, i1, j1) = range(b);
+            if i1 < 0.0 || j1 < 0.0 {
+                continue;
+            }
+            for j in j0..=j1 as usize {
+                for i in i0..=i1 as usize {
+                    let h = j * HS + i;
+                    if urb_h[h] != URBAN_FIELD || hw[h] > hh[h] || road_h[h] != 0 || !crate::town::geom::contains(&o, center(i, j)) {
+                        continue;
+                    }
+                    urb_h[h] = URBAN_CROFT;
+                    if crate::town::geom::contains(&barn, center(i, j)) {
+                        urb_h[h] = URBAN_WALL;
+                        hh[h] = hh[h].max(ground_h[h] + BARN_FT);
+                        lift[h] = hh[h] - ground_h[h];
+                    }
+                }
+            }
+            let mid = crate::town::geom::centroid(&barn);
+            if mid[0] >= ox && mid[0] < ox + chunk_ft && mid[1] >= oy && mid[1] < oy + chunk_ft {
+                let at = |p: &[f64; 2]| [((p[0] - ox) / SQUARE_FT) as f32, ((p[1] - oy) / SQUARE_FT) as f32];
+                let mut pts: Vec<[f32; 2]> = barn.iter().map(at).collect();
+                pts.push([y.look as f32, 0.0]);
+                shapes.push(VectorShape { kind: ShapeKind::Barn, size: 1.0, pts });
+            }
+        }
+    }
     let road: Vec<u8> = (0..n).map(|k| road_h[(k / SQ + 1) * HS + k % SQ + 1]).collect();
     let interior = |grid: &[f32]| -> Vec<f32> { (0..n).map(|k| grid[(k / SQ + 1) * HS + k % SQ + 1]).collect() };
     let height = interior(&hh);
@@ -1885,7 +1948,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         let c = [ox + ((h % HS) as f64 - 0.5) * SQUARE_FT, oy + ((h / HS) as f64 - 0.5) * SQUARE_FT];
         green_paths.iter().map(|&(half, a, b)| half - crate::town::geom::seg_dist(c, a, b)).fold(f64::MIN, f64::max)
     };
-    let trail_at = |h: usize| if !green_paths.is_empty() && road_h[h] == 0 && bld_h[h] == 0 && urb_h[h] != URBAN_STREET && hw[h] <= hh[h] && green_at(h) > -5.0 { (0.5 + 0.1 * green_at(h)).min(0.9) } else if trails.dist[h] < 2.0 && road_h[h] == 0 && bld_h[h] == 0 && urb_h[h] == 0 && hw[h] <= hh[h] { trails::cover(trails.dist[h]) } else { 0.0 };
+    let trail_at = |h: usize| if track_h.get(h).is_some_and(|&w| w > 0.0) { track_h[h] as f64 } else if !green_paths.is_empty() && road_h[h] == 0 && bld_h[h] == 0 && urb_h[h] != URBAN_STREET && hw[h] <= hh[h] && green_at(h) > -5.0 { (0.5 + 0.1 * green_at(h)).min(0.9) } else if trails.dist[h] < 2.0 && road_h[h] == 0 && bld_h[h] == 0 && urb_h[h] == 0 && hw[h] <= hh[h] { trails::cover(trails.dist[h]) } else { 0.0 };
     let road_segs = tile_roads.iter().chain(&made_roads).flat_map(|r| r.pts.windows(2).map(|w| (0.5 * r.class.width_ft(), w[0].p, w[1].p)));
     let road_cov = road_cover(&road_h, road_segs, &lane_segs, |h| urb_h[h] == URBAN_STREET, [ox - SQUARE_FT, oy - SQUARE_FT], trail_at);
     let mut chunk = Chunk {
@@ -2190,7 +2253,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     }
     // v63 countryside: a croft's or a field's squares (halo), which the land's scatter keeps off; and
     // a verge by the roads and streets (two squares) the land's trees and boulders keep off.
-    let farm_h: Vec<bool> = urb_h.iter().map(|&u| matches!(u, URBAN_FIELD | URBAN_CROFT)).collect();
+    let farm_h: Vec<bool> = urb_h.iter().enumerate().map(|(h, &u)| matches!(u, URBAN_FIELD | URBAN_CROFT) || track_h.get(h).is_some_and(|&w| w > 0.0)).collect();
     let verge: Vec<bool> = (0..RN * RN)
         .map(|h| {
             let (i, j) = ((h % RN) as i64, (h / RN) as i64);
@@ -2200,6 +2263,14 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     let mut hedges = Vec::new();
     place_objects(&mut chunk, &biome, &slope, &road_near, &yard, &Keep { farm: &farm_h, verge: &verge }, seed, gsx, gsy, &mut hedges);
     trails::clear(&mut chunk, &trails, gsx, gsy);
+    // (0.68: nor does the land's scatter lie on a farm track.)
+    if !track_h.is_empty() {
+        chunk.objects.retain(|o| {
+            let r = info(o.kind as u16).radius * o.scale;
+            let sq = |v: f32| (v.floor() + 1.0).clamp(0.0, HS as f32 - 1.0) as usize;
+            !(sq(o.y - r)..=sq(o.y + r)).any(|j| (sq(o.x - r)..=sq(o.x + r)).any(|i| track_h[j * HS + i] > 0.45))
+        });
+    }
     trails::deadfall(&mut chunk, &biome, &slope, &trails, seed, gsx, gsy);
     for h in finds::place_finds(&mut chunk, &biome, &slope, &Keep { farm: &farm_h, verge: &verge }, &hedges, seed, gsx, gsy, sea) {
         park_wet[h] = true;
@@ -2266,6 +2337,26 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) < (r + rq) * (r + rq)
             });
             if matches!(chunk.urban[k], URBAN_FIELD | URBAN_CROFT) && placeable(&chunk, k) && clear_of_roads(&chunk, k) && clear_of_buildings(&chunk, &o) && free {
+                chunk.objects.push(o);
+            }
+        }
+        // 0.68: farmyards' dressing, and the stock out on the pastures (`farm`): each clear of the bounds, the hay
+        // and what else stands there.
+        let mut stock: Vec<farm::Prop> = Vec::new();
+        for l in &rural_ls {
+            farm::dress(l, [ox, oy, ox + chunk_ft, oy + chunk_ft], &mut stock);
+        }
+        for q in stock {
+            let (x, y) = (((q.at[0] - ox) / SQUARE_FT) as f32, ((q.at[1] - oy) / SQUARE_FT) as f32);
+            let k = (y as usize).min(SQ - 1) * SQ + (x as usize).min(SQ - 1);
+            let o = Object { kind: q.kind, variant: q.variant, x, y, rot: q.rot, scale: q.scale, sprite: 0, turned: true };
+            let r = info(q.kind as u16).radius * q.scale;
+            let free = !chunk.objects.iter().any(|p| {
+                let rp = chunk.info(p).radius * p.scale;
+                (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) < (r + rp) * (r + rp)
+            });
+            let off_bounds = !rural.runs.iter().any(|&(a, b, _)| crate::town::geom::seg_dist(q.at, a, b) < r as f64 * SQUARE_FT + 1.5);
+            if matches!(chunk.urban[k], URBAN_FIELD | URBAN_CROFT) && placeable(&chunk, k) && free && off_bounds && !on_wall(&chunk.urban, &o) {
                 chunk.objects.push(o);
             }
         }

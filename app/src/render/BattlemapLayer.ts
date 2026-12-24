@@ -27,7 +27,7 @@ import { DRAWN_R, looks, PX, TREE_KINDS, UPRIGHT_FOOT, type Atlas } from './atla
 import { sprites } from './spriteCode';
 import type { AtlasBuild } from './atlas/build';
 import { type BridgeGround, deckGrid, drawDeck, drawFerry, drawFord, drawRoadBridge } from './bridges';
-import { boundAt, boundPieces, isBound, SAILS } from './countryside';
+import { BARN, boundAt, boundPieces, isBound, SAILS } from './countryside';
 import { drawBreakwaterArmour, drawCog, drawLantern, drawQuayCoping } from './harbourShapes';
 import { caveScale, drawCaveMark, drawFall, drawFallCave, drawFallCaveThrough, mistScale, sheetRun } from './fallShapes';
 import type { GenFall } from '../gen/protocol';
@@ -1296,7 +1296,7 @@ export class BattlemapLayer {
       drawRaisedDrawbridge(stub, s);
       return { key: bridgeKey(s, cx, cy), deck, stub, grid: deckGridG };
     });
-    const towerG = drawStructures(c.shapes.filter((s) => s.kind === 1 || s.kind === SAILS));
+    const towerG = drawStructures(c.shapes.filter((s) => s.kind === 1 || s.kind === SAILS || s.kind === BARN));
     const gateG = gates.length ? drawStructures(gates) : null;
     // A star bastion's earth top: over the flat objects, under the low ones (its props) and its curtain (drawn over its edge).
     const bastionG = new Graphics();
@@ -1469,7 +1469,7 @@ export class BattlemapLayer {
       raised: c.raised,
       sea: c.sea,
       objs,
-      bounds: c.shapes.filter((s) => isBound(s.kind)),
+      bounds: c.shapes.filter((s) => isBound(s.kind) || s.kind === BARN),
       sprites: c.sprites,
       bridges: bridges.map(({ key, deck, stub }) => ({ key, deck, stub })),
       bridgeOrig: null,
@@ -1649,7 +1649,7 @@ const HALF_TURN = new Map([
  * NW-lit look still reads turned (approved in the gallery, `?gallery=1&turn=1`), and the uprights drawn straight
  * down (the notice board to the standing stone). Trees, plants, pools and hazards never turn; nor does the market
  * cross, whose cross's shadow is drawn into it. */
-export const TURNABLE = new Set(['barrels', 'crates', 'headstone', 'statue on a plinth', 'haystack', 'rock pile', 'well', 'notice board', 'signpost', 'stocks', 'lamp post', 'topiary', 'garden statue', 'standing stone']);
+export const TURNABLE = new Set(['barrels', 'crates', 'headstone', 'statue on a plinth', 'haystack', 'rock pile', 'well', 'notice board', 'signpost', 'stocks', 'lamp post', 'topiary', 'garden statue', 'standing stone', 'cow', 'sheep', 'pig', 'goat', 'hens']);
 
 /** Whether a built-in kind is drawn at its `rot`: some always, others only when turned by hand.
  * (Uploaded sprites always are.) */

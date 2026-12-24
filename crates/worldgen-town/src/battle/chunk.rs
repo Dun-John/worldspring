@@ -222,6 +222,9 @@ pub enum ShapeKind {
     /// (Roadmap 7) A stone quay front's coping along its face: its line, the water on its
     /// left-hand normal; `size` the coping's width (squares).
     Coping = 35,
+    /// 0.68: a field barn's roof (`town::farmyard`): its four corners, the first side its front with the doors,
+    /// then `[look, 0]` (`Farmyard::look`). Its squares are raised as a wall's.
+    Barn = 36,
 }
 
 /// Flags on a wall's or tower's last point (`[flags, 0]`): the wall's first or last end stands

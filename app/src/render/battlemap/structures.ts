@@ -3,7 +3,7 @@ import { ROOF_INK, SQ, type Shape } from '../../gen/battlePrep';
 import { DIFFICULT, BLOCKS, OPAQUE } from '../../play/vision';
 import { PX } from '../atlas';
 import { SQUARE_FT } from '../scale';
-import { drawBounds, drawSails, isBound, SAILS } from '../countryside';
+import { BARN, drawBarn, drawBounds, drawSails, isBound, SAILS } from '../countryside';
 import { drawCaveMouth, drawThemedEntrance } from '../entrances';
 import { drawDrain, drawManhole } from './grates';
 import { drawOutfall } from './outfalls';
@@ -73,6 +73,7 @@ export function drawStructures(shapes: Shape[], ox = 0, oy = 0, gates = shapes.f
   const bounds = shapes.filter((s) => isBound(s.kind));
   if (bounds.length) drawBounds(g, bounds, ox, oy);
   for (const s of shapes) if (s.kind === SAILS) drawSails(g, s);
+    else if (s.kind === BARN) drawBarn(g, s);
   const walls = shapes.filter((s) => s.kind === 0);
   if (walls.length) drawWalls(g, walls, gates);
   for (const s of shapes) if (s.kind === 9) drawGate(g, s);

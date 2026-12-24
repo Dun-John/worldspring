@@ -1011,6 +1011,8 @@ pub(super) fn farm(site: &Site, block: &[P], rng: &mut Pcg32, l: &mut Layout, ou
     let spread = rng.next_f64();
     let seed = country::field_seed(site.t0);
     let mid = centroid(block);
+    // (A track round the patch, in the green its fields leave: kept where they are, `tracks::settle`.)
+    l.tracks.push(block.iter().chain(block.first()).copied().collect());
     for plot in country::cells(block, obb(block).axis, 48_000.0 * (1.0 + spread), 1.5, rng) {
         let f = country::bent(seed, &plot, site.center, &|p| 0.7 * smoothstep_f(0.0, 190.0, outline_dist(block, p)));
         let f: Vec<P> = clean(&f.iter().map(|&p| lerp(p, mid, 0.02 + 0.05 * (1.0 + country::ripple(seed, add(p, site.center))))).collect::<Vec<P>>());

@@ -110,7 +110,7 @@ export function vegRow(g: Graphics, r: number, rnd: () => number, v: number) {
 export function wattleFence(g: Graphics, r: number, rnd: () => number, v: number) {
   void r;
   const wood = v === 1 ? [0x7a5c3a, 0x9a7a50, 0xbc9c6c] : [0x8c6e46, 0xb08e5c, 0xd4b67e];
-  const [L, T] = [0.5 * PX, 0.2 * (PX / 5)];
+  const [L, T] = [0.5 * PX, 0.34 * (PX / 5)];
   g.rect(-L, -T, L * 2, T * 2).fill(wood[1]);
   g.rect(-L, -T + 0.8, L * 2, T * 0.6).fill(wood[2]);
   // The stakes, about every 0.12 of a square, standing proud of the weave either side.

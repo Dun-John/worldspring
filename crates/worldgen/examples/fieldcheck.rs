@@ -15,6 +15,8 @@ fn main() {
         // (Largest first, then spread through the list.)
         let pick: Vec<usize> = (0..many.min(n)).map(|k| if k < 3 { k } else { k * (n - 1) / (many - 1).max(1) }).collect();
         // (Of the country's fields, then of those a settlement laid by itself or took.)
+        let mut print = 0u64;
+        let (mut track_ft, mut yards, mut crossed, mut spots) = ([0.0; 2], [0; 2], [0; 2], Vec::<(usize, P, P)>::new());
         let (mut over, mut road, mut wet, mut built) = ([0; 2], [0; 2], [0; 2], [0; 2]);
         for i in pick {
             let s = &t0.settlements[i];
@@ -62,16 +64,34 @@ fn main() {
                     }
                 }
             }
+            // (0.68: farm tracks and farmyards: how much of them, a track in a field or on a building.)
+            for (w, l) in c.iter().map(|l| (0, &**l)).chain([(1, &*l)]) {
+                track_ft[w] += l.tracks.iter().map(|t| path_len(t, false)).sum::<f64>();
+                yards[w] += l.farmyards.len();
+                for p in l.tracks.iter().flatten().chain(l.farmyards.iter().flat_map(|y| [&y.gate, &y.way])) {
+                    print = worldgen::core::rng::hash3(print, p[0].to_bits() as i64, p[1].to_bits() as i64, 0);
+                }
+                for p in l.tracks.iter().flat_map(|t| t.windows(2)).map(|s| lerp(s[0], s[1], 0.5)) {
+                    if all.iter().any(|(f, b, _)| boxes_meet(*b, [p[0], p[1], p[0], p[1]]) && contains(f, p) && outline_dist(f, p) > 3.0) {
+                        crossed[w] += 1;
+                        if std::env::var("LIST").is_ok() { println!("  track in a field: {w} {p:.0?}"); }
+                    }
+                }
+                if let (Some(y), Some(b)) = (l.farmyards.first(), l.tracks.first()) {
+                    spots.push((w, y.gate, b[0]));
+                }
+            }
             let share = |p: &dyn Fn(&worldgen::town::fields::FieldInfo) -> bool| 100 * out.iter().filter(|f| p(f.1)).count() / out.len().max(1);
             let acres = |a: f64| a / 43_560.0;
             println!(
-                "seed {seed} #{i} {:?} at {:.0},{:.0} reach {r:.0} | own {} fields {:.0} ac | country {} {:.0} ac | hedged {}% walled {}% strips {}% grazed {}% | {} runs to {:.1} x reach | cold {cold:.0} ms, all {ms:.0} ms {}",
+                "seed {seed} #{i} {:?} at {:.0},{:.0} reach {r:.0} | own {} fields {:.0} ac | country {} {:.0} ac | hedged {}% walled {}% fenced {}% hurdled {}% strips {}% grazed {}% | {} runs to {:.1} x reach | cold {cold:.0} ms, all {ms:.0} ms {}",
                 s.tier, s.x, s.y, l.fields.len(), acres(l.fields.iter().map(|f| area(f).abs()).sum()), out.len(), acres(out.iter().map(|f| area(f.0).abs()).sum()),
-                share(&|i| i.bound == FieldBound::Hedge), share(&|i| i.bound == FieldBound::Wall), share(&|i| i.strips), share(&|i| i.kind == FieldUse::Pasture),
+                share(&|i| i.bound == FieldBound::Hedge), share(&|i| i.bound == FieldBound::Wall), share(&|i| i.bound == FieldBound::Fence), share(&|i| i.bound == FieldBound::Wattle), share(&|i| i.strips), share(&|i| i.kind == FieldUse::Pasture),
                 if out.is_empty() { "none" } else { "it" }, out.iter().map(|f| dist(centroid(f.0), [s.x, s.y])).fold(0.0, f64::max) / r,
                 bad.first().map_or(String::new(), |p| format!("!! over each other at {:.0},{:.0}", p[0], p[1])),
             );
         }
         println!("seed {seed}: {over:?} over each other, {road:?} on a road, {wet:?} on a river, {built:?} on a building (country, settlements)");
+        println!("  tracks {track_ft:.0?} ft, {crossed:?} pieces in a field, {yards:?} farmyards (print {print:016x}); some: {:.0?}", spots.iter().step_by(spots.len() / 8 + 1).collect::<Vec<_>>());
     }
 }

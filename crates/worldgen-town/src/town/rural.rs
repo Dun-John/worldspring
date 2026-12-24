@@ -9,6 +9,7 @@
 //! a windmill's sails.
 
 use super::catalog;
+use super::farmyard;
 use super::fields::{FieldBound, FieldUse};
 use super::geom::*;
 use super::village::{Bound, PlotKind};
@@ -103,7 +104,8 @@ pub const MILL_SIDES: usize = 14;
 /// belt's rim, keyed by place; never a windmill's field.
 pub fn copse(l: &Layout, i: usize) -> Option<(P, f64)> {
     let info = l.field_info.get(i)?;
-    if !matches!(info.kind, FieldUse::Pasture | FieldUse::Fallow) {
+    // (Nor a farmyard's.)
+    if !matches!(info.kind, FieldUse::Pasture | FieldUse::Fallow) || farmyard::on_field(l, i).is_some() {
         return None;
     }
     let f = &l.fields[i];
@@ -188,6 +190,63 @@ pub fn rows(l: &Layout, i: usize) -> Vec<(P, P, Vec<f64>)> {
         }
     }
     out
+}
+
+/// What stands along each side `f[k]`-`f[k + 1]` of field `i` (None: nothing): what bounds it (`FieldInfo::bound`),
+/// but that a stretch from one corner to the next is now and then patched with another kind, as a farmer mends it.
+pub fn sides(l: &Layout, i: usize) -> Vec<Option<RunKind>> {
+    use FieldBound::*;
+    let (Some(f), Some(info)) = (l.fields.get(i), l.field_info.get(i)) else { return Vec::new() };
+    let n = f.len();
+    if info.bound == None || n < 3 {
+        return vec![Option::None; n];
+    }
+    let c = centroid(f);
+    let h = hash3(0x51de, crate::core::round(c[0]) as i64, crate::core::round(c[1]) as i64, 7);
+    // (A corner: where the outline turns by more than about 35 degrees.)
+    let corner = |k: usize| {
+        let (u, v) = (sub(f[k], f[(k + n - 1) % n]), sub(f[(k + 1) % n], f[k]));
+        dot(u, v) < 0.82 * len(u) * len(v)
+    };
+    let first = (0..n).find(|&k| corner(k)).unwrap_or(0);
+    let mut out = vec![Option::None; n];
+    let mut side = 0i64;
+    for k in (0..n).map(|j| (first + j) % n) {
+        if k != first && corner(k) {
+            side += 1;
+        }
+        let r = unit(hash3(h, side, 0, 1));
+        let bound = match info.bound {
+            Hedge if r < 0.8 => Hedge,
+            Hedge if r < 0.94 => Fence,
+            Hedge => Wattle,
+            Wall if r < 0.84 => Wall,
+            Wall => Fence,
+            Fence if r < 0.86 => Fence,
+            Fence => Hedge,
+            Wattle if r < 0.8 => Wattle,
+            Wattle => Fence,
+            None => None,
+        };
+        out[k] = match bound {
+            None => Option::None,
+            Hedge => Some(RunKind::HedgeRow),
+            Wall => Some(RunKind::DryWall),
+            Fence => Some(RunKind::Fence),
+            Wattle => Some(RunKind::Pieces(Kind::WattleFence)),
+        };
+    }
+    out
+}
+
+/// What a field's rows are (`rows`): a walled field's walls, others' hedges, but one with no hedge or wall of its own on
+/// stony ground has walls.
+pub fn row_kind(bound: Option<FieldBound>, stony: bool) -> RunKind {
+    match bound {
+        Some(FieldBound::Wall) => RunKind::DryWall,
+        Some(FieldBound::None | FieldBound::Fence | FieldBound::Wattle) if stony => RunKind::DryWall,
+        _ => RunKind::HedgeRow,
+    }
 }
 
 /// A copse's clump: a middle and three lobes (centre, radius ft).
@@ -422,6 +481,8 @@ fn gate(f: &[P], ways: &[(P, P, f64)]) -> P {
 /// middle). (Roadmap 6 R6) Each source's run goes as `cut` says (`fence::FenceCut`: gone,
 /// another kind, gates put in; None: as generated).
 pub fn battle(l: &Layout, t0: &T0, rect: [f64; 4], blocked: &dyn Fn(P) -> bool, cut: Option<&super::fence::FenceCut>, out: &mut Battle) {
+    // (What the layouts before this one laid here: a bound on a line of theirs would stand on it, or in its gate.)
+    let (laid, gated) = (out.runs.clone(), out.gates.clone());
     let near = grow(rect, 8.0);
     if !boxes_meet(l.bbox, near) && !l.crofts.iter().any(|p| boxes_meet(bbox(&p.pts), near)) {
         return;
@@ -445,6 +506,8 @@ pub fn battle(l: &Layout, t0: &T0, rect: [f64; 4], blocked: &dyn Fn(P) -> bool, 
         .iter()
         .flat_map(|(pts, _, w)| pts.windows(2).map(move |q| (q[0], q[1], 0.5 * w)))
         .chain(l.streets.iter().flat_map(|st| st.windows(2).map(|q| (q[0], q[1], 0.5 * super::village::LANE_W))))
+        // (A track as narrow as its ruts: the bounds stand close by it, their gates on it.)
+        .chain(l.tracks.iter().flat_map(|t| t.windows(2).map(|q| (q[0], q[1], 1.5))))
         .filter(|&(a, b, _)| boxes_meet(bbox(&[a, b]), wide))
         .collect();
     // (And the world's roads by it, as the village took them: `village`.)
@@ -530,19 +593,34 @@ pub fn battle(l: &Layout, t0: &T0, rect: [f64; 4], blocked: &dyn Fn(P) -> bool, 
     // Fields: hedged or walled, each shared side once (the lower field's), a gate each.
     for (bi, &(i, _)) in bounded.iter().enumerate() {
         let f = &l.fields[i];
-        let kind = if l.field_info[i].bound == FieldBound::Wall { RunKind::DryWall } else { RunKind::HedgeRow };
-        let g = gate(f, &ways);
-        let keep = |p: P| {
-            dist(p, g) > 0.5 * GATE_FT
-                && !bounded[..bi].iter().any(|&(j, b)| {
-                    p[0] > b[0] - 3.0 && p[0] < b[2] + 3.0 && p[1] > b[1] - 3.0 && p[1] < b[3] + 3.0 && {
-                        let o = &l.fields[j];
-                        (0..o.len()).any(|k| seg_dist(p, o[k], o[(k + 1) % o.len()]) < 3.0)
-                    }
-                })
+        let kinds = sides(l, i);
+        let g = farmyard::on_field(l, i).map_or_else(|| gate(f, &ways), |y| y.gate);
+        let by: Vec<(P, P)> = laid.iter().filter(|r| boxes_meet(grow(bbox(&[r.0, r.1]), 3.0), bounded[bi].1)).map(|r| (r.0, r.1)).collect();
+        let shared = |p: P| {
+            by.iter().any(|&(a, b)| seg_dist(p, a, b) < 3.0) || gated.iter().any(|q| dist(p, q.0) < 0.5 * GATE_FT) || bounded[..bi].iter().any(|&(j, b)| {
+                p[0] > b[0] - 3.0 && p[0] < b[2] + 3.0 && p[1] > b[1] - 3.0 && p[1] < b[3] + 3.0 && {
+                    let o = &l.fields[j];
+                    (0..o.len()).any(|k| seg_dist(p, o[k], o[(k + 1) % o.len()]) < 3.0)
+                }
+            })
         };
+        let keep = |p: P| dist(p, g) > 0.5 * GATE_FT && !shared(p);
+        // (0.68: a timber gate standing open in its gap; none where the side was changed by hand.)
+        if inside(g)
+            && !blocked(g)
+            && !shared(g)
+            && let Some(k) = (0..f.len()).min_by(|&x, &y| seg_dist(g, f[x], f[(x + 1) % f.len()]).total_cmp(&seg_dist(g, f[y], f[(y + 1) % f.len()])))
+            && let (a, b) = (f[k], f[(k + 1) % f.len()])
+            && kinds[k].is_some()
+            && cut.and_then(|c| c.run(super::fence::FIELD, a, b)).is_none()
+        {
+            let (a, b) = super::fence::canonical(a, b);
+            out.gates.push((g, libm::atan2(b[1] - a[1], b[0] - a[0]), 0));
+        }
         for k in 0..f.len() {
-            emit(super::fence::FIELD, f[k], f[(k + 1) % f.len()], kind, &keep, out);
+            if let Some(kind) = kinds[k] {
+                emit(super::fence::FIELD, f[k], f[(k + 1) % f.len()], kind, &keep, out);
+            }
         }
     }
     // Fields' rows inside them along their furrows (`rows`), a gap at each of their gates; none
@@ -558,18 +636,25 @@ pub fn battle(l: &Layout, t0: &T0, rect: [f64; 4], blocked: &dyn Fn(P) -> bool, 
         if !boxes_meet(bbox(f), near) {
             continue;
         }
-        let kind = match l.field_info.get(i).map(|x| x.bound) {
-            Some(FieldBound::Wall) => RunKind::DryWall,
-            Some(FieldBound::None) if stony => RunKind::DryWall,
-            _ => RunKind::HedgeRow,
-        };
+        let kind = row_kind(l.field_info.get(i).map(|x| x.bound), stony);
         let clump = copse(l, i);
+        let yard = farmyard::on_field(l, i).map(|y| y.outline());
         for (a, b, gates) in rows(l, i) {
             let keep = |p: P| {
                 let s = dist(a, p);
-                gates.iter().all(|&g| (s - g).abs() > ROW_GATE_HALF) && clump.is_none_or(|(c, r)| dist(p, c) > 1.15 * r + 6.0) && mills.iter().all(|&m| dist(p, m) > SAIL_FT + 8.0)
+                gates.iter().all(|&g| (s - g).abs() > ROW_GATE_HALF) && yard.is_none_or(|o| !contains(&o, p) && outline_dist(&o, p) > 5.0) && clump.is_none_or(|(c, r)| dist(p, c) > 1.15 * r + 6.0) && mills.iter().all(|&m| dist(p, m) > SAIL_FT + 8.0)
             };
             emit(super::fence::ROW, a, b, kind, &keep, out);
+        }
+    }
+    // A farmyard's pen, a gap in its front for its gate.
+    for y in &l.farmyards {
+        let q = y.pen();
+        if boxes_meet(bbox(&q), near) {
+            let g = lerp(q[0], q[1], 0.3);
+            for k in 0..4 {
+                piece_runs(q[k], q[(k + 1) % 4], RunKind::Fence, &|p| k != 0 || dist(p, g) > 4.0, true, out);
+            }
         }
     }
     // A village's crofts' and yards' hedges and fences, and its churchyard's low wall (the manor's

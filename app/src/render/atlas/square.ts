@@ -335,7 +335,7 @@ export function wellHouse(g: Graphics, r: number, rnd: () => number, v: number) 
 // Cattle
 
 /** A beast seen from above, nose toward +x, its outline from a half-width profile (ft along it, ft across). */
-function beastOutline(prof: [number, number][], k: number, dx: number, dy: number, bend: (x: number) => number): number[] {
+export function beastOutline(prof: [number, number][], k: number, dx: number, dy: number, bend: (x: number) => number): number[] {
   const pts: number[] = [];
   for (const [x, w] of prof) pts.push((x * k + dx) * FT, (-w * k + dy + bend(x * k + dx)) * FT);
   for (let i = prof.length - 2; i > 0; i--) pts.push((prof[i][0] * k + dx) * FT, (prof[i][1] * k + dy + bend(prof[i][0] * k + dx)) * FT);
@@ -343,7 +343,7 @@ function beastOutline(prof: [number, number][], k: number, dx: number, dy: numbe
 }
 
 /** The part of a profile's outline between `a` and `b` ft along it, for a coat's patch across the back. */
-function band(prof: [number, number][], a: number, b: number, bend: (x: number) => number, rnd: () => number): number[] {
+export function band(prof: [number, number][], a: number, b: number, bend: (x: number) => number, rnd: () => number): number[] {
   const w = (x: number) => {
     for (let i = 1; i < prof.length; i++)
       if (prof[i][0] >= x) {

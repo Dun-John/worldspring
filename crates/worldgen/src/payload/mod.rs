@@ -464,6 +464,7 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
             for (k, f) in l.fields.iter().enumerate() {
                 push(f, crate::town::fields::plan_code(l.field_info.get(k)));
             }
+            crate::town::tracks::plan_polys(&l, &mut push);
             crate::town::rural::plan_polys(&l, &mut push);
         }
         for (l, cut) in near.iter().zip(cuts) {
@@ -474,6 +475,7 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
             for (k, f) in l.fields.iter().enumerate() {
                 push(f, crate::town::fields::plan_code(l.field_info.get(k)));
             }
+            crate::town::tracks::plan_polys(l, &mut push);
             // v63 castles: a castle's moat, its pieces (24 wet, 25 a dry ditch).
             for m in &l.moats {
                 for (p, &ink) in m.pieces.iter().zip(&m.inks) {

@@ -27,6 +27,7 @@ import { hitchingRail, horse } from './stable';
 import { bollard, buoy, dockCrane, fishingBoat, netRack, rowboat } from './harbour';
 import { birdbath, chickenCoop, flowerTub, gardenUrn, handcart, kennel, refuseHeap, sundial, washTub, waterButt } from './houseProps';
 import { clothTable, cow, fishNets, flagpole, gallows, guttingTable, sheep, wellHouse } from './square';
+import { goat, hens, pig } from './stock';
 import { DRAWN_R, HALF_RES_R, TREE_KINDS, looks, type Atlas } from '../atlas';
 
 /** Atlas width: wide enough that the height stays within 4096 too (many phones' largest texture). */
@@ -161,6 +162,10 @@ const DRAW: Record<number, Draw> = {
   125: birdbath,
   126: refuseHeap,
   127: washTub,
+  // 0.68: farms' stock (`stock.ts`).
+  128: pig,
+  129: goat,
+  130: hens,
   // Roadmap 5 harbours (M20).
   140: rowboat,
   141: fishingBoat,
@@ -209,7 +214,7 @@ const DRAW: Record<number, Draw> = {
  * (tall things drawn from a high angle; the standing stone, whose top is longer than its footprint is wide; the
  * deciduous tree's and thicket's lobes, a little past their radius; the cow's horns and tail; the flagpole's
  * flag in the wind). */
-const ROOM: Record<number, number> = { 121: 0.7, 127: 0.45, 112: 1.0, 116: 0.9, 1: 1.44, 171: 4.5, 9: 1.24, 106: 1.1, 155: 0.85, 142: 0.4, 107: 1.06, 100: 1.9, 101: 0.45, 103: 1.45, 105: 0.84, 62: 1.16, 56: 0.68 };
+const ROOM: Record<number, number> = { 128: 0.6, 129: 0.62, 130: 0.7, 121: 0.7, 127: 0.45, 112: 1.0, 116: 0.9, 1: 1.44, 171: 4.5, 9: 1.24, 106: 1.1, 155: 0.85, 142: 0.4, 107: 1.06, 100: 1.9, 101: 0.45, 103: 1.45, 105: 0.84, 62: 1.16, 56: 0.68 };
 
 /** Kinds whose footprint radius was cut to fit the top-down drawing (v66): the drawing keeps its old reference
  * radius (squares), so it is still the same size on screen. */

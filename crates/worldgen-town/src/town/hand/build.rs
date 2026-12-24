@@ -775,7 +775,7 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
     for (pts, _, _) in &mut l.roads {
         pts.iter_mut().for_each(tw);
     }
-    for poly in l.streets.iter_mut().chain(l.plazas.iter_mut().map(|p| &mut p.pts)).chain(&mut l.fields).chain(&mut l.districts).chain(&mut l.blocks).chain(&mut l.monuments).chain(&mut l.bridges) {
+    for poly in l.streets.iter_mut().chain(l.plazas.iter_mut().map(|p| &mut p.pts)).chain(&mut l.fields).chain(&mut l.tracks).chain(&mut l.districts).chain(&mut l.blocks).chain(&mut l.monuments).chain(&mut l.bridges) {
         poly.iter_mut().for_each(tw);
     }
     for pk in &mut l.parks {
@@ -806,6 +806,8 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
         }
     }
     super::super::fields::assign(site, s.seed, &mut l);
+    super::super::tracks::settle(&mut l, Vec::new(), &[]);
+    l.farmyards = super::super::farmyard::choose(&l, &|a, b| site.height(sub(b, origin)) - site.height(sub(a, origin)), &[], &|_| false, &|p, h| super::super::country::roof_look(t0, p, h));
 
     // Walls, towers and gates: as converted while the wall lines and castle blocks are as they
     // were, else laid anew from the wall lines (castles' curtains then go with them).

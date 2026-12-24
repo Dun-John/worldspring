@@ -698,14 +698,19 @@ pub(super) fn village(site: &Site, s: &Settlement, r: f64, rng: &mut Pcg32, l: &
         if have >= 1.33 * want {
             break;
         }
-        let cell = inset(&cells[i].pts, &vec![2.0; cells[i].pts.len()]);
+        // (Room between two blocks of fields for a track, `tracks::settle`.)
+        let cell = inset(&cells[i].pts, &vec![7.0; cells[i].pts.len()]);
         if cell.len() < 3 || site.wet(centroid(&cell)) {
             continue;
         }
         let most = 14_000.0 * (1.0 + spread) * frng.range(0.6, 1.6);
+        // (Bent as the open country's are, less and less toward a lane or road.)
+        let share = |p: P| 0.6 * crate::core::noise::smoothstep(10.0, 190.0, ways.iter().map(|w| seg_dist(p, w.0, w.1)).fold(f64::MAX, f64::min));
+        let mut round = country::bent(field_seed, &cells[i].pts, site.center, &share);
+        round.extend(round.first().copied());
+        l.tracks.push(round);
         for plot in country::cells(&cell, obb(&cell).axis, most, 1.6, &mut frng) {
-            // (Bent as the open country's are, less and less toward a lane or road.)
-            let f = country::bent(field_seed, &plot, site.center, &|p| 0.6 * crate::core::noise::smoothstep(10.0, 190.0, ways.iter().map(|w| seg_dist(p, w.0, w.1)).fold(f64::MAX, f64::min)));
+            let f = country::bent(field_seed, &plot, site.center, &share);
             if ways.iter().any(|w| contains(&f, w.0) || contains(&f, w.1) || poly_seg_dist(&f, w.0, w.1) < w.2) {
                 continue;
             }

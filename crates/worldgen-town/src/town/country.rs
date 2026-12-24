@@ -35,8 +35,10 @@ const PARCEL_FT: f64 = 5_120.0;
 /// The lattice's seeds apart (ft), and how far a block can reach from its seed.
 const BLOCK_FT: f64 = 860.0;
 const BLOCK_REACH: f64 = 1_300.0;
-/// Half the green lane between two blocks (ft), and what a field keeps off a road's or a river's edge.
-const LANE_HALF: f64 = 4.0;
+/// Half the lane between two blocks (ft: a track and its verges, `tracks`), and what a field keeps off a road's or a river's edge.
+const LANE_HALF: f64 = 8.0;
+/// A block's piece bigger than this (sq ft) has a track through its middle too.
+const HALVED: f64 = 260_000.0;
 const ROAD_OFF: f64 = 7.0;
 const RIVER_OFF: f64 = 22.0;
 /// The ground is read at this spacing (ft): the finest at which a slope is a field's, not a bump's.
@@ -198,6 +200,9 @@ fn biome_at(t0: &T0, p: P) -> Biome {
 }
 
 /// A line the fields keep off: its points, and how far (ft) either side of it.
+/// A piece of a line.
+type P2 = (P, P);
+
 struct Line {
     pts: Vec<P>,
     off: f64,
@@ -230,6 +235,8 @@ struct Parcel {
     fields: Vec<(Vec<P>, FieldInfo, Option<usize>)>,
     /// The blocks farmed.
     blocks: Vec<(i64, i64)>,
+    /// Its tracks, and whose ground each is on (as the fields).
+    tracks: Vec<(Vec<P>, Option<usize>)>,
     /// Its own (no settlement's), as a layout; None: none.
     own: Option<Rc<Layout>>,
 }
@@ -266,7 +273,96 @@ fn block(seed: u64, i: i64, j: i64) -> Vec<P> {
     clean(&poly)
 }
 
+/// The sides of seed (i, j)'s block that are its to lay a track along: each between it and a later seed's.
+fn block_sides(seed: u64, i: i64, j: i64) -> Vec<(P, P)> {
+    let c = block_seed(seed, i, j);
+    let round: Vec<((i64, i64), P)> = (-2..=2i64).flat_map(|dj| (-2..=2i64).map(move |di| (dj, di))).filter(|&d| d != (0, 0)).map(|(dj, di)| ((dj, di), block_seed(seed, i + di, j + dj))).collect();
+    let mut out = Vec::new();
+    for &(d, q) in round.iter().filter(|r| r.0 > (0, 0)) {
+        let (m, n) = (lerp(c, q, 0.5), unit_of(sub(q, c)));
+        let u = [-n[1], n[0]];
+        let (mut lo, mut hi) = (-BLOCK_REACH, BLOCK_REACH);
+        for &(_, o) in round.iter().filter(|r| r.0 != d) {
+            // (Nearer `c` than `o`.)
+            let v = sub(o, c);
+            let (rate, room) = (dot(u, v), dot(sub(lerp(c, o, 0.5), m), v));
+            if rate.abs() < 1e-9 {
+                if room < 0.0 {
+                    hi = lo;
+                }
+            } else if rate > 0.0 {
+                hi = hi.min(room / rate);
+            } else {
+                lo = lo.max(room / rate);
+            }
+        }
+        if hi - lo > 40.0 {
+            out.push((add(m, mul(u, lo)), add(m, mul(u, hi))));
+        }
+    }
+    out
+}
+
+/// A straight line as the fields' sides by it are bent.
+fn bent_line(seed: u64, a: P, b: P) -> Vec<P> {
+    let m = (dist(a, b) / 30.0).ceil().max(1.0) as usize;
+    (0..=m).map(|k| lerp(a, b, k as f64 / m as f64)).map(|p| add(p, bend(seed, p))).collect()
+}
+
 impl Lay<'_> {
+    /// Whether a track may run from `a` to `b`: on dry ground a cart can climb, off the settlements' own ground, not
+    /// beside a road (it may meet one).
+    /// (`rivers`, `roads`: the pieces of each by it, `Lay::by`.)
+    fn way(&self, a: P, b: P, off: &Off, rivers: &[(f64, Vec<P2>)], roads: &[(f64, Vec<P2>)]) -> bool {
+        let m = lerp(a, b, 0.5);
+        // (The cheap ones first: the land is read last.)
+        let near = |segs: &[P2]| {
+            segs.iter().fold((f64::MAX, [1.0, 0.0]), |best, s| {
+                let d = seg_dist(m, s.0, s.1);
+                if d < best.0 && dist(s.0, s.1) > 1e-6 { (d, unit_of(sub(s.1, s.0))) } else { best }
+            })
+        };
+        let clear = rivers.iter().all(|l| near(&l.1).0 > l.0 - RIVER_OFF + 8.0)
+            && roads.iter().all(|l| {
+                let (d, u) = near(&l.1);
+                d > l.0 + 8.0 || dot(u, sub(b, a)).abs() < 0.75 * dist(a, b)
+            })
+            && off.clear_at(m);
+        if !clear {
+            return false;
+        }
+        let (level, mask) = self.t0.sample_lake(m[0], m[1]);
+        !(level > crate::t0::hydro::DRY && (mask >= 0.5 || self.ground.at(m) < level as f64 + 5.0))
+            && len(self.ground.slope(m, 0.5 * GROUND_FT)) < 0.3
+    }
+
+    /// The pieces of `lines` by `near` (each line's together, with how far off it fields keep).
+    fn by(lines: &[Line], near: [f64; 4]) -> Vec<(f64, Vec<P2>)> {
+        let of = |l: &Line| l.pts.windows(2).map(|s| (s[0], s[1])).filter(|s| boxes_meet(grow(bbox(&[s.0, s.1]), l.off + 12.0), near)).collect::<Vec<P2>>();
+        lines.iter().filter(|l| boxes_meet(grow(l.bbox, 12.0), near)).map(|l| (l.off, of(l))).filter(|l| !l.1.is_empty()).collect()
+    }
+
+    /// `line`'s stretches with fields of `fields` by them, each on one settlement's ground or none's.
+    fn tracks(&self, line: &[P], off: &Off, fields: &[(&Vec<P>, [f64; 4])], at: &super::tracks::Cells, out: &mut Vec<(Vec<P>, Option<usize>)>) {
+        let (rivers, roads) = (Self::by(&self.rivers, bbox(line)), Self::by(&self.roads, bbox(line)));
+        for t in super::tracks::kept(line, &|a, b| self.way(a, b, off, &rivers, &roads), &|p| super::tracks::by_field(fields, at, p), super::tracks::SHORTEST) {
+            let whose = |s: &[P]| {
+                let m = lerp(s[0], s[1], 0.5);
+                self.homes.iter().filter(|h| dist(m, h.at) < h.reach).map(|h| h.layout.unwrap_or(usize::MAX)).min()
+            };
+            let mut at = 0;
+            while at + 1 < t.len() {
+                let w = whose(&t[at..]);
+                let mut to = at + 1;
+                while to + 1 < t.len() && whose(&t[to..]) == w {
+                    to += 1;
+                }
+                out.push((t[at..=to].to_vec(), w));
+                at = to;
+            }
+        }
+    }
+
     /// How far out `p` is in the nearest belt: 1 at its edge on ground like this.
     fn far(&self, p: P, biome: Biome) -> f64 {
         let road = self.roads.iter().filter(|l| box_gap(l.bbox, [p[0], p[1], p[0], p[1]]) < 900.0).map(|l| l.near(p).0).fold(f64::MAX, f64::min);
@@ -493,6 +589,10 @@ struct Off {
 }
 
 impl Off {
+    /// Whether a track may pass `p`.
+    fn clear_at(&self, p: P) -> bool {
+        self.sites.iter().all(|&(q, d)| dist(p, q) > d) && self.towns.iter().all(|t| !boxes_meet(*t, [p[0], p[1], p[0], p[1]])) && (self.drawn.is_empty() || crate::waters::at(&self.drawn, p[0], p[1], 10.0).is_none())
+    }
     fn clear(&self, f: &[P]) -> bool {
         let (fb, fc) = (bbox(f), centroid(f));
         self.sites.iter().all(|&(q, d)| !contains(f, q) && outline_dist(f, q) > d)
@@ -554,9 +654,12 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
     };
     let mut fields: Vec<(Vec<P>, FieldInfo, Option<usize>)> = Vec::new();
     let mut blocks = Vec::new();
+    // (Tracks' lines, straight ones bent.)
+    let mut lines: Vec<Vec<P>> = Vec::new();
     let settled: Vec<Home> = if hand { self::homes(t0, wide, false) } else { Vec::new() };
     if let Some(n) = &natural {
         blocks = n.blocks.clone();
+        lines.extend(n.tracks.iter().filter(|t| t.1.is_none()).map(|t| t.0.clone()));
         for (f, info, whose) in &n.fields {
             if whose.is_some() {
                 fields.push((f.clone(), *info, *whose));
@@ -599,6 +702,9 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
                 continue;
             }
             blocks.push((i, j));
+            lines.extend(block_sides(seed, i, j).into_iter().map(|(a, b)| bent_line(seed, a, b)));
+            // (One farmer's, bounded alike.)
+            let farm = unit(hash2(h, 0xfa12, 0));
             let (mid_dir, mid_grade) = lay.lie(centroid(&land));
             let way = style(t0, c, biome, mid_grade);
             let mut rng = Pcg32::new(h, 68);
@@ -618,7 +724,30 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
                     Style::Strips => (125_000.0 * size * rng.range(0.75, 1.3), 1.4),
                 };
                 let mut cut: Vec<(Vec<P>, P, f64, bool, bool)> = Vec::new();
-                for f in cells(&side, dir, most, long, &mut rng) {
+                // (A big piece in two, a track between: no field far from one.)
+                let mut parts = vec![side];
+                if area(&parts[0]).abs() > HALVED {
+                    let v = [-dir[1], dir[0]];
+                    let e = extent(&parts[0], v);
+                    let at = 0.5 * (e.0 + e.1) + rng.range(-0.1, 0.1) * (e.1 - e.0);
+                    let (lo, hi) = (clean(&clip_plain(&parts[0], v, at - LANE_HALF)), clean(&clip_plain(&parts[0], mul(v, -1.0), -at - LANE_HALF)));
+                    if lo.len() >= 3 && hi.len() >= 3 {
+                        let line = clip_plain(&parts[0], v, at);
+                        let on: Vec<f64> = line.iter().filter(|p| (dot(**p, v) - at).abs() < 0.01).map(|p| dot(*p, dir)).collect();
+                        let (a, b) = on.iter().fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+                        if b > a {
+                            // (On to the lane round the block, or the road.)
+                            let end = |s: f64| add(mul(dir, s), mul(v, at));
+                            lines.push(bent_line(seed, end(a - LANE_HALF), end(b + LANE_HALF)));
+                        }
+                        parts = vec![lo, hi];
+                    }
+                }
+                let mut laid: Vec<Vec<P>> = Vec::new();
+                for part in &parts {
+                    laid.extend(cells(part, dir, most, long, &mut rng));
+                }
+                for f in laid {
                     let (main, rest) = (rng.next_f64(), rng.next_f64() < 0.22);
                     if way == Style::Strips && area(&f).abs() > 50_000.0 && rng.next_f64() < 0.6 {
                         let t = rng.range(-0.16, 0.16);
@@ -669,13 +798,14 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
                     };
                     // (Strips lie open to each other.)
                     let open = strip;
-                    let bound = match way {
+                    let usual = match way {
                         _ if open || biome == Biome::HotDesert => FieldBound::None,
-                        Style::Closes if roll(4) < 0.93 => FieldBound::Hedge,
-                        Style::Hill if roll(4) < 0.9 => FieldBound::Wall,
+                        Style::Closes if roll(4) < 0.95 => FieldBound::Hedge,
+                        Style::Hill if roll(4) < 0.92 => FieldBound::Wall,
                         Style::Strips if roll(4) < 0.7 => FieldBound::Hedge,
                         _ => FieldBound::None,
                     };
+                    let bound = super::fields::mixed(usual, biome, kind == FieldUse::Pasture, if roll(8) < 0.5 { farm } else { roll(9) });
                     let angle = libm::atan2(dir[1], dir[0]).rem_euclid(std::f64::consts::PI);
                     let crop = crop(if strip && roll(5) < 0.72 { main } else { roll(6) });
                     let whose = lay.homes.iter().filter(|h| holds(h, &f)).min_by_key(|h| h.layout.unwrap_or(usize::MAX)).map(|h| h.layout.unwrap_or(usize::MAX));
@@ -687,6 +817,14 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
     }
     if fields.is_empty() {
         return None;
+    }
+    let mut tracks: Vec<(Vec<P>, Option<usize>)> = Vec::new();
+    {
+        let by: Vec<(&Vec<P>, [f64; 4])> = fields.iter().map(|f| (&f.0, super::tracks::reach_box(&f.0))).collect();
+        let at = super::tracks::Cells::new(by.iter().map(|f| f.1));
+        for l in &lines {
+            lay.tracks(l, &off, &by, &at, &mut tracks);
+        }
     }
     let mut own: Vec<(Vec<P>, FieldInfo)> = fields.iter().filter(|f| f.2.is_none()).map(|f| (f.0.clone(), f.1)).collect();
     let own = (!own.is_empty()).then(|| {
@@ -701,9 +839,33 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
             l.fields.push(f);
             l.field_info.push(i);
         }
+        l.tracks = tracks.iter().filter(|t| t.1.is_none()).map(|t| t.0.clone()).collect();
+        let ways: Vec<(P, P, f64)> = lay.roads.iter().flat_map(|r| r.pts.windows(2).map(move |s| (s[0], s[1], r.off - ROAD_OFF))).collect();
+        let theirs: Vec<(&Vec<P>, [f64; 4])> = fields.iter().filter(|f| f.2.is_some()).map(|f| (&f.0, bbox(&f.0))).collect();
+        l.farmyards = super::farmyard::choose(&l, &|a, b| lay.ground.at(b) - lay.ground.at(a), &ways, &|p| theirs.iter().any(|(f, b)| in_box(*b, p) && contains(f, p)), &|p, h| roof_look(t0, p, h));
+        // (A yard's way out may reach past the fields.)
+        l.bbox = l.tracks.iter().fold(l.bbox, |a, t| {
+            let b = grow(bbox(t), 8.0);
+            [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+        });
         Rc::new(l)
     });
-    Some(Parcel { fields, blocks, own })
+    Some(Parcel { fields, blocks, tracks, own })
+}
+
+/// What a barn at `p` is roofed with (`Farmyard::look`): stone slates in the hills and the cold, shingles in the woods,
+/// thatch or tiles in the lowlands; by `h`.
+pub(super) fn roof_look(t0: &T0, p: P, h: u64) -> u8 {
+    let r = unit(h ^ 0x4001);
+    match biome_at(t0, p) {
+        Biome::Alpine | Biome::Tundra | Biome::ColdDesert | Biome::Ice => if r < 0.7 { 2 } else { 1 },
+        Biome::Taiga | Biome::TemperateRainforest => if r < 0.7 { 1 } else { 0 },
+        Biome::Steppe | Biome::Savanna | Biome::Jungle | Biome::HotDesert | Biome::Swamp => if r < 0.75 { 0 } else { 1 },
+        _ if r < 0.42 => 0,
+        _ if r < 0.66 => 3,
+        _ if r < 0.86 => 1,
+        _ => 2,
+    }
 }
 
 /// A hash of what the parcels are laid from: the world, and the hand edits fields keep off.
@@ -772,6 +934,18 @@ pub fn near(world: &World, t0: &T0, rect: [f64; 4]) -> Vec<Rc<Layout>> {
     parcels(world, t0, rect, true).iter().filter_map(|p| p.own.clone()).filter(|l| boxes_meet(l.bbox, rect)).collect()
 }
 
+/// Whether a box holds `p`.
+pub(super) fn in_box(b: [f64; 4], p: P) -> bool {
+    p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]
+}
+
+/// The lattice's fields by settlement `index` that aren't its (world ft).
+pub(super) fn others(world: &World, t0: &T0, index: usize, s: &crate::t0::settle::Settlement, c: P) -> Vec<(Vec<P>, [f64; 4])> {
+    let r = radii::reach(s);
+    let all = parcels(world, t0, [c[0] - r, c[1] - r, c[0] + r, c[1] + r], index >= t0.settlements.len());
+    all.iter().flat_map(|p| &p.fields).filter(|f| f.2 != Some(index) && f.0.iter().any(|&q| dist(q, c) < r + 40.0)).map(|f| (f.0.clone(), bbox(&f.0))).collect()
+}
+
 /// Settlement `index`'s share of the lattice, laid with its own fields (world ft) once everything else
 /// stands: the lattice's keep off all of that, and its own fields stay only where they leave room.
 pub(super) fn fill(world: &World, t0: &T0, index: usize, s: &crate::t0::settle::Settlement, l: &mut Layout) -> Vec<(usize, FieldInfo)> {
@@ -811,7 +985,7 @@ pub(super) fn fill(world: &World, t0: &T0, index: usize, s: &crate::t0::settle::
             mine.push((f.clone(), *info));
         }
     }
-    let laid: Vec<(&Vec<P>, [f64; 4])> = outer.into_iter().chain(mine.iter().map(|f| (&f.0, bbox(&f.0)))).collect();
+    let laid: Vec<(&Vec<P>, [f64; 4])> = outer.iter().copied().chain(mine.iter().map(|f| (&f.0, bbox(&f.0)))).collect();
     // (The world's roads run on where the layout's own end or leave off.)
     let on_road = |f: &[P], fb: [f64; 4]| {
         t0.roads.segments_near(fb, 0.0).into_iter().any(|(ri, k)| {
@@ -824,12 +998,16 @@ pub(super) fn fill(world: &World, t0: &T0, index: usize, s: &crate::t0::settle::
         let fb = bbox(f);
         !laid.iter().any(|&(o, ob)| meets(f, fb, o, ob, 6.0)) && !on_road(f, fb)
     });
+    // (Tracks last, by the fields as they stand.)
+    let lattice: Vec<Vec<P>> = all.iter().flat_map(|p| &p.tracks).filter(|t| t.1 == Some(index)).map(|t| t.0.clone()).collect();
     let own = l.fields.len();
-    mine.into_iter()
+    let out = mine.into_iter()
         .enumerate()
         .map(|(k, (f, info))| {
             l.fields.push(f);
             (own + k, info)
         })
-        .collect()
+        .collect();
+    super::tracks::settle(l, lattice, &outer);
+    out
 }

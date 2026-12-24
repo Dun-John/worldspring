@@ -200,17 +200,18 @@ pub fn sources(l: &Layout, t0: &T0, near: [f64; 4]) -> Vec<(u8, P, P, FenceKind)
         if !hits(bbox(f)) {
             continue;
         }
-        if bound.is_some_and(|b| b != fields::FieldBound::None) {
-            let kind = if bound == Some(fields::FieldBound::Wall) { FenceKind::DryStoneWall } else { FenceKind::Hedgerow };
-            for k in 0..f.len() {
-                add(FIELD, f[k], f[(k + 1) % f.len()], kind, &mut out);
-            }
-        }
-        let kind = match bound {
-            Some(fields::FieldBound::Wall) => FenceKind::DryStoneWall,
-            Some(fields::FieldBound::None) if stony => FenceKind::DryStoneWall,
+        let of = |k: RunKind| match k {
+            RunKind::DryWall => FenceKind::DryStoneWall,
+            RunKind::Fence => FenceKind::PostAndRail,
+            RunKind::Pieces(_) => FenceKind::Wattle,
             _ => FenceKind::Hedgerow,
         };
+        for (k, side) in rural::sides(l, i).into_iter().enumerate() {
+            if let Some(side) = side {
+                add(FIELD, f[k], f[(k + 1) % f.len()], of(side), &mut out);
+            }
+        }
+        let kind = of(rural::row_kind(bound, stony));
         for (a, b, _) in rural::rows(l, i) {
             add(ROW, a, b, kind, &mut out);
         }

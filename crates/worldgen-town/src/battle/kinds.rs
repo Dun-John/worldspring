@@ -111,6 +111,10 @@ pub enum Kind {
     Birdbath = 125,
     RefuseHeap = 126,
     WashTub = 127,
+    // 0.68: a farm's stock besides the cattle market's (`battlemap::farm`).
+    Pig = 128,
+    Goat = 129,
+    Hens = 130,
     // R5 M20: a harbour's (`town::harbour`).
     Rowboat = 140,
     FishingBoat = 141,
@@ -287,7 +291,7 @@ const KINDS: [Kind; 63] = [
 ];
 
 /// Kinds past `CATALOG`, with explicit ids (each lane's range, `docs/lane-common.md`).
-static MORE: [&[(Kind, KindInfo)]; 9] = [
+static MORE: [&[(Kind, KindInfo)]; 10] = [
     // v63 castles
     &kitchen::KINDS,
     // R5 towns
@@ -303,6 +307,15 @@ static MORE: [&[(Kind, KindInfo)]; 9] = [
     &DRESSING,
     // Houses' dressing
     &HOUSE,
+    // Farms' stock
+    &FARM,
+];
+
+/// Farm stock (0.68): a pig and a goat about 4 ft long; a few hens and their cock pecking about, in no one's way.
+const FARM: [(Kind, KindInfo); 3] = [
+    (Kind::Pig, k(Kind::Pig, "pig", 0.45, false, false, 0, true, 2.5, true)),
+    (Kind::Goat, k(Kind::Goat, "goat", 0.42, false, false, 0, true, 3.0, true)),
+    (Kind::Hens, k(Kind::Hens, "hens", 0.6, false, false, 0, false, 0.0, false)),
 ];
 
 /// What stands by houses' walls and in their gardens (`battlemap::cover::place_town_props`): ids
