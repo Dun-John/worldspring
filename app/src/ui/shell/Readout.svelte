@@ -33,7 +33,7 @@
   const fmt = (n: number, d = 0) => n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
 </script>
 
-<div class="readout" bind:clientHeight={height}>
+<div class="readout" data-over-map bind:clientHeight={height}>
   <div class="scalebar" style:width="{scale.px}px"></div>
   <div class="mono">{scale.label}</div>
   {#if hud.cursor && !play}

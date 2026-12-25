@@ -21,7 +21,7 @@
   });
 </script>
 
-<nav class="bar" class:phone={shell.phone} aria-label="Sections" bind:clientHeight={height} bind:clientWidth={width}>
+<nav class="bar" data-over-map class:phone={shell.phone} aria-label="Sections" bind:clientHeight={height} bind:clientWidth={width}>
   <div class="tabs">
     {#each SECTIONS as s (s.key)}
       <button

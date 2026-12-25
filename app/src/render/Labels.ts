@@ -3,7 +3,7 @@
 // while its feature's on-screen size is within range), rotation along the feature, and
 // priority. Layout is greedy collision avoidance, highest priority first. Town districts
 // arrive later (once a layout exists) and are lettered along a curved baseline.
-import { Container, Graphics, RenderTexture, Text, TextStyle, type Renderer } from 'pixi.js';
+import { Container, Graphics, RenderTexture, Text, TextStyle, type TextStyleOptions, type Renderer } from 'pixi.js';
 import type { DistrictLabel, Feature, Hit, NamedPlaces } from '../gen/protocol';
 import { buildingName } from '../ui/gazetteer';
 import type { Camera } from './camera';
@@ -37,23 +37,62 @@ type BuildingHit = Extract<Hit, { kind: 'building' }>;
 /** Business pins by catalog category (`worldgen::town::catalog`): disc colour, symbol, and
  * how early they show (on-screen px of a 60-ft extent) and win space. */
 const PLACE: Record<string, [string, string, number, number]> = {
-  'food & lodging': ['#b45309', '⌂', 9, 30],
-  'faith & death': ['#6b21a8', '✝', 9, 29],
-  'civic & military': ['#1e3a8a', '⚑', 9, 28],
-  'arms & gear': ['#475569', '⚔', 13, 24],
-  'magic & knowledge': ['#0e7490', '✦', 13, 24],
-  'luxury & finance': ['#a16207', '◆', 13, 23],
-  'crafts & transport': ['#7c4a21', '⚒', 14, 22],
-  'guilds & underworld': ['#3f3f46', '♣', 14, 22],
-  'entertainment & oddities': ['#be185d', '♪', 13, 23],
+  'food & lodging': ['#b45309', '⌂', 30, 20],
+  'faith & death': ['#6b21a8', '✝', 19, 28],
+  'civic & military': ['#1e3a8a', '⚑', 15, 27],
+  'arms & gear': ['#475569', '⚔', 45, 18],
+  'magic & knowledge': ['#0e7490', '✦', 34, 20.5],
+  'luxury & finance': ['#a16207', '◆', 45, 18],
+  'crafts & transport': ['#7c4a21', '⚒', 55, 16],
+  'guilds & underworld': ['#3f3f46', '♣', 55, 16],
+  'entertainment & oddities': ['#be185d', '♪', 34, 20.5],
+};
+/** Their names' ink where the disc's colour is too light to read over roofs. */
+const PLACE_INK: Record<string, string> = {
+  'food & lodging': '#7c2d12',
+  'faith & death': '#4c1d78',
+  'magic & knowledge': '#134e5e',
+  'luxury & finance': '#6b4708',
+  'arms & gear': '#334155',
+  'crafts & transport': '#5a3416',
+  'entertainment & oddities': '#86123f',
 };
 const PLACE_EXTENT_FT = 60;
+/** What a place is counts before its category: when it shows (as `PLACE`'s) and what it wins over. A town's
+ * landmarks come first, then its temples; an inn before a baker; the everyday trades last. */
+const PLACE_RANK: [RegExp, number, number][] = [
+  [/^(town hall|castle|palace)$/i, 4, 50],
+  [/^(temple|monastery)$/i, 7, 39],
+  [/^(arcane academy|library|arena|bards' college|theater)$/i, 15, 29],
+  [/^(gatehouse|courthouse|prison|customs house|harbor master|lighthouse|barracks|observatory)$/i, 13, 28],
+  [/^inn$/i, 15, 24],
+  [/^(tavern|fine dining)$/i, 22, 22],
+  [/^(blacksmith|general store|jeweler|bank & moneychanger)$/i, 38, 19],
+];
+/** Ordinary pins (inns, shops) keep a distance from each other until close, so they come a few at a time;
+ * at this priority and up a pin always may. */
+const LANDMARK_PRIO = 27;
+/** From this priority a business pin shows its disc alone where its name has no room. */
+const DISC_ALONE_PRIO = 27;
+
+/** From how close (px per ft) a settlement's own name is gone: it would lie across its streets, whose
+ * districts and squares are named by then (the breadcrumbs still say it). */
+const AMID_PPF: Record<string, number> = { metropolis: 0.15, city: 0.15, town: 0.2, village: 0.4 };
+
+/** Land whose name slides toward the view, by up to this share of its extent, when its middle is off it. */
+const SLIDES = /^(range|forest|jungle|taiga|desert|swamp|plains|tundra|glacier|blight|ashlands|region)$/;
+const SLIDE_SHARE = 0.35;
+/** How far above its own priority a name already on the map is placed. */
+const STAY_PRIO = 8;
+/** The steepest a river's or a lake's name slants (radians): steeper is slow to read. */
+const MAX_SLANT = 0.61;
 
 const INK = '#3b2f25';
-const WATER = '#2f5367';
-const LAND = '#46512f';
+const WATER = '#1f4a68';
+const LAND = '#333a1c';
 
-const REGION: KindStyle = { size: 14, fill: LAND, spacing: 2, italic: true, minPx: 90, maxPx: 1600, prio: 40, rotate: true };
+/** Land upright, water in italics: side by side on dark ground their inks alone don't tell them apart. */
+const REGION: KindStyle = { size: 14, fill: LAND, spacing: 3, minPx: 90, maxPx: 16000, prio: 40, rotate: true };
 
 /** Half the width of a named road's line on screen (px), for lettering it beside the line. */
 const ROAD_HALF_PX = 2;
@@ -62,39 +101,39 @@ const STYLES: Record<string, KindStyle> = {
   continent: { size: 28, fill: INK, spacing: 12, upper: true, bold: true, minPx: 300, maxPx: 4000, prio: 100, rotate: true },
   ocean: { size: 20, fill: WATER, spacing: 9, upper: true, italic: true, minPx: 200, maxPx: 1e9, prio: 95 },
   sea: { size: 16, fill: WATER, spacing: 6, upper: true, italic: true, minPx: 120, maxPx: 3000, prio: 85 },
-  range: { size: 13, fill: '#5a4330', spacing: 5, upper: true, minPx: 70, maxPx: 1800, prio: 75, rotate: true },
+  range: { size: 13, fill: '#5a4330', spacing: 5, upper: true, minPx: 70, maxPx: 4500, prio: 75, rotate: true },
   volcano: { size: 11, fill: '#8a2a1a', spacing: 0, symbol: '▲', minPx: 18, maxPx: 1e9, prio: 70 },
-  peak: { size: 11, fill: INK, spacing: 0, symbol: '▲', minPx: 30, maxPx: 1e9, prio: 60 },
-  bay: { size: 13, fill: WATER, spacing: 2, italic: true, minPx: 50, maxPx: 1500, prio: 58 },
-  lake: { size: 12, fill: WATER, spacing: 1, italic: true, minPx: 28, maxPx: 1500, prio: 55, rotate: true },
-  salt_lake: { size: 12, fill: WATER, spacing: 1, italic: true, minPx: 28, maxPx: 1500, prio: 54, rotate: true },
-  salt_flat: { size: 11, fill: '#6b5b45', spacing: 1, italic: true, minPx: 28, maxPx: 1500, prio: 50 },
-  island: { size: 12, fill: INK, spacing: 1, minPx: 24, maxPx: 1500, prio: 52 },
-  pass: { size: 10, fill: INK, spacing: 0, symbol: ')(', minPx: 40, maxPx: 1e9, prio: 35 },
-  waterfall: { size: 10, fill: WATER, spacing: 0, italic: true, symbol: '≋', minPx: 60, maxPx: 1e9, prio: 33 },
-  river: { size: 12, fill: WATER, spacing: 1, italic: true, minPx: 220, maxPx: 1e9, prio: 30, rotate: true },
+  peak: { size: 12, fill: INK, spacing: 0, symbol: '▲', minPx: 45, maxPx: 1e9, prio: 60 },
+  bay: { size: 13, fill: WATER, spacing: 2, italic: true, minPx: 50, maxPx: 4000, prio: 58 },
+  lake: { size: 12, fill: WATER, spacing: 1, italic: true, minPx: 28, maxPx: 4000, prio: 55, rotate: true },
+  salt_lake: { size: 12, fill: WATER, spacing: 1, italic: true, minPx: 28, maxPx: 4000, prio: 54, rotate: true },
+  salt_flat: { size: 11, fill: '#6b5b45', spacing: 1, italic: true, minPx: 28, maxPx: 4000, prio: 50 },
+  island: { size: 12, fill: INK, spacing: 1, minPx: 24, maxPx: 4000, prio: 52 },
+  pass: { size: 12, fill: INK, spacing: 0, symbol: '≍', minPx: 40, maxPx: 1e9, prio: 35 },
+  waterfall: { size: 11, fill: WATER, spacing: 0, italic: true, symbol: '≋', minPx: 60, maxPx: 1e9, prio: 33 },
+  river: { size: 13, fill: WATER, spacing: 1, italic: true, minPx: 300, maxPx: 1e9, prio: 30, rotate: true },
   road: { size: 10, fill: '#6b3a24', spacing: 1, italic: true, minPx: 220, maxPx: 1e9, prio: 29, rotate: true },
   /** A wall someone named, along its line (Roadmap 6 P7). */
   wall_line: { size: 11, fill: '#3e4c5e', spacing: 3, upper: true, minPx: 160, maxPx: 1e9, prio: 31, rotate: true },
   metropolis: { size: 16, fill: INK, spacing: 3, upper: true, bold: true, symbol: '◉', minPx: 16, maxPx: 1e9, prio: 98, pin: true, keep: true },
   city: { size: 14, fill: INK, spacing: 2, upper: true, bold: true, symbol: '●', minPx: 18, maxPx: 1e9, prio: 90, pin: true, keep: true },
-  town: { size: 12, fill: INK, spacing: 1, symbol: '●', minPx: 24, maxPx: 1e9, prio: 72, pin: true },
-  village: { size: 11, fill: INK, spacing: 0, symbol: '•', minPx: 36, maxPx: 1e9, prio: 45, pin: true },
-  waystation: { size: 10, fill: '#5a4330', spacing: 0, italic: true, symbol: '⌂', minPx: 60, maxPx: 1e9, prio: 32, pin: true },
-  ruin: { size: 10, fill: '#6b4a3a', spacing: 0, italic: true, symbol: '✕', minPx: 60, maxPx: 1e9, prio: 31, pin: true },
-  tower: { size: 10, fill: '#4b3a6b', spacing: 0, italic: true, symbol: '♜', minPx: 60, maxPx: 1e9, prio: 34, pin: true },
-  cave: { size: 10, fill: '#4a4038', spacing: 0, italic: true, symbol: '◗', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  mine: { size: 10, fill: '#4a4038', spacing: 0, italic: true, symbol: '⚒', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  lava_tube: { size: 10, fill: '#7a3418', spacing: 0, italic: true, symbol: '◗', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  hag_hut: { size: 10, fill: '#3f5236', spacing: 0, italic: true, symbol: '⌂', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  druid_grove: { size: 10, fill: '#2f5a2a', spacing: 0, italic: true, symbol: '❦', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  hideout: { size: 10, fill: '#6a3a28', spacing: 0, italic: true, symbol: '⚔', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  mausoleum: { size: 10, fill: '#4a4652', spacing: 0, italic: true, symbol: '✝', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  monastery: { size: 10, fill: '#5a4a32', spacing: 0, italic: true, symbol: '⛪', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  hermitage: { size: 10, fill: '#4f5a3a', spacing: 0, italic: true, symbol: '⌂', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  entrance: { size: 10, fill: '#4a4038', spacing: 0, italic: true, symbol: '▼', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  camp: { size: 10, fill: '#5a4330', spacing: 0, italic: true, symbol: '▲', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
-  building: { size: 10, fill: '#5a4330', spacing: 0, italic: true, symbol: '■', minPx: 60, maxPx: 6000, prio: 29, pin: true },
+  town: { bold: true, size: 14, fill: INK, spacing: 1, symbol: '●', minPx: 36, maxPx: 1e9, prio: 72, pin: true },
+  village: { size: 12, fill: INK, spacing: 0, symbol: '•', minPx: 48, maxPx: 1e9, prio: 45, pin: true },
+  waystation: { size: 12, fill: '#5a4330', spacing: 0, italic: true, symbol: '⌂', minPx: 60, maxPx: 1e9, prio: 32, pin: true },
+  ruin: { size: 12, fill: '#452416', spacing: 0, italic: true, symbol: '✕', minPx: 60, maxPx: 1e9, prio: 31, pin: true },
+  tower: { size: 12, fill: '#4b3a6b', spacing: 0, italic: true, symbol: '♜', minPx: 60, maxPx: 1e9, prio: 34, pin: true },
+  cave: { size: 12, fill: '#4a4038', spacing: 0, italic: true, symbol: '◗', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  mine: { size: 12, fill: '#4a4038', spacing: 0, italic: true, symbol: '⚒', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  lava_tube: { size: 12, fill: '#7a3418', spacing: 0, italic: true, symbol: '◗', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  hag_hut: { size: 12, fill: '#3f5236', spacing: 0, italic: true, symbol: '⌂', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  druid_grove: { size: 12, fill: '#2f5a2a', spacing: 0, italic: true, symbol: '❦', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  hideout: { size: 12, fill: '#6a3a28', spacing: 0, italic: true, symbol: '⚔', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  mausoleum: { size: 12, fill: '#4a4652', spacing: 0, italic: true, symbol: '✝', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  monastery: { size: 12, fill: '#3d3020', spacing: 0, italic: true, symbol: '⛪', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  hermitage: { size: 12, fill: '#4f5a3a', spacing: 0, italic: true, symbol: '⌂', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  entrance: { size: 12, fill: '#4a4038', spacing: 0, italic: true, symbol: '▼', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  camp: { size: 12, fill: '#5a4330', spacing: 0, italic: true, symbol: '▲', minPx: 60, maxPx: 1e9, prio: 30, pin: true },
+  building: { size: 12, fill: '#5a4330', spacing: 0, italic: true, symbol: '■', minPx: 60, maxPx: 6000, prio: 29, pin: true },
   /** A plot drawn by hand, named: across its middle, as a district's name. */
   plot: { size: 11, fill: '#6b3f2a', spacing: 2, upper: true, minPx: 60, maxPx: 4000, prio: 26 },
   forest: REGION,
@@ -108,15 +147,15 @@ const STYLES: Record<string, KindStyle> = {
   blight: { ...REGION, fill: '#4e4452' },
   ashlands: { ...REGION, fill: '#4f4c48' },
   region: { ...REGION, fill: '#4e4038' },
-  district: { size: 12, fill: '#6b3f2a', spacing: 3, upper: true, minPx: 160, maxPx: 3200, prio: 25 },
+  district: { bold: true, size: 14, fill: '#4a2414', spacing: 2, upper: true, minPx: 160, maxPx: 3200, prio: 38 },
   plateau: { size: 11, fill: '#5a4330', spacing: 1, italic: true, minPx: 60, maxPx: 6000, prio: 22 },
 };
 
 /** A town's squares, parks, cemeteries and gates (`town::places`): as districts, smaller, nearer. */
 const TOWN_PLACE: Record<string, KindStyle> = {
-  square: { size: 11, fill: '#6b3f2a', spacing: 1, italic: true, minPx: 110, maxPx: 2400, prio: 24 },
-  park: { size: 11, fill: '#3f5a2a', spacing: 1, italic: true, minPx: 110, maxPx: 2400, prio: 23 },
-  cemetery: { size: 11, fill: '#3f5a2a', spacing: 1, italic: true, minPx: 110, maxPx: 2400, prio: 23 },
+  square: { size: 14, fill: '#4a2a1a', spacing: 0, italic: true, bold: true, minPx: 40, maxPx: 2400, prio: 45 },
+  park: { size: 12, fill: '#2f4a1e', spacing: 0, italic: true, minPx: 110, maxPx: 2400, prio: 34 },
+  cemetery: { size: 12, fill: '#2f4a1e', spacing: 0, italic: true, minPx: 110, maxPx: 2400, prio: 33 },
   gate: { size: 11, fill: '#5a4330', spacing: 1, italic: true, minPx: 110, maxPx: 2400, prio: 22, renamed: true },
 };
 
@@ -158,13 +197,18 @@ class Boxes {
   }
 }
 
+/** One `TextStyle` for all labels set alike: Pixi keeps one texture per text and style object, so the same
+ * letter in another ward's name is drawn and uploaded once (an upload can hold a frame 30-110 ms). */
+const sharedStyles = new Map<string, TextStyle>();
+function shared(opts: TextStyleOptions): TextStyle {
+  const key = JSON.stringify(opts);
+  let st = sharedStyles.get(key);
+  if (!st) sharedStyles.set(key, (st = new TextStyle(opts)));
+  return st;
+}
+
 /** A business pin's disc radius (px). */
 const BADGE_R = 8;
-
-/** Half the size of a business pin (about its centre). */
-function badgeHalf(box: Container): [number, number] {
-  return [box.width / 2, Math.max(BADGE_R, box.height / 2)];
-}
 
 interface Placed {
   f: Feature;
@@ -248,10 +292,18 @@ export class Labels {
   /** Items by integer zoom whose band (extent on screen within [minPx, maxPx]) reaches it,
    * in priority order: a layout only visits the labels that could show. */
   private readonly byZoom = new Map<number, Placed[]>();
+  /** The parks and cemeteries among them (`nearPlace`). */
+  private greens: Placed[] = [];
   /** Items with a visible label. */
   private shown = new Set<Placed>();
   private lastLayout = -1;
   private lastZoom = NaN;
+  /** Labels are still to be lettered: once the view has been still a moment, the next layout comes soon, one name
+   * in each (a street's forty names took 6 s at one each 150 ms). While it moves, its frames are not to spare. */
+  private pending = false;
+  private view = [NaN, NaN, NaN];
+  private stillSince = 0;
+  private settling = false;
   /** Business pins: shown or not, and their buildings by id (for clicks). */
   private placesOn = false;
   /** Labels lettered in the last layout (for the frame profile). */
@@ -265,6 +317,9 @@ export class Labels {
    * every layout. */
   conceal: ((f: Feature, path: [number, number][] | undefined, area: boolean) => boolean) | null = null;
 
+  /** Where the app's bars and buttons cover the map (screen px): no name goes under them. */
+  covers: (() => Box[]) | null = null;
+
   constructor(features: Feature[]) {
     this.items = features
       .filter((f) => STYLES[f.kind])
@@ -276,6 +331,7 @@ export class Labels {
   private sort() {
     this.items.sort((a, b) => b.style.prio - a.style.prio || b.f.extent_ft - a.f.extent_ft);
     this.byZoom.clear();
+    this.greens = this.items.filter((o) => o.f.kind === 'town_place' && !o.f.id.startsWith('d:') && !!o.path && (o.f.detail === 'park' || o.f.detail === 'cemetery'));
     for (const it of this.items) {
       const e = it.f.extent_ft;
       if (!(e > 0)) continue;
@@ -339,7 +395,8 @@ export class Labels {
       if (/^tomb\b/i.test(h.function ?? '')) continue;
       // (Nor a lone castle's towers.)
       if (/^castle tower$/i.test(h.function ?? '')) continue;
-      const [color, glyph, minPx, prio] = PLACE[h.category] ?? ['#57534e', '●', 14, 20];
+      const [color, glyph, minPx0, prio0] = PLACE[h.category] ?? ['#57534e', '●', 45, 16];
+      const [, minPx, prio] = PLACE_RANK.find(([re]) => re.test(h.function ?? '')) ?? [null, minPx0, prio0];
       this.placeHits.set(h.id, h);
       // (A lone round tower, an islet's watchtower or a breakwater's lighthouse, is about a pin across at
       // street zoom: a watchtower's pin stands at the east foot of its plan mark (drawn 1.2 times its size,
@@ -347,7 +404,7 @@ export class Labels {
       const beside = /^watchtower$/i.test(h.function ?? '') ? h.size_ft * 0.6 + 10 : 0;
       const f: Feature = { id: h.id, kind: 'place', name: buildingName(h, renames), x: h.x + beside, y: h.y, angle: 0, extent_ft: PLACE_EXTENT_FT, detail: h.function };
       // Bigger buildings win ties within a category.
-      const style: KindStyle = { size: 11, fill: color, spacing: 0, minPx, maxPx: 1e9, prio: prio + Math.min(0.9, h.size_ft / 400), pin: true, badge: { color, glyph } };
+      const style: KindStyle = { size: 12, fill: PLACE_INK[h.category] ?? color, spacing: 0, minPx, maxPx: 1e9, prio: prio + Math.min(0.9, h.size_ft / 400), pin: true, badge: { color, glyph } };
       this.items.push({ f, orig: buildingName(h, {}), style, text: null });
       added++;
     }
@@ -360,10 +417,17 @@ export class Labels {
   /** Labels kept from view while inside a building or site (entrances in a building: `MapView.inBuilding`). */
   private inside: Set<string> | null = null;
 
+  /** The open interior's name: its own mark on the map gone while in it. */
+  private insideName: string | null = null;
+  /** In a site underground, the land over it not drawn: nor are its names. (Sewers keep the districts' over them.) */
+  private buried = false;
+
   /** Inside a building or site: the labels in `ids` are hidden (null: none, outside). */
-  setInside(ids: Set<string> | null) {
-    if (ids === this.inside) return;
+  setInside(ids: Set<string> | null, name: string | null = null, buried = false) {
+    if (ids === this.inside && name === this.insideName && buried === this.buried) return;
+    this.buried = buried;
     this.inside = ids;
+    this.insideName = name;
     this.lastZoom = NaN;
   }
 
@@ -383,7 +447,8 @@ export class Labels {
   private pinOffset(it: Placed): number {
     if (it.style.keep) return it.ox ?? 0;
     const hw = it.half?.[0] ?? 0;
-    return it.style.badge ? hw - BADGE_R : hw - it.style.size * 0.4;
+    // (A business pin is laid out about its disc.)
+    return it.style.badge ? 0 : hw - it.style.size * 0.4;
   }
 
   /** How far (px) a label stands off its spot beyond the pin's: a secret cave's name below the
@@ -399,7 +464,12 @@ export class Labels {
     const moved = Math.abs(cam.zoom - this.lastZoom) > 0.01;
     // Full layout on zoom changes and periodically while panning; otherwise just translate.
     this.drawFrame(cam);
-    if (moved || now - this.lastLayout > 150) {
+    if (cam.cx !== this.view[0] || cam.cy !== this.view[1] || cam.zoom !== this.view[2]) {
+      this.view = [cam.cx, cam.cy, cam.zoom];
+      this.stillSince = now;
+    }
+    this.settling = this.pending && now - this.stillSince > 300;
+    if (moved || now - this.lastLayout > (this.settling ? 30 : 150)) {
       this.layout(cam);
       this.lastLayout = now;
       this.lastZoom = cam.zoom;
@@ -415,7 +485,7 @@ export class Labels {
         if (it.text?.visible || it.dot?.visible) {
           const [sx, sy] = cam.worldToScreen(it.f.x, it.f.y);
           const ox = it.style.pin ? this.pinOffset(it) : 0;
-          const cont = (it.style.prio >= 100 || it.f.kind === 'ocean' || it.f.kind === 'sea') && !it.style.keep;
+          const cont = (it.style.prio >= 100 || it.f.kind === 'ocean' || it.f.kind === 'sea' || SLIDES.test(it.f.kind)) && !it.style.keep;
           const [so, sd] = it.style.keep ? [0, 0] : this.standOff(it, cam.ppf);
           it.text?.position.set(sx + ox + so + (cont ? (it.ox ?? 0) : 0), sy + sd + (it.style.keep || cont ? (it.oy ?? 0) : 0));
           it.dot?.position.set(sx, sy);
@@ -477,21 +547,28 @@ export class Labels {
 
   private layout(cam: Camera) {
     const boxes = new Boxes();
+    // (No name under the bars and buttons over the map; the view turned, they lie elsewhere on it.)
+    if (!cam.turn) for (const b of this.covers?.() ?? []) boxes.add(b);
     // Rasterizing text is slow; spread new labels over several layouts to avoid hitches.
     let created = 0;
     this.lastCreated = 0;
     // New labels cost ~10 ms each to letter and measure on this laptop: at least one per
     // layout, more only while the layout is under ~4 ms.
     const start = performance.now();
-    const mayCreate = () => this.unlimited || created === 0 || performance.now() - start < 4;
+    this.pending = false;
+    const mayCreate = () => {
+      const may = this.unlimited || created === 0 || (!this.settling && performance.now() - start < 4);
+      if (!may) this.pending = true;
+      return may;
+    };
     const pad = 4;
     const margin = 40;
     // Thousands of features: the zoom band first (cheap), the screen test only within it.
     const ppf = cam.ppf;
-    // (Once the battlemap is in, a settlement's own name would lie over the ground being played on.)
-    const amid = (f: { kind: string }) => ppf >= 1.6 && /^(metropolis|city|town|village)$/.test(f.kind);
+    // (Among a settlement's streets its own name would lie over them.)
+    const amid = (f: { kind: string }) => ppf >= (AMID_PPF[f.kind] ?? Infinity);
     const shown = new Set<Placed>();
-    const band = this.byZoom.get(Math.floor(cam.zoom)) ?? [];
+    const band = this.buried ? [] : (this.byZoom.get(Math.floor(cam.zoom)) ?? []);
     const onScreen = (sx: number, sy: number) => sx > -margin && sy > -margin && sx < cam.width + margin && sy < cam.height + margin;
     // Cities and up first: their symbols always show, and every other label keeps off them
     // (but the continent's name, which shows over them rather than not at all).
@@ -512,13 +589,28 @@ export class Labels {
       dotAt.push([sx, sy]);
       shown.add(it);
     }
+    // (A name on the map stays while there is room: one shown last time goes ahead of a newcomer little above
+    // it, so zooming in doesn't drop a name and bring it back.)
+    const rank = (it: Placed) => it.style.prio + (it.style.badge || it.path ? 0.95 : STAY_PRIO);
+    // (The band is in priority order already: those few are merged into it, thousands of others not sorted anew.)
+    const stay = band.filter((it) => this.shown.has(it)).sort((a, b) => rank(b) - rank(a));
+    const order: Placed[] = [];
+    let next = 0;
     for (const it of band) {
+      while (next < stay.length && rank(stay[next]) >= it.style.prio) order.push(stay[next++]);
+      if (!this.shown.has(it)) order.push(it);
+    }
+    while (next < stay.length) order.push(stay[next++]);
+    const apart: [number, number][] = [];
+    const gap = Math.max(0, 170 - 210 * ppf);
+    for (const it of order) {
       const { f, style } = it;
-      if ((style.badge && !this.placesOn) || this.hidden.has(f.id) || this.conceal?.(f, it.path, !style.keep) || this.inside?.has(f.id)) continue;
+      if ((style.badge && !this.placesOn) || this.hidden.has(f.id) || this.conceal?.(f, it.path, !style.keep) || this.inside?.has(f.id) || (this.insideName !== null && style.pin && !style.keep && f.name === this.insideName)) continue;
       if (style.keep) {
         // The name right of the symbol, or else left, below or above it, or none.
         let placed = false;
-        if (shown.has(it) && (it.text || mayCreate())) {
+        const [px0, py0] = cam.worldToScreen(f.x, f.y);
+        if (shown.has(it) && px0 >= 0 && py0 >= 0 && px0 <= cam.width && py0 <= cam.height && (it.text || mayCreate())) {
           if (!it.text) created++;
           this.lastCreated = created;
           const text = it.text ?? this.create(it);
@@ -549,7 +641,7 @@ export class Labels {
         continue;
       }
       if (it.path) {
-        if (this.layoutCurved(it, cam, boxes, margin, pad, mayCreate())) created++;
+        if (this.layoutCurved(it, cam, boxes, margin, pad, mayCreate)) created++;
         this.lastCreated = created;
         if (it.glyphs?.visible) shown.add(it);
         continue;
@@ -561,15 +653,55 @@ export class Labels {
       let sy = 0;
       if (show) {
         [sx, sy] = cam.worldToScreen(f.x, f.y);
+        if (SLIDES.test(f.kind) && !cam.turn) {
+          // (By its rough size until lettered. A range's name only along the range.)
+          const [hw, hh] = it.half ?? [40 + 5 * f.name.length, style.size];
+          const [c, s] = [Math.abs(Math.cos(f.angle)), Math.abs(Math.sin(f.angle))];
+          const [mx, my] = [hw * c + hh * s + 2 * pad, hw * s + hh * c + 2 * pad];
+          let dx = Math.max(0, mx - sx) + Math.min(0, cam.width - mx - sx);
+          let dy = Math.max(0, my - sy) + Math.min(0, cam.height - my - sy);
+          if (f.kind === 'range') {
+            const [ux, uy] = [Math.cos(f.angle), Math.sin(f.angle)];
+            const t = Math.abs(ux) > Math.abs(uy) ? dx / ux : dy / uy;
+            [dx, dy] = [ux * t, uy * t];
+          }
+          if (Math.hypot(dx, dy) > SLIDE_SHARE * px) dx = dy = 0;
+          it.ox = dx;
+          it.oy = dy;
+          sx += dx;
+          sy += dy;
+        }
         show = sx > -margin && sy > -margin && sx < cam.width + margin && sy < cam.height + margin;
+      }
+      // (A pin that can't stand here is not lettered first to find out.)
+      const plain = !!style.badge && style.prio < LANDMARK_PRIO;
+      if (show && style.badge) {
+        const r = BADGE_R + pad;
+        const disc: Box = [sx - r, sy - r, sx + r, sy + r];
+        if ((plain && gap > 0 && apart.some(([x, y]) => Math.hypot((x - sx) / 1.6, y - sy) < gap)) || boxes.hits(disc) || dots.hits(disc)) show = false;
       }
       if (show && !it.text && !mayCreate()) show = false;
       if (show) {
         if (!it.text) created++;
         this.lastCreated = created;
         const text = it.text ?? this.create(it);
-        const angle = style.rotate ? f.angle : 0;
-        const [hw, hh] = (it.half ??= style.badge ? badgeHalf(text) : [text.width / 2, text.height / 2]);
+        if (style.badge) {
+          show = this.placeBadge(it, text, sx, sy, boxes, dots, pad, cam.turn ? null : cam);
+          if (show) {
+            if (plain) apart.push([sx, sy]);
+            text.position.set(sx, sy);
+            text.rotation = -(cam.turn ?? 0);
+            shown.add(it);
+          }
+          if (text.visible !== show) text.visible = show;
+          continue;
+        }
+        let angle = style.rotate ? f.angle : 0;
+        if (!cam.turn && /^(river|lake|salt_lake)$/.test(f.kind)) {
+          angle = Math.atan(Math.tan(angle));
+          angle = Math.max(-MAX_SLANT, Math.min(MAX_SLANT, angle));
+        }
+        const [hw, hh] = (it.half ??= [text.width / 2, text.height / 2]);
         const c = Math.abs(Math.cos(angle));
         const s = Math.abs(Math.sin(angle));
         const ex = hw * c + hh * s + pad;
@@ -620,7 +752,25 @@ export class Labels {
           it.oy = by;
           box = [box[0] + bx, box[1] + by, box[2] + bx, box[3] + by];
         }
-        show = !boxes.hits(box) && (style.prio >= 100 || !dots.hits(box));
+        // (Land's and water's names whole or not at all, never cut by the view's edge.)
+        const cut = !cam.turn && !style.pin && style.prio < 85 && (box[0] < 0 || box[1] < 0 || box[2] > cam.width || box[3] > cam.height);
+        show = !cut && !boxes.hits(box) && (style.prio >= 100 || !dots.hits(box));
+        // A range's name along the range, where its middle is taken by a city or runs off the view.
+        if (!show && f.kind === 'range') {
+          const [ux, uy] = [Math.cos(f.angle) * px, Math.sin(f.angle) * px];
+          for (const t of [0.12, -0.12, 0.24, -0.24]) {
+            const b: Box = [box[0] + ux * t, box[1] + uy * t, box[2] + ux * t, box[3] + uy * t];
+            if (!cam.turn && (b[0] < 0 || b[1] < 0 || b[2] > cam.width || b[3] > cam.height)) continue;
+            if (boxes.hits(b) || dots.hits(b)) continue;
+            box = b;
+            it.ox = (cam.turn ? 0 : (it.ox ?? 0)) + ux * t;
+            it.oy = (cam.turn ? 0 : (it.oy ?? 0)) + uy * t;
+            sx += ux * t;
+            sy += uy * t;
+            show = true;
+            break;
+          }
+        }
         if (show) {
           boxes.add(box);
           text.position.set(sx + ox + (style.prio >= 100 ? (it.ox ?? 0) : 0), sy + (style.prio >= 100 ? (it.oy ?? 0) : 0));
@@ -643,33 +793,72 @@ export class Labels {
     this.shown = shown;
   }
 
+  /** A business pin's name right of its disc, or else left of it, clear of the other labels (the side it
+   * had first, so it doesn't jump); a hall's, temple's or inn's disc alone rather than nothing. */
+  private placeBadge(it: Placed, box: Container, sx: number, sy: number, boxes: Boxes, dots: Boxes, pad: number, view: { width: number; height: number } | null): boolean {
+    const name = box.children[2] as Text;
+    const named = it.f.name !== it.f.detail;
+    // (Measured once.)
+    const [w2, h2] = (it.half ??= [name.width / 2, name.height / 2]);
+    const hh = Math.max(BADGE_R, h2) + pad;
+    const r = BADGE_R + pad;
+    const first = it.side ?? 0;
+    // (No name is cut by the view's edge: a pin there has it on the other side, or its disc alone.)
+    const cut = (b: Box) => !!view && (b[0] < 0 || b[2] > view.width);
+    let alone = it.style.prio >= DISC_ALONE_PRIO || !named;
+    // (A landmark's also above or below: 3, 4.)
+    const all = it.style.prio >= LANDMARK_PRIO ? [0, 1, 3, 4] : [0, 1];
+    const [half, tall] = [w2 + pad, 2 * h2 - 4];
+    for (const side of named ? [first, ...all.filter((k) => k !== first), 2] : [2]) {
+      if (side === 2 && !alone) break;
+      const long = side < 2 ? 3 + 2 * w2 : 0;
+      const b: Box = side > 2
+        ? [sx - half, sy - r - (side === 3 ? tall : 0), sx + half, sy + r + (side === 4 ? tall : 0)]
+        : [sx - r - (side === 1 ? long : 0), sy - (long ? hh : r), sx + r + (side === 0 ? long : 0), sy + (long ? hh : r)];
+      if (side !== 2 && cut(b)) {
+        alone = true;
+        continue;
+      }
+      if (boxes.hits(b) || dots.hits(b)) continue;
+      boxes.add(b);
+      if (side !== 2) it.side = side;
+      name.visible = side !== 2;
+      name.anchor.x = side > 2 ? 0.5 : side === 1 ? 1 : 0;
+      name.position.set(side > 2 ? 0 : (side === 1 ? -1 : 1) * (BADGE_R + 3), side > 2 ? (side === 3 ? -1 : 1) * (BADGE_R + tall / 2) : 0);
+      return true;
+    }
+    return false;
+  }
+
   /** Letter a curved label along its baseline, centred; hidden if it doesn't fit or collides.
    * Returns whether its letters were created now. */
-  private layoutCurved(it: Placed, cam: Camera, boxes: Boxes, margin: number, pad: number, mayCreate: boolean): boolean {
+  private layoutCurved(it: Placed, cam: Camera, boxes: Boxes, margin: number, pad: number, mayCreate: () => boolean): boolean {
     const { f, style } = it;
     const path = it.path!;
     const px = f.extent_ft * cam.ppf;
     const [sx, sy] = cam.worldToScreen(f.x, f.y);
     const reach = px;
     const near = sx > -reach - margin && sy > -reach - margin && sx < cam.width + reach + margin && sy < cam.height + reach + margin;
-    let show = near && px >= style.minPx && px <= style.maxPx && (!!it.glyphs || mayCreate) && !(style.renamed && f.name === it.orig);
+    let show = near && px >= style.minPx && px <= style.maxPx && !(style.renamed && f.name === it.orig) && (!!it.glyphs || mayCreate());
     let created = false;
     if (show && !it.glyphs) {
       it.glyphs = this.createGlyphs(it);
-      it.glyphW = (it.glyphs.children as Text[]).slice(it.road ? it.glyphs.children.length / 2 : 0).map((g) => g.width);
-      // (A road's letters as close as in one text, as a sketch road's name: each letter's
-      // own outline and slant padding taken off.)
-      if (it.road && it.glyphW.length > 1) {
-        const whole = this.letter(f.name, style);
+      it.glyphW = (it.glyphs.children as Text[]).slice(it.glyphs.children.length / 2).map((g) => g.width);
+      // (The letters as close as in one text: each letter's own outline and slant padding taken off.)
+      if (it.glyphW.length > 1) {
+        // (A road's spacing too, set close along its line; the rest keep theirs, and a clear gap between words.)
+        const text = style.upper ? f.name.toUpperCase() : f.name;
+        const whole = this.letter(text, it.road ? style : { ...style, spacing: 0 });
         const n = it.glyphW.length;
-        const excess = (it.glyphW.reduce((a, b) => a + b, 0) + style.spacing * (n - 1) - whole.width) / n;
+        const excess = (it.glyphW.reduce((a, b) => a + b, 0) + (it.road ? style.spacing * (n - 1) : 0) - whole.width) / n;
         whole.destroy();
-        if (excess > 0) it.glyphW = it.glyphW.map((w) => Math.max(1, w - excess));
+        const gap = it.road ? 1 : 0.4 * style.size;
+        if (excess > 0) it.glyphW = it.glyphW.map((w, k) => Math.max([...text][k] === ' ' ? gap : 1, w - excess));
       }
       created = true;
     }
     if (show && it.glyphs) {
-      // (A road's box holds its letters, then the halos behind them, one each.)
+      // (The box holds the letters, then the halos behind them, one each.)
       const glyphs = (it.glyphs.children as Text[]).slice(0, it.glyphW!.length);
       const widths = it.glyphW!;
       let total = widths.reduce((a, b) => a + b, 0) + style.spacing * (glyphs.length - 1);
@@ -678,11 +867,20 @@ export class Labels {
       let tight = 0;
       let spacing = style.spacing;
       if (total > lenPx * 1.1) {
-        tight = STROKE_W;
+        tight = it.road ? STROKE_W : 0;
         spacing = 0;
         total -= glyphs.length * tight + style.spacing * (glyphs.length - 1);
       }
-      if (total > lenPx * 1.1) show = false;
+      const [p0, p1] = [path[0], path[path.length - 1]];
+      // (A district's name set level where its line is steep, one word under the other; a square's where
+      // it is longer than the square.)
+      const steep = f.kind === 'district' && !cam.turn && Math.abs(p1[1] - p0[1]) > Math.abs(p1[0] - p0[0]);
+      const wide = !steep && !cam.turn && f.kind === 'town_place' && f.detail === 'square' && total > lenPx * 1.1;
+      const brk = steep ? [...f.name].lastIndexOf(' ') : -1;
+      const run = (from: number, to: number) => widths.slice(from, to).reduce((x, y) => x + y, 0) + style.spacing * Math.max(0, to - from - 1);
+      const lines: [number, number][] = brk > 0 ? [[0, brk], [brk + 1, widths.length]] : [[0, widths.length]];
+      const broad = Math.max(...lines.map(([x, y]) => run(x, y)));
+      if (steep ? broad > lenPx * 0.8 : wide ? total > lenPx * 2.2 : total > lenPx * 1.1) show = false;
       else {
         // A road's name at its middle, else slid along it (either way, a few name lengths) to
         // the first place on screen clear of other labels; lettered the way that reads upright.
@@ -692,10 +890,15 @@ export class Labels {
           const step = total + 6 * style.size;
           for (let k = 1; k <= 8; k++) for (const s of [mid - k * step, mid + k * step]) if (s >= 0 && s <= lenPx - total) starts.push(s);
         }
+        // A town's names slide along their line too, to be whole on screen; a square's or a park's
+        // also goes above or below it, clear of the pins round it.
+        else for (const t of [0.3, 0.7, 0.1, 0.9]) if (!steep && lenPx > total * 1.2) starts.push(t * (lenPx - total));
+        if (steep) for (const t of [0.35, 0.65, 0.2, 0.8]) starts.push(t * lenPx - total / 2);
+        const lifts = f.kind === 'town_place' && !f.id.startsWith('d:') ? [0, 1.8, -1.8, 3.6, -3.6] : [0];
         const half = style.size / cam.ppf;
         const r = style.size * 0.6 + pad;
         show = false;
-        for (const s0 of starts) {
+        for (const [s0, lift] of lifts.flatMap((l) => starts.map((s): [number, number] => [s, l]))) {
           let [p, s] = [path, s0];
           if (it.road) {
             const cum = (it.cum ??= cumulative(path));
@@ -708,11 +911,31 @@ export class Labels {
           const at: [number, number, number][] = [];
           // (Each letter's own box: a slanting name's whole frame would keep off much that it misses.)
           const gb: Box[] = [];
-          glyphs.forEach((g, k) => {
+          // (Off this spot at the first letter that is cut or lies on another label.)
+          let clear = true;
+          const put = (lx: number, ly: number, a: number) => {
+            at.push([lx, ly, a]);
+            const [gx, gy] = cam.worldToScreen(lx, ly);
+            const b: Box = [gx - r, gy - r, gx + r, gy + r];
+            gb.push(b);
+            clear = (!!it.road || !!cam.turn || (b[0] >= 0 && b[1] >= 0 && b[2] <= cam.width && b[3] <= cam.height)) && !boxes.hits(b);
+          };
+          if (steep || wide) {
+            // (A name longer than the line stands at its middle.)
+            const mid = steep ? (s0 + total / 2) / lenPx : 0.5;
+            const [cx, cy] = along(path, (mid * lenPx) / cam.ppf);
+            for (let k = 0; k < glyphs.length && clear; k++) {
+              const n = Math.max(0, lines.findIndex(([x, y]) => k >= x && k <= y));
+              const [x0, y0] = lines[n];
+              const dx = -run(x0, y0) / 2 + run(x0, k) + (k > x0 ? style.spacing : 0) + widths[k] / 2;
+              const dy = (n - (lines.length - 1) / 2) * style.size * 1.15 + lift * style.size;
+              put(cx + dx / cam.ppf, cy + dy / cam.ppf, 0);
+            }
+          } else for (let k = 0; k < glyphs.length && clear; k++) {
             const sk = (s + (widths[k] - tight) / 2) / cam.ppf;
             const [wx, wy, a] = pos(sk);
-            let [lx, ly] = [wx, wy];
             if (it.road) {
+              let [lx, ly] = [wx, wy];
               const [x0, y0] = pos(Math.max(0, sk - half));
               const [x1, y1] = pos(sk + half);
               const ang = Math.atan2(y1 - y0, x1 - x0);
@@ -720,14 +943,12 @@ export class Labels {
               const off = (ROAD_HALF_PX + 0.5 * style.size) / cam.ppf;
               lx += Math.sin(ang) * off;
               ly -= Math.cos(ang) * off;
-              at.push([lx, ly, ang]);
-            } else at.push([wx, wy, a]);
-            const [gx, gy] = cam.worldToScreen(lx, ly);
-            gb.push([gx - r, gy - r, gx + r, gy + r]);
+              put(lx, ly, ang);
+            } else put(wx, wy + (lift * style.size) / cam.ppf, a);
             s += widths[k] - tight + spacing;
-          });
+          }
+          if (!clear) continue;
           if (it.road && gb.every((b) => b[2] < 0 || b[3] < 0 || b[0] > cam.width || b[1] > cam.height)) continue;
-          if (gb.some((b) => boxes.hits(b))) continue;
           // (A park quarter's name is lettered as a park's, its kind "park": a district by its id, `d:`.)
           if ((f.kind === 'district' || f.id.startsWith('d:')) && this.nearPlace(gb, cam, style.size)) continue;
           show = true;
@@ -753,18 +974,18 @@ export class Labels {
    * (a horse park filling its quarter, say). */
   private nearPlace(gb: Box[], cam: Camera, size: number): boolean {
     const r = 1.5 * size;
-    for (const o of this.items) {
-      if (o.f.kind !== 'town_place' || o.f.id.startsWith('d:') || !o.path || (o.f.detail !== 'park' && o.f.detail !== 'cemetery')) continue;
+    for (const o of this.greens) {
+      const line = o.path!;
       const px = o.f.extent_ft * cam.ppf;
       if (px < o.style.minPx || px > o.style.maxPx) continue;
-      const len = (o.pathLen ??= pathLength(o.path));
+      const len = (o.pathLen ??= pathLength(line));
       // (Or anywhere over the place itself: a park's name runs along a short line through its middle, so
       // within one and a half of its extents of that, or 250 ft: a horse park is 300-400 ft across.)
-      const [mx, my] = cam.worldToScreen(...(along(o.path, len / 2).slice(0, 2) as [number, number]));
+      const [mx, my] = cam.worldToScreen(...(along(line, len / 2).slice(0, 2) as [number, number]));
       const reach = Math.max(1.5 * px, 250 * cam.ppf) + r;
       if (gb.some((b) => Math.hypot((b[0] + b[2]) / 2 - mx, (b[1] + b[3]) / 2 - my) < reach)) return true;
       for (let k = 0; k <= 4; k++) {
-        const [wx, wy] = along(o.path, (len * k) / 4);
+        const [wx, wy] = along(line, (len * k) / 4);
         const [x, y] = cam.worldToScreen(wx, wy);
         if (gb.some((b) => x > b[0] - r && y > b[1] - r && x < b[2] + r && y < b[3] + r)) return true;
       }
@@ -784,21 +1005,18 @@ export class Labels {
       fontWeight: style.bold ? ('bold' as const) : ('normal' as const),
     };
     const stroke = { color: '#efe6cf', width: STROKE_W, join: 'round' as const };
-    const textStyle = new TextStyle({ ...opts, stroke });
-    if (it.road) {
-      // A road's letters sit beside it, each in full ink with every letter's halo behind all of them (a halo drawn with
-      // its own letter ate its neighbour's edge, so the thin ink went pale).
-      const ink = new TextStyle(opts);
-      const halo = new TextStyle({ ...opts, fill: '#efe6cf', stroke });
-      box.sortableChildren = true;
-      for (const [st, z] of [[ink, 1], [halo, 0]] as const) {
-        for (const ch of label) {
-          const t = new Text({ text: ch, style: st, anchor: 0.5, resolution: 2 });
-          t.zIndex = z;
-          box.addChild(t);
-        }
+    // Each letter in full ink with every letter's halo behind all of them (a halo drawn with its own
+    // letter ate its neighbour's edge, so the thin ink went pale).
+    const ink = shared(opts);
+    const halo = shared({ ...opts, fill: '#efe6cf', stroke });
+    box.sortableChildren = true;
+    for (const [st, z] of [[ink, 1], [halo, 0]] as const) {
+      for (const ch of label) {
+        const t = new Text({ text: ch, style: st, anchor: 0.5, resolution: 2 });
+        t.zIndex = z;
+        box.addChild(t);
       }
-    } else for (const ch of label) box.addChild(new Text({ text: ch, style: textStyle, anchor: 0.5, resolution: 2 }));
+    }
     this.container.addChild(box);
     return box;
   }
@@ -830,7 +1048,7 @@ export class Labels {
   private letter(label: string, style: KindStyle): Text {
     return new Text({
       text: label,
-      style: new TextStyle({
+      style: shared({
         fontFamily: FONT,
         fontSize: style.size,
         align: 'center',
@@ -845,25 +1063,26 @@ export class Labels {
     });
   }
 
-  /** A business pin: a disc with its symbol, the name to its right; laid out about its centre
-   * (so it places like a label), the disc's centre `BADGE_R` from its left. */
+  /** A business pin: a disc with its symbol, the name to its right (or where `placeBadge` puts it);
+   * laid out about the disc's centre. */
   private createBadge(it: Placed): Container {
     const { f, style } = it;
     const badge = style.badge!;
     const name = new Text({
       text: f.name,
-      style: new TextStyle({ fontFamily: FONT, fontSize: style.size, fill: style.fill, fontWeight: 'bold', stroke: { color: '#efe6cf', width: 3, join: 'round' } }),
+      style: shared({ fontFamily: FONT, fontSize: style.size, fill: style.fill, fontWeight: style.prio >= 21 ? 'bold' : 'normal', stroke: { color: '#f4ecd8', width: 4, join: 'round' } }),
       anchor: { x: 0, y: 0.5 },
       resolution: 2,
     });
-    const w = BADGE_R * 2 + 3 + name.width;
+    // (A place with no name of its own is its disc alone: "Graveyard" beside each cross says nothing.)
+    name.visible = f.name !== f.detail;
     const box = new Container();
     const disc = new Graphics();
-    disc.circle(-w / 2 + BADGE_R + 1, 1.2, BADGE_R).fill({ color: 0x000000, alpha: 0.28 });
-    disc.circle(-w / 2 + BADGE_R, 0, BADGE_R).fill(badge.color).stroke({ width: 1.5, color: 0xffffff });
-    const glyph = new Text({ text: badge.glyph, style: new TextStyle({ fontFamily: ['Segoe UI Symbol', ...FONT], fontSize: BADGE_R * 1.25, fill: '#ffffff' }), anchor: 0.5, resolution: 2 });
-    glyph.position.set(-w / 2 + BADGE_R, 0.5);
-    name.position.set(-w / 2 + BADGE_R * 2 + 3, 0);
+    disc.circle(1, 1.2, BADGE_R).fill({ color: 0x000000, alpha: 0.28 });
+    disc.circle(0, 0, BADGE_R).fill(badge.color).stroke({ width: 1.5, color: 0xffffff });
+    const glyph = new Text({ text: badge.glyph, style: shared({ fontFamily: ['Segoe UI Symbol', ...FONT], fontSize: BADGE_R * 1.25, fill: '#ffffff' }), anchor: 0.5, resolution: 2 });
+    glyph.position.set(0, 0.5);
+    name.position.set(BADGE_R + 3, 0);
     box.addChild(disc, glyph, name);
     it.text = box;
     this.container.addChild(box);

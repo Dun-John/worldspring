@@ -3,6 +3,7 @@
 // a time, with the rest of the map dimmed. Underground, rock fills the site's grid and the
 // surface shows through only faintly; caves get rough, chamfered rock edges. Geometry is in
 // the interior's own 5-ft grid units; the container maps them to the screen every frame.
+import { plainName } from './plainNames';
 import { BufferImageSource, Container, Geometry, Graphics, Mesh, RenderTexture, Shader, Sprite, Text, TextStyle, Texture, UniformGroup, type Renderer } from 'pixi.js';
 import { floorFt, lipOf } from '../gen/floor';
 import { arenaWallRgb, LINK_WAYS, OPEN_BELOW, ROOF_SLOPE, TERRACE, type Interior, type InteriorItem, type InteriorLevel } from '../gen/protocol';
@@ -1366,13 +1367,15 @@ export class InteriorLayer {
     }
     // Room labels in screen space (in the players' view, only if the GM shows them).
     const names = !this.style.player || !this.style.roomNames || this.style.roomNames();
-    const style = new TextStyle({ fontFamily: ['Palatino Linotype', 'Georgia', 'serif'], fontSize: 12, fontStyle: 'italic', fill: '#f5ecd6', stroke: { color: '#2a1f14', width: 3, join: 'round' } });
+    // (One style for all of them: Pixi keeps a text's texture per style object, so a name on several levels is drawn once.)
+    const style = (InteriorLayer.roomStyle ??= new TextStyle({ fontFamily: ['Palatino Linotype', 'Georgia', 'serif'], fontSize: 13, fontStyle: 'italic', fill: '#fbf4e2', align: 'center', lineHeight: 14, stroke: { color: '#2a1f14', width: 4, join: 'round' } }));
     lv.rooms.forEach((r, ri) => {
       if (!names) return;
-      // Ring-shaped rooms (arena stands) have their centre in another room: no label.
+      // Ring-shaped rooms (arena stands) have their centre in another room: no label. (Underground, a
+      // bent chamber's or a loop's stands at its square nearest its middle.)
       const ci = Math.floor(r.center[0]);
       const cj = Math.floor(r.center[1]);
-      if (r.squares < 4 || lv.cells[cj * nx + ci] !== ri || r.kind === 'floor' || r.kind === OPEN_BELOW || r.kind === ROOF_SLOPE) return;
+      if (r.squares < 4 || (!this.underground && lv.cells[cj * nx + ci] !== ri) || r.kind === 'floor' || r.kind === OPEN_BELOW || r.kind === ROOF_SLOPE) return;
       // The small crossings of galleries (3x3 junctions) need no name each.
       if (r.kind === 'junction' && r.squares <= 9) return;
       // (A lighthouse's lamp room is its lamp: the level's name says it, the lamp left unlabelled.)
@@ -1383,9 +1386,63 @@ export class InteriorLayer {
       this.labels.addChild(text);
       // (A round felt room's name below its hearth, halfway to the wall: R5 towns, 114.)
       const below = YURT_ROOMS.has(r.kind) ? 0.5 * Math.sqrt(r.squares / Math.PI) + 0.5 : 0;
-      this.labelSpots.push({ text, x: r.center[0], y: r.center[1] + below, min: Math.sqrt(r.squares), ri });
+      const [x, y] = below ? [r.center[0], r.center[1] + below] : this.clearSpot(lv, ri, lv.cells[cj * nx + ci] === ri ? r.center : this.nearestIn(lv, ri, r.center));
+      this.labelSpots.push({ text, x, y, min: Math.sqrt(r.squares), ri });
     });
     this.wayLabels(lv);
+  }
+
+  private static roomStyle: TextStyle | null = null;
+
+  /** The middle of a room's square nearest a point. */
+  private nearestIn(lv: InteriorLevel, ri: number, [cx, cy]: [number, number]): [number, number] {
+    const { nx, ny } = this.shown;
+    const [ci, cj] = [Math.floor(cx), Math.floor(cy)];
+    let best: [number, number] = [cx, cy];
+    let least = Infinity;
+    // (Ring by ring outwards, until no square further out can be nearer.)
+    for (let r = 0; r <= Math.max(nx, ny) && r - 1 < least; r++) {
+      for (let j = Math.max(0, cj - r); j <= Math.min(ny - 1, cj + r); j++) {
+        const step = Math.abs(j - cj) === r ? 1 : 2 * r;
+        for (let i = ci - r; i <= ci + r; i += step || 1) {
+          if (i < 0 || i >= nx || lv.cells[j * nx + i] !== ri) continue;
+          const d = Math.hypot(i + 0.5 - cx, j + 0.5 - cy);
+          if (d < least) [least, best] = [d, [i + 0.5, j + 0.5]];
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Where a room's name lies: near its middle, on as little furniture as can be (a square each way
+   * of the name in the room too). */
+  private clearSpot(lv: InteriorLevel, ri: number, [cx, cy]: [number, number]): [number, number] {
+    const { nx, ny, stairs } = this.shown;
+    const inRoom = (x: number, y: number) => x >= 0 && y >= 0 && x < nx && y < ny && lv.cells[Math.floor(y) * nx + Math.floor(x)] === ri;
+    const onStairs = (x: number, y: number) => lv.has_stairs && x > stairs[0] - 0.3 && x < stairs[0] + stairs[2] + 0.3 && y > stairs[1] - 0.3 && y < stairs[1] + stairs[3] + 0.3;
+    // (Only what stands within reach of the spots tried: a dungeon level has hundreds of pieces.)
+    const by = lv.furniture.filter((f) => f.x < cx + 3.3 && f.x + f.w > cx - 3.3 && f.y < cy + 3.3 && f.y + f.h > cy - 3.3);
+    const busy = (x: number, y: number) => onStairs(x, y) || by.some((f) => x > f.x - 0.2 && x < f.x + f.w + 0.2 && y > f.y - 0.2 && y < f.y + f.h + 0.2);
+    // (Along the text as it reads on the screen: the plan may stand a quarter turn round.)
+    const [ax, ay] = Math.abs(this.shown.axis[0]) >= Math.abs(this.shown.axis[1]) ? [1, 0] : [0, 1];
+    let best: [number, number] = [cx, cy];
+    let least = Infinity;
+    for (let j = -4; j <= 4; j++) {
+      for (let i = -4; i <= 4; i++) {
+        const [x, y] = [cx + i / 2, cy + j / 2];
+        let cost = Math.hypot(i, j) * 0.4;
+        if (cost >= least) continue;
+        // (Off the walls beside it: against one it reads as the wall's.)
+        for (const t of [-0.8, 0.8]) if (!inRoom(x + ay * t, y + ax * t)) cost += 2;
+        for (const t of [-1, 0, 1]) {
+          const [px, py] = [x + ax * t, y + ay * t];
+          if (!inRoom(px, py)) cost += t ? 2 : 100;
+          else if (busy(px, py)) cost += 1;
+        }
+        if (cost < least) [least, best] = [cost, [x, y]];
+      }
+    }
+    return best;
   }
 
   /** Under a hall's height left open on this level (`OPEN_BELOW`), the nearest level below with a
@@ -2701,6 +2758,6 @@ export class InteriorLayer {
   }
 
   roomName(li: number, ri: number): string {
-    return InteriorLayer.names[`r:${this.shown.id}:${li}:${ri}`] ?? this.shown.levels[li].rooms[ri].kind;
+    return InteriorLayer.names[`r:${this.shown.id}:${li}:${ri}`] ?? plainName(this.shown.levels[li].rooms[ri].kind);
   }
 }

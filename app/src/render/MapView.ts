@@ -1164,12 +1164,46 @@ export class MapView {
     this.onTurn();
   }
 
+  /** The open interior's name, as the map's label for it says it. */
+  private openName(): string | null {
+    const it = this.interior?.interior;
+    return it ? (this.renames[it.id] ?? it.name ?? null) : null;
+  }
+
+  /** Whether the open interior is a site underground (but a sewer). */
+  private buried(): boolean {
+    return /^[uky]:/.test(this.interior?.interior.id ?? '');
+  }
+
+  /** Where the app's bars and buttons (`data-over-map`) cover the map (screen px), read twice a second at most and
+   * between frames: read within one, after its changes to the page, it makes the browser lay the page out again. */
+  private readonly covers = { at: -Infinity, asked: false, boxes: [] as [number, number, number, number][] };
+  private coverBoxes() {
+    const c = this.covers;
+    if (!c.asked && performance.now() - c.at > 500) {
+      c.asked = true;
+      const read = () => {
+        c.asked = false;
+        c.at = performance.now();
+        const o = this.app.canvas?.getBoundingClientRect();
+        if (!o) return;
+        c.boxes = [...document.querySelectorAll('[data-over-map]')].map((e) => {
+          const r = e.getBoundingClientRect();
+          return [r.left - o.left, r.top - o.top, r.right - o.left, r.bottom - o.top];
+        });
+      };
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(read, { timeout: 1000 });
+      else setTimeout(read);
+    }
+    return c.boxes;
+  }
+
   private emitInterior() {
     const it = this.interior;
     if (!it) return;
     this.markNpcs();
     this.onInterior({ id: it.interior.id, name: this.renames[it.interior.id] ?? it.interior.name ?? it.interior.function, levels: it.levelInfo(), level: it.currentLevel });
-    this.labels?.setInside(this.inBuilding);
+    this.labels?.setInside(this.inBuilding, this.openName(), this.buried());
   }
 
   /** The created entrances in a building (`in_building`): their map labels stand on the building, so inside
@@ -1191,7 +1225,7 @@ export class MapView {
     });
     InteriorLayer.ways = ways;
     // (Inside, the labels hide the new set at once.)
-    this.labels?.setInside(this.interior ? this.inBuilding : null);
+    this.labels?.setInside(this.interior ? this.inBuilding : null, this.openName(), this.buried());
   }
 
   /** The names of the buildings a site's ways lead back up to (`b:` links), for its labels: a business pin's,
@@ -1339,6 +1373,7 @@ export class MapView {
     this.labels = new Labels(overlay.features);
     this.labels.conceal = this.labelConceal;
     this.labels.bounds = [geom.map_w_ft, geom.map_h_ft];
+    this.labels.covers = () => this.coverBoxes();
     this.lanes = new SeaLanes(overlay.sea_lanes ?? [], [geom.domain_ft / 2, geom.domain_ft / 2]);
     this.lanes.on = this.seaLanes;
     this.ferryLanes = new SeaLanes(overlay.sea_lanes ?? [], [geom.domain_ft / 2, geom.domain_ft / 2], true);

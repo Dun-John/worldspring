@@ -31,7 +31,7 @@
 </script>
 
 <div class="top" bind:clientHeight={height}>
-  <div class="box">
+  <div class="box" data-over-map>
     <button class="ws-icon-btn menu-btn" class:on={menuOpen} onclick={onMenu} aria-label="Menu" aria-expanded={menuOpen} title="Menu"><Icon name="menu" /></button>
     {@render search()}
     <Icon name="search" size={16} />
@@ -43,7 +43,7 @@
     {#if working}
       <div class="status" role="status"><span class="spin"></span>{working}</div>
     {:else if crumbs.length && !(shell.phone && shell.snap !== 'peek' && shell.section)}
-      <nav class="crumbs" aria-label="Where the view is">
+      <nav class="crumbs" data-over-map aria-label="Where the view is">
         {#each crumbs as c, i (c.label + i)}
           {#if i > 0}<span class="sep">›</span>{/if}
           <button onclick={() => onFly(c)}>{c.label}</button>

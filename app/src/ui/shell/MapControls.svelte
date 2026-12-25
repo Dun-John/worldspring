@@ -58,7 +58,7 @@
   });
 </script>
 
-<div class="controls" class:phone={shell.phone} data-map-controls bind:clientHeight={height}>
+<div class="controls" data-over-map class:phone={shell.phone} data-map-controls bind:clientHeight={height}>
   {#if floors}{@render floors()}{/if}
   {#if north}
     <TurnControl northUp={north.on} quarter={north.quarter} angle={north.angle} setNorthUp={north.set} turn={north.turn} big={shell.phone} />
