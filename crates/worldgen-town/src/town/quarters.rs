@@ -164,10 +164,8 @@ pub(super) fn quarters(s: &Settlement, q: &QuarterInput) -> Vec<(Quarter, Vec<us
             "Quarter"
         } else if size < 6 {
             "Ward"
-        } else if size < 12 {
-            "District"
         } else {
-            "Town"
+            "District"
         };
         let dir = [(1.0, 0.0, "East"), (-1.0, 0.0, "West"), (0.0, 1.0, "South"), (0.0, -1.0, "North")]
             .iter()
@@ -188,9 +186,20 @@ pub(super) fn quarters(s: &Settlement, q: &QuarterInput) -> Vec<(Quarter, Vec<us
             K::Sprawl => format!("Outer {noun}"),
             K::Regular => format!("{} {noun}", namer.word(culture, 1, 2)),
         };
+        // Taken: another word for the same kind of place, then the way it lies from the middle.
+        let others: &[&str] = match k {
+            K::Center => &["Guildhall", "Fountain", "Bell"],
+            K::Castle => &["Banner", "Shield"],
+            K::Docks => &["Quayside", "Anchor", "Ropewalk", "Fishgate"],
+            K::Bank => &["Waterside", "Reedbank", "Millrace"],
+            K::Park if culture % 5 != 4 => &["Orchard", "Rosewalk", "Meadow"],
+            K::Sprawl => &["Wallside", "Newfields", "Hedgerow", "Roadside", "Longacre"],
+            _ => &[],
+        };
         let mut name = base.clone();
         if used.contains(&name) {
-            name = format!("{dir} {base}");
+            let free = others.iter().map(|o| format!("{o} {noun}")).find(|n| !used.contains(n));
+            name = free.unwrap_or_else(|| format!("{dir} {base}"));
         }
         while used.contains(&name) {
             name = format!("{} {noun}", namer.word(culture, 1, 2));

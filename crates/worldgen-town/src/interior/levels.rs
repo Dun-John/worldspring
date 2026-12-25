@@ -201,7 +201,7 @@ pub(super) fn program(arch: Arch, z: i8, top: bool, key: Option<&str>) -> LevelP
         (Mansion, _) if key.is_none() => p("Upper floor", &[("master bedroom", 2.0), ("dressing room", 0.7), ("bathroom", 0.7), ("nursery", 1.3), ("bedroom", 1.5)], Some("bedroom"), true),
         (Mansion, 0) => p("Ground floor", &[("great hall", 3.0), ("dining room", 2.0), ("foyer", 1.5), ("kitchen", 1.5), ("parlor", 1.5)], Some("parlor"), false),
         (Mansion, _) => p("Upper floor", &[("master bedroom", 2.0), ("study", 1.2), ("bedroom", 1.5), ("gallery", 1.5)], Some("bedroom"), true),
-        (Prison, 0) => cells("Gaol", "guardroom"),
+        (Prison, 0) => cells("Prison", "guardroom"),
         (Prison, 1) => cells("Cell block", "warden's office"),
         (Prison, _) => cells("Cell block", "guardroom"),
         (Keep, 0) => {

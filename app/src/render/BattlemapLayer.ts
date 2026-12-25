@@ -17,6 +17,7 @@ import {
   UniformGroup,
   type Renderer,
 } from 'pixi.js';
+import { plainName } from './plainNames';
 import { builtinKind, builtSquare, fromHalf, HS, kindRules, LS, prepareChunk, SPRITE_KIND, SQ, toHalf, type ChunkSprite, type PreparedChunk, type Shape } from '../gen/battlePrep';
 import type { KindInfo } from '../gen/client';
 import type { Geom, Placed, Rect, SpriteMeta, WantTile } from '../gen/protocol';
@@ -669,7 +670,7 @@ export class BattlemapLayer {
           inf.height_ft >= 5 ? `${Math.round(inf.height_ft * o.scale)} ft tall` : '',
           inf.hazard ? inf.hazard.effect : '',
         ].filter(Boolean);
-        object = { name: inf.name, cover: COVER[inf.cover], notes: notes.join(' · ') };
+        object = { name: custom ? inf.name : plainName(inf.name), cover: COVER[inf.cover], notes: notes.join(' · ') };
       }
     }
     // (A hedgerow, a dry-stone wall or a fence: cover, seen over.)

@@ -2,9 +2,10 @@
 
 use super::*;
 
-/// A word of the approved lists (any culture's), as it stands.
-pub fn is_training(word: &str) -> bool {
-    CULTURES.iter().any(|c| c.train.iter().any(|t| t.eq_ignore_ascii_case(word)))
+/// A real word, name or well-known fiction (`REAL_WORDS`) a made-up word may not be.
+pub fn is_real(word: &str) -> bool {
+    static REAL: OnceLock<BTreeSet<String>> = OnceLock::new();
+    REAL.get_or_init(|| REAL_WORDS.iter().map(|w| w.to_ascii_lowercase()).collect()).contains(&word.to_ascii_lowercase())
 }
 
 pub(super) fn vowel_at(b: &[u8], i: usize) -> bool {
@@ -15,12 +16,6 @@ pub(super) fn vowel_at(b: &[u8], i: usize) -> bool {
         b'y' => !(i > 0 && plain(b[i - 1])) && !(i + 1 < b.len() && plain(b[i + 1])),
         _ => false,
     }
-}
-
-/// How often a letter is drawn after a pair it followed in the lists: as often as it did, to
-/// three times (so the lists' commonest runs don't come round in every word).
-pub(super) fn weight(_: &[u8; 3], n: u32) -> u32 {
-    n.min(3)
 }
 
 pub(super) fn letters(word: &str) -> Vec<u8> {
@@ -88,12 +83,12 @@ pub fn fault(word: &str, culture: Option<usize>) -> Option<&'static str> {
         return Some("four syllables");
     }
     for i in 0..b.len() {
-        if b[i] == b'y' && vowel_at(&b, i) && i + 2 < b.len() && !vowel_at(&b, i + 1) && !vowel_at(&b, i + 2) {
+        if b[i] == b'y' && vowel_at(&b, i) && i + 2 < b.len() && !vowel_at(&b, i + 1) && !vowel_at(&b, i + 2) && !b.ends_with(b"yth") {
             return Some("y before two consonants");
         }
     }
     let plain = |x: u8| matches!(x, b'a' | b'e' | b'i' | b'o' | b'u');
-    if b.windows(2).any(|p| p[0] == p[1] && plain(p[0]) && !(p[0] == b'a' && c == 4)) {
+    if b.windows(2).any(|p| p[0] == p[1] && plain(p[0]) && !(p[0] == b'a' && c == 4) && !(p[0] == b'e' && c == 3)) {
         return Some("doubled vowel");
     }
     if b.windows(4).any(|w| w[0] == w[2] && w[1] == w[3] && plain(w[0]) != plain(w[1])) {
@@ -127,7 +122,7 @@ pub fn fault(word: &str, culture: Option<usize>) -> Option<&'static str> {
         0 => &[b"au", b"ei"],
         1 => &[b"ae", b"ea", b"ai"],
         2 => &[b"ia", b"io", b"au"],
-        3 => &[b"ai"],
+        3 => &[b"ai", b"ee"],
         _ => &[b"ai", b"ei", b"aa"],
     };
     let at: Vec<usize> = (0..b.len().saturating_sub(1)).filter(|&i| plain(b[i]) && plain(b[i + 1])).collect();
@@ -226,26 +221,6 @@ pub fn ban(word: &str) -> Option<&'static str> {
     None
 }
 
-/// One letter put in, left out or changed in a training word ("Hadow", "Fiona").
-pub(super) fn near_training(w: &str) -> bool {
-    let a = letters(w);
-    let near = |t: &[u8]| {
-        if a.len().abs_diff(t.len()) > 1 {
-            return false;
-        }
-        let (mut i, mut j, mut k) = (0usize, a.len(), t.len());
-        while i < j.min(k) && a[i] == t[i] {
-            i += 1;
-        }
-        while j > i && k > i && a[j - 1] == t[k - 1] {
-            j -= 1;
-            k -= 1;
-        }
-        j - i <= 1 && k - i <= 1
-    };
-    a.len() >= 4 && CULTURES.iter().any(|c| c.train.iter().any(|t| near(&letters(t))))
-}
-
 pub(super) fn bad_run(b: &[u8]) -> bool {
     BAD_RUNS.iter().any(|x| b.windows(x.len()).any(|w| w == x.as_bytes()))
 }
@@ -329,7 +304,7 @@ pub fn is_english(name: &str) -> bool {
         for c in &CULTURES {
             p.extend(c.pre.iter().chain(c.suf).chain(c.adj).map(|w| w.to_lowercase()));
         }
-        let more = ADJ.iter().chain(&ROYAL).chain(&ROYAL_SUF).chain(&GRIM_PRE).chain(&GRIM_ADJ).chain(&["Great", "Little", "Upper", "Lower", "Nether", "Long", "East", "West"]);
+        let more = ADJ.iter().chain(&ROYAL).chain(&ROYAL_SUF).chain(&GRIM_PRE).chain(&GRIM_ADJ).chain(&["Great", "Little", "Old", "Long", "Fair"]);
         p.extend(more.map(|w| w.to_lowercase()));
         p
     });
@@ -340,8 +315,9 @@ pub fn is_english(name: &str) -> bool {
 }
 
 /// A name's head noun, what the place is called: "Camp" of "Hrolf's Camp", "Tower" of "The
-/// Tower of Kald", "Sands" of "The Sands of Zahir".
+/// Tower of Kald", "Mine" of "The Mine That Sang".
 pub fn site_noun(n: &str) -> &str {
     let head = n.split(" of ").next().unwrap_or(n);
+    let head = head.split(" That ").next().unwrap_or(head);
     head.rsplit(' ').next().unwrap_or(head).trim_end_matches("'s")
 }

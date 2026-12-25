@@ -5,6 +5,7 @@
   // theme words, what is attached to them). Chips over the results: "Only in view" or "Near
   // here" keep to the view or round its middle; while underground sites are listed, kind and
   // depth chips narrow them. ↑/↓ move through the results, Enter opens one; Tab reaches the chips.
+  import { plainName } from '../render/plainNames';
   import type { Npc, Overlay, PlaceInfo, Plot } from '../gen/protocol';
   import { hitName, kindIcon, kindLabel, listedName, removedKind, searchFeatures, SETTLEMENT_KINDS, UNDER_DEPTHS, UNDER_KINDS, underIcon, underTarget, unnamed, type BuildingHit, type DistrictHit, type Rect, type Selection, type UnderAttached, type UnderHit, type UnderResult } from './gazetteer';
   import { roleOf, parseLoc, type Token } from '../play/state';
@@ -246,7 +247,7 @@
     const said = m && m.what !== 'name' && m.what !== 'kind' && m.what !== 'theme' ? m.what : '';
     const what = !m || !said ? '' : said === 'note' ? `note: ${snippet(m.text, needle)}` : `${said === 'npc' ? 'NPC' : said}: ${m.text}`;
     // (The theme alone when it says the kind: "ice cave", not "cave · ice cave".)
-    const theme = h.theme_name && h.theme_name !== h.site_kind && h.site_kind !== 'sewer' ? h.theme_name : '';
+    const theme = h.theme_name && h.theme_name !== h.site_kind && h.site_kind !== 'sewer' ? plainName(h.theme_name) : '';
     const word = h.site_kind;
     const kindSaid = needle.includes(word) || kinds.includes(word) || theme.split(' ').includes(word) || (!ownName(h) && underTitle(h).toLowerCase().includes(word));
     const kind = kindSaid ? '' : h.site_kind === 'sewer' ? 'sewers' : word;

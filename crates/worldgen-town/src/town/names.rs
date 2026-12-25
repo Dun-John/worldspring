@@ -203,7 +203,7 @@ impl Locale {
             l.landmarks.extend(["Bridge", "Ferry", "Riverside", "Weir"]);
         }
         if s.coastal {
-            l.landmarks.extend(["Harbour", "Quay", "Seawall", "Lighthouse"]);
+            l.landmarks.extend(["Harbor", "Quay", "Seawall", "Lighthouse"]);
         }
         l.landmarks.extend(match s.reason {
             Reason::Pass => &["Summit", "High Road"][..],
@@ -239,7 +239,7 @@ fn owner(namer: &mut Namer, c: usize) -> String {
     // (Two-syllable words: a far larger space than one-syllable ones, so towns rarely share one.)
     let mut p = namer.word(c, 2, 2);
     for _ in 0..12 {
-        if p.len() <= 7 && crate::t0::names::syllables(&p) <= 2 {
+        if p.len() <= 7 && !p.ends_with('s') && crate::t0::names::syllables(&p) <= 2 {
             break;
         }
         p = namer.word(c, 2, 2);
@@ -261,9 +261,9 @@ pub fn business_name(f: &catalog::Func, namer: &mut Namer, loc: &mut Locale, war
     let c = loc.culture;
     let signs = &catalog::SIGNS[c];
     let mut marks = loc.landmarks.clone();
-    // (No "The Pithead Archive": a pithead is no name for a library or a bank.)
+    // (No "The Pithead Archive", "The Granary Reading Room": a shed is no name for a library or a bank.)
     if matches!(f.key, "library" | "bank") {
-        marks.retain(|m| *m != "Pithead");
+        marks.retain(|m| !matches!(*m, "Pithead" | "Granary" | "Haywain" | "Slipway" | "Net Loft" | "Sawmill" | "Woodyard" | "Ferry" | "Weir"));
     }
     marks.extend(match ward {
         Some(Ward::Docks) => &["Wharf"][..],
@@ -285,12 +285,12 @@ pub fn business_name(f: &catalog::Func, namer: &mut Namer, loc: &mut Locale, war
         let late = attempt >= 10;
         let (name, keys): (String, Vec<String>) = match f.naming {
             // An owner's own sign ("Hrolf's Anchor"): a far wider space than adjective and noun.
-            Naming::Sign if !late && r < 20 => {
+            Naming::Sign if !late && r < 8 => {
                 let n = namer.pick(signs.noun);
                 let p = owner(namer, c);
                 (format!("{p}'s {n}"), vec![n.to_string(), p])
             }
-            Naming::Sign if !late && r < 50 => {
+            Naming::Sign if !late && r < 40 => {
                 let n = namer.pick(signs.noun);
                 (format!("The {} {n}", namer.pick(signs.adj)), vec![n.to_string()])
             }
@@ -320,9 +320,21 @@ pub fn business_name(f: &catalog::Func, namer: &mut Namer, loc: &mut Locale, war
                 let name = if namer.below(5) == 0 { format!("Old {p}'s {rest}") } else { format!("{p}'s {rest}") };
                 (name, vec![p])
             }
+            Naming::Owner if !late && r < 7 && shop.len() > 1 => {
+                let (a, b) = (namer.pick(shop), namer.pick(shop));
+                if a == b {
+                    continue;
+                }
+                (format!("The {a} and {b}"), vec![a.to_string(), b.to_string()])
+            }
             Naming::Owner if !late && r < 18 && !shop.is_empty() => {
                 let n = namer.pick(shop);
-                (format!("The {} {n}", namer.pick(signs.adj)), vec![n.to_string()])
+                let p = owner(namer, c);
+                (format!("{p}'s {n}"), vec![n.to_string(), p])
+            }
+            Naming::Owner if !late && r < 30 && !shop.is_empty() => {
+                let n = namer.pick(shop);
+                (format!("The {} {n}", namer.pick(&catalog::SHOP_ADJ)), vec![n.to_string()])
             }
             Naming::Owner => {
                 let p = owner(namer, c);
@@ -356,7 +368,7 @@ pub fn business_name(f: &catalog::Func, namer: &mut Namer, loc: &mut Locale, war
             Naming::Institution if matches!(f.key, "library" | "bank") => {
                 let p = owner(namer, c);
                 let name = match (f.key, c) {
-                    ("library", 0 | 1) => format!("The {} of St. {p}", if r % 2 == 0 { "Library" } else { "Scriptorium" }),
+                    ("library", 0 | 1) => format!("The {} of St. {p}", trade),
                     _ => format!("The {trade} of {p}"),
                 };
                 (name, vec![p])

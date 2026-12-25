@@ -65,43 +65,43 @@ pub struct Place {
 }
 
 const MAIN: [&[&str]; 5] = [
-    &["Market Square", "the Torg", "Moot Square", "the Wide", "Market Green"],
+    &["Market Square", "the Old Market", "Council Square", "the Wide", "Market Green"],
     &["Market Square", "Market Place", "Cornmarket", "the Wide", "Market Cross"],
     &["the Forum", "Great Square", "Market Square", "the Wide", "Fountain Court"],
-    &["the Great Bazaar", "the Souk", "Market Court", "the Maidan", "Caravan Square"],
+    &["the Great Bazaar", "the Souk", "Market Court", "the Grand Court", "Caravan Square"],
     &["the Horse Fair", "Gathering Ground", "Market Square", "the Wide", "the Yurt Field"],
 ];
 const MAIN_CIVIC: [&[&str]; 5] = [
-    &["Moot Square", "Thing Square", "Town Square", "Hall Square"],
-    &["Town Square", "Guildhall Square", "Crown Square", "Moot Square"],
+    &["Council Square", "Gathering Square", "Town Square", "Hall Square"],
+    &["Town Square", "Guildhall Square", "Crown Square", "Council Square"],
     &["the Forum", "Senate Square", "Crown Square", "Basilica Square"],
-    &["the Maidan", "Palace Square", "Court of Justice", "Divan Square"],
-    &["Gathering Ground", "Khan's Square", "Town Square", "Kurultai Square"],
+    &["the Grand Court", "Palace Square", "Court of Justice", "Fountain Square"],
+    &["Gathering Ground", "Khan's Square", "Town Square", "Council Square"],
 ];
 const OTHER_MARKET: [&[&str]; 5] = [
-    &["Haymarket", "Fish Square", "Cattle Market", "Woolmarket", "Horse Fair", "Salt Market", "Shambles"],
-    &["Haymarket", "Cornmarket", "Woolmarket", "Cattle Market", "Butter Market", "Poultry Cross", "Shambles", "Horse Fair"],
+    &["Haymarket", "Fish Square", "Cattle Market", "Woolmarket", "Horse Fair", "Salt Market", "Butchers' Row"],
+    &["Haymarket", "Cornmarket", "Woolmarket", "Cattle Market", "Butter Market", "Poultry Cross", "Butchers' Row", "Horse Fair"],
     &["Oil Market", "Wine Square", "Cloth Market", "Fish Square", "Grain Square", "Cattle Forum"],
     &["Spice Bazaar", "Cloth Bazaar", "Copper Souk", "Goldsmiths' Souk", "Grain Court", "Camel Market"],
     &["Horse Market", "Sheep Market", "Felt Market", "Hide Market", "Cattle Ground"],
 ];
-const OTHER_CIVIC: [&str; 6] = ["Guild Square", "Chapter Square", "Bell Square", "Court Square", "Assize Square", "Exchange Square"];
+const OTHER_CIVIC: [&str; 6] = ["Guild Square", "Chapter Square", "Bell Square", "Court Square", "Beacon Square", "Exchange Square"];
 const COMMON: [&[&str]; 5] = [
     &["the Commons", "the Meadow", "Common", "Green", "the Leas"],
     &["the Commons", "the Meadow", "Common", "Green", "the Bowling Green"],
     &["the Grove", "the Olive Garden", "Common", "the Meadow", "Green"],
-    &["the Orchard", "the Palm Garden", "Garden", "the Pleasance", "Green"],
+    &["the Orchard", "the Palm Garden", "Garden", "the Pear Walk", "Green"],
     &["the Commons", "the Pasture", "Common", "Green", "the Horse Meadow"],
 ];
-const FORMAL: [&str; 6] = ["Lord's Garden", "the Queen's Garden", "the Physic Garden", "the Pleasance", "the Knot Garden", "the Rose Garden"];
+const FORMAL: [&str; 6] = ["Lord's Garden", "the Queen's Garden", "the Physic Garden", "the Pear Walk", "the Knot Garden", "the Rose Garden"];
 /// R5 towns (114): a horse park's names (most of all a steppe town's).
-const HORSES: [&str; 6] = ["Horse Market", "the Horse Lines", "the Horse Pens", "Horse Fair", "the Corrals", "Remount Ground"];
+const HORSES: [&str; 6] = ["Horse Market", "the Horse Lines", "the Horse Pens", "Horse Fair", "the Corrals", "the Paddocks"];
 const CEMETERY: [&[&str]; 5] = [
-    &["the Howe Field", "Barrow Yard", "the Old Burying Ground", "Hillside Yard", "Stone Acre"],
+    &["the Mound Field", "Barrow Yard", "the Old Burying Ground", "Hillside Yard", "Stone Acre"],
     &["the Old Burying Ground", "Hillside Yard", "God's Acre", "Yew Yard", "St Hild's Churchyard"],
     &["the Necropolis", "Cypress Yard", "the Old Tombs", "Hillside Yard", "Field of Rest"],
     &["Field of Tombs", "the Silent Garden", "the Domes", "Hillside Yard", "Garden of Rest"],
-    &["the Kurgans", "Mound Field", "the Old Barrows", "the Burial Steppe", "Barrow Field"],
+    &["the Ancestor Mounds", "Mound Field", "the Old Barrows", "the Burial Steppe", "Barrow Field"],
 ];
 
 /// A word list's pick by roll `t` (0-1).
@@ -245,10 +245,10 @@ fn made(t0: &T0, l: &Layout, fixed: &FastMap<String, String>) -> Vec<Place> {
                 // (A square for one trade is named for it.)
                 let souk = group == 3;
                 let trade: &[&str] = match p.kind {
-                    PlazaKind::FishMarket => if souk { &["the Fish Souk"] } else { &["Fishmarket", "Fish Market", "the Fish Shambles"] },
+                    PlazaKind::FishMarket => if souk { &["the Fish Souk"] } else { &["Fishmarket", "Fish Market", "the Fish Stalls"] },
                     PlazaKind::LivestockMarket => if souk { &["the Beast Souk"] } else { &["Cattle Market", "Beast Market", "Sheep Market"] },
                     PlazaKind::ClothMarket => if souk { &["the Cloth Souk"] } else { &["Cloth Hall Square", "Drapers' Square", "Clothmarket"] },
-                    PlazaKind::ParadeGround => if souk { &["the Maidan"] } else { &["the Parade", "Muster Square", "Parade Square"] },
+                    PlazaKind::ParadeGround => if souk { &["the Grand Court"] } else { &["the Parade", "Muster Square", "Parade Square"] },
                     _ => &[],
                 };
                 if !trade.is_empty() {
@@ -256,7 +256,7 @@ fn made(t0: &T0, l: &Layout, fixed: &FastMap<String, String>) -> Vec<Place> {
                     c.extend(trade.iter().map(|x| x.to_string()));
                 }
                 if s.tier == Tier::Metropolis && t < 0.3 {
-                    c.push(if group == 3 { "the Great Maidan".into() } else { "the Wide".into() });
+                    c.push(if group == 3 { "the Great Court".into() } else { "the Wide".into() });
                 }
                 if s.capital && t > 0.7 {
                     c.push("Crown Square".into());

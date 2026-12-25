@@ -6,6 +6,7 @@
   import type { SpriteMeta } from '../gen/protocol';
   import { BATTLE_GROUPS } from '../editor/itemGroups';
   import { builtinKind } from '../gen/battlePrep';
+  import { plainName } from '../render/plainNames';
   import type { HeldView } from '../editor/placing';
   import type { ScatterMode, ScatterSettings } from '../editor/scatter';
   import { drawnTurned } from '../render/BattlemapLayer';
@@ -54,7 +55,7 @@
   ];
   const COVER = ['None', 'Half', 'Three-quarters', 'Full'];
 
-  const nameOf = (k: number | string) => (typeof k === 'string' ? (sprites[k.slice(2)]?.name ?? 'Your sprite') : cap(builtinKind(catalog, k)?.name ?? `kind ${k}`));
+  const nameOf = (k: number | string) => (typeof k === 'string' ? (sprites[k.slice(2)]?.name ?? 'Your sprite') : cap(plainName(builtinKind(catalog, k)?.name ?? `kind ${k}`)));
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   /** Whether a kind shows a turn given by hand (as the tool's `turns`). */
   const turnsKind = (k: number | string) => typeof k === 'string' || drawnTurned(builtinKind(catalog, k), true);
@@ -68,7 +69,7 @@
   const items = $derived<PickItem[]>([
     ...catalog.map((k): PickItem => ({
       id: k.id,
-      name: cap(k.name),
+      name: cap(plainName(k.name)),
       group: groupOf.get(k.id) ?? 'Other',
       thumb: String(k.id),
       size: `about ${squares(Math.max(0.5, Math.round(k.radius * 4) / 2))}`,

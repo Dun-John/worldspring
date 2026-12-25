@@ -7,6 +7,7 @@
   // and indoor props or a site's props, in groups, and the pictures uploaded in Objects. A
   // building's storeys are added or taken away here too (the building follows on Save), and its
   // levels below ground.
+  import { plainName } from '../render/plainNames';
   import type { SpriteMeta, UnderCatalog } from '../gen/protocol';
   import type { HeldView } from '../editor/placing';
   import type { DesignMode, DesignSettings, SiteDesigner } from '../editor/site/designer';
@@ -229,11 +230,11 @@
         <select class="ws-input" bind:value={settings.kind}>
           {#if own.length}
             <optgroup label="This site’s">
-              {#each own as k (k)}<option value={k}>{cap(k)}</option>{/each}
+              {#each own as k (k)}<option value={k}>{cap(plainName(k))}</option>{/each}
             </optgroup>
           {/if}
           <optgroup label={own.length ? 'Others' : 'Rooms'}>
-            {#each others as k (k)}<option value={k}>{cap(k)}</option>{/each}
+            {#each others as k (k)}<option value={k}>{cap(plainName(k))}</option>{/each}
           </optgroup>
         </select>
       </label>
@@ -296,13 +297,13 @@
           <label class="ws-field ws-grow">
             Kind
             <select class="ws-input" value={room.kind} onchange={(e) => designer.setRoom(ri, { kind: e.currentTarget.value })}>
-              {#if !(catalog?.rooms ?? []).includes(room.kind)}<option value={room.kind}>{cap(room.kind)}</option>{/if}
-              {#each [...own, ...others] as k (k)}<option value={k}>{cap(k)}</option>{/each}
+              {#if !(catalog?.rooms ?? []).includes(room.kind)}<option value={room.kind}>{cap(plainName(room.kind))}</option>{/if}
+              {#each [...own, ...others] as k (k)}<option value={k}>{cap(plainName(k))}</option>{/each}
             </select>
           </label>
           <label class="ws-field ws-grow">
             Name
-            <input class="ws-input" value={renames[roomId] ?? ''} placeholder={cap(room.kind)} onchange={(e) => onRename(roomId, e.currentTarget.value.trim())} />
+            <input class="ws-input" value={renames[roomId] ?? ''} placeholder={cap(plainName(room.kind))} onchange={(e) => onRename(roomId, e.currentTarget.value.trim())} />
           </label>
         </div>
         <div class="ws-row">

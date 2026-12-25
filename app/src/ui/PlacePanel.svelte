@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { plainName } from '../render/plainNames';
   import type { Created, PinKind } from '../gen/protocol';
   import type { PinTier } from '../editor/sketcher';
 
@@ -71,7 +72,7 @@
     { key: 'crypt', label: 'Crypt', icon: 'skull', kind: 'entrance', under: 'crypt', group: 'Underground', look: STAIR_LOOK },
     { key: 'catacombs', label: 'Catacombs', icon: 'skull', kind: 'entrance', under: 'catacombs', group: 'Underground', look: STAIR_LOOK },
     { key: 'cave', label: 'Cave', icon: 'cave', kind: 'cave', group: 'Underground', look: 'A cave mouth' },
-    { key: 'mine', label: 'Mine', icon: 'pick', kind: 'mine', group: 'Underground', look: 'An adit with a miners’ shed' },
+    { key: 'mine', label: 'Mine', icon: 'pick', kind: 'mine', group: 'Underground', look: 'A timbered entrance with a miners’ shed' },
     { key: 'lava_tube', label: 'Lava tube', icon: 'flame', kind: 'lava_tube', group: 'Underground', look: 'A skylight into the tube' },
     { key: 'ruin', label: 'Ruin', icon: 'ruin', kind: 'ruin', group: 'On the surface', look: 'Broken walls over a stair down' },
     { key: 'tower', label: 'Tower', icon: 'tower', kind: 'tower', group: 'On the surface', look: 'A wizard’s tower' },
@@ -106,7 +107,7 @@
   const needsShore = (k: string) => instant && (k === 'port' || k === 'fishing');
   const remakes = $derived(seconds ? `Remakes the world round it (about ${seconds} s)` : 'Remakes the world round it');
 
-  const label = (key: string) => key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const label = (key: string) => plainName(key).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
   function choose(key: string) {
     pick = key;

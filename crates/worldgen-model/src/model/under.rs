@@ -55,7 +55,7 @@ impl UnderKind {
             UnderKind::Dungeon => "Dungeon stairs",
             UnderKind::Crypt => "Crypt stairs",
             UnderKind::Cave => "Cave mouth",
-            UnderKind::Mine => "Mine adit",
+            UnderKind::Mine => "Mine entrance",
             UnderKind::LavaTube => "Lava tube skylight",
             UnderKind::Sewer => "Sewer grate",
             UnderKind::Catacombs => "Catacomb stairs",

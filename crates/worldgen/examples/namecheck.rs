@@ -1,13 +1,13 @@
 //! Names QA: samples the namer (`t0::names`) and the business namer (`town::business_name`) for
 //! seeds 1-8 the way a world draws them (one namer a world, its sites at their own spots; one a
 //! town for its businesses), and prints ~25 names per culture and kind group (settlements, land
-//! features, sites, inns and shops), then the counts: filter faults (must be 0), training words
-//! given out as they are (must be 0), businesses in one town sharing a key word (must be 0), and
+//! features, sites, inns and shops), then the counts: filter faults (must be 0), real words
+//! given out (must be 0), businesses in one town sharing a key word (must be 0), and
 //! repeats (the same inn or shop name in two towns of a world, temples aside; a word reused
 //! across a world's settlement names); per culture, the share of settlements named in English
 //! and of the commonest ending (last two letters); the most businesses in a town on one head
 //! noun (`town::head_noun`, temples aside).
-//! Also: the share of culture words drawn from the letter model, culture words hitting the
+//! Also: culture words hitting the
 //! later bans (`names::ban`, must be 0), the most sites of a world on one head noun
 //! (`names::site_noun`) and the most filler library and bank names in a world (an adjective or
 //! a made-up word before the trade: must be 0).
@@ -61,7 +61,7 @@ const DEEP_THEMES: [&str; 14] = [
 const SHOPS: [&str; 16] = [
     "inn", "inn", "tavern", "tavern", "alehouse", "fine_dining", "bakery", "blacksmith", "tailor", "apothecary", "general_store", "temple", "temple", "shrine", "library", "bank",
 ];
-const LANDMARKS: [&str; 10] = ["Bridge", "Ferry", "Riverside", "Harbour", "Quay", "Summit", "Crossroads", "Pithead", "Granary", "Two Rivers"];
+const LANDMARKS: [&str; 10] = ["Bridge", "Ferry", "Riverside", "Harbor", "Quay", "Summit", "Crossroads", "Pithead", "Granary", "Two Rivers"];
 const WARDS: [Ward; 6] = [Ward::Plaza, Ward::Merchant, Ward::Common, Ward::Docks, Ward::Temple, Ward::Craft];
 
 #[derive(Default)]
@@ -72,6 +72,8 @@ struct Counts {
     town_keys: usize,
     shop_repeats: usize,
     word_repeats: usize,
+    /// Words reused across a world's settlement names, with how often (all seeds).
+    reused: BTreeMap<String, usize>,
     /// Repeated inn and shop names, with how often (all seeds).
     repeated: BTreeMap<String, usize>,
     words_strict: usize,
@@ -81,9 +83,8 @@ struct Counts {
     ends: [BTreeMap<String, usize>; 5],
     /// The most businesses of a town on one head noun.
     heads: usize,
-    /// Culture words made, and from the letter model; culture words given out hitting a ban.
+    /// Culture words made; culture words given out hitting a ban.
     made: u64,
-    from_model: u64,
     bans: Vec<String>,
     /// The most sites of a world on one head noun (with it), filler library and bank names.
     site_noun: (usize, String),
@@ -245,7 +246,6 @@ fn main() {
                     out[3].push(name);
                 }
                 n.made += tn.made as u64;
-                n.from_model += tn.from_model as u64;
             }
             // Bare culture words and people's names, against the strict rules.
             for _ in 0..200 {
@@ -255,7 +255,7 @@ fn main() {
                     if let Some(f) = names::fault(&w, Some(c)) {
                         n.faults.push(format!("{w} ({}, word: {f})", CULTURES[c]));
                     }
-                    if names::is_training(&w) {
+                    if names::is_real(&w) {
                         n.training.push(w);
                     }
                     n.words_strict += 1;
@@ -267,7 +267,7 @@ fn main() {
                     if let Some((w, f)) = names::name_fault(s) {
                         n.faults.push(format!("{s} ({}, \"{w}\": {f})", CULTURES[c]));
                     }
-                    if names::words(s).any(|w| names::is_training(&w)) {
+                    if names::words(s).any(|w| names::is_real(&w) && !names::is_english(&w)) {
                         n.training.push(s.clone());
                     }
                 }
@@ -280,9 +280,11 @@ fn main() {
         for (s, k) in shops.into_iter().filter(|e| e.1 > 1) {
             *n.repeated.entry(s).or_default() += k - 1;
         }
+        for (w, k) in settle_words.iter().filter(|e| *e.1 > 1) {
+            *n.reused.entry(w.clone()).or_default() += k - 1;
+        }
         n.word_repeats += settle_words.values().filter(|&&k| k > 1).map(|k| k - 1).sum::<usize>();
         n.made += namer.made as u64;
-        n.from_model += namer.from_model as u64;
         for w in namer.log.take().unwrap_or_default() {
             if let Some(f) = names::ban(&w) {
                 n.bans.push(format!("{w} ({f})"));
@@ -322,7 +324,7 @@ fn main() {
         rep.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
         println!("most repeated inns and shops: {}", rep.iter().take(if summary { 12 } else { 100 }).map(|(s, k)| format!("{s} +{k}")).collect::<Vec<_>>().join(" · "));
         for t in n.training.iter().take(20) {
-            println!("training word: {t}");
+            println!("real word: {t}");
         }
         for b in n.bans.iter().take(20) {
             println!("ban: {b}");
@@ -335,10 +337,12 @@ fn main() {
         per.push(format!("{} {}% English, -{top} {}%", CULTURES[c], share(n.english[c]), share(k)));
     }
     println!("settlements: {}", per.join(" · "));
+    let mut reused: Vec<(&String, &usize)> = n.reused.iter().collect();
+    reused.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    println!("most reused settlement words: {}", reused.iter().take(12).map(|(s, k)| format!("{s} +{k}")).collect::<Vec<_>>().join(" · "));
     println!("most businesses in a town on one head noun: {}", n.heads);
     println!(
-        "culture words from the letter model: {}% · culture words hitting the later bans: {} · most sites of a world on one noun: {} ({}) · most filler library and bank names in a world: {} · most Counting House/Exchange/Treasury/Bank in a town: {}",
-        100 * n.from_model / n.made.max(1),
+        "culture words hitting the later bans: {} · most sites of a world on one noun: {} ({}) · most filler library and bank names in a world: {} · most Counting House/Exchange/Treasury/Bank in a town: {}",
         n.bans.len(),
         n.site_noun.0,
         n.site_noun.1,
@@ -346,7 +350,7 @@ fn main() {
         n.money
     );
     println!(
-        "{} names, {} culture words: {} faults, {} training words, {} town key-word clashes, {} inn and shop names repeated across a world's towns, {} settlement words reused in a world",
+        "{} names, {} culture words: {} faults, {} real words, {} town key-word clashes, {} inn and shop names repeated across a world's towns, {} settlement words reused in a world",
         n.names,
         n.words_strict,
         n.faults.len(),
