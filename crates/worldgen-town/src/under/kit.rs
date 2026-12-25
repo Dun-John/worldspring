@@ -240,6 +240,7 @@ pub const PROPS: &[(&str, &str, u8, bool, f32, Option<&str>)] = &[
     ("flooded_pit", "flooded pit", 0, false, 0.0, Some("hidden (DC 13 Perception): murky water over a 10-ft shaft; DC 12 Athletics to climb out")),
     // An arena's (`interior::arena`): stakes under a canvas of sand, a hatch the winches drop from below.
     ("spiked_pit", "spiked pit", 0, false, 0.0, Some("10 ft deep: 1d6 bludgeoning + 2d6 piercing (DC 13 Dex to catch the edge)")),
+    ("post", "oak post", 2, true, 10.0, None),
     ("sand_hatch", "hidden trapdoor", 0, false, 0.0, Some("hidden (DC 14 Perception) until it opens: worked from the winch room; DC 13 Dex or drop 10 ft to the undercroft, 1d6")),
 ];
 

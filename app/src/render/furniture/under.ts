@@ -487,8 +487,14 @@ export function cutPit(g: Graphics, f: InteriorItem, light: Light, rnd: () => nu
   g.poly(box(0.1)).fill(0x5a4632).stroke({ width: LINE, color: INK, join: 'round' });
   // (The bottom drawn toward the light: the walls across from it show.)
   const [dx, dy] = [light[0] * 0.07, light[1] * 0.07];
-  g.poly(box(0.2, dx, dy)).fill(0x221a13);
-  if (!spikes) return void g.poly(box(0.32, dx, dy)).fill(0x120d09);
+  g.poly(box(0.2, dx, dy)).fill(spikes ? 0x221a13 : 0x4b3926);
+  if (!spikes) {
+    // (Deep, its boarded walls showing down to a dark floor.)
+    for (let i = 1; i < f.w * 4; i++) g.moveTo(x0 + ((x1 - x0) * i) / (f.w * 4) + dx, y0 + 0.2 + dy).lineTo(x0 + ((x1 - x0) * i) / (f.w * 4) + dx, y1 - 0.2 + dy);
+    for (let j = 1; j < f.h * 4; j++) g.moveTo(x0 + 0.2 + dx, y0 + ((y1 - y0) * j) / (f.h * 4) + dy).lineTo(x1 - 0.2 + dx, y0 + ((y1 - y0) * j) / (f.h * 4) + dy);
+    g.stroke({ width: 0.02, color: INK, alpha: 0.6 });
+    return void g.poly(box(0.38, dx * 2.2, dy * 2.2)).fill(0x120d09).stroke({ width: LINE, color: INK, join: 'round' });
+  }
   for (let j = 0; j < f.h * 2; j++) {
     for (let i = 0; i < f.w * 2; i++) {
       const [cx, cy] = [f.x + 0.28 + i * ((f.w - 0.56) / (f.w * 2 - 1)) + (rnd() - 0.5) * 0.08, f.y + 0.32 + j * ((f.h - 0.56) / (f.h * 2 - 1)) + (rnd() - 0.5) * 0.08];

@@ -1,16 +1,19 @@
 // An arena's raised floor inside (`interior::arena`): drawn on the floor, under what stands on it; and its pieces as the
 // battlemap shows them from above, drawn by the same code on the same grid.
-import { Graphics } from 'pixi.js';
-import { arenaPiece, ARENA_PIECE, type ArenaPiece, type InteriorItem } from '../../gen/protocol';
+import { Container, Graphics, Sprite, type Renderer } from 'pixi.js';
+import { castShadow, type Light } from '../furniture/common';
+import { ITEM_PX, ItemAtlas } from '../itemAtlas';
+import { arenaPiece, ARENA_PIECE, TIER, type ArenaPiece, type InteriorItem, type InteriorLevel } from '../../gen/protocol';
+import { insetParts, type Pt } from '../roomGeom';
 import { PX } from '../scale';
 import { sprites } from '../spriteCode';
 import { hash2, INK, itemVariant } from './look';
 import { looksOf } from '../furniture';
 
-/** An arena's platform, 5 ft up: planks on a stone face, its south and east sides in shade. */
-export function platformTop(g: Graphics, f: InteriorItem) {
+/** An arena's platform, 5 ft up: planks on a stone face, its south and east sides in shade, its shadow on the sand. */
+export function platformTop(g: Graphics, f: InteriorItem, light: Light) {
   const { x, y, w, h } = f;
-  g.rect(x + 0.1, y + 0.1, w, h).fill({ color: 0x000000, alpha: 0.28 });
+  castShadow(g, [x, y, x + w, y, x + w, y + h, x, y + h], light, 0.6);
   g.rect(x, y, w, h).fill(0x7f776a);
   g.rect(x + 0.09, y + 0.07, w - 0.2, h - 0.22).fill(0xb79a6c);
   for (let j = 0; j < h; j++) for (const v of [0.33, 0.67, 1]) if (j + v < h - 0.1) g.moveTo(x + 0.09, y + j + v).lineTo(x + w - 0.11, y + j + v);
@@ -20,6 +23,30 @@ export function platformTop(g: Graphics, f: InteriorItem) {
   g.stroke({ width: 0.03, color: 0x000000, alpha: 0.3 });
   g.rect(x + 0.09, y + 0.07, w - 0.2, h - 0.22).stroke({ width: 0.025, color: INK, alpha: 0.7 });
   g.rect(x, y, w, h).stroke({ width: 0.09, color: INK });
+}
+
+/** The steps between the rows of an arena's stands: a line a square out from the sand, and another beyond it (as
+ * `roofMesh.arenaRing` has them from above). */
+export function tierLines(g: Graphics, lv: InteriorLevel, nx: number, ny: number, parts: Pt[][] | null) {
+  const kind = (i: number, j: number) => (i < 0 || j < 0 || i >= nx || j >= ny || lv.cells[j * nx + i] < 0 ? '' : lv.rooms[lv.cells[j * nx + i]].kind);
+  const row = (i: number, j: number) => {
+    for (let r = 1; r < 3; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) if (kind(i + di, j + dj) === 'arena floor') return r;
+    return 3;
+  };
+  const inside = (p: Pt) => !parts || insetParts(p, parts) > 0;
+  let any = false;
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      if (kind(i, j) !== 'stands') continue;
+      const r = row(i, j);
+      for (const [a, b, p, q] of [[i + 1, j, [i + 1, j], [i + 1, j + 1]], [i, j + 1, [i, j + 1], [i + 1, j + 1]]] as [number, number, Pt, Pt][]) {
+        if (kind(a, b) !== 'stands' || row(a, b) === r || !inside(p) || !inside(q)) continue;
+        g.moveTo(...p).lineTo(...q);
+        any = true;
+      }
+    }
+  }
+  if (any) g.stroke({ width: TIER[0], color: 0x000000, alpha: TIER[1], cap: 'square' });
 }
 
 /** An arena's flood: shallow water, or deep. */
@@ -36,36 +63,55 @@ export function waterPatch(g: Graphics, { x, y, w, h }: { x: number; y: number; 
 }
 
 const BACK: [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-/** Pieces drawn to one Graphics at most: a chunk warms them one Graphics a frame. */
-const PER_BATCH = 24;
+/** New looks drawn into the atlas a frame, at most. */
+const PER_FRAME = 3;
 
 /** An arena's pieces on a chunk (`ShapeKind::ArenaPiece`), those it draws (`size` 1): on the arena's own grid, as its
- * interior draws them. The players' window has no hidden trapdoors. */
-export function arenaPieces(shapes: { kind: number; size: number; pts: number[] }[], player: boolean): Graphics[] {
+ * interior draws them and from the same atlas, a few new looks a frame. The players' window has no hidden trapdoors. */
+export function* arenaPieces(shapes: { kind: number; size: number; pts: number[] }[], player: boolean, renderer: Renderer): Generator<void, Container[], void> {
   const mine = shapes.filter((s) => s.kind === ARENA_PIECE && s.size > 0).map((s) => arenaPiece(s.pts, PX)).filter((p) => !(player && p.kind === 'sand_hatch'));
-  // (Water and platforms under what stands on them.)
-  const under = (p: ArenaPiece) => (p.kind.startsWith('water_') ? 0 : p.kind === 'platform' ? 1 : 2);
-  mine.sort((a, b) => under(a) - under(b));
-  const out: Graphics[] = [];
-  for (let n = 0; n < mine.length; n++) {
-    const p = mine[n];
-    let g = out[out.length - 1];
-    // (One grid to a Graphics: two arenas never share one.)
-    if (!g || n % PER_BATCH === 0 || g.x !== p.at[0] || g.y !== p.at[1]) {
-      out.push((g = new Graphics()));
-      g.position.set(...p.at);
-      g.rotation = Math.atan2(p.axis[1], p.axis[0]);
-      g.scale.set(PX);
-    }
+  const out: Container[] = [];
+  if (!mine.length) return out;
+  const atlas = ItemAtlas.for(renderer);
+  const flat = (p: ArenaPiece) => p.kind === 'platform' || p.kind.startsWith('water_');
+  // (One grid to a container: two arenas never share one. Water and platforms under what stands on them.)
+  for (const at of new Set(mine.map((p) => p.at.join()))) {
+    const own = mine.filter((p) => p.at.join() === at);
+    const c = new Container();
+    c.position.set(...own[0].at);
+    c.rotation = Math.atan2(own[0].axis[1], own[0].axis[0]);
+    c.scale.set(PX);
     // (The light from the screen's NW, to 45 degrees, as `InteriorLayer`'s.)
-    const la = Math.round((-0.75 * Math.PI - g.rotation) / (Math.PI / 4)) * (Math.PI / 4);
-    const light: [number, number] = [Math.cos(la), Math.sin(la)];
-    const f: InteriorItem = { kind: p.kind, name: p.kind, x: p.x, y: p.y, w: p.w, h: p.h, cover: p.cover, blocks_move: (p.rules & 1) > 0, height_ft: p.height_ft };
-    const back = BACK[p.back] ?? [0, -1];
-    const look = itemVariant(f.x, f.y, looksOf(f.kind));
-    if (p.kind === 'platform') platformTop(g, f);
-    else if (p.kind.startsWith('water_')) waterPatch(g, f, p.kind === 'water_deep');
-    else if (!sprites().drawFurniture(g, f, light, look, back)) sprites().drawUnderProp(g, f, light, look, back);
+    const turn = Math.round((-0.75 * Math.PI - c.rotation) / (Math.PI / 4));
+    const light: [number, number] = [Math.cos((turn * Math.PI) / 4), Math.sin((turn * Math.PI) / 4)];
+    const item = (p: ArenaPiece): InteriorItem => ({ kind: p.kind, name: p.kind, x: p.x, y: p.y, w: p.w, h: p.h, cover: p.cover, blocks_move: (p.rules & 1) > 0, height_ft: p.height_ft });
+    const g = new Graphics();
+    for (const p of own.filter((p) => p.kind.startsWith('water_'))) waterPatch(g, p, p.kind === 'water_deep');
+    for (const p of own.filter((p) => p.kind === 'platform')) platformTop(g, item(p), light);
+    c.addChild(g);
+    let fresh = 0;
+    for (const p of own) {
+      if (flat(p)) continue;
+      const f = item(p);
+      const back = BACK[p.back] ?? [0, -1];
+      const look = itemVariant(f.x, f.y, looksOf(f.kind));
+      const frame = atlas.get(`arena:${p.kind}:${p.w}x${p.h}:${look}:${((turn % 8) + 8) % 8}:${p.back}`, (ig) => {
+        fresh++;
+        if (!sprites().drawFurniture(ig, f, light, look, back)) sprites().drawUnderProp(ig, f, light, look, back);
+      }, [f.x, f.y]);
+      if (fresh >= PER_FRAME) {
+        atlas.flush();
+        fresh = 0;
+        yield;
+      }
+      if (!frame) continue;
+      const s = new Sprite(frame.texture);
+      s.position.set(f.x + frame.x, f.y + frame.y);
+      s.scale.set(1 / ITEM_PX);
+      c.addChild(s);
+    }
+    atlas.flush();
+    out.push(c);
   }
   return out;
 }

@@ -16,7 +16,7 @@ pub const RISE_FT: f32 = 10.0;
 /// No open square of the sand is more than this from cover (squares, diagonals counted as one).
 pub const COVER_REACH: usize = 3;
 /// How many floors are tried at most for one that keeps every rule.
-const TRIES: usize = 12;
+const TRIES: usize = 18;
 pub const LAYOUTS: [&str; 5] = ["ruins", "high ground", "pits and bridges", "flooded", "beast hunt"];
 
 /// Whether a building is an arena.
@@ -90,9 +90,9 @@ pub struct Open {
 }
 
 /// The pieces an arena's battlemap draws (`ShapeKind::ArenaPiece`), by their place here (`protocol.ts` has the same list).
-pub const PIECES: [&str; 25] = [
+pub const PIECES: [&str; 27] = [
     "platform", "water_shallow", "water_deep", "pit", "spiked_pit", "flooded_pit", "sand_hatch", "steps", "rubble", "collapsed_wall", "fallen_column", "wall_stub", "bones", "barricade", "crate", "cage", "timber",
-    "pillar", "boulder", "brazier", "bench", "barrel", "barrels", "statue", "stalagmite",
+    "pillar", "boulder", "brazier", "bench", "barrel", "barrels", "statue", "stalagmite", "post", "bone_mound",
 ];
 
 /// Building `b` as `Open`, if it is an arena with stands; `pieces`: with what stands in it (its floor laid whole).
@@ -115,7 +115,7 @@ pub fn open(world: &World, t0: &T0, l: &Layout, b: &town::Building, pieces: bool
             let front = builder::street_front(l, b, &sh).0;
             let free = |i: isize, j: isize| sh.ext_free(i, j);
             if pieces {
-                let (lv, _) = ground(&sh.inside, &sh.whole, nx, ny, front, &free, floor_seed(world, t0, l, b))?;
+                let (lv, _) = ground(&sh.inside, &sh.whole_by(SEAT), nx, ny, front, &free, floor_seed(world, t0, l, b))?;
                 (lv.cells, lv.rooms.iter().map(|r| r.kind).collect(), lv.furniture, lv.doors)
             } else {
                 let deep = ring(&sh.inside, nx, ny);
@@ -303,9 +303,7 @@ fn room(kind: &'static str, raise_ft: f32) -> Room {
 fn level(cells: Vec<i16>, mut rooms: Vec<Room>, doors: Vec<Door>, nx: usize, ny: usize) -> Level {
     finish_rooms(&mut rooms, &cells, nx);
     let walls = wall_runs(&cells, &rooms, nx, ny, &doors);
-    let mut lvl = Level { z: 0, name: String::new(), elevation_ft: 0.0, cells, rooms, walls, doors, windows: Vec::new(), furniture: Vec::new(), roof: false, has_stairs: true, natural: false, paths: Vec::new(), rim: Vec::new(), links: Vec::new(), floor: String::new(), ramps: Vec::new(), landing: None };
-    windows(&mut lvl, nx, ny, true);
-    lvl
+    Level { z: 0, name: String::new(), elevation_ft: 0.0, cells, rooms, walls, doors, windows: Vec::new(), furniture: Vec::new(), roof: false, has_stairs: true, natural: false, paths: Vec::new(), rim: Vec::new(), links: Vec::new(), floor: String::new(), ramps: Vec::new(), landing: None }
 }
 
 /// The stair block on the two squares from (d, a) across.
@@ -407,12 +405,14 @@ fn with_stands(inside: &[bool], whole: &[bool], f: Frame, deep: usize, ext_free:
     reaches_all(&lvl, nx, ny, st).then_some((lvl, st))
 }
 
+/// How far inside the outer wall a bench's square must lie (squares; a hair under none: a side along the grid's own).
+pub(super) const SEAT: f64 = -1e-6;
 /// The shortest straight stretch of a stand that has benches (squares).
 const ROW: usize = 4;
 
 /// Rows of benches along the stands, each beside the wall it follows and backed to it: every row but the one at the lip
-/// (the way along). An aisle runs through all the rows every fourth square, counted out from the middle of a side, a
-/// pillar at its head; the corners (stretches under `ROW` squares, squares the outer wall cuts) and the ground round
+/// (the way along). An aisle runs through all the rows every fourth square, counted out from the middle of a side;
+/// the corners (stretches under `ROW` squares, squares the outer wall cuts) and the ground round
 /// the steps stay clear.
 fn seats(lvl: &mut Level, nx: usize, ny: usize, from_wall: &[usize], whole: &[bool], deep: usize, steps: &[usize]) {
     let stand = |k: usize| matches!(lvl.cells[k], 2 | 3);
@@ -448,14 +448,7 @@ fn seats(lvl: &mut Level, nx: usize, ny: usize, from_wall: &[usize], whole: &[bo
             let mut i = 0;
             while i < len {
                 let k = at(line, i);
-                if stretch[i] < ROW || near_steps(k) {
-                    i += 1;
-                    continue;
-                }
-                if aisle(i) {
-                    if from_wall[k] == 1 {
-                        out.extend(building_item("pillar", k % nx, k / nx, 1, 1));
-                    }
+                if stretch[i] < ROW || near_steps(k) || aisle(i) {
                     i += 1;
                     continue;
                 }
@@ -606,6 +599,23 @@ impl Sand {
             self.cover[k] |= it.cover > 0 || lies;
             self.tall[k] |= it.blocks_move && it.height_ft >= 6.0;
         }
+        // (The ground at the foot of a flight stays clear: a step from its back the other way.)
+        if let ("steps", Some(b)) = (kind, back) {
+            for (i, j) in (0..w).flat_map(|i| (0..h).map(move |j| (x + i, y + j))) {
+                let (i, j) = match b {
+                    0 => (i, j + 1),
+                    1 => (i.wrapping_sub(1), j),
+                    2 => (i, j.wrapping_sub(1)),
+                    _ => (i + 1, j),
+                };
+                if i < self.f.nx && j < self.f.ny {
+                    let (d, a) = self.f.of(j * self.f.nx + i);
+                    if let Some(k) = self.at(d as isize - self.o.0 as isize, a as isize - self.o.1 as isize).filter(|&k| !self.off[k] && !self.held[k]) {
+                        self.keep[k] = true;
+                    }
+                }
+            }
+        }
         self.items.push(Item { back, ..it });
         true
     }
@@ -632,12 +642,62 @@ impl Sand {
         self.put(&[(kind, s, None, false)])
     }
 
-    /// A piece `dl` by `aw` (or turned) somewhere at random, `tries` times over.
+    /// Whether a piece there stands free: open sand all round it, nothing put down on it.
+    fn free(&self, (d, a, dl, aw): Spot) -> bool {
+        (d - 1..=d + dl as isize).all(|i| (a - 1..=a + aw as isize).all(|j| self.at(i, j).is_some_and(|k| !self.held[k] && !self.off[k])))
+    }
+
+    /// A piece `dl` by `aw` (or turned) somewhere at random, `tries` times over: standing free, else anywhere it goes.
     fn scatter(&mut self, kind: &str, dl: usize, aw: usize, tries: u32, rng: &mut Pcg32) -> bool {
-        (0..tries).any(|_| {
+        (0..5 * tries).any(|n| {
             let (dl, aw) = if rng.below(2) == 0 { (dl, aw) } else { (aw, dl) };
             let s = (rng.below(self.n.0 as u32) as isize, rng.below(self.n.1 as u32) as isize, dl, aw);
-            self.one(kind, s)
+            (n >= 4 * tries || self.free(s)) && self.one(kind, s)
+        })
+    }
+
+    /// Two ledges off to the sides, one for each gate: a platform and the steps up it.
+    fn ledges(&mut self, inward: u8, rng: &mut Pcg32) {
+        let (nd, na) = self.n;
+        for n in 0..120 {
+            let (d, a) = (1 + rng.below((nd / 2) as u32) as isize, rng.below(na as u32) as isize);
+            let (dl, aw) = if rng.below(2) == 0 { (2, 3) } else { (3, 2) };
+            if (n >= 80 || self.free((d - 1, a, dl + 1, aw))) && self.put(&[("platform", (d, a, dl, aw), None, false), ("steps", (d - 1, a + aw as isize / 2, 1, 1), Some(inward), false)]) {
+                break;
+            }
+        }
+    }
+
+    /// A hazard on the ways between the gates, not in a corner: `dl` by `aw`, else as `scatter` puts it.
+    fn peril(&mut self, kind: &str, dl: usize, aw: usize, rng: &mut Pcg32) -> bool {
+        let (nd, na) = (self.n.0 as isize, self.n.1 as isize);
+        (0..80).any(|_| {
+            let (d, a) = (3 + rng.below((nd - 6).max(1) as u32) as isize, na / 5 + rng.below((na - 2 * (na / 5)).max(1) as u32) as isize);
+            self.free((d, a, dl, aw)) && self.one(kind, (d, a, dl, aw))
+        }) || self.scatter(kind, dl, aw, 12, rng)
+    }
+
+    /// Something tall and long across the most of the long lines still clear: standing free, else a shorter one.
+    /// (Worth half with another tall piece within 10 ft: two walls side by side are only one.)
+    fn screen(&mut self, kind: &str, hits: &[u32], rng: &mut Pcg32) -> bool {
+        let w = self.n.1;
+        let by_tall = |s: &Sand, (d, a, dl, aw): Spot| (d - 2..d + dl as isize + 2).any(|i| (a - 2..a + aw as isize + 2).any(|j| s.at(i, j).is_some_and(|k| s.tall[k])));
+        [3, 2].into_iter().any(|long| {
+            let mut best: Vec<(u32, Spot)> = Vec::new();
+            for k in 0..hits.len() {
+                for (dl, aw) in [(1, long), (long, 1)] {
+                    let s = ((k / w) as isize, (k % w) as isize, dl, aw);
+                    if (long == 2 || self.free(s)) && let Some(sq) = self.squares(s) {
+                        best.push((sq.iter().map(|&k| hits[k]).sum::<u32>() * if by_tall(self, s) { 1 } else { 2 }, s));
+                    }
+                }
+            }
+            best.sort_by_key(|&(n, s)| (std::cmp::Reverse(n), s));
+            best.truncate(40);
+            let skip = rng.below(4.min(best.len().max(1) as u32)) as usize;
+            let skip = skip.min(best.len());
+            best.rotate_left(skip);
+            best.into_iter().any(|(n, s)| n > 0 && self.one(kind, s))
         })
     }
 
@@ -772,21 +832,39 @@ impl Sand {
         let some = |per: usize| (area / if spare { 3 * per } else { per }).max(1);
         // (An item's back toward the sand's middle from the front half: inward, away from the front gate.)
         let inward = [1u8, 2, 3, 0][self.f.way(1) as usize];
-        let (tall, low): (&str, &[&str]) = match layout {
-            "ruins" => ("pillar", &["rubble", "rubble", "barricade"]),
-            "high ground" => ("pillar", &["barricade", "rubble"]),
-            "pits and bridges" => ("pillar", &["barricade", "rubble"]),
-            "flooded" => ("boulder", &["rubble"]),
-            _ => ("timber", &["barricade", "barricade", "crate"]),
+        let (long, tall, low): (&str, &str, &[&str]) = match layout {
+            "ruins" => ("wall_stub", "pillar", &["rubble", "rubble", "barricade"]),
+            "high ground" => ("wall_stub", "pillar", &["barricade", "rubble"]),
+            "pits and bridges" => ("wall_stub", "pillar", &["barricade", "rubble"]),
+            "flooded" => ("wall_stub", "boulder", &["rubble"]),
+            _ => ("post", "post", &["crate", "rubble", "crate"]),
         };
         match layout {
             "ruins" => {
-                for n in 0..some(40) {
+                // A room still standing on three sides for each gate, a floor held up, and walls broken off short.
+                if !spare {
+                    self.ledges(inward, rng);
+                }
+                for n in 0..if spare { 0 } else { 80 } {
+                    let (d, a) = (rng.below(nd as u32) as isize, rng.below(na as u32) as isize);
+                    let whole = n < 50;
+                    let mut room = vec![("wall_stub", (d, a, 1, 4), None, false), ("wall_stub", (d + 1, a, 2, 1), None, false)];
+                    if whole {
+                        room.push(("wall_stub", (d + 1, a + 3, 1, 1), None, false));
+                    }
+                    if self.free((d, a, 3, 4)) && self.put(&room) {
+                        break;
+                    }
+                }
+                for n in 0..some(140) {
                     self.scatter("wall_stub", 1, 2 + (n + rng.below(2) as usize) % 2, 12, rng);
                 }
                 self.scatter("fallen_column", 1, 3, 20, rng);
                 for _ in 0..some(90) {
-                    self.scatter("collapsed_wall", 1, 1, 8, rng);
+                    self.scatter("rubble", 1, 1, 8, rng);
+                }
+                if !spare {
+                    self.scatter("barricade", 1, 2, 12, rng);
                 }
             }
             "high ground" => {
@@ -795,20 +873,15 @@ impl Sand {
                 let (d0, a0) = ((nd - pd) / 2, (na - pa) / 2);
                 let up = a0 + rng.below(pa as u32 - 1) as isize;
                 self.put(&[("platform", (d0, a0, pd as usize, pa as usize), None, false), ("steps", (d0 - 1, up, 1, 2), Some(inward), false), ("wall_stub", (d0 + 1, a0 + 1, 1, 1), None, true)]);
-                // Two ledges off to the sides, one for each gate.
-                for _ in 0..40 {
-                    let (d, a) = (1 + rng.below((nd / 2) as u32) as isize, rng.below(na as u32) as isize);
-                    if self.put(&[("platform", (d, a, 2, 3), None, false), ("steps", (d - 1, a + 1, 1, 1), Some(inward), false)]) {
-                        break;
-                    }
-                }
+                self.ledges(inward, rng);
             }
             "pits and bridges" => {
                 // A band of pits across the middle, single squares of floor between them, a lane left at each end.
                 let deep = 2 + nd % 2;
                 let d0 = (nd - deep) / 2;
                 // (A broken wall in the middle of it: nobody shoots along the pits.)
-                self.one("wall_stub", (d0, (na - 1) / 2, deep as usize, 1 + (na as usize + 1) % 2));
+                // (Its twin beside it where the middle is two squares across: a wall is drawn one thick.)
+                self.one("wall_stub", (d0, (na - 1) / 2, deep as usize, 1));
                 let row = |s: &Sand, a: isize| (d0..d0 + deep).all(|d| s.at(d, a).is_some());
                 if let (Some(lo), Some(hi)) = ((0..na).find(|&a| row(self, a)), (0..na).rev().find(|&a| row(self, a))) {
                     let (mut a, mut b) = (lo + 2, hi - 2);
@@ -819,11 +892,15 @@ impl Sand {
                             self.one(spikes, (d0, a, deep as usize, left as usize));
                             break;
                         }
-                        self.one(spikes, (d0, a, deep as usize, 2.min(left / 2) as usize));
+                        // (A square one staked: a plain one that shape is drawn round, as a hole in rock.)
+                        let wide = 2.min(left / 2);
+                        self.one(if wide == deep { "spiked_pit" } else { spikes }, (d0, a, deep as usize, wide as usize));
                         (a, b) = (a + 3, b - 3);
                     }
                 }
-                self.scatter("pit", 2, 2, 20, rng);
+                if !spare {
+                    self.ledges(inward, rng);
+                }
                 self.scatter("wall_stub", 1, 2, 12, rng);
             }
             "flooded" => {
@@ -834,7 +911,11 @@ impl Sand {
                 self.scatter("fallen_column", 1, 3, 20, rng);
             }
             _ => {
-                // Cages round the edge, posts and barricades over the sand.
+                // Hunters' stands to shoot from, a pit to drive the beasts into, cages round the edge, what they left.
+                if !spare {
+                    self.ledges(inward, rng);
+                    self.peril("spiked_pit", 2, 2, rng);
+                }
                 for _ in 0..60 {
                     let (d, a) = (rng.below(nd as u32) as isize, rng.below(na as u32) as isize);
                     let edge = [(d - 1, a), (d + 2, a), (d, a - 1), (d, a + 2)].iter().any(|&(i, j)| self.at(i, j).is_none());
@@ -842,40 +923,51 @@ impl Sand {
                         break;
                     }
                 }
-                for _ in 0..some(50) {
+                for _ in 0..some(110) {
                     self.scatter("barricade", 1, 2, 12, rng);
                 }
-                self.scatter("bones", 1, 1, 12, rng);
+                self.scatter("bone_mound", 2, 2, 12, rng);
             }
         }
         // Hazards: two kinds or three, a pit band already one of them.
         let mut perils = match layout {
             "pits and bridges" => vec!["brazier", "sand_hatch"],
             "flooded" => vec!["flooded_pit", "sand_hatch", "brazier"],
+            "beast hunt" => vec!["brazier", "sand_hatch"],
             _ => vec!["spiked_pit", "sand_hatch", "brazier"],
         };
         for i in (1..perils.len()).rev() {
             perils.swap(i, rng.below(i as u32 + 1) as usize);
         }
         let most = if layout == "pits and bridges" { 1 + rng.below(2) } else { 2 + rng.below(2) };
+        let most = if spare { most } else { 3 };
         for kind in perils.into_iter().take(most as usize) {
-            self.scatter(kind, 1, 1, 40, rng);
+            if kind != "spiked_pit" || spare || !self.peril(kind, 2, 2, rng) {
+                self.peril(kind, 1, 1, rng);
+            }
         }
         // Something tall across the clearest of the long lines till none is left.
-        for _ in 0..if self.full { 24 } else { 0 } {
+        for n in 0..if self.full { 24 } else { 0 } {
             let shots = self.shots();
             if shots.is_empty() {
                 break;
             }
             let mut hits = vec![0u32; self.sand.len()];
             shots.iter().flat_map(|&l| &self.long[l][2..]).for_each(|&k| hits[k as usize] += 1);
-            let mut order: Vec<usize> = (0..hits.len()).filter(|&k| hits[k] > 0 && !self.held[k]).collect();
+            // (A long one while there is room for it: a few screens to fight round, not a forest.)
+            // (On a hunt every other one a broken wall.)
+            if !spare && self.screen(if n % 2 == 1 { "wall_stub" } else { long }, &hits, rng) {
+                continue;
+            }
+            let mut order: Vec<usize> = (0..hits.len()).filter(|&k| hits[k] > 0 && !self.held[k] && (spare || !self.off[k])).collect();
+            // (Worth more standing free than against another piece: else they all crowd into the middle.)
+            let w = self.n.1;
+            order.iter().for_each(|&k| hits[k] *= if !spare && self.free(((k / w) as isize, (k % w) as isize, 1, 1)) { 2 } else { 1 });
             order.sort_by_key(|&k| (std::cmp::Reverse(hits[k]), k));
             // (One of the best few, so that floors differ.)
             let skip = rng.below(3.min(order.len().max(1) as u32)) as usize;
             let skip = skip.min(order.len());
             order.rotate_left(skip);
-            let w = self.n.1;
             if !order.into_iter().take(if spare { 200 } else { 60 }).any(|k| {
                 // (On the platform's top too.)
                 let top = self.off[k];
@@ -893,7 +985,8 @@ impl Sand {
             let w = self.n.1;
             let near = |k: usize| bare.iter().filter(|&&b| (b / w).abs_diff(k / w).max((b % w).abs_diff(k % w)) <= COVER_REACH).count();
             let mut order: Vec<usize> = (0..self.sand.len()).filter(|&k| self.sand[k] && !self.held[k] && !self.off[k] && near(k) > 0).collect();
-            order.sort_by_key(|&k| (std::cmp::Reverse(near(k)), k));
+            // (Out from the wall before in its corners.)
+            order.sort_by_key(|&k| (std::cmp::Reverse(near(k) * if self.free(((k / w) as isize, (k % w) as isize, 1, 1)) { 2 } else { 1 }), k));
             let kind = low[rng.below(low.len() as u32) as usize];
             let spot = |k: usize| ((k / w) as isize, (k % w) as isize, 1, 1);
             if !order.iter().take(60).any(|&k| self.one(kind, spot(k))) && !order.iter().take(60).any(|&k| self.one("rubble", spot(k))) {

@@ -206,7 +206,7 @@ pub const INDOOR_PROPS: &[&str] = &[
     "fountain", "iron_maiden", "stocks", "rat_nest", "trap", "collapsed_wall", "key", "ballista",
     // An arena's (`arena`)
     "platform", "steps", "wall_stub", "fallen_column", "boulder", "pit", "spiked_pit", "flooded_pit", "sand_hatch",
-    "water_shallow", "water_deep",
+    "water_shallow", "water_deep", "post", "bone_mound",
 ];
 
 /// An item a building's design puts down, by kind or name: furniture (`FURNITURE`), else an

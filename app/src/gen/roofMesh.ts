@@ -1,7 +1,7 @@
 // Roof meshes, run in the generator workers (`battlePrep.ts`): pitched, domed and flat roofs
 // tessellated into one vertex-coloured mesh.
 import earcut from 'earcut';
-import { ARENA_SAND_RGB, FELT, roofRgb, ROOF_MATERIAL_RGB, STANDS_RGB, YURT_FELT } from './protocol';
+import { ARENA_SAND_RGB, arenaWallRgb, FELT, roofRgb, ROOF_MATERIAL_RGB, STANDS_RGB, TIER, YURT_FELT } from './protocol';
 import { domeSpots, frame, isConvex, rangesRoof, ridgeEnds, roofParts, roundOutline as roundEaves, signedArea, straighten, unionEdges } from './roofGeom';
 import type { ColorMesh, Roof } from './battlePrep';
 import { PX } from '../render/scale';
@@ -814,6 +814,20 @@ function templeRoof(g: MeshBuilder, roof: Roof, tint: number) {
   g.outline(sq, INK_OUT, ROOF_INK);
 }
 
+/** The roof over an arena's passages by what its stands are built of (`Interior.stone`): its pattern and colour (< 0 a
+ * flat one in the building's own). */
+const GATE_ROOF: Record<number, [number, number]> = { 1: [3, 0x7a5f45], 2: [1, 0x7b7f82], 3: [8, -1], 4: [3, 0x86704f] };
+
+/** Outline `r` cut to the convex outline `o`. */
+function heldIn(r: number[], o: number[]): number[] {
+  const out = signedArea(o) > 0 ? 1 : -1;
+  for (let i = 0; i < o.length; i += 2) {
+    const j = (i + 2) % o.length;
+    r = clipHalf(r, o[i], o[i + 1], out * (o[j + 1] - o[i + 1]), -out * (o[j] - o[i]));
+  }
+  return r;
+}
+
 /** An arena from above, as one finds it inside: its outer wall, the flat deck of its stands (`deck` its colour, boarded
  * in timber (`stone` 1), flagged in stone (2)), the sand's edge square by square with the stands' shade on it, a roof
  * in `tint` over each passage and the dark of its portcullis. */
@@ -844,6 +858,18 @@ function arenaRing(g: MeshBuilder, o: number[], s: number[], deck: number, stone
       }
     }
   };
+  // (The steps between the rows: a line a square out from the sand, and another beyond it, held to the wall.)
+  const sgn = signedArea(s) > 0 ? 1 : -1;
+  for (const d of [PX, 2 * PX]) {
+    let r: number[] = [];
+    for (let i = 0, n = s.length / 2; i < n; i++) {
+      const [p, q, t] = [(i + n - 1) % n, i, (i + 1) % n].map((k) => [s[k * 2], s[k * 2 + 1]]);
+      const [u, v] = [[q[0] - p[0], q[1] - p[1]], [t[0] - q[0], t[1] - q[1]]].map(([x, y]) => [(sgn * y) / Math.hypot(x, y), (-sgn * x) / Math.hypot(x, y)]);
+      r.push(q[0] + (u[0] + v[0]) * d, q[1] + (u[1] + v[1]) * d);
+    }
+    r = heldIn(r, o);
+    g.outline(r, TIER[0] * PX, 0x000000, TIER[1]);
+  }
   // (A hair off the squares' own lines, so none runs along the sand's edge.)
   if (stone === 1) lines(false, PX / 4 + 1e-3, 0.22, rings);
   else if (stone === 2) {
@@ -861,34 +887,55 @@ function arenaRing(g: MeshBuilder, o: number[], s: number[], deck: number, stone
     const d = 0.4 * PX * Math.max(0, nx + ny);
     if (d > 1) g.poly([ax, ay, bx, by, bx + nx * d, by + ny * d, ax + nx * d, ay + ny * d], 0x000000, 0.26);
   }
-  g.outline(s, 0.16 * PX, ROOF_INK);
+  // (The wall over the sand, as thick as it is inside; its ink no wider from afar, as `ROOF_INK`'s is.)
+  const [ink, wall] = [ROOF_INK ^ 1, arenaWallRgb(stone)];
+  g.outline(s, 0.28 * PX, ink);
+  g.outline(s, 0.19 * PX, wall);
   for (const q of gates) {
     // (Held to the outer wall: an oval's passage is cut short at its corners.)
-    let r = q;
-    const out = signedArea(o) > 0 ? 1 : -1;
-    for (let i = 0; i < o.length; i += 2) {
-      const j = (i + 2) % o.length;
-      r = clipHalf(r, o[i], o[i + 1], out * (o[j + 1] - o[i + 1]), -out * (o[j] - o[i]));
-    }
+    const r = heldIn(q, o);
     // (The portcullis' mouth on the sand: the middle two squares.)
     const w = Math.hypot(q[2] - q[0], q[3] - q[1]);
     const [ex, ey] = [(q[2] - q[0]) / w, (q[3] - q[1]) / w];
     const [ix, iy] = [(q[0] - q[6]) / Math.hypot(q[0] - q[6], q[1] - q[7]), (q[1] - q[7]) / Math.hypot(q[0] - q[6], q[1] - q[7])];
     const [cx, cy] = [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2];
-    const [e, f] = [PX, 0.3 * PX];
-    g.poly([cx - ex * e, cy - ey * e, cx + ex * e, cy + ey * e, cx + ex * e + ix * f, cy + ey * e + iy * f, cx - ex * e + ix * f, cy - ey * e + iy * f], 0x1c1713, 0.85);
-    flatRoof(g, r, shadeHex(tint, 0.82));
+    // A roof over the passage: pitched, its ridge along the wall, but flat where the houses' are.
+    const [mat, rgb] = GATE_ROOF[stone] ?? [g.mat, tint];
+    if (rgb < 0) flatRoof(g, r, tint);
+    else withMat(g, mat, () => gableRoof(g, r, rgb));
     g.outline(r, INK_OUT, ROOF_INK);
+    // The portcullis down in its mouth: uprights across two rails, their spikes out over the sand.
+    const at = (u: number, v: number): [number, number] => [cx + ex * u * PX + ix * v * PX, cy + ey * u * PX + iy * v * PX];
+    const bar = (a: [number, number], b: [number, number], w: number, c: number) => g.line(a[0], a[1], b[0], b[1], w * PX, c, 1);
+    g.poly([...at(-1.06, -0.16), ...at(1.06, -0.16), ...at(1.06, 0.3), ...at(-1.06, 0.3)], 0x1c1713, 0.45);
+    for (const [w, c] of [[0.1, ink], [0.055, 0x6c737c]]) {
+      for (let k = 0; k < 10; k++) bar(at(-0.9 + k * 0.2, -0.18), at(-0.9 + k * 0.2, 0.24), w, c);
+      for (const v of [-0.08, 0.1]) bar(at(-1, v), at(1, v), w, c);
+    }
+    for (const u of [-1, 1]) bar(at(u, -0.18), at(u, 0.18), 0.16, ink);
   }
   // The outer wall, as thick as it is inside.
-  g.outline(o, 0.45 * PX, ROOF_INK);
-  g.outline(o, 0.35 * PX, shadeHex(deck, 0.72));
+  g.outline(o, 0.45 * PX, ink);
+  g.outline(o, 0.36 * PX, wall);
   // (The street door: two leaves shut in the wall, between its jambs.)
   if (door) {
     const [ax, ay, bx, by] = door;
     const [mx, my] = [(ax + bx) / 2, (ay + by) / 2];
-    g.line(ax, ay, bx, by, 0.5 * PX, ROOF_INK, 1, 0.08 * PX);
-    for (const [px, py] of [[ax, ay], [bx, by]]) g.line(px + (mx - px) * 0.08, py + (my - py) * 0.08, px + (mx - px) * 0.94, py + (my - py) * 0.94, 0.3 * PX, 0x7a4a26, 1);
+    // (A stone step before it on the street: out from the middle of the sand.)
+    const l = Math.hypot(bx - ax, by - ay) || 1;
+    let [nx, ny] = [-(by - ay) / l, (bx - ax) / l];
+    const n = s.length / 2;
+    const mid = [0, 1].map((k) => s.reduce((t, v, i) => t + (i % 2 === k ? v / n : 0), 0));
+    if ((mx - mid[0]) * nx + (my - mid[1]) * ny < 0) [nx, ny] = [-nx, -ny];
+    const [ox0, oy0] = [mx + nx * 0.42 * PX, my + ny * 0.42 * PX];
+    const [hx, hy] = [((bx - ax) / 2) * 1.25, ((by - ay) / 2) * 1.25];
+    g.line(ox0 - hx, oy0 - hy, ox0 + hx, oy0 + hy, 0.46 * PX, ink, 1, 0.05 * PX);
+    g.line(ox0 - hx, oy0 - hy, ox0 + hx, oy0 + hy, 0.37 * PX, 0xa39d90, 1);
+    g.line(ax, ay, bx, by, 0.5 * PX, ink, 1, 0.08 * PX);
+    for (const [px, py] of [[ax, ay], [bx, by]]) {
+      g.line(px + (mx - px) * 0.08, py + (my - py) * 0.08, px + (mx - px) * 0.94, py + (my - py) * 0.94, 0.32 * PX, 0x6b4426, 1);
+      for (const t of [0.35, 0.65]) g.line(px + (mx - px) * t - nx * 0.15 * PX, py + (my - py) * t - ny * 0.15 * PX, px + (mx - px) * t + nx * 0.15 * PX, py + (my - py) * t + ny * 0.15 * PX, 0.03 * PX, 0x2e1d12, 1);
+    }
   }
 }
 

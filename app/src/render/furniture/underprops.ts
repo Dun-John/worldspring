@@ -8,7 +8,7 @@ import { fungus, giantMushrooms, myceliumCarpet, shelfFungus, toadstools } from 
 import { bedroll, grainSacks, hangingLantern, miningTools, oreCart, oreVein, powderKegs, rails } from './mine';
 import { tatteredBanner } from './hangings';
 import { brazier, candelabrum, collapsedWall, dais, dryFountain, ironMaiden, ritualCircle, shackles, stocks, torchSconce, treasureHoard } from './dungeon';
-import { burialNiche, burialUrn, coldCampfire, flotsamHeap, offeringBowl, openCoffin, rubbleHeap, scatteredBones, skeletonRemains, skullPile, timberProp } from './tomb';
+import { burialNiche, burialUrn, coldCampfire, flotsamHeap, offeringBowl, openCoffin, rubbleHeap, scatteredBones, skeletonRemains, skullPile, oakPost, timberProp } from './tomb';
 import { linkDown, stoneEffigy } from './sacred';
 import { LIFE_UNDER, lifeSize } from './lifesize';
 import { UNDER_DRAWN } from './tables';
@@ -67,6 +67,9 @@ export function drawUnderProp(
       break;
     case 'spiked_pit':
       cutPit(g, f, light, rnd, true);
+      break;
+    case 'post':
+      oakPost(g, f, light, rnd);
       break;
     case 'sand_hatch':
       sandHatch(g, f, rnd);

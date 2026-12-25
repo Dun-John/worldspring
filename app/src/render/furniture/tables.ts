@@ -167,5 +167,5 @@ export const UNDER_DRAWN = new Set([
   'brazier', 'candles', 'chains', 'sconce', 'banner', 'iron_maiden', 'stocks', 'hoard', 'dais', 'fountain', 'glyph',
   'collapsed_wall', 'drain', 'grille', 'outfall', 'grate_ladder',
   'throne', 'steps', 'climb_ladder', 'wall_stub', 'fallen_column', 'arcane_workbench', 'arcane_focus', 'bone_mound', 'totem', 'scaffold', 'cracked_floor',
-  'flooded_pit', 'spiked_pit', 'sand_hatch',
+  'flooded_pit', 'spiked_pit', 'sand_hatch', 'post',
 ]);

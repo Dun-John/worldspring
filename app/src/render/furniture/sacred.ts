@@ -675,10 +675,13 @@ export function tortureRack(g: Graphics, f: InteriorItem, light: Light, rnd: () 
 
 /** Iron cage: dark straw on its floor between thick bars running one way across its top, cross-straps, a
  * heavy frame with corner posts, and a door in its right-hand side, hinged, a padlock hanging outside. */
-export function cage(g: Graphics, f: InteriorItem, rnd: () => number) {
+export function cage(g: Graphics, f: InteriorItem, light: Light, rnd: () => number) {
   const { x, y, w, h } = f;
   const [x0, y0, x1, y1] = [x + 0.08, y + 0.08, x + w - 0.08, y + h - 0.08];
-  g.rect(x0, y0, x1 - x0, y1 - y0).fill(0x4a3e2a);
+  castShadow(g, [x0, y0, x1, y0, x1, y1, x0, y1], light, 0.8);
+  g.rect(x0, y0, x1 - x0, y1 - y0).fill(0x7d6840);
+  // (Its roof stands well over its floor: the bars' shadows lie on the straw, off away from the light.)
+  const [sx, sy] = [-light[0] * 0.13, -light[1] * 0.13];
   for (let i = 0; i < 14 * w * h; i++) {
     const [px, py] = [x0 + rnd() * (x1 - x0), y0 + rnd() * (y1 - y0)];
     const a = rnd() * Math.PI;
@@ -691,19 +694,21 @@ export function cage(g: Graphics, f: InteriorItem, rnd: () => number) {
     g.moveTo(ax - 0.01, ay).lineTo(bx - 0.01, by).stroke({ width: wdt * 0.3, color: IRON[2] });
   };
   // Thick bars one way, about a fifth of a square apart, then the cross-straps.
-  const n = Math.max(3, Math.round((x1 - x0) / 0.25));
+  const n = Math.max(3, Math.round((x1 - x0) / 0.36));
+  for (let i = 1; i < n; i++) g.moveTo(x0 + ((x1 - x0) * i) / n + sx, y0 + 0.12).lineTo(x0 + ((x1 - x0) * i) / n + sx, y1 - 0.12);
+  g.moveTo(x0 + 0.1, y0 + (y1 - y0) / 2 + sy).lineTo(x1 - 0.1, y0 + (y1 - y0) / 2 + sy).stroke({ width: 0.08, color: 0x2a1f12, alpha: 0.5 });
   for (let i = 1; i < n; i++) bar(x0 + ((x1 - x0) * i) / n, y0, x0 + ((x1 - x0) * i) / n, y1, 0.05);
-  const straps = h >= 2 ? 3 : 2;
+  const straps = h >= 2 ? 1 : 2;
   for (let j = 1; j <= straps; j++) bar(x0, y0 + ((y1 - y0) * j) / (straps + 1), x1, y0 + ((y1 - y0) * j) / (straps + 1), 0.04);
-  g.rect(x0, y0, x1 - x0, y1 - y0).stroke({ width: 0.09, color: INK });
-  g.rect(x0, y0, x1 - x0, y1 - y0).stroke({ width: 0.055, color: IRON[1] });
+  g.rect(x0, y0, x1 - x0, y1 - y0).stroke({ width: 0.15, color: INK });
+  g.rect(x0, y0, x1 - x0, y1 - y0).stroke({ width: 0.1, color: IRON[1] });
   for (const [cx, cy] of [
     [x0, y0],
     [x1, y0],
     [x0, y1],
     [x1, y1],
   ]) {
-    g.rect(cx - 0.05, cy - 0.05, 0.1, 0.1).fill(IRON[0]).stroke({ width: LINE, color: INK });
+    g.rect(cx - 0.08, cy - 0.08, 0.16, 0.16).fill(IRON[2]).stroke({ width: LINE, color: INK });
   }
   // The door, in the right-hand side: a heavier stretch of the frame there, hinge knuckles at its ends,
   // and a big padlock hanging outside the bars at its middle.
@@ -805,8 +810,8 @@ export function barricade(g: Graphics, f: InteriorItem) {
     g.circle(...at(u - 0.006, tip - side * 0.07), 0.01).fill(IRON[2]);
   });
   // The log, thick, its round end grain at both ends.
-  g.moveTo(...at(0.12, 0.5)).lineTo(...at(len - 0.12, 0.5)).stroke({ width: 0.24, color: INK, cap: 'round' });
-  g.moveTo(...at(0.12, 0.5)).lineTo(...at(len - 0.12, 0.5)).stroke({ width: 0.19, color: WOOD[0], cap: 'round' });
+  g.moveTo(...at(0.12, 0.5)).lineTo(...at(len - 0.12, 0.5)).stroke({ width: 0.31, color: INK, cap: 'round' });
+  g.moveTo(...at(0.12, 0.5)).lineTo(...at(len - 0.12, 0.5)).stroke({ width: 0.25, color: WOOD[0], cap: 'round' });
   g.moveTo(...at(0.16, 0.46)).lineTo(...at(len - 0.16, 0.46)).stroke({ width: 0.06, color: WOOD[1], cap: 'round' });
   for (const u of [0.1, len - 0.1]) {
     g.circle(...at(u, 0.5), 0.1).fill(0xb08a58).stroke({ width: LINE, color: INK });

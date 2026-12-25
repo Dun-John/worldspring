@@ -5,7 +5,7 @@
 // the interior's own 5-ft grid units; the container maps them to the screen every frame.
 import { BufferImageSource, Container, Geometry, Graphics, Mesh, RenderTexture, Shader, Sprite, Text, TextStyle, Texture, UniformGroup, type Renderer } from 'pixi.js';
 import { floorFt, lipOf } from '../gen/floor';
-import { LINK_WAYS, OPEN_BELOW, ROOF_SLOPE, TERRACE, type Interior, type InteriorItem, type InteriorLevel } from '../gen/protocol';
+import { arenaWallRgb, LINK_WAYS, OPEN_BELOW, ROOF_SLOPE, TERRACE, type Interior, type InteriorItem, type InteriorLevel } from '../gen/protocol';
 import { locKey, type DoorState } from '../play/state';
 import { dmOnlyHazard } from '../play/vision';
 import { customTexture, onLoaded } from './customAtlas';
@@ -33,7 +33,7 @@ import { ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCA
 import { SQUARE_FT } from './scale';
 import { RAIL_SQUARES, drawRails, drawArcade, drawGatePassage } from './interior/rails';
 import { roundVoids, drawRoofs } from './interior/roofs';
-import { platformTop, waterPatch } from './interior/arena';
+import { platformTop, tierLines, waterPatch } from './interior/arena';
 import { MADDER, ROOM_FELT, KHANA, yurtRugs, khana, yurtDoor } from './interior/yurt';
 
 export { ON_WALL, BACKED, SCATTERED, LOCK_COLORS, lockColor, sharedKind, underProgram, UNDER_DIM } from './interior/look';
@@ -1056,6 +1056,7 @@ export class InteriorLayer {
       g.stroke({ width: 0.04, color: 0x000000, alpha: 0.35 });
     }
     if (!this.underground) {
+      if (it.stone) tierLines(g, lv, nx, ny, parts);
       // Raised floors (arena stands): an inked edge where they drop to a lower room.
       const shade: [number, number, number, number][] = [];
       for (let j = 0; j < ny; j++) {
@@ -1144,7 +1145,7 @@ export class InteriorLayer {
     // Water, chasms and rubble lie on the floor (underground the shader paints them, from
     // `underField`), the rope bridges and stepping stones over them (vector, not atlas: they can be big).
     for (const pass of this.underground ? [SPAN_KINDS] : [TERRAIN_KINDS, SPAN_KINDS]) for (const f of lv.furniture) if (pass.has(f.kind)) this.drawTerrain(g, f);
-    if (!this.underground) for (const f of lv.furniture) if (f.kind === 'platform') platformTop(g, f);
+    if (!this.underground) for (const f of lv.furniture) if (f.kind === 'platform') platformTop(g, f, this.light);
     // (A platform under what stands on it.)
     for (const f of [...lv.furniture].sort((a, b) => +PLATFORMS.has(b.kind) - +PLATFORMS.has(a.kind))) {
       if (!this.drawnAsItem(f)) continue;
@@ -1182,7 +1183,7 @@ export class InteriorLayer {
     // open roof the outer wall is a parapet with merlons. Drawn to a shaped plan, doors and windows
     // stand on the walls as drawn (through a thick wall, with the floor to them).
     const drawn = drawnDoorsOf(it, this.level);
-    const tone = (this.wallColor = wallTone(it.function));
+    const tone = (this.wallColor = it.stone && lv.z >= 0 ? arenaWallRgb(it.stone) : wallTone(it.function));
     const panes = sp && lv.z >= 0 ? drawnWindows(sp, lv) : [];
     let parapet: { a: Pt; b: Pt; out: Pt }[] | null = null;
     if (this.underground) {
@@ -1560,8 +1561,9 @@ export class InteriorLayer {
     // The grooves in the jambs.
     g.poly(quadAt(-0.06, 0.08, -0.16, 0.16)).fill({ color: INK, alpha: 0.9 });
     g.poly(quadAt(len - 0.08, len + 0.06, -0.16, 0.16)).fill({ color: INK, alpha: 0.9 });
-    // A shadow on the floor beside it, then the grate: uprights across two rails, ink under iron.
-    g.poly(quadAt(0.04, len - 0.04, 0.08, 0.3)).fill({ color: INK, alpha: 0.2 });
+    // The dark of its slot and its shadow, then the grate: uprights across two rails, ink under iron (as
+    // `roofMesh.arenaRing` has an arena's from above).
+    g.poly(quadAt(0, len, -0.18, 0.3)).fill({ color: 0x1c1713, alpha: 0.55 });
     const bars = (w: number, c: number) => {
       for (const t of ts) g.moveTo(...P(t, -0.21)).lineTo(...P(t, 0.18));
       g.stroke({ width: w, color: c, cap: 'butt' });

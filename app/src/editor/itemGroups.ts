@@ -48,7 +48,7 @@ const BY_GROUP: Record<string, string[]> = {
   'Light & fire': ['brazier', 'candles', 'sconce', 'lantern', 'campfire'],
   'Prison & grim': ['cage', 'chains', 'iron_maiden', 'stocks', 'rack'],
   'Cave & nature': ['stalagmite', 'rock_column', 'boulder', 'crystal', 'fungus', 'mushroom', 'toadstool', 'shelf_fungus', 'mycelium', 'web', 'guano', 'moss', 'nest', 'ice', 'ice_sheet', 'basalt', 'obsidian', 'sulfur', 'glass_pool'],
-  'Mine & works': ['timber', 'rail', 'ore_cart', 'ore_vein', 'tools', 'winch'],
+  'Mine & works': ['timber', 'rail', 'ore_cart', 'ore_vein', 'tools', 'winch', 'post'],
   'Remains & clutter': ['bones', 'skeleton', 'skulls', 'rubble', 'collapsed_wall', 'debris', 'cobweb', 'banner', 'rug', 'rat_nest', 'scorched', 'wall_stub', 'fallen_column', 'bone_mound'],
   'Traps & hazards': ['trap', 'pit', 'cave_in', 'vent', 'lava', 'cracked_floor', 'flooded_pit', 'spiked_pit', 'sand_hatch'],
   'Locks & keys': ['key'],

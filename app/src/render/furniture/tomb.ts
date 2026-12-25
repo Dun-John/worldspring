@@ -1,7 +1,7 @@
 import type { Graphics } from 'pixi.js';
 import type { InteriorItem } from '../../gen/protocol';
 import { rng } from '../atlas';
-import { BONE, BRASS, INK, IRON, LINE, type Light, OUT, WOOD, bone, castShadow, frame, litEdges, oval, patch, quad, ring, shade, skullTop } from './common';
+import { DARK_WOOD, BONE, BRASS, INK, IRON, LINE, type Light, OUT, WOOD, bone, castShadow, frame, litEdges, oval, patch, quad, ring, shade, skullTop } from './common';
 import { trueShape } from './squash';
 import { candle } from './sacred';
 import { BRONZE, GILT } from './tables';
@@ -500,7 +500,7 @@ export function coldCampfire(g: Graphics, f: InteriorItem, light: Light, rnd: ()
  * medium ones, many small chips — on a dark fan of grit, a crack in the floor beside it. */
 export function rubbleHeap(g: Graphics, f: InteriorItem, light: Light, rnd: () => number) {
   const [cx, cy] = [f.x + 0.5, f.y + 0.5];
-  const DARK = [0x3a342c, 0x564e42, 0x766c5c, 0x948874];
+  const DARK = [0x4a4339, 0x6e6556, 0x90856f, 0xb2a78e];
   g.poly(patch(cx, cy, 0.48, 0.44, rnd, 0.25, 22)).fill({ color: 0x2e2a24, alpha: 0.35 });
   const a = rnd() * Math.PI * 2;
   g.moveTo(cx + Math.cos(a) * 0.46, cy + Math.sin(a) * 0.46)
@@ -562,6 +562,43 @@ export function flotsamHeap(g: Graphics, f: InteriorItem, light: Light, rnd: () 
     castShadow(g, ring(x, y, r * 0.9, rnd, 0, 8), light, r * 0.5);
     rock(g, x, y, r, DEBRIS, light, rnd, r > 0.08 ? 7 : 5);
   }
+}
+
+/** Great oak posts set upright in an arena's sand, from straight above: each hewn to a point, its facets lit from one
+ * side, a long shadow (they stand 10 ft). Longer than a square, a screen of them shoulder to shoulder. */
+export function oakPost(g: Graphics, f: InteriorItem, light: Light, rnd: () => number) {
+  const [long, n] = [f.w >= f.h, Math.max(f.w, f.h)];
+  const at = (t: number): [number, number] => (long ? [f.x + t, f.y + 0.5] : [f.x + 0.5, f.y + t]);
+  const [m, r] = n > 1 ? [Math.round(n * 1.6), n / Math.round(n * 1.6) / 2 - 0.01] : [1, 0.36];
+  const posts = Array.from({ length: m }, (_, k) => at(((k + 0.5) * n) / m));
+  if (n > 1) {
+    const [[ax, ay], [bx, by]] = [at(0.03), at(n - 0.03)];
+    castShadow(g, long ? [ax, ay - r, bx, by - r, bx, by + r, ax, ay + r] : [ax - r, ay, bx - r, by, bx + r, by, ax + r, ay], light, 1.15);
+  }
+  for (const [cx, cy] of posts) {
+    if (n === 1) {
+      castShadow(g, oval(cx, cy, 0.38, 0.38, 0, 18), light, 1.15);
+      // (The sand heaped at its foot.)
+      g.circle(cx, cy, 0.45).fill({ color: 0x6e5836, alpha: 0.35 });
+    }
+    // (Hewn to a point: facets up to a pale tip, those toward the light the lighter.)
+    g.circle(cx, cy, r).fill(DARK_WOOD[0]).stroke({ width: 0.05, color: INK });
+    const [m2, a0] = [7, rnd() * Math.PI];
+    const [tx, ty] = [cx + light[0] * r * 0.16, cy + light[1] * r * 0.16];
+    for (let q = 0; q < m2; q++) {
+      const [a, b] = [a0 + (q * 2 * Math.PI) / m2, a0 + ((q + 1) * 2 * Math.PI) / m2];
+      const lit = Math.cos((a + b) / 2) * light[0] + Math.sin((a + b) / 2) * light[1];
+      g.poly([tx, ty, cx + Math.cos(a) * r * 0.84, cy + Math.sin(a) * r * 0.84, cx + Math.cos(b) * r * 0.84, cy + Math.sin(b) * r * 0.84]).fill(lit > 0.35 ? 0xb18a5a : lit > -0.35 ? 0x8a6640 : 0x5f432a).stroke({ width: 0.014, color: DARK_WOOD[0], join: 'round' });
+    }
+    g.circle(tx, ty, r * 0.13).fill(0xe2c792);
+  }
+  if (n === 1) return;
+  // The rail they are spiked to, on the side away from the light, and its iron spikes.
+  const side = (long ? light[1] : light[0]) > 0 ? -1 : 1;
+  const off = (t: number): [number, number] => (long ? [at(t)[0], at(t)[1] + side * r * 0.95] : [at(t)[0] + side * r * 0.95, at(t)[1]]);
+  g.moveTo(...off(0.06)).lineTo(...off(n - 0.06)).stroke({ width: 0.2, color: INK });
+  g.moveTo(...off(0.08)).lineTo(...off(n - 0.08)).stroke({ width: 0.14, color: WOOD[1] });
+  for (let k = 0; k < m; k++) g.circle(...off(((k + 0.5) * n) / m), 0.03).fill(0x2c2f33);
 }
 
 /** Timber prop: a mine set seen from above — two squared posts, their ends showing either side of the rough-hewn

@@ -84,7 +84,7 @@ interface ChunkView {
   /** Battlemented and leaded roofs (keeps, castle ranges, towers' flats): hidden with the roof mesh. */
   battleRoofs: Graphics;
   /** What stands in an arena on it (`arenaPieces`), over every chunk's roofs: hidden with them. */
-  arena: Graphics[];
+  arena: Container[];
   /** The grids over bridge and pier decks, wall walks, tower tops and gravel walks, shown and hidden
    * with the ground's. */
   grids: Graphics[];
@@ -1302,7 +1302,7 @@ export class BattlemapLayer {
     });
     const towerG = drawStructures(c.shapes.filter((s) => s.kind === 1 || s.kind === SAILS || s.kind === BARN));
     const gateG = gates.length ? drawStructures(gates) : null;
-    const arenaGs = arenaPieces(c.shapes, this.player);
+    const arenaGs = yield* arenaPieces(c.shapes, this.player, this.renderer);
     const sandGridG = c.sands.length ? new Graphics() : null;
     for (const s of c.sands) sandGrid(sandGridG!, s, SQ * PX);
     for (const g of arenaGs) g.visible = this.roofsOn;

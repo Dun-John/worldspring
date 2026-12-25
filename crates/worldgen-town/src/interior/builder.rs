@@ -216,7 +216,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
     // (An arena's sand, stands and gates: `arena`.)
     let mut sands = false;
     if arch == Arch::Arena
-        && let Some((lvl, st)) = arena::ground(inside, &sh.whole, nx, ny, front, &ext_free, arena::floor_seed(world, t0, l, b))
+        && let Some((lvl, st)) = arena::ground(inside, &sh.whole_by(arena::SEAT), nx, ny, front, &ext_free, arena::floor_seed(world, t0, l, b))
     {
         (stairs, sands) = (st, true);
         ground_pre = Some(lvl);

@@ -138,7 +138,7 @@ function drawKind(g: Graphics, f: InteriorItem, light: Light, v: number, rnd: ()
       tortureRack(g, f, light, rnd);
       break;
     case 'cage':
-      cage(g, f, rnd);
+      cage(g, f, light, rnd);
       break;
     case 'winch':
     case 'sack_hoist':

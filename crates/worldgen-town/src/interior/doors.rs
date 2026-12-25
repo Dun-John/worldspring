@@ -363,6 +363,10 @@ pub fn wall_runs(cells: &[i16], rooms: &[Room], nx: usize, ny: usize, doors: &[D
 /// open battlements, a walk or a roof (a keep's lower pieces' tops beside a storey), nor in a yurt's
 /// lattice wall.
 pub(super) fn windows(lvl: &mut Level, nx: usize, ny: usize, _ground: bool) {
+    // (An arena's stands are open to the sky: its wall is blind, as it is from the street.)
+    if lvl.rooms.iter().any(|r| r.kind == "arena floor") {
+        return;
+    }
     let mut out = Vec::new();
     let open = |x: isize, y: isize| {
         x >= 0 && y >= 0 && (x as usize) < nx && (y as usize) < ny && lvl.cells[y as usize * nx + x as usize] >= 0 && matches!(lvl.rooms[lvl.cells[y as usize * nx + x as usize] as usize].kind, "battlements" | "wall walk" | ROOF_SLOPE | "yurt" | "felt hall" | "felt sanctuary" | "felt common room")

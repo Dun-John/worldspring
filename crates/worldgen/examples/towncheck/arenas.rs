@@ -105,8 +105,8 @@ fn draw(lv: &interior::Level, nx: usize, ny: usize) {
     let mut g: Vec<char> = lv.cells.iter().map(|&c| if c < 0 { ' ' } else { match lv.rooms[c as usize].kind { "arena floor" => '.', "stands" => ':', _ => '_' } }).collect();
     for f in lv.furniture.iter() {
         let c = match f.kind {
-            "platform" => '=', "steps" => '/', "pit" | "spiked_pit" => 'O', "flooded_pit" => 'o', "sand_hatch" => 'T', "water_shallow" => '~', "water_deep" => '%', "pillar" | "timber" | "boulder" => 'I',
-            "wall_stub" => 'W', "rubble" | "collapsed_wall" => 'r', "fallen_column" => 'c', "barricade" | "crate" => 'b', "cage" => '#', "brazier" => '*', "bench" => '-', _ => '?',
+            "platform" => '=', "steps" => '/', "pit" | "spiked_pit" => 'O', "flooded_pit" => 'o', "sand_hatch" => 'T', "water_shallow" => '~', "water_deep" => '%', "pillar" | "post" | "boulder" => 'I',
+            "wall_stub" => 'W', "rubble" | "collapsed_wall" | "bone_mound" => 'r', "fallen_column" => 'c', "barricade" | "crate" => 'b', "cage" => '#', "brazier" => '*', "bench" => '-', _ => '?',
         };
         for y in f.y..f.y + f.h {
             for x in f.x..f.x + f.w {

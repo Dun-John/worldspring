@@ -128,11 +128,15 @@ export const PLATFORMS = new Set(['low_dais', 'garden_path', 'platform']);
 export const ARENA_PIECE = 37;
 export const ARENA_PIECES = [
   'platform', 'water_shallow', 'water_deep', 'pit', 'spiked_pit', 'flooded_pit', 'sand_hatch', 'steps', 'rubble', 'collapsed_wall', 'fallen_column', 'wall_stub', 'bones', 'barricade', 'crate', 'cage', 'timber',
-  'pillar', 'boulder', 'brazier', 'bench', 'barrel', 'barrels', 'statue', 'stalagmite',
+  'pillar', 'boulder', 'brazier', 'bench', 'barrel', 'barrels', 'statue', 'stalagmite', 'post', 'bone_mound',
 ];
 /** What an arena's stands are built of (`Interior.stone`: timber, stone, mudbrick, a turfed bank), indoors and from above. */
 export const STANDS_RGB = [0x8a7a64, 0x94703f, 0x9d978c, 0xa98a62, 0x868050];
-export const ARENA_SAND_RGB = 0xc8b184;
+export const ARENA_SAND_RGB = 0xbfa777;
+/** The steps between its stands' rows: how wide (squares) and dark. */
+export const TIER = [0.18, 0.34];
+/** An arena's walls: its stands' own stuff, darker, in both views. */
+export const arenaWallRgb = (stone: number): number => [0x635848, 0x5e4526, 0x716d65, 0x7a6447, 0x605c3a][stone] ?? 0x635848;
 
 export interface ArenaPiece {
   kind: string;
