@@ -81,6 +81,11 @@ pub(super) fn choose(l: &Layout, rise: &dyn Fn(P, P) -> f64, ways: &[(P, P, f64)
         .collect();
     let ways_at = super::tracks::Cells::new(ways.iter().map(|w| bbox(&[w.0, w.1])));
     let boxes: Vec<[f64; 4]> = l.fields.iter().map(|f| bbox(f)).collect();
+    let field_at = super::tracks::Cells::new(boxes.iter().copied());
+    // (Buildings by the furthest one is asked for from a yard.)
+    const BY_YARD: f64 = 16.0;
+    let built: Vec<[f64; 4]> = l.buildings.iter().map(|b| grow(bbox(&b.poly), BY_YARD)).collect();
+    let mut built_at: Option<super::tracks::Cells> = None;
     let mut out: Vec<Farmyard> = Vec::new();
     for (i, f) in l.fields.iter().enumerate() {
         let Some(info) = l.field_info.get(i) else { continue };
@@ -111,17 +116,18 @@ pub(super) fn choose(l: &Layout, rise: &dyn Fn(P, P) -> f64, ways: &[(P, P, f64)
             let side = if unit(key ^ 3) < 0.5 { 1.0 } else { -1.0 };
             let y = Farmyard { field: i as u32, gate: g, way, along: mul(t, side), inward, look: look(g, key), key };
             let o = y.outline();
-            let inside = (0..4).all(|a| (0..8).all(|j| { let p = lerp(o[a], o[(a + 1) % 4], j as f64 / 8.0); contains(f, p) && (a == 0 || outline_dist(f, p) > 3.0) }));
+            let inside = (0..4).all(|a| (0..8).all(|j| { let p = lerp(o[a], o[(a + 1) % 4], j as f64 / 8.0); contains(f, p) && (a == 0 || !super::tracks::within(f, p, 3.0f64.next_up())) }));
             if !inside {
                 continue;
             }
             // (Its way out over no neighbour's field, nor along one's edge.)
-            let out_by = |s: f64| (1..=6).map(|j| add(lerp(g, way, j as f64 / 6.0), mul(t, s))).any(|p| dist(p, g) > 2.0 && (taken(p) || l.fields.iter().enumerate().any(|(j, o)| j != i && super::country::in_box(boxes[j], p) && contains(o, p))));
+            let out_by = |s: f64| (1..=6).map(|j| add(lerp(g, way, j as f64 / 6.0), mul(t, s))).any(|p| dist(p, g) > 2.0 && (taken(p) || field_at.at(p).any(|j| j != i && super::country::in_box(boxes[j], p) && contains(&l.fields[j], p))));
             if out_by(0.0) || out_by(5.0) || out_by(-5.0) {
                 continue;
             }
-            let ob = grow(bbox(&o), 16.0);
-            let clear = !l.buildings.iter().any(|b| b.structure != Structure::Open && boxes_meet(bbox(&b.poly), ob) && (poly_gap(&b.poly, &o) < if super::rural::windmill(b) { 34.0 } else { 14.0 } || contains(&o, b.poly[0])));
+            let ob = bbox(&o);
+            let near = built_at.get_or_insert_with(|| super::tracks::Cells::new(built.iter().copied())).over(ob);
+            let clear = !near.into_iter().filter(|&k| boxes_meet(built[k], ob)).map(|k| &l.buildings[k]).any(|b| b.structure != Structure::Open && (poly_gap(&b.poly, &o) < if super::rural::windmill(b) { 34.0 } else { 14.0 } || contains(&o, b.poly[0])));
             let (across, deep) = (rise(y.at(-50.0, 40.0), y.at(50.0, 40.0)).abs() / 100.0, rise(y.at(0.0, 0.0), y.at(0.0, YARD_D)).abs() / YARD_D);
             if clear && across < LEVEL && deep < LEVEL {
                 out.push(y);

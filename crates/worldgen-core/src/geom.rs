@@ -268,10 +268,23 @@ pub fn clip(poly: &Labeled, n: P, c: f64, label: i32) -> Labeled {
 }
 
 /// Keep the part of a plain polygon where `dot(p, n) <= c`.
-#[inline]
+/// (`clip` without the labels.)
 pub fn clip_plain(poly: &[P], n: P, c: f64) -> Vec<P> {
-    let lp = Labeled { pts: poly.to_vec(), labels: vec![-1; poly.len()] };
-    clip(&lp, n, c, -1).pts
+    let mut out = Vec::with_capacity(poly.len() + 1);
+    let Some(&first) = poly.first() else { return out };
+    let start = dot(first, n) - c;
+    let (mut a, mut da) = (first, start);
+    for i in 1..=poly.len() {
+        let (b, db) = if i < poly.len() { (poly[i], dot(poly[i], n) - c) } else { (first, start) };
+        if da <= 0.0 {
+            out.push(a);
+        }
+        if (da <= 0.0) != (db <= 0.0) {
+            out.push(lerp(a, b, da / (da - db)));
+        }
+        (a, da) = (b, db);
+    }
+    out
 }
 
 /// Shrink a convex polygon by moving every edge inward by its own distance (`d[i]` for edge

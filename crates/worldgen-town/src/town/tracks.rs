@@ -54,6 +54,52 @@ impl Cells {
     }
 }
 
+/// The settlement's walls by where they lie: whether a place is inside one or near it asks only the sides about it (a
+/// metropolis' have thousands).
+struct Walls {
+    sides: Vec<(P, P)>,
+    /// Sides by the ground within `off` ft of them; each wall's by the band of land across they pass.
+    at: Cells,
+    bands: Vec<FastMap<i64, Vec<(P, P)>>>,
+    off: f64,
+}
+
+impl Walls {
+    fn band(y: f64) -> i64 {
+        crate::core::floor(y / Cells::FT) as i64
+    }
+    fn new(walls: &[Vec<P>], off: f64) -> Walls {
+        let of = |w: &Vec<P>| (0..w.len()).map(|k| (w[k], w[(k + 1) % w.len()])).collect::<Vec<_>>();
+        let rings: Vec<Vec<(P, P)>> = walls.iter().filter(|w| w.len() >= 3).map(of).collect();
+        let bands = rings.iter().map(|sides| {
+            let mut out: FastMap<i64, Vec<(P, P)>> = FastMap::default();
+            for &(a, b) in sides {
+                (Self::band(a[1].min(b[1]))..=Self::band(a[1].max(b[1]))).for_each(|y| out.entry(y).or_default().push((a, b)));
+            }
+            out
+        });
+        let bands = bands.collect();
+        let sides: Vec<(P, P)> = rings.into_iter().flatten().collect();
+        Walls { at: Cells::new(sides.iter().map(|s| grow(bbox(&[s.0, s.1]), off + 1.0))), sides, bands, off }
+    }
+    /// Inside a wall, or within `off` ft of one.
+    fn keeps(&self, p: P) -> bool {
+        // (As `contains` has it: a side wholly above or below `p` is never crossed.)
+        let inside = |sides: &Vec<(P, P)>| sides.iter().filter(|(b, a)| (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]).count() % 2 == 1;
+        self.at.at(p).any(|k| seg_dist(p, self.sides[k].0, self.sides[k].1) < self.off) || self.bands.iter().any(|b| b.get(&Self::band(p[1])).is_some_and(inside))
+    }
+}
+
+/// Whether `p` is within `d` ft of `poly`'s outline (`outline_dist` < `d`, no further than it takes to tell).
+#[inline]
+pub(super) fn within(poly: &[P], p: P, d: f64) -> bool {
+    let off = d + 0.01;
+    (0..poly.len()).any(|k| {
+        let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+        p[0] > a[0].min(b[0]) - off && p[0] < a[0].max(b[0]) + off && p[1] > a[1].min(b[1]) - off && p[1] < a[1].max(b[1]) + off && seg_dist(p, a, b) < d
+    })
+}
+
 /// The stretches of `line` worth a track: where every piece may `pass`, and is `near` a field or in a short gap between
 /// two that are; none under `shortest` ft.
 pub(super) fn kept(line: &[P], pass: &dyn Fn(P, P) -> bool, near: &dyn Fn(P) -> bool, shortest: f64) -> Vec<Vec<P>> {
@@ -135,20 +181,21 @@ pub(super) fn settle(l: &mut Layout, lattice: Vec<Vec<P>>, others: &[(&Vec<P>, [
     let cell = |p: P| (crate::core::floor(p[0] / 40.0) as i64, crate::core::floor(p[1] / 40.0) as i64);
     let mut out: Vec<Vec<P>> = Vec::new();
     let in_field = |m: P| field_at.at(m).any(|k| holds(&fields[k].1, m) && contains(fields[k].0, m) && outline_dist(fields[k].0, m) > 1.5);
+    let walls = Walls::new(&l.walls, 40.0);
     let mut own = 0;
     for (n, line) in lines.into_iter().enumerate() {
         let pass = |a: P, b: P| {
             let m = lerp(a, b, 0.5);
             let (i, j) = cell(m);
-            !solid_at.at(m).any(|k| { let (p, bb, gap) = &solid[k]; holds(bb, m) && (contains(p, m) || outline_dist(p, m) < *gap) })
+            !solid_at.at(m).any(|k| { let (p, bb, gap) = &solid[k]; holds(bb, m) && (contains(p, m) || within(p, m, *gap)) })
                 && !in_field(m)
                 && !other_at.at(m).any(|k| holds(&others[k].1, m) && contains(others[k].0, m))
                 && !seg_at.at(m).any(|k| alongside(a, b, segs[k].0, segs[k].1, segs[k].2 + 12.0))
-                && !l.walls.iter().any(|w| w.len() >= 3 && (contains(w, m) || outline_dist(w, m) < 40.0))
+                && !walls.keeps(m)
                 && !(-1..=1).any(|dj| (-1..=1).any(|di| had.get(&(i + di, j + dj)).is_some_and(|v| v.iter().any(|&(s, e)| alongside(a, b, s, e, BESIDE)))))
         };
         // (A lattice track runs on past a field that isn't its, too: no break at the settlement's edge.)
-        let near = |p: P| field_at.at(p).any(|k| holds(&fields[k].1, p) && outline_dist(fields[k].0, p) < BY_FIELD) || (n < pieces && by_other.at(p).any(|k| outline_dist(others[k].0, p) < BY_FIELD));
+        let near = |p: P| field_at.at(p).any(|k| holds(&fields[k].1, p) && within(fields[k].0, p, BY_FIELD)) || (n < pieces && by_other.at(p).any(|k| within(others[k].0, p, BY_FIELD)));
         let new = kept(&line, &pass, &near, if n < pieces { 0.0 } else { SHORTEST });
         for s in new.iter().flat_map(|t| t.windows(2)) {
             had.entry(cell(lerp(s[0], s[1], 0.5))).or_default().push((s[0], s[1]));
@@ -209,7 +256,7 @@ pub(super) fn foot(p: P, s: P, e: P) -> P {
 
 /// Whether a field of `fields` (with its box grown by the reach; `at` where they lie) is by `p`.
 pub(super) fn by_field(fields: &[(&Vec<P>, [f64; 4])], at: &Cells, p: P) -> bool {
-    at.at(p).map(|k| &fields[k]).any(|(f, b)| p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3] && outline_dist(f, p) < BY_FIELD)
+    at.at(p).map(|k| &fields[k]).any(|(f, b)| p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3] && within(f, p, BY_FIELD))
 }
 
 /// A field's box as `by_field` takes it.

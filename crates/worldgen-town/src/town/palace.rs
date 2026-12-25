@@ -205,10 +205,18 @@ pub(super) fn clear_ground(site: &Site, l: &Layout, p: &Building, u: P, ccw: boo
     let reach = 0.75 * N as f64 * SQ;
     // (A corner off the block's box, a little grown, is off the block: no test needed.)
     let bb = crate::core::geom::grow(bbox(block), 1e-6);
+    // (Each corner is asked once for the four squares it is one of.)
+    let corners: Vec<bool> = (0..(N + 1) * (N + 1))
+        .map(|k| {
+            let pt = at((k % (N + 1)) as f64, (k / (N + 1)) as f64);
+            pt[0] >= bb[0] && pt[0] <= bb[2] && pt[1] >= bb[1] && pt[1] <= bb[3] && contains(block, pt)
+        })
+        .collect();
     let mut free: Vec<bool> = (0..N * N)
         .map(|k| {
-            let q = cell(k % N, k / N);
-            q.iter().all(|pt| pt[0] >= bb[0] && pt[0] <= bb[2] && pt[1] >= bb[1] && pt[1] <= bb[3]) && q.iter().chain(std::iter::once(&centroid(&q))).all(|pt| contains(block, *pt))
+            let (i, j) = (k % N, k / N);
+            let c = j * (N + 1) + i;
+            corners[c] && corners[c + 1] && corners[c + N + 1] && corners[c + N + 2] && contains(block, centroid(&cell(i, j)))
         })
         .collect();
     // (The squares of the box of `pts` on the lattice, `pad` squares more all round.)
@@ -282,10 +290,12 @@ pub(super) fn clear_ground(site: &Site, l: &Layout, p: &Building, u: P, ccw: boo
             }
         }
     }
+    // (The lattice's corners are nearer than `reach`: a tower further off is clear of every square.)
+    let towers: Vec<P> = l.towers.iter().copied().filter(|t| dist(*t, c0) < reach + 40.0).collect();
     for (k, f) in free.iter_mut().enumerate() {
         if *f {
             let q = cell(k % N, k / N);
-            *f = by_lanes[k] && l.towers.iter().all(|t| dist(*t, centroid(&q)) > 20.0);
+            *f = by_lanes[k] && towers.iter().all(|t| dist(*t, centroid(&q)) > 20.0);
         }
     }
     // (How many squares of the box from (0, 0) to (i, j) are free.)

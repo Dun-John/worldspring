@@ -143,21 +143,38 @@ const MAX_PARCELS: usize = 1_500;
 struct Ground<'a> {
     plan: PlanGround<'a>,
     over: Over,
-    nodes: RefCell<FastMap<(i64, i64), f64>>,
+    /// Heights read so far: the parcel's by row from `from`, `across` a row (NaN: not yet), those beyond by their place.
+    nodes: Vec<std::cell::Cell<f64>>,
+    from: (i64, i64),
+    across: i64,
+    beyond: RefCell<FastMap<(i64, i64), f64>>,
 }
 
 impl<'a> Ground<'a> {
     fn new(world: &World, t0: &'a T0, rect: [f64; 4]) -> Ground<'a> {
         let g = &world.geom;
         let lattice = g.spacing_ft(g.first_refine_level.saturating_sub(1));
-        Ground { plan: PlanGround::new(t0, rect, rect, lattice, GROUND_FT), over: Over::rect(world, t0, rect), nodes: RefCell::new(FastMap::default()) }
+        let at = |v: f64| crate::core::floor(v / GROUND_FT) as i64;
+        let (from, to) = ((at(rect[0]) - 2, at(rect[1]) - 2), (at(rect[2]) + 3, at(rect[3]) + 3));
+        let across = to.0 - from.0 + 1;
+        let nodes = vec![std::cell::Cell::new(f64::NAN); (across * (to.1 - from.1 + 1)) as usize];
+        Ground { plan: PlanGround::new(t0, rect, rect, lattice, GROUND_FT), over: Over::rect(world, t0, rect), nodes, from, across, beyond: RefCell::new(FastMap::default()) }
     }
 
     fn node(&self, i: i64, j: i64) -> f64 {
-        *self.nodes.borrow_mut().entry((i, j)).or_insert_with(|| {
+        let read = || {
             let (x, y) = (i as f64 * GROUND_FT, j as f64 * GROUND_FT);
             self.plan.ground(x, y, true) + self.plan.depth(x, y) + self.over.at(x, y)
-        })
+        };
+        let (di, dj) = (i - self.from.0, j - self.from.1);
+        if di < 0 || dj < 0 || di >= self.across {
+            return *self.beyond.borrow_mut().entry((i, j)).or_insert_with(read);
+        }
+        let Some(had) = self.nodes.get((dj * self.across + di) as usize) else { return *self.beyond.borrow_mut().entry((i, j)).or_insert_with(read) };
+        if had.get().is_nan() {
+            had.set(read());
+        }
+        had.get()
     }
 
     fn at(&self, p: P) -> f64 {
@@ -213,6 +230,10 @@ impl Line {
     fn new(pts: Vec<P>, off: f64) -> Line {
         let bbox = grow(bbox(&pts), off);
         Line { pts, off, bbox }
+    }
+    /// Its distance from `p` (`near`'s, without the way).
+    fn dist(&self, p: P) -> f64 {
+        self.pts.windows(2).map(|s| seg_dist(p, s[0], s[1])).fold(f64::MAX, f64::min)
     }
     /// Its distance from `p` and the way it runs there.
     fn near(&self, p: P) -> (f64, P) {
@@ -365,8 +386,8 @@ impl Lay<'_> {
 
     /// How far out `p` is in the nearest belt: 1 at its edge on ground like this.
     fn far(&self, p: P, biome: Biome) -> f64 {
-        let road = self.roads.iter().filter(|l| box_gap(l.bbox, [p[0], p[1], p[0], p[1]]) < 900.0).map(|l| l.near(p).0).fold(f64::MAX, f64::min);
-        let river = self.rivers.iter().filter(|l| box_gap(l.bbox, [p[0], p[1], p[0], p[1]]) < 1_200.0).map(|l| l.near(p).0 - l.off).fold(f64::MAX, f64::min);
+        let road = self.roads.iter().filter(|l| box_gap(l.bbox, [p[0], p[1], p[0], p[1]]) < 900.0).map(|l| l.dist(p)).fold(f64::MAX, f64::min);
+        let river = self.rivers.iter().filter(|l| box_gap(l.bbox, [p[0], p[1], p[0], p[1]]) < 1_200.0).map(|l| l.dist(p) - l.off).fold(f64::MAX, f64::min);
         let n = gradient2(self.seed ^ 0x5eed, p[0] / 3_100.0, p[1] / 3_100.0) + 0.5 * gradient2(self.seed ^ 0x5eee, p[0] / 1_300.0, p[1] / 1_300.0);
         let k = 0.55 + 0.5 * soil(biome) + 0.4 * (1.0 - smoothstep(150.0, 900.0, road)) + 0.25 * (1.0 - smoothstep(200.0, 1_200.0, river)) + 0.35 * n;
         let k = k.clamp(0.3, STRETCH);
@@ -412,7 +433,7 @@ impl Lay<'_> {
                     let m = (dist(s[0], s[1]) / 40.0).ceil().max(1.0) as usize;
                     for k in 0..=m {
                         let p = lerp(s[0], s[1], k as f64 / m as f64);
-                        if contains(&f, p) || outline_dist(&f, p) < l.off {
+                        if p[0] > fb[0] - 1.0 && p[0] < fb[2] + 1.0 && p[1] > fb[1] - 1.0 && p[1] < fb[3] + 1.0 && (contains(&f, p) || super::tracks::within(&f, p, l.off)) {
                             by.push(p);
                         }
                     }
@@ -781,7 +802,7 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
                     if !off.clear(&f) || settled.iter().any(|h| contains(&f, h.at) || outline_dist(&f, h.at) < h.reach) {
                         continue;
                     }
-                    let wet = lay.rivers.iter().any(|l| l.near(fc).0 < l.off + 130.0);
+                    let wet = lay.rivers.iter().any(|l| in_box(grow(l.bbox, 131.0), fc) && l.dist(fc) < l.off + 130.0);
                     let grazed = match way {
                         Style::Closes => 0.3,
                         Style::Hill => 0.5,
@@ -842,7 +863,8 @@ fn lay(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Parcel> {
         l.tracks = tracks.iter().filter(|t| t.1.is_none()).map(|t| t.0.clone()).collect();
         let ways: Vec<(P, P, f64)> = lay.roads.iter().flat_map(|r| r.pts.windows(2).map(move |s| (s[0], s[1], r.off - ROAD_OFF))).collect();
         let theirs: Vec<(&Vec<P>, [f64; 4])> = fields.iter().filter(|f| f.2.is_some()).map(|f| (&f.0, bbox(&f.0))).collect();
-        l.farmyards = super::farmyard::choose(&l, &|a, b| lay.ground.at(b) - lay.ground.at(a), &ways, &|p| theirs.iter().any(|(f, b)| in_box(*b, p) && contains(f, p)), &|p, h| roof_look(t0, p, h));
+        let theirs_at = super::tracks::Cells::new(theirs.iter().map(|f| f.1));
+        l.farmyards = super::farmyard::choose(&l, &|a, b| lay.ground.at(b) - lay.ground.at(a), &ways, &|p| theirs_at.at(p).any(|k| in_box(theirs[k].1, p) && contains(theirs[k].0, p)), &|p, h| roof_look(t0, p, h));
         // (A yard's way out may reach past the fields.)
         l.bbox = l.tracks.iter().fold(l.bbox, |a, t| {
             let b = grow(bbox(t), 8.0);
