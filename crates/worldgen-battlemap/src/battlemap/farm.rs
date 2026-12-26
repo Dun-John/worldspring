@@ -190,7 +190,7 @@ pub(super) struct Prop {
 /// The share of the pastures with stock out on them.
 const GRAZED: f64 = 0.62;
 /// The share of the sown fields with a scarecrow (flax, no bird's food, has none).
-const SCARECROWS: f64 = 0.06;
+const SCARECROWS: f64 = 0.12;
 /// The least field worth one (sq ft).
 const SCARECROW_SQFT: f64 = 8_000.0;
 
