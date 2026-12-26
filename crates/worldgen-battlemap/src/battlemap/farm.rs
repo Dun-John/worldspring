@@ -7,13 +7,13 @@
 //! never depends on which chunk asks.
 //!
 //! 0.68: also what stands about a farmyard among the fields (`dress`: a hen house and its hens, ricks, a cart, a
-//! trough, pigs in the pen) and the herds out on the pastures, keyed the same way.
+//! trough, pigs in the pen), the herds out on the pastures and a scarecrow in some of the crops, keyed the same way.
 
 use crate::core::rng::{hash3, unit};
 use crate::battle::Kind;
 use crate::town::Layout;
 use crate::town::farmyard;
-use crate::town::fields::FieldUse;
+use crate::town::fields::{Crop, FieldUse};
 use crate::town::geom::{add, bbox, boxes_meet, centroid, contains, dist, grow, lerp, mul, outline_dist, seg_dist, sub};
 use crate::town::village::PlotKind;
 
@@ -189,8 +189,12 @@ pub(super) struct Prop {
 
 /// The share of the pastures with stock out on them.
 const GRAZED: f64 = 0.62;
+/// The share of the sown fields with a scarecrow (flax, no bird's food, has none).
+const SCARECROWS: f64 = 0.06;
+/// The least field worth one (sq ft).
+const SCARECROW_SQFT: f64 = 8_000.0;
 
-/// What farmyards hold and what grazes the pastures of `l`, with their middles in `rect`.
+/// What farmyards hold, what grazes the pastures and what guards the crops of `l`, with their middles in `rect`.
 pub(super) fn dress(l: &Layout, rect: [f64; 4], out: &mut Vec<Prop>) {
     let inside = |p: P| p[0] >= rect[0] && p[0] < rect[2] && p[1] >= rect[1] && p[1] < rect[3];
     let mut put = |kind: Kind, at: P, rot: f64, scale: f64, h: u64| {
@@ -223,6 +227,33 @@ pub(super) fn dress(l: &Layout, rect: [f64; 4], out: &mut Vec<Prop>) {
         for j in 0..n {
             let (u, v) = (34.0 + 8.0 * (j % 3) as f64 + 3.0 * (roll(80 + j) - 0.5), 35.0 + 12.0 * (j / 3) as f64 + 5.0 * (roll(90 + j) - 0.5) + if n <= 3 { 6.0 } else { 0.0 });
             put(kind, y.at(u, v), roll(100 + j) * std::f64::consts::TAU, if kind == Kind::Pig && j > 1 { 0.75 } else { 1.0 }, hash3(h, j, 4, 2));
+        }
+    }
+    // Scarecrows: out in the crop, well in from its edges, off the tracks, a copse and a farmyard.
+    for (i, f) in l.fields.iter().enumerate() {
+        let Some(info) = l.field_info.get(i) else { continue };
+        if info.kind != FieldUse::Arable || info.crop == Crop::Flax || f.len() < 3 || !boxes_meet(bbox(f), rect) {
+            continue;
+        }
+        let h = key(centroid(f), 6);
+        let roll = |k: i64| unit(hash3(h, k, 0, 0xfc));
+        let sq = crate::town::geom::area(f).abs();
+        if roll(1) >= SCARECROWS || sq < SCARECROW_SQFT {
+            continue;
+        }
+        let b = bbox(f);
+        let copse = crate::town::rural::copse(l, i);
+        let yard = farmyard::on_field(l, i).map(|y| y.outline());
+        let free = |p: P| {
+            contains(f, p)
+                && outline_dist(f, p) > 18.0
+                && copse.is_none_or(|(cc, r)| dist(p, cc) > r + 12.0)
+                && yard.is_none_or(|o| !contains(&o, p) && outline_dist(&o, p) > 15.0)
+                && !l.tracks.iter().flat_map(|t| t.windows(2)).any(|s| seg_dist(p, s[0], s[1]) < 12.0)
+        };
+        let spot = (0..12).map(|t| [b[0] + (b[2] - b[0]) * roll(100 + 2 * t), b[1] + (b[3] - b[1]) * roll(101 + 2 * t)]).find(|&p| free(p));
+        if let Some(p) = spot {
+            put(Kind::Scarecrow, p, roll(2) * std::f64::consts::TAU, 0.95 + 0.1 * roll(3), h);
         }
     }
     // (The buildings a beast keeps off: those by the fields here, found once.)

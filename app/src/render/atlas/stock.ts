@@ -1,10 +1,11 @@
 import { Graphics } from 'pixi.js';
-import { FT, INK, blob, oval, shade } from './common';
+import { FT, INK, WOOD, blob, oval, shade } from './common';
 import { LINE } from '../pen';
 import { band, beastOutline } from './square';
 import { inked } from './street';
 
-// 0.68: a farm's stock besides the cattle market's cows and sheep (`square.ts`), from straight above, noses toward +x.
+// 0.68: a farm's stock besides the cattle market's cows and sheep (`square.ts`), from straight above, noses toward +x;
+// and the scarecrow that keeps the birds off the crops.
 
 type Prof = [number, number][];
 const SIDES = [-1, 1] as const;
@@ -102,5 +103,65 @@ export function hens(g: Graphics, r: number, rnd: () => number, v: number) {
     g.poly([...at(1.12, -0.12), ...at(1.42, 0), ...at(1.12, 0.12)]).fill(0xe0a83a).stroke({ width: 0.9, color: INK });
     g.circle(...at(0.92, 0), s * 0.29).fill(shade(coat, 1.1)).stroke({ width: 1.2, color: INK });
     g.moveTo(...at(0.68, 0)).lineTo(...at(1.12, 0)).stroke({ width: cock ? 3 : 2.1, color: 0xc4302a, cap: 'round' });
+  }
+}
+
+/** Scarecrow (5 ft across the arms), facing +x: an old coat on a crossbar, straw at the cuffs and the hem, a hat over
+ * a sacking face; a blue coat and straw hat (v0), a red coat and brown felt hat (v1), a green coat and a bare sack
+ * head tied with string (v2), a brown coat and grey hat, a crow perched on its arm (v3). */
+export function scarecrow(g: Graphics, r: number, rnd: () => number, v: number) {
+  void r;
+  const coat = [0x4e6a8a, 0xa04a38, 0x5e7a42, 0x86643e][v];
+  const patch = [0xc89a4a, 0x5a6e80, 0xb8643a, 0xa8a068][v];
+  const [straw, sack] = [0xe2c25e, 0xd6b987];
+  // The crossbar's ends past the hands, and straw out of the cuffs and from under the coat.
+  inked(g, () => g.moveTo(0, -2.55 * FT).lineTo(0, 2.55 * FT), 0.2 * FT, WOOD[2]);
+  const tufts = () => {
+    for (const s of SIDES) for (const d of [-0.34, -0.12, 0.12, 0.34]) g.moveTo(d * 0.5 * FT, s * 1.85 * FT).lineTo(d * 1.3 * FT, s * (2.42 - Math.abs(d) * 0.5) * FT);
+    for (const y of [-0.5, 0.1, 0.55]) g.moveTo(-0.5 * FT, y * FT).lineTo((-1.02 - rnd() * 0.12) * FT, y * 1.3 * FT);
+  };
+  inked(g, tufts, 1.7, straw);
+  // The coat: a sleeve down each arm, wider at the cuff, the back's hem ragged.
+  const w = () => (rnd() - 0.5) * 0.12;
+  const pts: [number, number][] = [
+    [0.36, -1.98], [0.34, -1.1], [0.62, -0.62], [0.68, 0], [0.62, 0.62], [0.34, 1.1], [0.36, 1.98], [-0.4 + w(), 2.0], [-0.42, 1.1],
+    [-0.88 + w(), 0.76], [-0.68, 0.45], [-0.96 + w(), 0.16], [-0.74, -0.14], [-0.94 + w(), -0.44], [-0.8, -0.78], [-0.42, -1.1], [-0.4 + w(), -2.0],
+  ];
+  g.poly(pts.flatMap(([x, y]) => [x * FT, y * FT])).fill(coat).stroke({ width: LINE + 0.4, color: INK, join: 'round' });
+  for (const s of SIDES) g.moveTo(-0.24 * FT, s * 0.95 * FT).lineTo(-0.2 * FT, s * 1.85 * FT);
+  g.stroke({ width: 2.4, color: shade(coat, 0.75), cap: 'round' });
+  // A patch on one sleeve.
+  const t = v % 2 ? -1 : 1;
+  g.rect(-0.2 * FT, (t * 1.45 - 0.22) * FT, 0.42 * FT, 0.44 * FT).fill(patch).stroke({ width: 1, color: INK });
+  if (v === 2) {
+    // The sack's gathered top, its string and a seam.
+    g.poly(blob(0.08 * FT, 0, 0.62 * FT, 11, 0.12, rnd)).fill(sack).stroke({ width: LINE, color: INK, join: 'round' });
+    g.poly(oval(-0.06 * FT, -0.12 * FT, 0.32 * FT, 0.26 * FT, 0, 10)).fill(shade(sack, 1.12));
+    for (let i = 0; i < 6; i++) g.moveTo(0.08 * FT, 0).lineTo((0.08 + Math.cos(i * 1.05) * 0.42) * FT, Math.sin(i * 1.05) * 0.42 * FT);
+    g.stroke({ width: 1.1, color: shade(sack, 0.68), cap: 'round' });
+    g.circle(0.08 * FT, 0, 0.14 * FT).fill(0x9a5a34).stroke({ width: 1, color: INK });
+  } else {
+    // The hat: a floppy brim, its band and the crown, dented.
+    const hat = [0xd8b254, 0x7a5434, 0, 0x7c7660][v];
+    const band = [0xa8432e, 0x3e2c20, 0, 0x4a3a34][v];
+    g.poly(blob(0.1 * FT, 0, 0.86 * FT, 11, 0.2, rnd)).fill(hat).stroke({ width: LINE + 0.4, color: INK, join: 'round' });
+    if (v === 0) {
+      for (let i = 0; i < 14; i++) g.moveTo((0.1 + Math.cos(i * 0.449) * 0.5) * FT, Math.sin(i * 0.449) * 0.5 * FT).lineTo((0.1 + Math.cos(i * 0.449) * 0.7) * FT, Math.sin(i * 0.449) * 0.7 * FT);
+      g.stroke({ width: 1.1, color: shade(hat, 0.75) });
+    }
+    g.poly(oval(0.1 * FT, 0, 0.52 * FT, 0.44 * FT, 0, 14)).fill(band).stroke({ width: 1.2, color: INK });
+    g.poly(oval(0.09 * FT, 0, 0.43 * FT, 0.35 * FT, 0, 14)).fill(shade(hat, 1.12));
+    // (Pinched at the front.)
+    for (const s of SIDES) g.moveTo(0.42 * FT, s * 0.06 * FT).quadraticCurveTo(0.2 * FT, s * 0.08 * FT, 0.02 * FT, s * 0.2 * FT);
+    g.stroke({ width: 1.4, color: shade(hat, 0.7), cap: 'round' });
+  }
+  if (v === 3) {
+    // The crow, looking back at the hat.
+    const y = 1.55 * FT;
+    g.poly([-0.1 * FT, y + 0.3 * FT, -0.22 * FT, y + 0.85 * FT, 0.22 * FT, y + 0.85 * FT, 0.1 * FT, y + 0.3 * FT]).fill(0x26262e).stroke({ width: 1, color: INK, join: 'round' });
+    g.poly(oval(0, y, 0.27 * FT, 0.45 * FT, 0, 12)).fill(0x34343e).stroke({ width: 1.2, color: INK });
+    g.poly(oval(-0.08 * FT, y + 0.02 * FT, 0.08 * FT, 0.3 * FT, 0, 8)).fill(0x5c6076);
+    g.poly([-0.09 * FT, y - 0.62 * FT, 0, y - 0.9 * FT, 0.09 * FT, y - 0.62 * FT]).fill(0x8a8478).stroke({ width: 0.9, color: INK });
+    g.circle(0, y - 0.48 * FT, 0.2 * FT).fill(0x34343e).stroke({ width: 1, color: INK });
   }
 }

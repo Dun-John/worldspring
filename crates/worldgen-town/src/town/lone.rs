@@ -292,6 +292,8 @@ pub(super) fn plan(kind: PoiKind, look: u32, rng: &mut Pcg32, up: Option<P>) -> 
             }
             rows(&mut p.props, add(mul(u, -6.0), mul(v, -52.0)), u, 30.0, 10.0, 2, 4, Kind::Headstone, rng);
             p.prop(add(mul(u, 20.0), mul(v, -50.0)), 0.0, Kind::Yew, rng.below(4) as u8, 1.0);
+            // (At the beds' end, looking over them.)
+            p.prop(add(garden, mul(u, 14.5)), a + std::f64::consts::PI, Kind::Scarecrow, rng.below(4) as u8, 1.0);
         }
         // High in the hills: a chapel, the brothers' cells in a row, prayer cairns along the path.
         (PoiKind::Monastery, 1) => {

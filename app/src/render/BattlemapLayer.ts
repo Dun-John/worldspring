@@ -1659,7 +1659,7 @@ const HALF_TURN = new Map([
  * NW-lit look still reads turned (approved in the gallery, `?gallery=1&turn=1`), and the uprights drawn straight
  * down (the notice board to the standing stone). Trees, plants, pools and hazards never turn; nor does the market
  * cross, whose cross's shadow is drawn into it. */
-export const TURNABLE = new Set(['barrels', 'crates', 'headstone', 'statue on a plinth', 'haystack', 'rock pile', 'well', 'notice board', 'signpost', 'stocks', 'lamp post', 'topiary', 'garden statue', 'standing stone', 'cow', 'sheep', 'pig', 'goat', 'hens']);
+export const TURNABLE = new Set(['barrels', 'crates', 'headstone', 'statue on a plinth', 'haystack', 'rock pile', 'well', 'notice board', 'signpost', 'stocks', 'lamp post', 'topiary', 'garden statue', 'standing stone', 'cow', 'sheep', 'pig', 'goat', 'hens', 'scarecrow']);
 
 /** Whether a built-in kind is drawn at its `rot`: some always, others only when turned by hand.
  * (Uploaded sprites always are.) */

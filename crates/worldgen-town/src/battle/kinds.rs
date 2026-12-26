@@ -115,6 +115,8 @@ pub enum Kind {
     Pig = 128,
     Goat = 129,
     Hens = 130,
+    /// Among the crops (`battlemap::farm`).
+    Scarecrow = 131,
     // R5 M20: a harbour's (`town::harbour`).
     Rowboat = 140,
     FishingBoat = 141,
@@ -311,11 +313,13 @@ static MORE: [&[(Kind, KindInfo)]; 10] = [
     &FARM,
 ];
 
-/// Farm stock (0.68): a pig and a goat about 4 ft long; a few hens and their cock pecking about, in no one's way.
-const FARM: [(Kind, KindInfo); 3] = [
+/// Farm stock (0.68): a pig and a goat about 4 ft long; a few hens and their cock pecking about, in no one's way;
+/// a scarecrow on its post, 5 ft across the arms.
+const FARM: [(Kind, KindInfo); 4] = [
     (Kind::Pig, k(Kind::Pig, "pig", 0.45, false, false, 0, true, 2.5, true)),
     (Kind::Goat, k(Kind::Goat, "goat", 0.42, false, false, 0, true, 3.0, true)),
     (Kind::Hens, k(Kind::Hens, "hens", 0.6, false, false, 0, false, 0.0, false)),
+    (Kind::Scarecrow, k(Kind::Scarecrow, "scarecrow", 0.25, true, false, 1, false, 6.0, true)),
 ];
 
 /// What stands by houses' walls and in their gardens (`battlemap::cover::place_town_props`): ids
