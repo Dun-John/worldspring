@@ -7,6 +7,7 @@ import type { ColorMesh, Roof } from './battlePrep';
 import { PX } from '../render/scale';
 import { INK, FT } from '../render/pen';
 import { shade as shadeHex } from './color';
+import { flatDetails, pitchedDetails } from './roofDetails';
 
 export { PX };
 
@@ -43,7 +44,7 @@ const SOOT = 12;
 
 /** Triangles with a per-vertex straight-alpha colour; roof faces carry their material's pattern
  * (`colormesh.frag`), everything else (lines, outlines, shadows) is plain. */
-class MeshBuilder {
+export class MeshBuilder {
   pos: number[] = [];
   color: number[] = [];
   roof: number[] = [];
@@ -241,6 +242,7 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
     if (!roof.cone && flat) {
       flatRoof(g, roof.pts, tint);
       if (roof.smoke) smoke(g, roof.pts, 0.2);
+      else flatDetails(g, roof, roof.pts, tint);
       g.outline(roof.pts, INK_OUT, ROOF_INK);
       continue;
     }
@@ -250,6 +252,7 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
     if (wings.length > 1 && !roof.cone && (roof.shape === HIP || roof.shape === GABLE)) {
       rangesMesh(g, wings, tint, roof.shape === GABLE);
       if (roof.smoke) smoke(g, wings[0], 0.28);
+      else pitchedDetails(g, { ...roof, floors: 1 }, wings[0], tint);
       // (Inked round the ranges, not the footprint: a court's gateway range runs on over its arch.)
       for (const [ax, ay, bx, by] of unionEdges(wings)) g.line(ax, ay, bx, by, INK_OUT, ROOF_INK, 1, INK_OUT / 2);
       archMouth(g, roof, tint, false);
@@ -282,6 +285,7 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
     if (roof.smoke) smoke(g, parts[0], roof.cone || roof.shape === CONE ? 0.5 : 0.28);
     if (parts.length > 1) for (const part of parts) g.outline(part, INK_LINE, ROOF_INK);
     g.outline(roof.pts, INK_OUT, ROOF_INK);
+    if (parts.length === 1 && !roof.cone) pitchedDetails(g, roof, parts[0], tint);
   }
   return g.build();
 }
