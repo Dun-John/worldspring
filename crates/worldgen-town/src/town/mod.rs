@@ -298,6 +298,9 @@ pub struct Layout {
     pub farmyards: Vec<farmyard::Farmyard>,
     /// Built-up patches (streets are the ground inside these that no building covers).
     pub districts: Vec<Vec<P>>,
+    /// (0.68 cities) Each of `districts`' ward (`Ward as u8`), in step: what its ground is, paved to the walls or
+    /// a yard (`battlemap::town_ground`).
+    pub district_wards: Vec<u8>,
     /// Built blocks (ward patches minus their streets): drawn instead of buildings when
     /// zoomed out.
     pub blocks: Vec<Vec<P>>,
@@ -407,6 +410,35 @@ pub struct Layout {
     /// P2 160: a city's quay fronts along its docks' shore (`quays`), made ground.
     pub quays: Vec<harbour::Quay>,
     pub port: Option<&'static str>,
+}
+
+/// (0.68 cities) The blocks of `l` near `rect` whose ground shows between the houses on the plan, each with its
+/// mark (2 paving and yards, 3 a poor or working ward's trodden earth), by the ward of the district it is in: a
+/// noble's, a temple's and a castle's keep the land's own green, as on the battlemap (`town_ground`).
+pub fn block_ground(l: &Layout, rect: [f64; 4]) -> impl Iterator<Item = (&Vec<P>, u32)> {
+    let boxes: Vec<[f64; 4]> = l.districts.iter().map(|d| geom::bbox(d)).collect();
+    let here = move |poly: &[P]| {
+        let c = geom::centroid(poly);
+        (poly.len() >= 3 && c[0] >= rect[0] && c[0] < rect[2] && c[1] >= rect[1] && c[1] < rect[3]).then_some(c)
+    };
+    // (A market's houses stand on its own patch, which has no block.)
+    let markets = l.districts.iter().zip(&l.district_wards).filter(move |(d, w)| **w == Ward::Plaza as u8 && here(d).is_some()).map(|(d, _)| (d, 2));
+    let blocks = l.blocks.iter().filter_map(move |bl| {
+        let c = here(bl)?;
+        let k = (0..boxes.len()).find(|&k| {
+            let b = boxes[k];
+            c[0] >= b[0] && c[0] <= b[2] && c[1] >= b[1] && c[1] <= b[3] && geom::contains(&l.districts[k], c)
+        })?;
+        let is = |w: Ward| l.district_wards.get(k) == Some(&(w as u8));
+        if is(Ward::Slum) || is(Ward::Docks) || is(Ward::Military) {
+            Some((bl, 3))
+        } else if is(Ward::Craft) || is(Ward::Merchant) || is(Ward::Common) {
+            Some((bl, 2))
+        } else {
+            None
+        }
+    });
+    markets.chain(blocks)
 }
 
 /// One street piece of a flight of steps (world ft): its centreline from the bottom up, its
@@ -721,6 +753,7 @@ impl Layout {
             tracks: Vec::new(),
             farmyards: Vec::new(),
             districts: Vec::new(),
+            district_wards: Vec::new(),
             blocks: Vec::new(),
             buildings: Vec::new(),
             bridges: Vec::new(),

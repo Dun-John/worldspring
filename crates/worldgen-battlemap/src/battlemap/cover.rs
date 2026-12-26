@@ -165,7 +165,8 @@ pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, row
         });
         let by_wall = wall.is_some();
         let kind = match urb {
-            URBAN_STREET if by_wall && r < 0.035 => Some(if (h >> 20) & 1 == 0 { Kind::Barrel } else { Kind::Crate }),
+            // (0.68 cities: rarer than they were, the paving now reaching every wall, `town_ground`.)
+            URBAN_STREET if by_wall && r < 0.028 => Some(if (h >> 20) & 1 == 0 { Kind::Barrel } else { Kind::Crate }),
             // Headstones in rows (every other square, most of them).
             URBAN_GRAVEYARD if (gsx + i as i64) % 2 == 0 && (gsy + j as i64) % 3 == 0 && r < 0.8 && !rowless.get(k).is_some_and(|&x| x) => Some(Kind::Headstone),
             _ => None,
@@ -185,13 +186,13 @@ pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, row
 }
 
 /// What a house of `ward` keeps by its wall on ground `urb` (`r`, `h` the square's draw), if anything:
-/// on a street one square in 18 or so, in a village's toft or a noble's garden one in 10.
+/// on a street one square in 22 or so, in a village's toft or a noble's garden one in 10.
 fn by_house(urb: u8, ward: u8, r: f64, h: u64) -> Option<Kind> {
     use Kind::*;
     let noble = ward == Ward::Noble as u8;
     let (p, opts): (f64, &[Kind]) = match urb {
         URBAN_STREET => (
-            0.055,
+            0.046,
             match ward {
                 w if w == Ward::Noble as u8 => &[FlowerTub, GardenUrn, Topiary, FlowerTub, Bench],
                 w if w == Ward::Merchant as u8 => &[FlowerTub, Bench, Handcart, WaterButt, Crate],

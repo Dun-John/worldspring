@@ -516,6 +516,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
         let m = c.pts.len();
         if i < n_inner {
             l.districts.push(c.pts.clone());
+            l.district_wards.push(w as u8);
         }
         let d = insets(i, w);
         // Paved streets inside the town: each side of a street paves the strip between its

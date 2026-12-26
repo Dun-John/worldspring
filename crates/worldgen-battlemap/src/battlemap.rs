@@ -80,6 +80,7 @@ mod micro_relief;
 mod edits;
 mod types;
 mod road_cover;
+mod town_ground;
 mod footprint;
 mod set_pieces;
 use ground::*;
@@ -92,6 +93,7 @@ use pack::*;
 use edits::*;
 use types::*;
 use road_cover::*;
+use town_ground::Side;
 use footprint::*;
 pub use crate::battle::*;
 pub use crate::model::consts::{SQ, SQUARE_FT, DECK_CLEARANCE_FT};
@@ -275,6 +277,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // Round raised features on town squares: (centre, radius ft, kind, steps angle).
     let mut features: Vec<([f64; 2], f64, PlazaFeature, f64)> = Vec::new();
     let mut in_town = vec![false; HS * HS];
+    // (0.68 cities: the ward (from 1) of the district a square is in, 0 off them: `town_ground`.)
+    let mut ward_h = vec![0u8; HS * HS];
     // R7 159: whose ground a district's square is (an index into `town_land`, from 1: the land's
     // biome round the town's middle, the same in every chunk).
     let mut town_ix = vec![0u8; HS * HS];
@@ -448,7 +452,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         // Only streets are paved (stamped from the town's road lines below); yards and
         // gardens between buildings keep their natural ground, but no mounds or ditches.
         let mut land_ix = 0u8;
-        for d in &l.districts {
+        for (di, d) in l.districts.iter().enumerate() {
             let b = bbox(d);
             if !overlaps(b) {
                 continue;
@@ -461,6 +465,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 for i in i0..=i1 as usize {
                     if crate::town::geom::contains(d, center(i, j)) {
                         in_town[j * HS + i] = true;
+                        ward_h[j * HS + i] = l.district_wards.get(di).map_or(0, |w| w + 1);
                         if land_ix == 0 {
                             town_land.push(land_biome(t0, l.center));
                             land_ix = town_land.len().min(255) as u8;
@@ -588,7 +593,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                         let c = l.center;
                         yard_land = Some(Biome::from_u8(t0.sample_biome(c[0], c[1], t0.biome_warp(c[0], c[1]))[0])).filter(|b| !matches!(b, Biome::Ocean | Biome::Lake));
                     }
-                    if tended != 0 {
+                    // (0.68 cities: a town's castle's yard worn round its buildings too.)
+                    if tended != 0 || !l.site {
                         plaza::wear(p, &l, seed, [i0, j0, i1 as usize, j1 as usize], &center, &mut worn_h);
                     }
                 }
@@ -946,11 +952,13 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             let stone = l.site && *class == YARD_WAY;
             for (si, seg) in pts.windows(2).enumerate() {
                 let b = (seg[0][0].min(seg[1][0]) - half, seg[0][1].min(seg[1][1]) - half, seg[0][0].max(seg[1][0]) + half, seg[0][1].max(seg[1][1]) + half);
+                // (Its edge's ramp and its houses' fronts reach further than its own squares: `town_ground`.)
+                let far = town_ground::REACH_FT;
+                if !l.site && overlaps((b.0 - far, b.1 - far, b.2 + far, b.3 + far)) {
+                    lane_segs.push((half, seg[0], seg[1]));
+                }
                 if !overlaps(b) {
                     continue;
-                }
-                if l.tier == crate::t0::settle::Tier::Village {
-                    lane_segs.push((half, seg[0], seg[1]));
                 }
                 let (i0, j0, i1, j1) = range(b);
                 if i1 < 0.0 || j1 < 0.0 {
@@ -1939,6 +1947,13 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
         }
     }
+    // (0.68 cities) A town's ground between its streets and its houses, and how far inside a street's band
+    // each square lies (`town_ground`).
+    let halo_at = [ox - SQUARE_FT, oy - SQUARE_FT];
+    let mut street_d = if lane_segs.is_empty() { Vec::new() } else { band_depth(lane_segs.iter().copied(), town_ground::REACH_FT, halo_at) };
+    if !street_d.is_empty() && ward_h.iter().any(|&w| w != 0) {
+        town_ground::lay(seed, &ward_h, &mut urb_h, &mut street_d, |h| bld_h[h] == 0 && road_h[h] == 0 && hw[h] <= hh[h] && !ent_h[h], |h| center(h % HS, h / HS));
+    }
     let road: Vec<u8> = (0..n).map(|k| road_h[(k / SQ + 1) * HS + k % SQ + 1]).collect();
     let interior = |grid: &[f32]| -> Vec<f32> { (0..n).map(|k| grid[(k / SQ + 1) * HS + k % SQ + 1]).collect() };
     let height = interior(&hh);
@@ -1982,7 +1997,19 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     };
     let trail_at = |h: usize| if track_h.get(h).is_some_and(|&w| w > 0.0) { track_h[h] as f64 } else if !green_paths.is_empty() && road_h[h] == 0 && bld_h[h] == 0 && urb_h[h] != URBAN_STREET && hw[h] <= hh[h] && green_at(h) > -5.0 { (0.5 + 0.1 * green_at(h)).min(0.9) } else if trails.dist[h] < 2.0 && road_h[h] == 0 && bld_h[h] == 0 && urb_h[h] == 0 && hw[h] <= hh[h] { trails::cover(trails.dist[h]) } else { 0.0 };
     let road_segs = tile_roads.iter().chain(&made_roads).flat_map(|r| r.pts.windows(2).map(|w| (0.5 * r.class.width_ft(), w[0].p, w[1].p)));
-    let road_cov = road_cover(&road_h, road_segs, &lane_segs, |h| urb_h[h] == URBAN_STREET, [ox - SQUARE_FT, oy - SQUARE_FT], trail_at);
+    let here = crate::town::layouts_near(world, t0, [ox, oy, ox + SQ as f64 * SQUARE_FT, oy + SQ as f64 * SQUARE_FT]);
+    let tier_here = here.iter().map(|l| l.tier).max();
+    let paved = tier_here.is_some_and(|t| t >= crate::t0::settle::Tier::Town);
+    // (In a town its cobbled squares join the streets with no seam; what hides the ground lets the line run on.)
+    let side = |h: usize| match urb_h[h] {
+        URBAN_STREET => Side::On,
+        _ if !paved => Side::Off,
+        _ if bld_h[h] != 0 || hw[h] > hh[h] => Side::Free,
+        URBAN_WALL | URBAN_TOWER | URBAN_TOWER_FLOOR => Side::Free,
+        URBAN_PLAZA if !bailey_h[h] && !dirt_sq[h] && !motte_path[h] && sand_h.get(h) != Some(&true) => Side::On,
+        _ => Side::Off,
+    };
+    let road_cov = road_cover(&road_h, road_segs, Streets { depth: &street_d, paved }, side, halo_at, trail_at);
     let mut chunk = Chunk {
         key: *key,
         tier: vec![0; n],
@@ -2013,12 +2040,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     retier(&mut chunk, sea);
 
     // Surfaces. Towns and cities pave their streets; villages have packed earth.
-    let here = crate::town::layouts_near(world, t0, [ox, oy, ox + SQ as f64 * SQUARE_FT, oy + SQ as f64 * SQUARE_FT]);
-    let tier_here = here.iter().map(|l| l.tier).max();
     let mid = [ox + SQ as f64 * SQUARE_FT / 2.0, oy + SQ as f64 * SQUARE_FT / 2.0];
     let away = |l: &crate::town::Layout| (l.center[0] - mid[0]).hypot(l.center[1] - mid[1]);
     chunk.stone = here.iter().filter(|l| Some(l.tier) == tier_here).min_by(|a, b| away(a).total_cmp(&away(b))).map_or(0, |l| (l.index + 1) & 0xff_ffff | (l.culture as u32 % 5 + 1) << 24);
-    let paved = tier_here.is_some_and(|t| t >= crate::t0::settle::Tier::Town);
     let village = tier_here == Some(crate::t0::settle::Tier::Village);
     // (P145: the walls and castles a moat drawn by hand may run by, found when one does.)
     let mut moat_stone: Option<Vec<([f64; 2], [f64; 2])>> = None;
@@ -2091,6 +2115,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                     }
                 }
                 URBAN_DECK => chunk.surface[k] = if paved { Surface::Cobble } else { Surface::Road },
+                // (A town's yard on sand, salt, ash or bare rock is that, trodden.)
+                URBAN_YARD if ward_h[(k / SQ + 1) * HS + k % SQ + 1] != 0 && matches!(chunk.surface[k], Surface::Sand | Surface::Salt | Surface::Ash | Surface::Rock) => {}
                 URBAN_RUIN | URBAN_YARD => chunk.surface[k] = Surface::Dirt,
                 URBAN_WALL | URBAN_TOWER | URBAN_TOWER_FLOOR => chunk.surface[k] = Surface::Rock,
                 URBAN_PATH => chunk.surface[k] = Surface::Gravel,

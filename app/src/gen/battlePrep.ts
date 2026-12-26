@@ -319,7 +319,9 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     // (A square beside the road takes the kind of the road beside it.)
     const kindOf = (r: number) => (r & 0x80 ? 1 : (r & 0x7f) === 1 ? 0.5 : 0);
     let kind = kindOf(r);
-    if (!r && cover > 0) {
+    // (Beside no road, a town's cobbled street: the coverage's low bit, `road_cover.rs`.)
+    if (!r && roadCover[k] & 1) kind = 0.5;
+    else if (!r && cover > 0) {
       const hs = HS;
       const [x, y] = [k % hs, Math.floor(k / hs)];
       for (let d = 0; d < 8 && kind === 0; d++) {

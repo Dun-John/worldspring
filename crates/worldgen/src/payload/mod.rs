@@ -658,6 +658,10 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
             }
             let detailed = key.level >= BUILDING_MIN_LEVEL || l.tier == crate::t0::settle::Tier::Village;
             if detailed {
+                // (0.68 cities) A town's ground inside its blocks, under its streets and houses.
+                for (bl, code) in crate::town::block_ground(l, [ox, oy, ox + size, oy + size]) {
+                    push(bl, 8 | code << 8);
+                }
                 // (A layout of one building drawn by hand: `Created` kind building, `town::sites::drawn`.)
                 let drawn = l.site && (l.index as usize).checked_sub(t0.settlements.len()).and_then(|p| t0.pois.get(p)).is_some_and(|p| p.kind == crate::t0::settle::PoiKind::Building);
                 // R5 towns (115): the yurts' trodden ground and pens, under the buildings.

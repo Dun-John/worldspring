@@ -36,6 +36,9 @@ void main() {
     vec3 line = street ? pale : (vClass > 1.5 ? INK_TRACK : INK);
     // Bed: surface in the middle, ink along the edges (town streets meet blocks, no ink).
     vec3 surface = paved ? PAVED : EARTH;
+    // (0.68 cities: a town's streets pale against its blocks' ground on the plan, a main street paler, down to
+    // the paving's own tone by the battlemap's zoom.)
+    if (street && vClass < 4.5) surface = mix(vClass > 3.5 ? vec3(0.84, 0.80, 0.70) : vec3(0.79, 0.75, 0.66), PAVED, smoothstep(0.55, 1.1, vPpf));
     if (paved && vPpf > 1.0) {
         // Cobbles: offset rows of setts along the street, in feet.
         vec2 dir = ba / max(length(ba), 1e-6);

@@ -546,6 +546,11 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
             'fill: {
                 if built_on {
                     l.districts.push(ring.clone());
+                    l.district_wards.push(match &rec.fill {
+                        BlockFill::Generated { ward, .. } => ward_of(ward).unwrap_or(Ward::Park) as u8,
+                        // (Its ground left as it is: a park, a castle, a block built by hand.)
+                        _ => Ward::Park as u8,
+                    });
                 }
                 if let Some(kept) = &rec.kept {
                     // (Its fill laid out once: its buildings to keep, its open ground, its plots.)
@@ -695,6 +700,7 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
         l.roads.extend(fl.roads.iter().cloned());
         l.blocks.extend(fl.blocks.iter().cloned());
         l.districts.extend(fl.districts.iter().cloned());
+        l.district_wards.extend(&fl.district_wards);
         l.crofts.extend(fl.crofts.iter().cloned());
         l.grounds.extend(fl.grounds.iter().cloned());
         kept_bs.extend(filled.kept.iter().cloned());

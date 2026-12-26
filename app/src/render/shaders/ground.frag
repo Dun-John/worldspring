@@ -803,7 +803,9 @@ void main() {
     float frim = 0.0;
     float fieldA = -1.0;
     int nat = 0;
-    if (!onRoad && uPaved > 0.5 && (int(d.g + 0.5) & 128) != 0 && gravel < 0.0 && (surf <= 9 || surf == 13 || surf == 14 || surf == 18 || surf == 19 || surf == 21)) {
+    // (Not beside a town's cobbled street, 0.68: its line above is the edge.)
+    bool byStreet = road.x > 0.02 && road.y > 0.25 && road.y < 0.75;
+    if (!onRoad && !byStreet && uPaved > 0.5 && (int(d.g + 0.5) & 128) != 0 && gravel < 0.0 && (surf <= 9 || surf == 13 || surf == 14 || surf == 18 || surf == 19 || surf == 21)) {
         vec2 g = q - 0.5 + warp * 0.3;
         ivec2 gi = ivec2(floor(g));
         vec2 fg = g - floor(g);

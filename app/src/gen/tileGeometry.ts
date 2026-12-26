@@ -83,7 +83,7 @@ export interface SiteGeometry {
    * coordinate for each triangle edge that is an outlined polygon's real edge, 1 for an inner
    * diagonal or an unoutlined polygon (the fill shader inks distance-to-edge < ~1 px). */
   fill: SiteFill | null;
-  /** Lone castles' yards: under roads and every tile's buildings. */
+  /** Lone castles' yards and towns' blocks' ground: under roads and every tile's buildings. */
   yard: SiteFill | null;
   ink: RiverGeometry | null;
 }
@@ -514,7 +514,8 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
   }
   if (tileFt > 0) polys = withGraveRows(polys, tileFt);
   const n = polys.attrs.length;
-  const isYard = (attr: number) => (attr & 0xffff) === (8 | (1 << 8));
+  // (0.68 cities: and a town's ground inside its blocks, 2 and 3: `town::block_ground`.)
+  const isYard = (attr: number) => (attr & 0xff) === 8 && ((attr >> 8) & 0xff) >= 1;
   let tris = 0;
   let yardTris = 0;
   for (let i = 0; i < n; i++) {
@@ -581,8 +582,9 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       else if (kind === 7) rgb = [0.72, 0.69, 0.62];
       else if (kind === 8) {
         // A camp's clearing: bare earth; a lone castle's yard (1): the same worn into its grass.
-        rgb = ward === 1 ? [0.66, 0.56, 0.4] : [0.72, 0.62, 0.47];
-        a = 0.7;
+        // A town's block: its paving and yards (2), a poor or working ward's earth (3), a step darker than its streets.
+        rgb = ward === 1 ? [0.66, 0.56, 0.4] : ward === 2 ? [0.66, 0.61, 0.5] : ward === 3 ? [0.63, 0.55, 0.43] : [0.72, 0.62, 0.47];
+        a = ward >= 2 ? 0.92 : 0.7;
       } else if (kind === 9) rgb = [0.86, 0.8, 0.66];
       // A park's water (a pond fanned from its middle, a stream; not outlined), gravel, parterres
       // (hedged beds), trees' crowns and flowerbeds.
@@ -703,7 +705,7 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       // A plot (kind 5) is often concave: ear-clipped, so no wedge crosses its notches (a fan would).
       // (A timber quay band (6) and a breakwater's outline (45) bend along its line, and an L, U or courtyard building's (a roofed
       // building over 4 corners: `town::wings`) turns in on itself: ear-clipped too; a field whose fan folds over itself.)
-      const ears = (kind === 5 || kind === 6 || kind === 45 || (kind === 0 && m > 4) || (kind === 2 && fanFolds(polys.verts, s0, m))) && m > 3 ? earClip(polys.verts, s0, m) : null;
+      const ears = (kind === 5 || (kind === 8 && ward >= 2) || kind === 6 || kind === 45 || (kind === 0 && m > 4) || (kind === 2 && fanFolds(polys.verts, s0, m))) && m > 3 ? earClip(polys.verts, s0, m) : null;
       for (let k = 1; k + 1 < m; k++) {
         const t = ears ? ears[k - 1] : [0, k, k + 1];
         const corners = [s0 + t[0], s0 + t[1], s0 + t[2]];
