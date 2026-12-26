@@ -115,77 +115,70 @@ export function acacia(g: Graphics, r: number, rnd: () => number, colors: readon
   tier(high);
 }
 
-/** A broad jungle leaf from (x, y) along `a`: widest a little before its middle, a bold outline in `line`
- * and a pale midrib. */
-function broadLeaf(g: Graphics, x: number, y: number, a: number, len: number, color: number, line: number, lw: number, bend: number) {
-  const c = Math.cos(a);
-  const s = Math.sin(a);
-  const w = len * 0.36;
-  const tx = x + c * len - s * len * bend;
-  const ty = y + s * len + c * len * bend;
-  const mx = x + c * len * 0.45 - s * len * bend * 0.5;
-  const my = y + s * len * 0.45 + c * len * bend * 0.5;
-  g.moveTo(x - s * w * 0.25, y + c * w * 0.25)
-    .bezierCurveTo(mx - s * w * 1.25, my + c * w * 1.25, tx - c * len * 0.2 - s * w * 0.5, ty - s * len * 0.2 + c * w * 0.5, tx, ty)
-    .bezierCurveTo(tx - c * len * 0.2 + s * w * 0.5, ty - s * len * 0.2 - c * w * 0.5, mx + s * w * 1.25, my - c * w * 1.25, x + s * w * 0.25, y - c * w * 0.25)
-    .closePath()
-    .fill(color)
-    .stroke({ width: lw, color: line, join: 'round' });
-  g.moveTo(x, y).quadraticCurveTo(mx, my, x + (tx - x) * 0.82, y + (ty - y) * 0.82).stroke({ width: 1.6, color: shade(color, 1.4), cap: 'round' });
-}
-
-/** Jungle tree from above: a full, round crown of big broad leaves in overlapping clumps, a dark under-layer
- * at the rim, mid clumps over it and a lighter top layer toward the NW, a few leaf tips breaking the outline. */
+/** Jungle tree from above: six bunches of broad pointed leaves packed round a seventh on top. The leaves make the
+ * outline themselves (one edge round all of them together), and the crown is lit as one round mass, bright to the
+ * NW and dark to the SE. Lined like the palms and bushes it stands among: a fine outline in a dark tone of its own
+ * green, and inside it leaves told apart by tone, with only a soft edge each. */
 export function jungleTree(g: Graphics, r: number, rnd: () => number, colors: readonly number[]) {
+  const TAU = Math.PI * 2;
   const [dark, mid, light] = colors;
-  const parts: [number, number, number, number][] = [];
-  const lobes = 9;
-  for (let i = 0; i < lobes; i++) {
-    const a = (i / lobes) * Math.PI * 2 + rnd() * 0.6;
-    const d = r * (0.35 + 0.18 * rnd());
-    parts.push([Math.cos(a) * d, Math.sin(a) * d, r * (0.42 + 0.12 * rnd()), a]);
-  }
-  const line = shade(dark, 0.5);
-  const tone = (a: number, base: number, k: number) => shade(base, 1 + k * lit(a));
-  // Leaf tips past the rim: drawn first, so the crown covers their stalks.
-  const out = [0, 3, 6].map((k) => parts[(k + Math.floor(rnd() * 3)) % lobes]);
-  for (const [x, y, rr, a] of out) {
-    const d = Math.hypot(x, y);
-    const b = a + (rnd() - 0.5) * 0.5;
-    broadLeaf(g, x * 0.6, y * 0.6, b, Math.min(rr + d * 0.4 + r * 0.12, r * 1.04 - d * 0.6), tone(b, dark, 0.15), INK, OUT * 0.8, (rnd() - 0.5) * 0.3);
-  }
-  for (const [x, y, rr] of parts) g.circle(x, y, rr + OUT).fill(INK);
-  g.circle(0, 0, r * 0.55 + OUT).fill(INK);
-  for (const [x, y, rr] of parts) g.circle(x, y, rr).fill(dark);
-  g.circle(0, 0, r * 0.55).fill(dark);
-  // Rim clumps: three leaves fanning out from inside each lobe, the shaded side first.
-  const rim = [...parts].sort((p, q) => lit(p[3]) - lit(q[3]));
-  for (const [x, y, rr, a] of rim) {
-    const d = Math.hypot(x, y);
-    for (const f of [-0.6, 0.6, -0.2, 0.25]) {
-      const b = a + f + (rnd() - 0.5) * 0.25;
-      const len = (rr + d * 0.3 - r * 0.05) * (0.9 + 0.1 * rnd());
-      broadLeaf(g, x * 0.7, y * 0.7, b, len, tone(b, lit(b) > 0.3 ? mid : dark, 0.14), line, 1.6, (rnd() - 0.5) * 0.35);
-    }
-  }
-  // Mid clumps, nearer the centre and a little toward the light.
-  const clump = (cx: number, cy: number, k: number, len: number, base: number, edge: number) => {
-    const a0 = Math.atan2(cy, cx) + (rnd() - 0.5) * 1.2;
-    for (let i = 0; i < k; i++) {
-      const b = a0 + (i - (k - 1) / 2) * 0.75 + (rnd() - 0.5) * 0.3;
-      broadLeaf(g, cx, cy, b, len * (0.85 + 0.25 * rnd()), tone(b, base, 0.12), edge, 1.5, (rnd() - 0.5) * 0.35);
-    }
+  // The leaf tips reach a little past the crown's radius: drawn in, they stay inside the frame.
+  r *= 0.93;
+  const jit = (k: number) => (rnd() - 0.5) * k;
+  const mix = (a: number, b: number, t: number) => {
+    const c = (s: number) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) << s;
+    return c(16) | c(8) | c(0);
   };
-  const ph = rnd() * Math.PI * 2;
-  for (let i = 0; i < 3; i++) {
-    const a = ph + (i / 3) * Math.PI * 2 + (rnd() - 0.5) * 0.6;
-    clump(Math.cos(a) * r * 0.24 - r * 0.06, Math.sin(a) * r * 0.24 - r * 0.06, 3, r * 0.46, mid, line);
+  /** Dark (0) through mid (0.5) to light (1). */
+  const ramp = (t: number) => (t < 0.5 ? mix(dark, mid, Math.max(0, t) * 2) : mix(mid, light, Math.min(1, t) * 2 - 1));
+  type Leaf = { x: number; y: number; a: number; len: number; w: number; color: number; bend: number };
+  const leaves: Leaf[] = [];
+  const bunch = (cx: number, cy: number, size: number, top: number) => {
+    const k = 9;
+    const o = rnd() * TAU;
+    const ls: Leaf[] = [];
+    for (let i = 0; i < k; i++) {
+      const a = o + ((i + jit(0.4)) / k) * TAU;
+      const len = size * (0.85 + 0.25 * rnd());
+      const at = (cx + cy + (Math.cos(a) + Math.sin(a)) * len * 0.55) / r;
+      const color = ramp(0.4 - at * 0.55 + top + 0.2 * lit(a) + jit(0.16));
+      ls.push({ x: cx, y: cy, a, len, w: size * 0.25, color, bend: jit(0.3) });
+    }
+    leaves.push(...ls.sort((p, q) => lit(p.a) - lit(q.a)));
+  };
+  const n = 6;
+  const ph = rnd() * TAU;
+  const round: number[] = [];
+  for (let i = 0; i < n; i++) round.push(ph + ((i + jit(0.3)) / n) * TAU);
+  for (const a of round.sort((p, q) => lit(p) - lit(q))) {
+    const d = r * (0.5 + 0.08 * rnd());
+    bunch(Math.cos(a) * d, Math.sin(a) * d, r * (0.42 + 0.05 * rnd()), 0);
   }
-  clump(r * 0.02, r * 0.02, 4, r * 0.4, mid, line);
-  // The sunlit top layer, toward the NW.
-  const top = shade(light, 1.12);
-  clump(-r * 0.12 + (rnd() - 0.5) * r * 0.08, -r * 0.2, 3, r * 0.32, top, shade(mid, 0.6));
-  clump(-r * 0.22, -r * 0.04 + (rnd() - 0.5) * r * 0.08, 2, r * 0.27, top, shade(mid, 0.6));
+  bunch(-r * 0.06, -r * 0.07, r * 0.42, 0.12);
+  /** Traces a leaf's outline; returns its own frame (along it, across it) as map points. */
+  const trace = ({ x, y, a, len, w, bend }: Leaf) => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const p = (u: number, v: number): [number, number] => {
+      const k = v + (bend * u * u) / len;
+      return [x + c * u - s * k, y + s * u + c * k];
+    };
+    g.moveTo(...p(0, w * 0.3))
+      .bezierCurveTo(...p(len * 0.3, w * 1.3), ...p(len * 0.75, w * 0.95), ...p(len, 0))
+      .bezierCurveTo(...p(len * 0.75, -w * 0.95), ...p(len * 0.3, -w * 1.3), ...p(0, -w * 0.3))
+      .closePath();
+    return p;
+  };
+  for (const l of leaves) {
+    trace(l);
+    g.stroke({ width: OUT * 1.8, color: shade(dark, 0.32), join: 'round' });
+  }
+  g.circle(0, 0, r * 0.55).fill(shade(dark, 0.7));
+  for (const l of leaves) {
+    const p = trace(l);
+    g.fill(l.color).stroke({ width: 1.6, color: shade(l.color, 0.55), join: 'round' });
+    g.moveTo(...p(l.len * 0.08, 0)).quadraticCurveTo(...p(l.len * 0.45, 0), ...p(l.len * 0.82, 0)).stroke({ width: 1.3, color: shade(l.color, 1.16), cap: 'round' });
+  }
 }
 
 /** How much a direction faces the NW light: 1 toward it, -1 away. */
