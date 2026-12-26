@@ -31,7 +31,7 @@ import { prepareField, SECTION_FT, Sewers } from './Sewers';
 import type { Sketcher } from '../editor/sketcher';
 import { lookOf, shore } from '../editor/water';
 import { editDirty, isMade, siteReach } from './editDirty';
-import { ReliefShade, reliefPrograms } from './ReliefShade';
+import { ReliefShade, reliefFade, reliefPrograms } from './ReliefShade';
 import { RIVER_Q, TileLayer, warmLeanTerrain, type LayerStats } from './TileLayer';
 import { FOREST_TINT } from './palette';
 import { WeatherLayer } from './WeatherLayer';
@@ -2078,9 +2078,9 @@ export class MapView {
       // (The three finest levels draw it in the terrain too: the layer over it gives each kind its
       // look there; gone as the battlemap comes in over it.)
       this.waterLayer.update(this.cam, this.tiles.container.visible && !this.interior ? 1 - Math.min(1, Math.max(0, this.battle?.stats.alpha ?? 0)) : 0, level > this.geom!.max_level - 2.5);
-      // The relief's shadows and hollows, over the tiles alone (the battlemap has its own).
+      // The relief's shadows and hollows, over the tiles alone (the battlemap has its own, and `reliefFade` is out by then).
       const lit = this.tiles;
-      this.relief?.update(this.cam, lit.container.visible ? overland : 0, lit.version, (r) => lit.heightTiles(r));
+      this.relief?.update(this.cam, lit.container.visible ? overland * reliefFade(1 / 2 ** this.cam.zoom) : 0, lit.version, (r) => lit.heightTiles(r));
       this.labels?.update(this.cam, now);
       this.sketchLayer?.update(this.cam);
       this.townTraceSprite.update(this.cam, this.townTrace && !this.interior ? this.townTrace : null);

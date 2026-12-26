@@ -30,6 +30,13 @@ const shadeProgram = GlProgram.from({ vertex, fragment: shadeFragment, name: 're
 /** Its shader programs (compiled ahead: `precompile`). */
 export const reliefPrograms = () => [heightProgram, shadeProgram];
 
+/** How much of the light shows at `ft` ft a screen px: gone as the battlemap starts to fade in (from 0.62), as the ground's
+ * patches are (`toned` in terrain.frag). Both maps draw there, the dearest frames of all. */
+export function reliefFade(ft: number): number {
+  const t = Math.min(1, Math.max(0, (ft - 0.62) / (1.2 - 0.62)));
+  return t * t * (3 - 2 * t);
+}
+
 interface Slot {
   mesh: Mesh<Geometry, Shader>;
   uniforms: UniformGroup;
