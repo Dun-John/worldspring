@@ -358,6 +358,8 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
             None => bisect(part, dp.min_sq, lot_variance, 0.0, None, rng, &mut lots, &mut Vec::new(), &mut Vec::new(), 0),
         }
         merge_wedges(&mut lots, 5.0 * dp.min_sq);
+        // (0.68 cities: its houses, by their index, and the way out to their streets: `ways_in`.)
+        let mut stood: Vec<(usize, P)> = Vec::new();
         for lot in lots {
             let lot = clean(&blunt(&clean(&lot), 60.0, 10.0));
             // No triangles, slivers or scraps: those corners stay open ground.
@@ -414,10 +416,20 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
             // (`d`: how far the footprint stands back.)
             let fronted = |p: &[P], d: f64| if spans { Front { n, c: c - d, a: sub(fa, mul(n, d)), b: sub(fb, mul(n, d)) }.fronted_by(p) } else { on_line_lot(p, n, c - d) };
             let (poly, d) = if set.len() >= 3 && fronted(&set, indent) && shapeliness(&set) >= shapeliness(&lot).min(1.0) && obb(&set).short >= 14.0 { (set, indent) } else { (lot, 0.0) };
+            // (0.68 cities) A house stands at the street with its yard behind, so the backs of a block's houses leave
+            // a yard they share; not a warehouse, a barracks or a burgage plot's (cut to its depth above), nor a big
+            // lot (a hall's). And one on a skewed lot stands square to its street, the wedge left a side yard.
+            let (poly, squared) = if thin.is_none() && !dp.burgage && matches!(ward, Ward::Common | Ward::Craft | Ward::Merchant | Ward::Slum | Ward::Noble) {
+                let poly = back_yard(&poly, n, c - d, la > 2.5 * dp.min_sq, lot_roll(&poly)).filter(|h| fronted(h, d)).unwrap_or(poly);
+                let square = if eye_corner(&poly) < 84.0 { square_off(&poly, Some((n, c - d))).filter(|r| fronted(r, d) && area(r).abs() >= 0.72 * area(&poly).abs()) } else { None };
+                square.map_or((poly, false), |r| (r, true))
+            } else {
+                (poly, false)
+            };
             // (P4) A footprint that still reads as a wedge (`eye_corner`: a trapezoid's narrow end, a
             // chord across a sharp corner): squared off on its front inside its lot, or the lot left
             // as yard.
-            let poly = if eye_corner(&poly) < 70.0 {
+            let poly = if !squared && eye_corner(&poly) < 70.0 {
                 match square_off(&poly, Some((n, c - d))).filter(|r| fronted(r, d)) {
                     Some(r) => r,
                     None => continue,
@@ -440,10 +452,16 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
             } else {
                 continue;
             };
+            if pads.len() == 1 {
+                stood.push((l.buildings.len(), n));
+            }
             for (poly, level) in pads {
                 let pad = level.unwrap_or_else(|| site.pad(&poly));
                 l.buildings.push(Building { poly, ward, func: None, residential: 0, name: None, floors: 1, pad_ft: pad, structure: Structure::Roofed, roof: None, tint: None, material: None, shape: None, shade: None, id: 0, parts: Vec::new(), keep: None, deck: None });
             }
+        }
+        if !dp.burgage && ward != Ward::Park {
+            ways_in(part, &stood, &mut l.buildings, first);
         }
     }
     if thin.is_some() {
@@ -609,6 +627,74 @@ pub(super) fn eye_corner(poly: &[P]) -> f64 {
     }
     sharp
 }
+
+/// (0.68 cities) A roll of a lot's own, 0 to 1, by where it lies: what it decides leaves the block's stream alone.
+fn lot_roll(lot: &[P]) -> f64 {
+    let c = centroid(lot);
+    crate::core::rng::unit(hash2(0x9a7d, crate::core::floor(c[0] * 8.0) as i64, crate::core::floor(c[1] * 8.0) as i64))
+}
+
+/// (0.68 cities) The part of a lot its house takes, from its front (normal `n` out to the street, offset `c`) to 55 to
+/// 85% of its depth, never under 22 ft: what is behind is yard. None: it keeps its lot (a shallow lot, a `big` one, or one
+/// in four).
+fn back_yard(lot: &[P], n: P, c: f64, big: bool, roll: f64) -> Option<Vec<P>> {
+    let depth = c - extent(lot, n).0;
+    if big || roll > 0.75 || depth < 30.0 {
+        return None;
+    }
+    let deep = (depth * (0.55 + 0.4 * roll)).max(22.0);
+    let h = clean(&clip_plain(lot, mul(n, -1.0), -(c - deep)));
+    (h.len() >= 4 && deep < depth - 4.0 && obb(&h).short >= 16.0 && area(&h).abs() >= 300.0).then_some(h)
+}
+
+/// (0.68 cities) A way in to each yard of the block's piece `part` that its houses (`stood`: index, the way out to its
+/// street) shut off: a house with open ground behind it narrowed on that side (`way_by`), unless ground beside it, or a
+/// way already left near by, leads there.
+fn ways_in(part: &[P], stood: &[(usize, P)], all: &mut [Building], first: usize) {
+    let free = |all: &[Building], p: P| contains(part, p) && !all[first..].iter().any(|b| contains(&b.poly, p));
+    let mut left: Vec<P> = Vec::new();
+    for &(k, n) in stood {
+        let u = [-n[1], n[0]];
+        let ((back, front), (lo, hi)) = (extent(&all[k].poly, n), extent(&all[k].poly, u));
+        let at = |s: f64, t: f64| add(mul(u, s), mul(n, t));
+        // (Behind it by the side the way goes, two squares deep.)
+        let yard = at(hi - 0.5 * PASSAGE_FT, back - 6.0);
+        if left.iter().any(|&w| dist(w, yard) < WAYS_APART_FT) || !free(all, yard) || !free(all, at(hi - 0.5 * PASSAGE_FT, back - 11.0)) {
+            continue;
+        }
+        // (A gap beside it already, all the way back.)
+        let gap = |s: f64| (0..4).all(|j| {
+            let p = at(s, front + (back - front) * j as f64 / 3.0);
+            !all[first..].iter().any(|b| contains(&b.poly, p))
+        });
+        if gap(lo - 4.0) || gap(hi + 4.0) {
+            left.push(yard);
+            continue;
+        }
+        if let Some(h) = way_by(&all[k].poly, n) {
+            all[k].poly = h;
+            left.push(yard);
+        }
+    }
+}
+
+/// One way in serves the yards this near it (ft).
+const WAYS_APART_FT: f64 = 70.0;
+
+/// (0.68 cities) A house narrowed on one side to leave a way by it from its street (normal `n`) to the yard behind:
+/// `PASSAGE_FT` wide. None: too narrow a front for it.
+fn way_by(house: &[P], n: P) -> Option<Vec<P>> {
+    let u = [-n[1], n[0]];
+    let (lo, hi) = extent(house, u);
+    if hi - lo < PASSAGE_FT + 18.0 {
+        return None;
+    }
+    let h = clean(&clip_plain(house, u, hi - PASSAGE_FT));
+    (h.len() >= 4 && obb(&h).short >= 16.0 && area(&h).abs() >= 300.0).then_some(h)
+}
+
+/// A passage's width (ft): as narrow as leaves a run of 5-ft squares whichever way it slants.
+const PASSAGE_FT: f64 = 7.0;
 
 /// (P4) The largest rectangle inside a convex footprint standing on one of its edges (12 ft or
 /// more each way, no more than three times as long as wide): on its street front where `front`

@@ -2376,7 +2376,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     } else {
         (0..n).map(|k| churchyards.iter().any(|y| crate::town::geom::contains(y, [ox + ((k % SQ) as f64 + 0.5) * SQUARE_FT, oy + ((k / SQ) as f64 + 0.5) * SQUARE_FT]))).collect()
     };
-    place_town_props(&mut chunk, seed, gsx, gsy, &rowless, &wards);
+    place_town_props(&mut chunk, seed, gsx, gsy, &rowless, &wards, &ward_h);
     crate::town::rural::objects(&rural, ox, oy, &mut chunk);
     crate::town::fence::objects(&rural, ox, oy, &mut chunk.objects);
     // v63 countryside: haystacks in stack yards and by field gates (`farm`), each in the chunk holding

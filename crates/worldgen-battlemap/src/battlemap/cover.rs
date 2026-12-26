@@ -144,8 +144,9 @@ pub(super) fn field_cover(c: &Chunk, k: usize, b: Biome, feature: bool, rng: &mu
 /// there (`by_house`): water butts, flower tubs, handcarts, a kennel; in a noble's garden an urn, a
 /// sundial, a birdbath. Keyed by global square so the result does not depend on which chunk asks.
 /// `rowless`: graveyard squares whose headstones are laid otherwise (empty: none). `wards`: each
-/// building's ward (`Ward as u8`, by `Chunk::buildings`).
-pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, rowless: &[bool], wards: &[u8]) {
+/// building's ward (`Ward as u8`, by `Chunk::buildings`); `ward_h`: each square's (from 1, with the halo; 0 none),
+/// for what stands out in the yards behind the houses (`in_yard`, 0.68 cities).
+pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, rowless: &[bool], wards: &[u8], ward_h: &[u8]) {
     let pseed = hash2(seed, 0x70e5, 3);
     for k in 0..SQ * SQ {
         let urb = c.urban[k];
@@ -166,7 +167,7 @@ pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, row
         let by_wall = wall.is_some();
         let kind = match urb {
             // (0.68 cities: rarer than they were, the paving now reaching every wall, `town_ground`.)
-            URBAN_STREET if by_wall && r < 0.028 => Some(if (h >> 20) & 1 == 0 { Kind::Barrel } else { Kind::Crate }),
+            URBAN_STREET if by_wall && r < 0.017 => Some(if (h >> 20) & 1 == 0 { Kind::Barrel } else { Kind::Crate }),
             // Headstones in rows (every other square, most of them).
             URBAN_GRAVEYARD if (gsx + i as i64) % 2 == 0 && (gsy + j as i64) % 3 == 0 && r < 0.8 && !rowless.get(k).is_some_and(|&x| x) => Some(Kind::Headstone),
             _ => None,
@@ -176,7 +177,24 @@ pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, row
             push_at(c, kind, k, &mut rng);
             continue;
         }
-        let Some((b, away)) = wall else { continue };
+        let Some((b, away)) = wall else {
+            // (One square of each `YARD_CELL`, drawn for the cell, if it lies open in a yard.)
+            let cell = ((gsx + i as i64).div_euclid(YARD_CELL), (gsy + j as i64).div_euclid(YARD_CELL));
+            let hc = hash2(pseed ^ 0x9a4d, cell.0, cell.1);
+            let at = ((hc % YARD_CELL as u64) as i64, ((hc >> 8) % YARD_CELL as u64) as i64);
+            if urb == URBAN_YARD && ((gsx + i as i64).rem_euclid(YARD_CELL), (gsy + j as i64).rem_euclid(YARD_CELL)) == at {
+                let near = |dx: i64, dy: i64| {
+                    let (x, y) = (i as i64 + dx, j as i64 + dy);
+                    x >= 0 && y >= 0 && x < SQ as i64 && y < SQ as i64 && c.building[y as usize * SQ + x as usize] != 0
+                };
+                let open = !(-2..=2).any(|dy| (-2..=2).any(|dx| near(dx, dy)));
+                if let Some(kind) = in_yard(ward_h[(j + 1) * HS + i + 1], open, hc >> 16) {
+                    let mut rng = Pcg32::new(hc, 11);
+                    push_at(c, kind, k, &mut rng);
+                }
+            }
+            continue;
+        };
         let ward = wards.get(b as usize - 1).copied().unwrap_or(Ward::Common as u8);
         if let Some(kind) = by_house(urb, ward, r, h) {
             let mut rng = Pcg32::new(h, 9);
@@ -185,14 +203,36 @@ pub(super) fn place_town_props(c: &mut Chunk, seed: u64, gsx: i64, gsy: i64, row
     }
 }
 
+/// Yards have one thing standing out in them for so many squares each way (40 ft).
+const YARD_CELL: i64 = 8;
+
+/// (0.68 cities) What stands out in a yard of a ward (from 1, as `Chunk`'s `ward_h`) behind its houses, `open` where it has
+/// room round it, by its cell's draw: a well, a fruit tree, stock, carts and work left out; now and then nothing.
+fn in_yard(ward: u8, open: bool, h: u64) -> Option<Kind> {
+    use Kind::*;
+    let is = |w: Ward| ward == w as u8 + 1;
+    let opts: &[Kind] = if is(Ward::Common) {
+        if open { &[Well, FruitTree, FruitTree, Hens, Goat, Cart] } else { &[Hens, Firewood] }
+    } else if is(Ward::Craft) {
+        if open { &[Cart, Well, Firewood, Anvil, ClothTable, HitchingRail] } else { &[Firewood, Crate] }
+    } else if is(Ward::Merchant) {
+        if open { &[Cart, Well, HitchingRail, Cart, FruitTree] } else { &[Crate, Barrel] }
+    } else if is(Ward::Slum) {
+        if open { &[Pig, RefuseHeap, Hens, Campfire, Well] } else { &[RefuseHeap, Hens] }
+    } else {
+        return None;
+    };
+    (h & 7 < 6).then(|| opts[((h >> 3) % opts.len() as u64) as usize])
+}
+
 /// What a house of `ward` keeps by its wall on ground `urb` (`r`, `h` the square's draw), if anything:
-/// on a street one square in 22 or so, in a village's toft or a noble's garden one in 10.
+/// on a street one square in 32 or so, in a village's toft or a noble's garden one in 10.
 fn by_house(urb: u8, ward: u8, r: f64, h: u64) -> Option<Kind> {
     use Kind::*;
     let noble = ward == Ward::Noble as u8;
     let (p, opts): (f64, &[Kind]) = match urb {
         URBAN_STREET => (
-            0.046,
+            0.031,
             match ward {
                 w if w == Ward::Noble as u8 => &[FlowerTub, GardenUrn, Topiary, FlowerTub, Bench],
                 w if w == Ward::Merchant as u8 => &[FlowerTub, Bench, Handcart, WaterButt, Crate],
@@ -204,6 +244,17 @@ fn by_house(urb: u8, ward: u8, r: f64, h: u64) -> Option<Kind> {
                 w if w == Ward::Farm as u8 || w == Ward::Rural as u8 => &[WaterButt, Firewood, Kennel, ChickenCoop, Handcart, Bench],
                 w if w == Ward::Plaza as u8 || w == Ward::Park as u8 => &[Bench, FlowerTub],
                 _ => &[WaterButt, FlowerTub, Bench, Firewood, WashTub, Kennel],
+            },
+        ),
+        // (0.68 cities) Behind the houses, by what the ward does there.
+        URBAN_YARD => (
+            0.04,
+            match ward {
+                w if w == Ward::Merchant as u8 => &[Crate, Barrel, Handcart, Firewood],
+                w if w == Ward::Craft as u8 => &[Firewood, Crate, Barrel, WaterButt, ClothTable],
+                w if w == Ward::Slum as u8 => &[RefuseHeap, WashTub, Hens, Firewood],
+                w if w == Ward::Common as u8 => &[WashTub, WaterButt, Firewood, ChickenCoop, Kennel, WashTub],
+                _ => return None,
             },
         ),
         URBAN_CROFT if noble => (0.1, &[GardenUrn, Sundial, Birdbath, Bench, FlowerTub]),

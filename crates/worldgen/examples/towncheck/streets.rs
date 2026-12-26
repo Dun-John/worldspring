@@ -101,6 +101,51 @@ pub(crate) fn streets(ctx: &mut Ctx, label: &str, r: &mut Report) {
                 }
             }
         }
+        // (Yards: the open squares inside the blocks, in pockets, and those no street, alley or edge of the block opens on.)
+        let mut open: std::collections::HashSet<(i64, i64)> = Default::default();
+        for b in &l.blocks {
+            let (lo, hi) = b.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+            let (a, c) = (sq(lo), sq(hi));
+            for j in a.1..=c.1 {
+                open.extend((a.0..=c.0).map(|i| (i, j)).filter(|&q| !built.contains(&q) && contains(b, mid(q))));
+            }
+        }
+        let lanes: std::collections::HashSet<(i64, i64)> = l.roads.iter().filter(|r| r.1 >= 3).flat_map(|(q, _, _)| q.windows(2).flat_map(|s| { let n = (dist(s[0], s[1]) / 2.0).ceil() as usize; (0..=n).map(|k| sq(lerp(s[0], s[1], k as f64 / n.max(1) as f64))).collect::<Vec<_>>() }).collect::<Vec<_>>()).collect();
+        let mut todo: Vec<(i64, i64)> = open.iter().copied().collect();
+        todo.sort_unstable();
+        let mut seen: std::collections::HashSet<(i64, i64)> = Default::default();
+        for q0 in todo {
+            if !seen.insert(q0) {
+                continue;
+            }
+            let (mut pocket, mut out) = (vec![q0], false);
+            let mut k = 0;
+            while k < pocket.len() {
+                let q = pocket[k];
+                k += 1;
+                out |= lanes.contains(&q);
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+                    let n = (q.0 + dx, q.1 + dy);
+                    if open.contains(&n) {
+                        if seen.insert(n) {
+                            pocket.push(n);
+                        }
+                    } else {
+                        // (Off the block: onto its street.)
+                        out |= !built.contains(&n);
+                    }
+                }
+            }
+            if pocket.len() >= 12 {
+                r.tally(if out { "yards open to a street" } else { "yards shut in" }, 1);
+                if !out {
+                    let c = mid(pocket[pocket.len() / 2]);
+                    let w = l.districts.iter().position(|d| contains(d, c)).and_then(|k| l.district_wards.get(k)).copied();
+                    r.tally(&format!("  shut in, ward {w:?}"), 1);
+                    r.value("shut yard squares", pocket.len() as f64, format!("L{li} {:.6},{:.6}", mid(q0)[0] / world.geom.map_w_ft, mid(q0)[1] / world.geom.map_h_ft));
+                }
+            }
+        }
         // (Junctions: the patches meeting at each corner of the plan.)
         let mut corners: BTreeMap<(i64, i64), usize> = BTreeMap::new();
         for p in l.districts.iter().flatten() {
