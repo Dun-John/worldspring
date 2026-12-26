@@ -102,6 +102,12 @@ fn towns_meet_roads_and_water() {
             geom::seg_dist(p, a, b) < hw - inset
         })
     }
+    // An alley: a narrow lane through a block, where a side street runs along a side of its patch.
+    fn is_alley(l: &town::Layout, r: &(Vec<[f64; 2]>, u8, f64)) -> bool {
+        let (a, b) = (r.0[0], r.0[r.0.len() - 1]);
+        let along = |p, q| [a, geom::lerp(a, b, 0.5), b].iter().all(|&x| geom::seg_dist(x, p, q) <= 0.5 * r.2 + 3.0);
+        r.1 == 3 && r.2 <= 11.0 && !l.districts.iter().any(|d| (0..d.len()).any(|k| along(d[k], d[(k + 1) % d.len()])))
+    }
     // Steps only in cities and up; each flight long and high enough, on dry land outside plazas,
     // and clear of the streets crossing it (alleys may open onto it from the side). Collects the
     // flights (settlement, centreline, rise) and counts the pieces.
@@ -122,7 +128,7 @@ fn towns_meet_roads_and_water() {
                     assert!(!in_channel(&ch, p, 0.0), "settlement {i}: steps in the river at {p:?}");
                     assert!(!l.plazas.iter().any(|q| geom::contains(&q.pts, p)), "settlement {i}: steps in a plaza at {p:?}");
                 }
-                for (pts, class, w) in l.roads.iter().filter(|r| r.1 >= 3 && r.2 != 17.0) {
+                for (pts, class, w) in l.roads.iter().filter(|r| r.1 >= 3 && !is_alley(l, r)) {
                     for r in pts.windows(2) {
                         let v = geom::sub(r[1], r[0]);
                         let cos = geom::dot(u, v).abs() / (d * geom::len(v).max(1e-9));

@@ -291,6 +291,66 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
         d
     };
 
+    // (0.68 cities) How far patch `i`'s block stands back at each side's two ends (`d`: its insets): a street's
+    // half width is its corners', 6 to 9 ft for a side street, 12.5 to 20 for a main one, the widest by a gate
+    // and the market, so it narrows and widens along its length, the same from both sides. A side by water, a wall
+    // or the market, and a castle's, park's or market's block, keeps its inset.
+    let half_at = |v: usize, main: bool, high: bool| -> f64 {
+        let u = unit(hash2(plan.pseed ^ 0x57ee7, v as i64, main as i64));
+        if !main {
+            return 6.0 + 3.0 * u;
+        }
+        let open = gates.contains(&v) || plan.plaza.is_some_and(|p| mesh.faces[p].contains(&v));
+        if open { 20.0 } else if high { 16.0 + 4.0 * u } else { 12.5 + 5.5 * u }
+    };
+    let ends = |i: usize, w: Ward, d: &[f64]| -> Vec<(f64, f64)> {
+        let c = &cells[i];
+        let m = c.pts.len();
+        let plain = !matches!(w, Ward::Castle | Ward::Park | Ward::Plaza | Ward::Farm) && i < n_inner;
+        (0..m)
+            .map(|e| {
+                let (va, vb) = edge_v(i, e);
+                let (main, high) = (plan.main_edge(va, vb), plan.high_edge(va, vb));
+                let usual = if !main { 7.0 } else if high { 0.5 * super::HIGH_STREET_FT + 3.0 } else { 12.0 };
+                let (a, b) = (c.pts[e], c.pts[(e + 1) % m]);
+                if !plain || d[e] != usual || c.labels[e] < 0 || site.near_river(lerp(a, b, 0.5), 2.0) {
+                    return (d[e], d[e]);
+                }
+                let (ha, hb) = (half_at(va, main, high), half_at(vb, main, high));
+                // (Not splayed more than a foot in ten: a short side takes the mean.)
+                let (mid, off) = (0.5 * (ha + hb), (0.5 * (hb - ha)).clamp(-0.05 * dist(a, b), 0.05 * dist(a, b)));
+                (mid - off, mid + off)
+            })
+            .collect()
+    };
+    // The block those leave, and the lines of its streets (outward normal, offset), as `inset` and `street_lines`
+    // give them for a side standing back evenly.
+    let splayed = |i: usize, dd: &[(f64, f64)]| -> (Vec<P>, Vec<(P, f64)>) {
+        let c = &cells[i];
+        let m = c.pts.len();
+        let ccw = area(&c.pts) > 0.0;
+        let (mut block, mut lines) = (c.pts.clone(), Vec::new());
+        for e in 0..m {
+            let (a, b) = (c.pts[e], c.pts[(e + 1) % m]);
+            let (ev, el) = (sub(b, a), dist(a, b));
+            if el < 1e-9 {
+                continue;
+            }
+            let inward = if ccw { [-ev[1] / el, ev[0] / el] } else { [ev[1] / el, -ev[0] / el] };
+            let (p, q) = (add(a, mul(inward, dd[e].0)), add(b, mul(inward, dd[e].1)));
+            let (v, vl) = (sub(q, p), dist(p, q).max(1e-9));
+            let nrm = if ccw { [v[1] / vl, -v[0] / vl] } else { [-v[1] / vl, v[0] / vl] };
+            let off = dot(p, nrm);
+            if block.len() >= 3 {
+                block = clip_plain(&block, nrm, off);
+            }
+            if dd[e].0 > 0.0 {
+                lines.push((nrm, off));
+            }
+        }
+        (if block.len() < 3 { Vec::new() } else { block }, lines)
+    };
+
     // Street lines bounding patch `i`'s block (outward normal, offset; `d`: its insets): lots need
     // frontage on one.
     let street_lines = |i: usize, d: &[f64]| -> Vec<(P, f64)> {
@@ -436,6 +496,9 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
         match ch.lots.get(&i) {
             Some(f) => dp.min_sq = District::base(w) * f,
             None if close => dp.min_sq *= District::base(Ward::Common) / District::base(Ward::Temple),
+            // (0.68 cities: a town's small blocks are cut into more alleys for their size, so gain more ground by
+            // their narrowing.)
+            None if s.tier <= Tier::Town => dp.min_sq *= 1.05,
             None => {}
         }
         (dp, Pcg32::new(salt(hash2(plan.base_seed, i as i64, 0x107)), 47))
@@ -447,12 +510,10 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
     // way round.
     let (li, lc, lr, lt) = (l.index, l.center, l.radius, l.tier);
     let fits = |p: usize| {
-        let d = insets(p, Ward::Temple);
-        let b = inset(&cells[p].pts, &d);
+        let (b, fronts) = splayed(p, &ends(p, Ward::Temple, &insets(p, Ward::Temple)));
         if b.len() < 3 || site.grade(&b) > 0.18 {
             return false;
         }
-        let fronts = street_lines(p, &d);
         let (dp, mut prng) = lots_of(p, Ward::Temple, true);
         let mut aside = Layout::empty(li, lc, lr, lt);
         build_block(site, Block::Plain(&b), &Front::of(&b, &fronts), Ward::Temple, &dp, &mut prng, &mut aside, None);
@@ -489,7 +550,12 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
     // changes what is built.)
     let capturing = hand::capturing(l.index);
     if capturing {
-        let d: Vec<Vec<f64>> = (0..total).map(|i| insets(i, ward[i].unwrap_or(Ward::Farm))).collect();
+        let d: Vec<Vec<f64>> = (0..total)
+            .map(|i| {
+                let w = ward[i].unwrap_or(Ward::Farm);
+                ends(i, w, &insets(i, w)).iter().map(|e| 0.5 * (e.0 + e.1)).collect()
+            })
+            .collect();
         hand::cap_town(&mesh.faces, &cells, d, ward, group, walled, &gate_pts);
     }
     for i in 0..total {
@@ -518,14 +584,19 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             l.districts.push(c.pts.clone());
             l.district_wards.push(w as u8);
         }
-        let d = insets(i, w);
+        let mut d = insets(i, w);
+        let dd = ends(i, w, &d);
+        for (d, e) in d.iter_mut().zip(&dd) {
+            *d = 0.5 * (e.0 + e.1);
+        }
         // Paved streets inside the town: each side of a street paves the strip between its
         // patch edge and its block (quays and the waterfront are plazas already).
         // (A park's streets too: it is a block like any other, laid out as a garden.)
         // A side's paved strip (its line, between its corners), if it has one: not on the water's side,
-        // nor where the river cuts across the strip. (A park's ways in are on these sides alone.)
+        // nor where the river lies along it; and how much of it is paved, from one part of its length to another:
+        // one running down to the river stops at the bank. (A park's ways in are on these sides alone.)
         let ccw = area(&c.pts) > 0.0;
-        let strip = |e: usize, d: &[f64]| -> Option<(P, P)> {
+        let strip = |e: usize, d: &[f64]| -> Option<(P, P, (f64, f64))> {
             let (a, b) = (c.pts[e], c.pts[(e + 1) % m]);
             let nb = c.labels[e];
             let el = dist(a, b);
@@ -534,24 +605,35 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             }
             let ev = mul(sub(b, a), 1.0 / el);
             let inward = if ccw { [-ev[1], ev[0]] } else { [ev[1], -ev[0]] };
-            let o = mul(inward, 0.5 * d[e]);
-            let (pp, q) = (add(a, o), add(b, o));
+            // (Down the middle of its splayed strip.)
+            let (oa, ob) = if d[e] == 0.5 * (dd[e].0 + dd[e].1) { dd[e] } else { (d[e], d[e]) };
+            let (pp, q) = (add(a, mul(inward, 0.5 * oa)), add(b, mul(inward, 0.5 * ob)));
             let n = (el / 5.0).ceil() as usize;
-            (!(0..=n).any(|j| site.near_river(lerp(pp, q, j as f64 / n as f64), 0.5 * d[e]))).then_some((pp, q))
+            // (From its middle out each way, as far as the water.)
+            let clear = |j: usize| !site.near_river(lerp(pp, q, j as f64 / n as f64), 0.5 * d[e]);
+            let half = n / 2;
+            if !clear(half) {
+                return None;
+            }
+            let from = (0..half).rev().find(|&j| !clear(j)).map_or(0, |j| j + 1);
+            let to = (half + 1..=n).find(|&j| !clear(j)).map_or(n, |j| j - 1);
+            let whole = from == 0 && to == n;
+            (whole || (to - from) as f64 * el / n as f64 >= 20.0).then_some((pp, q, (from as f64 / n as f64, to as f64 / n as f64)))
         };
         let mut paved = |d: &[f64], l: &mut Layout| {
             for e in 0..m {
-                let Some((pp, q)) = strip(e, d) else { continue };
+                let Some((pp, q, (from, to))) = strip(e, d) else { continue };
                 let (va, vb) = edge_v(i, e);
                 pieces.edge(va, vb, pp, q, d[e] + 1.0, false, l.roads.len());
-                l.roads.push((vec![pp, q], 3, d[e] + 1.0));
+                let at = |t: f64| if t <= 0.0 { pp } else if t >= 1.0 { q } else { lerp(pp, q, t) };
+                l.roads.push((vec![at(from), at(to)], 3, d[e] + 1.0));
             }
         };
         // (A castle's once its block is known to be there: never a patch of paved strips alone.)
         if i < n_inner && !matches!(w, Ward::Farm | Ward::Plaza | Ward::Castle) {
             paved(&d, l);
         }
-        let block = inset(&c.pts, &d);
+        let (block, streets) = splayed(i, &dd);
         if block.len() < 3 {
             continue;
         }
@@ -559,7 +641,6 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
         if i < n_inner && w == Ward::Castle {
             paved(&d, l);
         }
-        let streets = street_lines(i, &d);
         // Too steep to build a street front on (and not a common on the slope): the block is a
         // terraced garden of a few houses.
         // (R6 P8) A docks ward on a sloping shore is built down to its quay all the same: lots

@@ -10,7 +10,7 @@ use super::clip::{self, Shape};
 use super::country;
 use super::geom::*;
 use super::{Building, Ground, Layout, PARK_GROUND_FT, Park, ParkGround, ParkKind, Plaza, PlazaKind, Site, Structure, cemetery, places, rect, rotate, squares};
-use crate::core::rng::Pcg32;
+use crate::core::rng::{Pcg32, hash2};
 use crate::t0::settle::Tier;
 
 /// What a block is filled with.
@@ -157,6 +157,8 @@ pub(super) struct District {
     pub(super) size_chaos: f64,
     /// Lots per block before an alley cuts it (4–14).
     pub(super) block_size: f64,
+    /// (0.68 cities) Half the width of its alleys (ft, `alley_half`).
+    pub(super) alley: f64,
     /// (R6 P8) A docks ward on a sloping shore (grade over 0.09): a lot too steep for one pad
     /// (`Ground::stepped`) stands on two (`step_pads`).
     pub(super) stepped: bool,
@@ -193,10 +195,12 @@ impl District {
         let base = District::base(w);
         let spread = r.next_f64();
         let mut d = District {
-            min_sq: base * (0.75 + 0.9 * spread),
+            // (0.68 cities: a tenth more, the ground its narrower alleys give back, so a town has as many houses.)
+            min_sq: 1.1 * base * (0.75 + 0.9 * spread),
             grid_chaos: 0.2 + 0.8 * r.next_f64(),
             size_chaos: 0.4 + 0.6 * r.next_f64(),
             block_size: 4.0 + 10.0 * r.next_f64(),
+            alley: alley_half(w, seed),
             stepped: false,
             frame: None,
             burgage: false,
@@ -278,7 +282,7 @@ pub(super) enum Block<'a> {
 }
 
 /// Alleys, lots and buildings for one block (after watabou's Bisector), fronting `fronts`. Big
-/// blocks are cut by 16 ft alleys into blocks of about `block_size` lots; blocks are cut into lots
+/// blocks are cut by alleys (`District::alley`) into blocks of about `block_size` lots; blocks are cut into lots
 /// square to their street frontage; lots without frontage stay open (yards and gardens); buildings
 /// fill their lots wall to wall, some standing back from the street. A region's pieces are filled
 /// in `convex_pieces`' order, one stream through them all.
@@ -311,11 +315,11 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
         // (On a hillside its alleys run along the slope and square up it, whichever way the block lies.)
         // (There, longer along it than up it.)
         let frame = dp.frame.map(|u| (u, 1.0)).or_else(|| if spans { None } else { slope_of(site, block).map(|u| (u, 1.7)) });
-        bisect(block, alley_area, (16.0 * dp.grid_chaos).max(2.0), ALLEY_HALF_FT, frame, rng, &mut parts, fronts, &mut chords, 0);
+        bisect(block, alley_area, (16.0 * dp.grid_chaos).max(2.0), dp.alley, frame, rng, &mut parts, fronts, &mut chords, 0);
         // Alleys in towns are paved like their fronts (the sprawl outside keeps dirt lanes).
         if thin.is_none() && l.tier >= Tier::Town {
             for (a, b) in chords {
-                l.roads.push((vec![a, b], 3, 2.0 * ALLEY_HALF_FT + 1.0));
+                l.roads.push((vec![a, b], 3, 2.0 * dp.alley + 1.0));
             }
         }
     } else {
@@ -804,8 +808,22 @@ pub(super) fn blunt(poly: &[P], min_deg: f64, depth: f64) -> Vec<P> {
     out
 }
 
-/// Half the width of an alley cut through a block (ft).
+/// Half the width of the widest alley cut through a block (ft): one kept in a hand-made town from before 0.68
+/// (`hand::Refill`); as generated, `alley_half`.
 pub(super) const ALLEY_HALF_FT: f64 = 8.0;
+
+/// (0.68 cities) Half the width of the alleys of a ward's block (ft): 7 to 10 ft across, tight among the poor, a
+/// cart's width by the docks and the nobles. Never under 7: a slanting one would leave no run of 5-ft squares.
+/// (Of the seed alone, not the block's stream: the lots roll as they did.)
+fn alley_half(w: Ward, seed: u64) -> f64 {
+    let (lo, hi) = match w {
+        Ward::Slum => (3.5, 4.0),
+        Ward::Docks | Ward::Military | Ward::Noble => (4.5, 5.0),
+        Ward::Merchant | Ward::Craft => (4.0, 5.0),
+        _ => (3.5, 4.5),
+    };
+    lo + (hi - lo) * crate::core::rng::unit(hash2(seed, 0xa11e, 0))
+}
 
 /// Some edge of `poly` lies on the line (normal `n`, offset `c`) within 0.5 ft.
 fn poly_on(poly: &[P], n: P, c: f64) -> bool {

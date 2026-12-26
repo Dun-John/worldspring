@@ -18,6 +18,7 @@
 //!   edge and its streets, so from outside the outer gate: castle buildings cut off, outer gates
 //!   not reached, bailey squares sealed (and the largest pocket); the same for every park.
 //! - `slums`: out-of-town slum patches as generated, their buildings, and those with none (`SLUMS_LIST=1`: each).
+//! - `streets`: (0.68) street and alley widths, alleys that can't be walked on the 5-ft squares, ends meeting nothing.
 //! - `stairs`: steep streets in towns and up (`town::stairs`; default seeds 1-8): feet between stations both at
 //!   `g_on` or steeper, stepped, in a corner's landing, level by rule, and the steep street length without
 //!   stairs (ft) with its worst streets; `STAIRS_TOWN=<name>` prints that settlement's streets' grades.
@@ -178,9 +179,10 @@ mod patterns;
 mod planning;
 mod wedges;
 mod stairs;
+mod streets;
 
 fn main() {
-    const MODES: [&str; 39] = ["arenas", "squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
+    const MODES: [&str; 40] = ["streets", "arenas", "squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
     let args = common::args();
     let keeps = args.pos.iter().any(|a| a == "--keeps");
     let mut modes: Vec<&str> = args.pos.iter().filter_map(|a| MODES.iter().find(|m| **m == a.as_str()).copied()).collect();
@@ -262,6 +264,7 @@ fn main() {
                 "handwalls" => handwalls(&mut ctx, &mut r),
                 "wallgates" => wallgates(&mut ctx, &mut r),
                 "streetsin" => streets_in(&mut ctx, &label, &mut r),
+                "streets" => streets::streets(&mut ctx, &label, &mut r),
                 "planning" => planning::planning(&mut ctx, &label, &mut r),
                 "patterns" => patterns::patterns(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "wedges" => wedges::wedges(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),

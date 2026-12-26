@@ -192,9 +192,13 @@ pub(super) fn profiles(site: &Site, pos: &[P], pieces: &Pieces, l: &Layout, g_mi
     };
     // The streets by cell: steps keep off one that crosses theirs part of the way along, too.
     let mut lines: FastMap<(i64, i64), Vec<(P, P, f64)>> = FastMap::default();
-    for (pts, class, w) in &l.roads {
-        // (An alley, 17 ft wide, may open onto them from the side.)
-        if *class < 3 || *w == 17.0 {
+    let mut covered = vec![false; l.roads.len()];
+    for &r in &pieces.covered {
+        covered[r] = true;
+    }
+    for (r, (pts, class, w)) in l.roads.iter().enumerate() {
+        // (An alley, no street along an edge nor a castle's lane, may open onto them from the side.)
+        if *class < 3 || (*class == 3 && !covered[r] && (*w < super::castle::LANE || *w == 17.0)) {
             continue;
         }
         for q in pts.windows(2) {
@@ -261,10 +265,6 @@ pub(super) fn profiles(site: &Site, pos: &[P], pieces: &Pieces, l: &Layout, g_mi
     }
 
     // Alleys and approaches: the class 3 and 4 streets not along an edge.
-    let mut covered = vec![false; l.roads.len()];
-    for &r in &pieces.covered {
-        covered[r] = true;
-    }
     let gate_of: FastMap<usize, usize> = pieces.approaches.iter().copied().collect();
     let alleys: Vec<usize> = (0..l.roads.len()).filter(|&r| !covered[r] && l.roads[r].1 == 3).collect();
     let mut ends_grid: FastMap<(i64, i64), Vec<P>> = FastMap::default();
