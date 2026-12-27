@@ -325,7 +325,7 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
     } else {
         parts.push(block.to_vec());
     }
-    let mut courts: Option<f64> = None;
+    let mut courts = false;
     let mut fronted_by: Vec<(usize, P, usize)> = Vec::new();
     // (0.68 cities) A part too deep for two rows of houses and a yard between them has a lane down its middle too,
     // its houses' backs no longer round a bare field; one in a few is left so, an open court (`HEART_KEPT`).
@@ -334,7 +334,7 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
         for part in std::mem::take(&mut parts) {
             halve_deep(part, deep, dp, fronts, l, &mut parts, 0);
         }
-        courts = Some(deep);
+        courts = true;
     }
     let lot_variance = (4.0 * dp.size_chaos).max(1.2);
     // (The sprawl thinning out away from the city a block between alleys at a time, nearest
@@ -474,11 +474,11 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
         if !dp.burgage && ward != Ward::Park {
             ways_in(part, &stood, &mut l.buildings, first);
         }
-        if courts.is_some() {
+        if courts {
             fronted_by.extend(stood.iter().map(|&(k, n)| (k, n, pi)));
         }
         // (After the town's own squares: some look for its market first.)
-        if courts.is_some_and(|deep| obb(part).short > deep) && !l.plazas.is_empty() {
+        if courts && obb(part).short > 110.0 && !l.plazas.is_empty() {
             if let Some(pts) = court_green(part, &l.buildings[first..]) {
                 l.plazas.push(Plaza { pts, kind: PlazaKind::Green, spot: places::Spot::None });
             }
@@ -1090,21 +1090,64 @@ const HEART_FT: f64 = 60.0;
 const HEART_KEPT: f64 = 0.25;
 const HEART_MOST: f64 = 230.0;
 
-/// The neighbours' green in the middle of an open court (`part`, its `houses` round it): a rectangle along it, 10 ft
-/// or more from every wall. None: under 45 ft across.
+/// The neighbours' green in an open court (`part`, its `houses` round it; `open_green`).
 fn court_green(part: &[P], houses: &[Building]) -> Option<Vec<P>> {
-    let o = obb(part);
-    let v = [-o.axis[1], o.axis[0]];
-    let ((a0, a1), (b0, b1)) = (extent(part, o.axis), extent(part, v));
-    let mid = add(mul(o.axis, 0.5 * (a0 + a1)), mul(v, 0.5 * (b0 + b1)));
-    (6..=14).map(|k| 8.0 * k as f64).find_map(|off| {
-        let (w, d) = (o.long - 2.0 * off, o.short - 2.0 * off);
-        if d < 45.0 {
-            return None;
+    const STEP: f64 = 8.0;
+    let u = obb(part).axis;
+    let v = [-u[1], u[0]];
+    let ((a0, a1), (b0, b1)) = (extent(part, u), extent(part, v));
+    let (na, nb) = (crate::core::floor((a1 - a0) / STEP) as usize, crate::core::floor((b1 - b0) / STEP) as usize);
+    let spots = (1..na).flat_map(|i| (1..nb).map(move |j| add(mul(u, a0 + STEP * i as f64), mul(v, b0 + STEP * j as f64))));
+    let houses: Vec<&[P]> = houses.iter().map(|b| &b.poly[..]).collect();
+    open_green(spots, u, &|p| contains(part, p), &houses)
+}
+
+/// (0.68 cities) A green on bare ground among `houses`: a rectangle along `u`, grown from the most open of `spots` to
+/// 10 ft of every wall, its corners `inside`, at most 160 ft long. None: under 56 ft across (a yard).
+pub(super) fn open_green(spots: impl Iterator<Item = P>, u: P, inside: &dyn Fn(P) -> bool, houses: &[&[P]]) -> Option<Vec<P>> {
+    const LEAST: f64 = 56.0;
+    const MOST: f64 = 160.0;
+    const STEP: f64 = 8.0;
+    let v = [-u[1], u[0]];
+    let mut best: Option<(f64, P)> = None;
+    for p in spots.filter(|&p| inside(p)) {
+        let mut room = f64::MAX;
+        for h in houses {
+            room = if contains(h, p) { 0.0 } else { (0..h.len()).map(|k| seg_dist(p, h[k], h[(k + 1) % h.len()])).fold(room, f64::min) };
+            if best.is_some_and(|q| room <= q.0) {
+                break;
+            }
         }
-        let green = rect(mid, o.axis, w, d);
-        (green.iter().all(|&p| contains(part, p)) && houses.iter().all(|b| !contains(&green, b.poly[0]) && poly_gap(&b.poly, &green) >= 10.0)).then_some(green)
-    })
+        if best.is_none_or(|q| room > q.0) {
+            best = Some((room, p));
+        }
+    }
+    let (room, p) = best?;
+    let h = 0.5 * LEAST;
+    if room < h + 10.0 {
+        return None;
+    }
+    let ring = |r: [f64; 4]| [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]].map(|q| add(p, add(mul(u, q[0]), mul(v, q[1]))));
+    let clear = |r: [f64; 4]| {
+        let g = ring(r);
+        g.iter().all(|&q| inside(q)) && houses.iter().all(|b| !contains(&g, b[0]) && poly_gap(b, &g) >= 10.0)
+    };
+    let mut r = [-h, -h, h, h];
+    if !clear(r) {
+        return None;
+    }
+    let mut open = [true; 4];
+    while open.contains(&true) {
+        for k in 0..4 {
+            let mut to = r;
+            to[k] += if k < 2 { -STEP } else { STEP };
+            open[k] = open[k] && to[k % 2 + 2] - to[k % 2] <= MOST && clear(to);
+            if open[k] {
+                r = to;
+            }
+        }
+    }
+    Some(ring(r).to_vec())
 }
 
 /// (0.68 cities) The share of a city's blocks with a small square on a street of theirs, its width along the street

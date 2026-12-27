@@ -933,6 +933,34 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             || gone.iter().all(|&(g, keep)| !b.poly.iter().any(|p| dist(*p, g) < wallgates::GATE_GROUND_FT) || wallgates::wall_off(&wall_laid.0, &b.poly) >= keep)
     };
     l.buildings.retain(|b| clear_of(b) && off_gone(b) && outline::off_bastions(&wall_laid.3.placed, &b.poly) && (b.ward == Ward::Castle || !gatehouse::on_bent_block(&bent_blocks, &b.poly)) && (b.ward == Ward::Castle || castle_ways.iter().all(|w| w.windows(2).all(|s| poly_seg_dist(&b.poly, s[0], s[1]) >= 5.0))));
+    // (0.68 cities) Where two patches of a district meet with no street between them (`groups`), the lots along the
+    // join front none and stay bare: a green over it, up to two to a side, which the lanes that end there lead to.
+    if s.tier >= Tier::City && !l.plazas.is_empty() {
+        let built = |i: usize| matches!(ward[i], Some(Ward::Common | Ward::Craft | Ward::Merchant | Ward::Slum));
+        for i in (0..n_inner).filter(|&i| group[i] != usize::MAX && built(i)) {
+            let c = &cells[i];
+            for e in 0..c.pts.len() {
+                let (a, b) = (c.pts[e], c.pts[(e + 1) % c.pts.len()]);
+                let j = c.labels[e];
+                if j <= i as i32 || j as usize >= n_inner || group[j as usize] != group[i] || !built(j as usize) || dist(a, b) < 80.0 {
+                    continue;
+                }
+                let (mid, far) = (lerp(a, b, 0.5), 0.5 * dist(a, b) + 200.0);
+                let near: Vec<Vec<P>> = l.buildings.iter().filter(|h| dist(h.poly[0], mid) < far).map(|h| h.poly.clone()).collect();
+                let mut taken: Vec<Vec<P>> = l.plazas.iter().filter(|p| dist(p.pts[0], mid) < far + 200.0).map(|p| p.pts.clone()).collect();
+                let inside = |p: P| contains(&c.pts, p) || contains(&cells[j as usize].pts, p);
+                let u = geom::unit(sub(b, a));
+                for _ in 0..2 {
+                    let all: Vec<&[P]> = near.iter().chain(&taken).map(|h| &h[..]).collect();
+                    let n = (dist(a, b) / 12.0) as usize;
+                    let Some(pts) = fill::open_green((1..n).map(|k| lerp(a, b, k as f64 / n as f64)), u, &inside, &all) else { break };
+                    greens.push(pts.clone());
+                    taken.push(pts.clone());
+                    l.plazas.push(Plaza { pts, kind: PlazaKind::Green, spot: places::Spot::None });
+                }
+            }
+        }
+    }
     for (i, patch) in &tower_houses {
         let mut prng = lots_of(*i, Ward::Castle, false).1;
         if let Some(mut k) = towerhouse::tower_house(site, patch, l, &town_segs, &town_towers, &gate_pts, &mut prng) {
