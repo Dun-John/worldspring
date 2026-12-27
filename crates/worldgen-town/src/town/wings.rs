@@ -181,7 +181,7 @@ fn block_in(l: &Layout, boxes: &[[f64; 4]], p: &[P]) -> Option<usize> {
 
 /// The rectangle inside a four-cornered footprint square to axis `u` (within about 11 degrees), as its
 /// spans along `u` and across it: [s0, s1, t0, t1].
-fn rect_in(poly: &[P], u: P) -> Option<[f64; 4]> {
+pub(super) fn rect_in(poly: &[P], u: P) -> Option<[f64; 4]> {
     let poly = clean(poly);
     if poly.len() != 4 {
         return None;

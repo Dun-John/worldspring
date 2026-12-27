@@ -407,7 +407,8 @@ fn underground_guarantee() {
                     assert!(it.levels.len() == 3 && it.levels.iter().all(|lv| lv.doors.iter().any(|d| d.lock != 0)), "{id}: a planned level with no lock");
                     let keep = interior::generate_id(world, t0, &format!("b:{li}:{bi}")).unwrap();
                     let end = |it: &interior::Interior, to: &str| it.levels.iter().enumerate().find_map(|(li2, lv)| lv.links.iter().find(|k| k.to == to && k.far.is_some()).map(|k| (li2, k.x, k.y, k.far.clone().unwrap())));
-                    let (Some(foot), Some(head)) = (end(&it, &keep.id), end(&keep, &id)) else { panic!("{id}: no hidden stair") };
+                    let rooms = |it: &interior::Interior| it.levels.iter().map(|lv| format!("{}: {}", lv.z, lv.rooms.iter().filter(|r| r.squares > 0).map(|r| r.kind).collect::<Vec<_>>().join(", "))).collect::<Vec<_>>().join("; ");
+                    let (Some(foot), Some(head)) = (end(&it, &keep.id), end(&keep, &id)) else { panic!("{id}: no hidden stair ({:?}; below {}; above {})", b.func.map(|f| town::catalog::CATALOG[f as usize].key), rooms(&it), rooms(&keep)) };
                     assert!((foot.3.level, foot.3.x, foot.3.y) == (head.0, head.1, head.2) && (head.3.level, head.3.x, head.3.y) == (foot.0, foot.1, foot.2), "{id}: the hidden stair's ends differ");
                     assert!(foot.0 == 0 && keep.levels[head.0].z > 0, "{id}: the hidden stair joins the wrong floors");
                     *kinds.entry("planned dungeons").or_default() += 1;

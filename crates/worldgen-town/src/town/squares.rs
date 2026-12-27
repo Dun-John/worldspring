@@ -657,6 +657,61 @@ pub(super) fn market_open(block: &[P], lines: &[(P, f64)], tier: Tier, shape: f6
     })
 }
 
+/// (0.68 cities) A landmark's floor (sq ft) that the houses beside it are taken in for, how many at
+/// most, and how far their walls may stand apart and their pads differ (ft).
+const LANDMARK_FT2: f64 = 2600.0;
+const LANDMARK_MOST: usize = 2;
+const LANDMARK_SEAM_FT: f64 = 3.0;
+const LANDMARK_PAD_FT: f64 = 2.5;
+
+/// House `k` with the houses (from `first` on) flush beside it taken in while it is small for a landmark
+/// (`LANDMARK_FT2`): the rectangle they hold together, as deep as the shallowest, so never past their
+/// walls. Its index after.
+fn take_in(mut k: usize, first: usize, l: &mut Layout) -> usize {
+    let u = obb(&l.buildings[k].poly).axis;
+    let v = [-u[1], u[0]];
+    for _ in 0..LANDMARK_MOST {
+        let b = &l.buildings[k];
+        let floor = area(&b.poly).abs();
+        if floor >= LANDMARK_FT2 {
+            break;
+        }
+        let Some(r) = super::wings::rect_in(&b.poly, u) else { break };
+        // (Side by side along either axis `a`: the span across them, `c`, what both have.)
+        let join = |j: usize| -> Option<(f64, [f64; 4])> {
+            let n = &l.buildings[j];
+            if j == k || n.func.is_some() || n.structure != Structure::Roofed || n.ward != b.ward || (n.pad_ft - b.pad_ft).abs() as f64 > LANDMARK_PAD_FT {
+                return None;
+            }
+            let q = super::wings::rect_in(&n.poly, u)?;
+            [(0, 2), (2, 0)].into_iter().find_map(|(a, c)| {
+                let gap = r[a].max(q[a]) - r[a + 1].min(q[a + 1]);
+                let (c0, c1) = (r[c].max(q[c]), r[c + 1].min(q[c + 1]));
+                // (Most of the landmark's own depth kept.)
+                if !(-1.0..=LANDMARK_SEAM_FT).contains(&gap) || c1 - c0 < 0.8 * (r[c + 1] - r[c]) {
+                    return None;
+                }
+                let mut m = r;
+                (m[a], m[a + 1], m[c], m[c + 1]) = (r[a].min(q[a]), r[a + 1].max(q[a + 1]), c0, c1);
+                let whole = (m[1] - m[0]) * (m[3] - m[2]);
+                (whole > 1.25 * floor).then_some((whole, m))
+            })
+        };
+        let Some((j, m)) = (first..l.buildings.len()).filter_map(|j| Some((j, join(j)?))).max_by(|x, y| x.1.0.total_cmp(&y.1.0).then(y.0.cmp(&x.0))).map(|(j, x)| (j, x.1)) else { break };
+        let at = |a: f64, c: f64| add(mul(u, a), mul(v, c));
+        let mut p = vec![at(m[0], m[2]), at(m[1], m[2]), at(m[1], m[3]), at(m[0], m[3])];
+        if (area(&p) < 0.0) != (area(&b.poly) < 0.0) {
+            p.reverse();
+        }
+        l.buildings[k].poly = p;
+        l.buildings.remove(j);
+        if j < k {
+            k -= 1;
+        }
+    }
+    k
+}
+
 /// A market square's landmark (`fill::Fill::Market`): of the houses laid out from `first` in
 /// `l.buildings`, the biggest fronting the open ground `open` (within 4 ft of its edge, 900 sq ft
 /// or more) made the town's town hall; a city's, by roll `t` (0-1), its town hall, merchants'
@@ -679,6 +734,7 @@ pub(super) fn landmark(open: &[P], first: usize, tier: Tier, t: f64, l: &mut Lay
         })
         .max_by(|&a, &b| area(&l.buildings[a].poly).abs().total_cmp(&area(&l.buildings[b].poly).abs()).then(b.cmp(&a)));
     if let Some(k) = best {
+        let k = take_in(k, first, l);
         let b = &mut l.buildings[k];
         b.func = Some(func as u16);
         b.residential = 0;

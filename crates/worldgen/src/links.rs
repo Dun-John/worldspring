@@ -283,15 +283,17 @@ fn foot_end(it: &Interior) -> Option<(usize, u16, u16)> {
 /// Its head: against a wall of the highest room fit to hide one (a study or library first), on the floor that has one.
 fn top_end(it: &Interior) -> Option<(usize, u16, u16)> {
     const FIT: [&str; 12] = ["study", "library", "map room", "oratory", "solar", "great chamber", "treasury", "chamber", "wardrobe", "guest chamber", "chapel", "garrison"];
+    // (A low barracks over the deep dungeons has none of those: its officers' or its guards' room under the leads.)
+    const LAST: [&str; 3] = ["officers' quarters", "guardroom", "storeroom"];
     // Whether an outer wall drawn off the grid (a round tower's) runs through the square: only with no other.
     let cut = |q: &(u16, u16)| {
         let p = [q.0 as f64 + 0.5, q.1 as f64 + 0.5];
         let at = |v: &[f32; 2]| [v[0] as f64, v[1] as f64];
         it.outlines.iter().any(|o| (0..o.len()).any(|k| crate::town::geom::seg_dist(p, at(&o[k]), at(&o[(k + 1) % o.len()])) < 0.6))
     };
-    for li in (0..it.levels.len()).rev().filter(|&li| it.levels[li].z > 0) {
+    for (li, fit) in [&FIT[..], &LAST[..]].into_iter().flat_map(|fit| (0..it.levels.len()).rev().filter(|&li| it.levels[li].z > 0).map(move |li| (li, fit))) {
         let lv = &it.levels[li];
-        for kind in FIT {
+        for &kind in fit {
             for ri in (0..lv.rooms.len()).filter(|&r| lv.rooms[r].kind == kind && lv.rooms[r].squares > 0) {
                 let free = free_floor(it, li, ri);
                 let floor = |x: i32, y: i32| x >= 0 && y >= 0 && x < it.nx as i32 && y < it.ny as i32 && lv.cells[y as usize * it.nx + x as usize] == ri as i16;
