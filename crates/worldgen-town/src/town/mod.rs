@@ -29,6 +29,7 @@ pub mod lone;
 pub mod palace;
 pub mod arena;
 pub mod roof;
+pub mod signature;
 pub mod squares;
 pub mod stairs;
 pub mod temple;
@@ -1398,6 +1399,7 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
     to_world(&mut l, center);
     if edit.is_none() {
         roof::settle_districts(&mut l);
+        signature::apply(world, t0, &mut l);
     }
     // Temples on their lots in pieces (world ft, so that a town laid out anew shapes them alike), a shrine
     // shut in a block's middle moved first to a home with a way out.

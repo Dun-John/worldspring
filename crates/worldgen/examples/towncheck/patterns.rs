@@ -109,6 +109,14 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
         let land = signature::land(world, t0, k);
         say!("    {label} L{k} {:?} {} pop {}: river {:.0} at {:.1} r, span {:.0}, over {:.0}, cliff {}, {:?}", s.tier, sig.name(), s.population, land.river, land.river_off, land.span, land.over, land.cliff, s.reason);
         r.tally(&format!("{} {}", if s.tier >= Tier::City { "city" } else { "town" }, sig.name()), 1);
+        if *sig == signature::Signature::Ruins {
+            let l = worldgen::town::layout(world, t0, k);
+            let fallen: Vec<[f64; 2]> = l.buildings.iter().filter(|b| b.structure == worldgen::town::Structure::Ruin).map(|b| worldgen::town::geom::centroid(&b.poly)).collect();
+            let c = fallen.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] / fallen.len() as f64, a[1] + p[1] / fallen.len() as f64]);
+            let within = l.quarters.iter().find(|q| q.patches.iter().any(|p| worldgen::town::geom::contains(p, c)));
+            say!("      {:?} ruined homes {} of {}, about fx {:.6} fy {:.6}", within.map(|q| q.kind), fallen.len(), l.buildings.len(), c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
+            r.tally(if fallen.is_empty() { "RUINED QUARTER MISSING" } else { "ruined quarters laid" }, 1);
+        }
         let near = (0..all.len()).filter(|&o| o != k && all[o] == Some(*sig)).map(|o| ((t0.settlements[o].x - s.x).powi(2) + (t0.settlements[o].y - s.y).powi(2)).sqrt() / world.geom.map_w_ft).fold(f64::MAX, f64::min);
         if near < 0.06 {
             r.tally("two alike within 6% of the map's width", 1);
