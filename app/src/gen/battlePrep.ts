@@ -48,6 +48,38 @@ export interface Roof {
    * cross wing (7, 6); a temple's body, transept and apse (0, 4, 8: `APSE_PART`); empty for any other
    * building. */
   parts: { kind: number; top: number; pts: number[] }[];
+  /** What stands on a flat one walked on. */
+  plan?: RoofPlan;
+}
+
+/** (0.68 cities) What stands on a flat roof, as its interior's roof level has it (`interior::roof_plan`):
+ * its grid's corner (px) and the way grid x runs (y turned right of it), then its things in squares, the
+ * stairs first: `what` 0 their hatch, 1 their house (`v`: its door's square | side << 1), then `ROOF_ITEMS`
+ * from 2. */
+export interface RoofPlan {
+  o: [number, number];
+  u: [number, number];
+  items: { what: number; x: number; y: number; w: number; h: number; v: number }[];
+}
+
+/** `battle::ROOF_PLAN_PART`. */
+const ROOF_PLAN = 15;
+
+/** A roof plan from its packed points (`battlemap::roof_plan_points`). */
+function roofPlan(p: number[]): RoofPlan {
+  const items: RoofPlan['items'] = [];
+  for (let k = 4; k < p.length; k += 2) items.push({ x: p[k] & 255, y: p[k] >> 8, what: p[k + 1] & 15, w: (p[k + 1] >> 4) & 15, h: (p[k + 1] >> 8) & 15, v: p[k + 1] >> 12 });
+  return { o: [p[0] * PX, p[1] * PX], u: [p[2], p[3]], items };
+}
+
+/** A roof's own number from its first corner on the map (squares). */
+export const roofIdx = (x: number, y: number) => Math.imul(Math.round(x * 4), 73856093) ^ Math.imul(Math.round(y * 4), 19349663);
+
+/** A roof's style byte (0 hip, 1 battlements, 2 cone | (tint + 1) << 2 | mark << 5: `town::roof::roof_byte`) and its
+ * look (material | front << 4, shape | 0x10 smoke | shade << 5, weathering: `look_bytes`) read out. */
+export function roofLook(style: number, mat: number, shape: number, wear: number) {
+  const material = mat & 15;
+  return { battlements: (style & 3) === 1, cone: (style & 3) === 2, tint: ((style >> 2) & 7) - 1, material, shape: shape & 15, smoke: (shape & 0x10) !== 0, mark: style >> 5, front: (mat >> 4) & 7, shade: shape >> 5, yurt: (mat & 0x80) !== 0 && !(material === 2 && (shape & 15) !== 5), barrel: (mat & 0x80) !== 0 && material === 2 && (shape & 15) !== 5, wear };
 }
 
 /**
@@ -220,9 +252,6 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
       const floors = dv.getUint8(o + 1);
       // Style 0 hip, 1 battlements, 2 cone | (tint + 1) << 2 | mark << 5 (`battlemap::roof_byte`).
       const roof = dv.getUint8(o + 2);
-      const battlements = (roof & 3) === 1;
-      const cone = (roof & 3) === 2;
-      const tint = ((roof >> 2) & 7) - 1;
       // (255: a keep of pieces, listed after its outline; else the corner towers' side, a castle's
       // keep with no pieces its top in the high two bits.)
       const towerByte = dv.getUint8(o + 3);
@@ -230,25 +259,30 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
       const top = towerByte === 255 ? 0 : towerByte >> 6;
       // Material | front << 4, shape | 0x10 smoke | shade << 5, weathering (`battlemap::look_bytes`).
       const matByte = dv.getUint8(o + 4);
-      const material = matByte & 15;
       const shapeByte = dv.getUint8(o + 5);
       const wear = dv.getUint8(o + 6);
       o += 7;
       const pts: number[] = [];
       // (Its first corner on the map, in quarter squares: the same in every chunk it is in,
       // and whatever else is built or taken away round it.)
-      const at = m ? Math.imul(Math.round((cx * SQ + dv.getFloat32(o, true)) * 4), 73856093) ^ Math.imul(Math.round((cy * SQ + dv.getFloat32(o + 4, true)) * 4), 19349663) : b;
+      const at = m ? roofIdx(cx * SQ + dv.getFloat32(o, true), cy * SQ + dv.getFloat32(o + 4, true)) : b;
       for (let v = 0; v < m; v++) {
         pts.push(dv.getFloat32(o, true) * PX, dv.getFloat32(o + 4, true) * PX);
         o += 8;
       }
       const parts: Roof['parts'] = [];
+      let plan: RoofPlan | undefined;
       if (towerByte === 255) {
         const np = dv.getUint8(o);
         o += 1;
         for (let q = 0; q < np; q++) {
           const [code, n] = [dv.getUint8(o), dv.getUint8(o + 1)];
           o += 2;
+          if (code === ROOF_PLAN) {
+            plan = roofPlan(Array.from({ length: n * 2 }, (_, v) => dv.getFloat32(o + v * 4, true)));
+            o += n * 8;
+            continue;
+          }
           const pp: number[] = [];
           for (let v = 0; v < n; v++) {
             pp.push(dv.getFloat32(o, true) * PX, dv.getFloat32(o + 4, true) * PX);
@@ -257,7 +291,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
           parts.push({ kind: code & 15, top: code >> 4, pts: pp });
         }
       }
-      roofs.push({ pts, floors, battlements, tower, top, cone, tint, material, shape: shapeByte & 15, smoke: (shapeByte & 0x10) !== 0, mark: roof >> 5, front: (matByte >> 4) & 7, shade: shapeByte >> 5, yurt: (matByte & 0x80) !== 0 && !(material === 2 && (shapeByte & 15) !== 5), barrel: (matByte & 0x80) !== 0 && material === 2 && (shapeByte & 15) !== 5, wear, idx: at, parts });
+      roofs.push({ pts, floors, tower, top, ...roofLook(roof, matByte, shapeByte, wear), idx: at, parts, plan });
     }
     // Walls, towers and decks, drawn as vectors (see `battlemap::pack`).
     const nShapes = o + 4 <= buf.byteLength ? dv.getUint32(o, true) : 0;

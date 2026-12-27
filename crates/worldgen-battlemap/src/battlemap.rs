@@ -1303,9 +1303,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                             polys.push((
                                 foot.iter().map(|p| [((p[0] - ox) / SQUARE_FT) as f32, ((p[1] - oy) / SQUARE_FT) as f32]).collect(),
                                 b.floors,
-                                roof_byte(&l, b, battlements.is_some()),
+                                crate::town::roof::roof_byte(&l, b, battlements.is_some()),
                                 crate::core::round(battlements.unwrap_or(0.0) / SQUARE_FT) as u8 | top << 6,
-                                look_bytes(&l, b),
+                                crate::town::roof::look_bytes(&l, b),
                             ));
                             // (Each piece's code, how it is topped above it: `town::keep_tops`.)
                             let tops = crate::town::keep_tops(b, world.stream("keep.tops"));
@@ -1333,6 +1333,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                             for q in crate::town::wings::ranges(&l, b).into_iter().flatten() {
                                 parts.push((RANGE_PART, q.iter().map(local).collect()));
                             }
+                            // (0.68 cities: a flat roof walked on: what stands on it, as its interior has it.)
+                            parts.extend(crate::interior::roof_plan(world, t0, &l, b).map(|p| (ROOF_PLAN_PART, roof_plan_points(&p, local(&p.origin)))));
 
                             poly_parts.push(parts);
                             id = refs.len().min(u16::MAX as usize) as u16;

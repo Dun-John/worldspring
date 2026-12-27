@@ -123,9 +123,9 @@ void main() {
                     // (Its ends fading out, one in seven or so left out: unbroken they read as sand ripples.)
                     float lx = u / 9.0 + hash(vec2(row, 21.0));
                     float part = hash(vec2(floor(lx), row + 11.0)) < 0.15 ? 0.0 : smoothstep(0.02, 0.14, min(fract(lx), 1.0 - fract(lx)));
-                    s *= 1.0 - 0.17 * part * smoothstep(4.6, 6.0, fl);
+                    s *= 1.0 - 0.11 * part * smoothstep(4.6, 6.0, fl);
                     s *= 1.0 + 0.07 * part * smoothstep(1.3, 0.4, fl);
-                    s *= 1.0 - 0.26 * part * ln(fl, lw * 1.4, px);
+                    s *= 1.0 - 0.18 * part * ln(fl, lw * 1.4, px);
                 } else if (mat == 1) {
                     // Slate: big offset rectangles in two soft tones, a course line under each row and a joint
                     // between slates, the next course's shadow on its top.
@@ -168,16 +168,16 @@ void main() {
                     // Wood shingle: uneven courses of odd-width shingles, close tones.
                     // (Its courses broken every 7 ft or so: unbroken they read as floorboards.)
                     float vv = v + wob + 0.9 * hash(vec2(floor(u / 7.0), 3.0));
-                    float row = floor(vv / 3.2);
-                    float x = u / 2.8 + 0.37 * row + 0.3 * hash(vec2(row, 5.0));
+                    float row = floor(vv / 2.6);
+                    float x = u / 2.4 + 0.37 * row + 0.3 * hash(vec2(row, 5.0));
                     x += 0.25 * sin(x * 1.9 + row * 1.7);
                     tile = hash(vec2(floor(x), row));
                     float fx = fract(x);
-                    float fv = fract(vv / 3.2 + 0.08 * (tile - 0.5)) * 3.2;
+                    float fv = fract(vv / 2.6 + 0.12 * (tile - 0.5)) * 2.6;
                     // (A tone per course.)
-                    s = mix(1.0, tone3(hash(vec2(row, 2.0))), 0.7) * mix(1.0, 0.9, stp(2.6, fv, px));
+                    s = mix(1.0, tone3(hash(vec2(row, 2.0))), 0.45) * mix(1.0, tone3(tile), 0.55 * kp) * mix(1.0, 0.9, stp(2.05, fv, px));
                     s *= 1.0 - 0.18 * ln(fv, lw, px);
-                    s *= 1.0 - 0.3 * kp * ln(min(fx, 1.0 - fx) * 2.8, lw, px);
+                    s *= 1.0 - 0.34 * kp * ln(min(fx, 1.0 - fx) * 2.4, lw, px);
                 } else if (mat == 4) {
                     // Turf: a few soft greener patches with uneven edges, small grass tufts, now and then a flower.
                     vec2 pc = floor(p / 8.0);
@@ -213,18 +213,18 @@ void main() {
                     s = tone3(hash(floor(floor(gq) / vec2(3.0, 2.0)))) * mix(1.0, ((1.0 - f.x) * f.y > 0.55 ? 1.06 : 1.0) * (f.y > 0.82 ? 0.92 : 1.0), kp);
                     s *= 1.0 - 0.26 * ln(min(min(f.x, 1.0 - f.x) * kp + (1.0 - kp), min(f.y, 1.0 - f.y)) * 2.8, lw, px);
                 } else if (mat == 9) {
-                    // Hide / felt: big skins, no two alike, sewn edge to edge: seams that wander, a few stitches across
-                    // them close in, each skin its own close tone.
+                    // Hide / felt: a few big skins, no two alike, each lapping over the one below: a soft shade under its
+                    // lap, a pale sewn seam, stitches across it close in. (Dark seams read as paving.)
                     float vv = v + 0.9 * sin(u * 0.31 + 1.3 * sin(u * 0.13)) + 0.35 * sin(u * 0.9);
-                    float row = floor(vv / 9.0);
-                    float hy = vv - row * 9.0;
-                    float x = rowX(u + 1.1 * sin(vv * 0.42 + row * 2.1) + 0.3 * sin(vv * 1.3), row, 11.0, 0.6);
+                    float row = floor(vv / 12.0);
+                    float hy = vv - row * 12.0;
+                    float x = rowX(u + 1.1 * sin(vv * 0.42 + row * 2.1) + 0.3 * sin(vv * 1.3), row, 15.0, 0.6);
                     float hx = fract(x);
                     s = mix(1.0, tone3(hash(vec2(floor(x), row))), 0.8);
-                    float seam = min(min(hy, 9.0 - hy), min(hx, 1.0 - hx) * 11.0);
-                    s *= 1.0 - 0.07 * smoothstep(1.3, 0.0, seam);
-                    s *= 1.0 - 0.2 * ln(seam, lw, px);
-                    float along = min(hy, 9.0 - hy) < min(hx, 1.0 - hx) * 11.0 ? u : v;
+                    float seam = min(min(hy, 12.0 - hy), min(hx, 1.0 - hx) * 15.0);
+                    s *= 1.0 - 0.13 * max(smoothstep(9.6, 12.0, hy), smoothstep(0.86, 1.0, hx));
+                    s *= 1.0 + 0.2 * ln(seam, lw * 1.3, px);
+                    float along = min(hy, 12.0 - hy) < min(hx, 1.0 - hx) * 15.0 ? u : v;
                     float st = fract(along / 1.5);
                     s *= 1.0 - 0.24 * ks * ln(min(st, 1.0 - st) * 1.5, lw * 1.2, px) * step(seam, 0.45);
                 } else if (mat == 10) {

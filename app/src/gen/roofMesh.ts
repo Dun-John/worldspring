@@ -154,11 +154,12 @@ export class MeshBuilder {
 
 /** Pitched, domed and flat roofs, each face patterned in its material (`colormesh.frag`), ridges,
  * hips and an inked eave; drop shadows of every roof (battlemented ones included) first. `span`: a chunk's
- * side (px): a roof over its edge is in each chunk it reaches, its shadow and its awning only in its own (`owned`). */
-export function roofMesh(roofs: Roof[], span = 0): ColorMesh {
+ * side (px): a roof over its edge is in each chunk it reaches, its shadow and its awning only in its own (`owned`). `shadows` false:
+ * without the shadows they cast on the ground and what stands on a flat one (`interior/terrace.ts`). */
+export function roofMesh(roofs: Roof[], span = 0, shadows = true): ColorMesh {
   const g = new MeshBuilder();
   for (const roof of roofs) {
-    if (!owned(roof, span)) continue;
+    if (!shadows || !owned(roof, span)) continue;
     const off = PX * (0.25 + 0.3 * roof.floors);
     const round = roundOutline(roof);
     // (A coaching inn's gatehouse roof standing proud of its eaves casts its shadow with the building's, one shade.)
@@ -253,6 +254,7 @@ export function roofMesh(roofs: Roof[], span = 0): ColorMesh {
     }
     if (!roof.cone && roof.shape === DOME) {
       domeRoof(g, roof.pts, tint);
+      if (shadows) flatDetails(g, roof, roof.material === 11 ? tint : PLASTER);
       g.outline(roof.pts, INK_OUT, ROOF_INK);
       continue;
     }
@@ -267,8 +269,8 @@ export function roofMesh(roofs: Roof[], span = 0): ColorMesh {
     }
     if (!roof.cone && flat) {
       flatRoof(g, roof.pts, tint);
-      if (roof.smoke) smoke(g, roof.pts, 0.2);
-      else flatDetails(g, roof, roof.pts.length === 8 ? roof.pts : mainPart(roof.pts), tint);
+      if (roof.smoke) smoke(g, roof.pts, clearSpot(roof), 0x6e5a46);
+      if (shadows) flatDetails(g, roof, tint);
       g.outline(roof.pts, INK_OUT, ROOF_INK);
       if (owned(roof, span)) frontDetails(g, roof);
       continue;
@@ -1309,9 +1311,7 @@ function inset(pts: number[], w: number): number[] | null {
  * sides facing the NW light and shaded on the SE ones), the roof's field inside (patterned, a few soft
  * hatched patches: `colormesh.frag`), the shadow the NW parapet casts on it towards the SE and the lit
  * inner face of the far side, and a small water spout (two on a long side) out through the parapet on
- * its lee side. Nothing stands on it here: what does (the stair's hatch, jars, planters) is the
- * interior's roof terrace's (`furnish_terrace`), which the battlemap can't know without laying out
- * the building. */
+ * its lee side. What stands on it is drawn after (`flatDetails`). */
 function flatRoof(g: MeshBuilder, pts: number[], tint: number) {
   const m = pts.length / 2;
   const { ux, uy, halfW } = frame(pts);
@@ -1390,7 +1390,7 @@ const PLASTER = 0xb4a68b;
  * the crown, ribs between gores up to a finial and two courses of tiles round it, inked round; a
  * whitewashed one smooth, in three round steps. */
 function dome(g: MeshBuilder, cx: number, cy: number, r: number, tint: number) {
-  const n = 24;
+  const n = 28;
   const white = g.mat === 11;
   g.poly(circle(cx + r * 0.3, cy + r * 0.3, r * 1.08, n), 0x000000, 0.32);
   const drum = circle(cx, cy, r * 1.14, n);
@@ -1404,23 +1404,20 @@ function dome(g: MeshBuilder, cx: number, cy: number, r: number, tint: number) {
     // (Limewash, smooth: flat round steps of light, a crescent of shade left at the south-east.)
     for (const [f, k] of [[1, 0.86], [0.87, 0.98], [0.56, 1.07]]) {
       const d = nw * r * (1 - f) * 0.8;
-      g.poly(circle(cx + d, cy + d, r * f, 16), shadeHex(tint, k));
+      g.poly(circle(cx + d, cy + d, r * f, 24), shadeHex(tint, k));
     }
-    g.outline(circle(cx, cy, r, 16), INK_OUT, ROOF_INK);
+    g.outline(circle(cx, cy, r, 24), INK_OUT, ROOF_INK);
     g.poly(circle(ax, ay, Math.max(2, r * 0.09), 8), ROOF_INK);
     g.poly(circle(ax - r * 0.015, ay - r * 0.015, Math.max(1, r * 0.05), 8), 0xb8963e);
     return;
   }
+  // (Round steps of light, each moved toward the north-west: in flat gores it reads as a parasol.)
   const gores = 16;
   const rim = (k: number): [number, number] => [cx + r * Math.cos((2 * Math.PI * k) / gores), cy + r * Math.sin((2 * Math.PI * k) / gores)];
-  for (let k = 0; k < gores; k++) {
-    const th = (2 * Math.PI * (k + 0.5)) / gores;
-    const t = -(Math.cos(th) + Math.sin(th)) / Math.SQRT2;
-    const c = shadeHex(tint, t > 0.45 ? 1.08 : t > -0.35 ? 0.98 : 0.87);
-    const [p, q] = [rim(k), rim(k + 1)];
-    g.tri(g.vert(p[0], p[1], c, 1), g.vert(q[0], q[1], c, 1), g.vert(ax, ay, c, 1));
+  for (const [f, k] of [[1, 0.84], [0.9, 0.95], [0.68, 1.05], [0.36, 1.15]]) {
+    const d = nw * r * (1 - f) * 0.8;
+    g.poly(circle(cx + d, cy + d, r * f, 24), shadeHex(tint, k));
   }
-  g.poly(circle(ax + nw * r * 0.3, ay + nw * r * 0.3, r * 0.3, 12), shadeHex(tint, 1.14), 0.9);
   // (Courses of tiles round it, each ring nearer the crown as it rises.)
   const rib = shadeHex(tint, 0.7);
   for (const f of [0.72, 0.44]) {
@@ -1695,8 +1692,23 @@ function yurtDoor(g: MeshBuilder, ring: number[], felt: number) {
   g.outline(hood, hall ? INK_OUT : INK_LINE, ROOF_INK);
 }
 
+/** Where along a flat roof's middle its chimney stands: clear of what else is on it (`Roof.plan`), if it can. */
+function clearSpot(roof: Roof): number {
+  const spots = [0.2, 0.8, 0.35, 0.65, 0.5];
+  const plan = roof.plan;
+  if (!plan) return spots[0];
+  const { ux, uy, lo, hi, rx, ry } = frame(roof.pts);
+  const free = (at: number) => {
+    const t = lo + (hi - lo) * at;
+    const [dx, dy] = [(rx + ux * t - plan.o[0]) / PX, (ry + uy * t - plan.o[1]) / PX];
+    const [x, y] = [dx * plan.u[0] + dy * plan.u[1], dy * plan.u[0] - dx * plan.u[1]];
+    return plan.items.every((f) => x < f.x - 0.35 || x > f.x + f.w + 0.35 || y < f.y - 0.35 || y > f.y + f.h + 0.35);
+  };
+  return spots.find(free) ?? spots[0];
+}
+
 /** A smithy's (kiln's, still's) chimney on its ridge `at` of the way along, and the soot round it. */
-function smoke(g: MeshBuilder, pts: number[], at: number) {
+function smoke(g: MeshBuilder, pts: number[], at: number, soot0 = 0x221e1b) {
   const { ux, uy, lo, hi, halfW, rx, ry } = frame(pts);
   const t = lo + (hi - lo) * at;
   const [x, y] = [rx + ux * t, ry + uy * t];
@@ -1705,7 +1717,7 @@ function smoke(g: MeshBuilder, pts: number[], at: number) {
   const soot = circle(sx, sy, r, 12);
   const uvd: number[] = [];
   for (let i = 0; i < soot.length; i += 2) uvd.push((soot[i] - sx) / r, (soot[i + 1] - sy) / r, 1);
-  g.face(soot, uvd, 0x221e1b, 1, SOOT);
+  g.face(soot, uvd, soot0, 1, SOOT);
   const sq = (h: number, dx = 0) => [x - ux * h + uy * h + dx, y - uy * h - ux * h + dx, x + ux * h + uy * h + dx, y + uy * h - ux * h + dx, x + ux * h - uy * h + dx, y + uy * h + ux * h + dx, x - ux * h - uy * h + dx, y - uy * h + ux * h + dx];
   g.poly(sq(0.9 * FT, 0.6 * FT), 0x000000, 0.3);
   g.poly(sq(0.9 * FT), 0x8f877a);

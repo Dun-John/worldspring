@@ -336,6 +336,8 @@ export function rangesRoof(arms: number[][], gable: boolean) {
         if (j === i || len[j] < len[i] || (len[j] === len[i] && j > i)) return;
         const fj = frame(q);
         const [ex, ey] = [fj.ux, fj.uy];
+        // (One along it, a stepped house's narrower part: whole, its ridge running into the wide part's gable.)
+        if (Math.abs(fi.ux * ex + fi.uy * ey) > 0.9) return;
         let [nx, ny] = [-ey, ex];
         if ((fi.cx - fj.rx) * nx + (fi.cy - fj.ry) * ny < 0) [nx, ny] = [-nx, -ny];
         // (One running on past both its sides crosses it: whole, a wing either side.)

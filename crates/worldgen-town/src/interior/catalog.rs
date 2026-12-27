@@ -104,11 +104,13 @@ pub const FURNITURE: &[(&str, &str, u8, bool, f32)] = &[
     ("guild_arms", "guild's arms", 0, false, 0.0),
     ("council_table", "council table", 1, true, 3.0),
     // A roof terrace's (`furnish_terrace`): a dome on its drum (a wall to stand behind), a big clay
-    // water jar, a planter of herbs (gone round), a washing line on its two posts (walked under).
+    // water jar, a planter of herbs (gone round), a washing line on its two posts and a striped awning
+    // (walked under).
     ("roof_dome", "dome", 3, true, 12.0),
     ("water_jar", "water jar", 1, true, 3.0),
     ("planter", "planter", 1, true, 2.0),
     ("washing_line", "washing line", 0, false, 0.0),
+    ("awning", "striped awning", 0, false, 0.0),
     // A yurt's (`furnish_yurt`): its hearth, a ring of stones round the fire (stepped over), cushions
     // round it; a low pallet with its bedding; a painted chest; a floor cushion.
     ("yurt_hearth", "hearth", 0, false, 1.5),

@@ -34,6 +34,7 @@ mod rooms;
 mod doors;
 mod furnish;
 mod winder;
+mod terrace;
 pub use levels::*;
 pub use catalog::*;
 pub use plans::*;
@@ -41,6 +42,7 @@ pub use shell::*;
 use builder::*;
 pub use frames::*;
 use rooms::*;
+pub use terrace::{RoofPlan, RoofSkin, roof_plan};
 pub use doors::*;
 pub(crate) use furnish::*;
 
@@ -98,6 +100,9 @@ pub struct Interior {
     /// battlemap) on and above its ground floor. Empty for the rest.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub yard: Vec<[f32; 2]>,
+    /// A roof terrace's roof as the battlemap draws it (`terrace::roof_skin`): drawn under the level.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roof: Option<RoofSkin>,
 }
 
 fn no_stone(v: &u8) -> bool {
@@ -660,5 +665,6 @@ pub fn tower(world: &World, t0: &T0, settlement: usize, k: usize) -> Option<Inte
         sprites: Vec::new(),
         outlines: Vec::new(),
         yard: Vec::new(),
+        roof: None,
     })
 }

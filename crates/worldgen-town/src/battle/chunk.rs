@@ -70,7 +70,8 @@ pub struct Chunk {
     pub building_polys: Vec<(Vec<[f32; 2]>, u8, u8, u8, [u8; 3])>,
     /// A keep's pieces with its footprint in `building_polys` (`part_code`, outline; chunk-local
     /// squares); a palace's court (`COURT_PART`, its corners each by the footprint's in the same
-    /// place); a manor's cross wing and main range (`CROSS_WING_PART`, `MAIN_RANGE_PART`); empty for
+    /// place); a manor's cross wing and main range (`CROSS_WING_PART`, `MAIN_RANGE_PART`); what stands on a flat
+    /// roof (`ROOF_PLAN_PART`); empty for
     /// every other building.
     pub building_parts: Vec<Vec<(u8, Vec<[f32; 2]>)>>,
     /// Height above the ground per halo square of what is drawn as a vector on top (roofs,
@@ -269,6 +270,12 @@ pub const SAND_PART: u8 = 12;
 pub const ARENA_GATE_PART: u8 = 13;
 /// An arena's street door (`Open::door`): the two ends of its opening in the outer wall.
 pub const ARENA_DOOR_PART: u8 = 14;
+/// (0.68 cities) What stands on a flat roof walked on (`interior::roof_plan`), no outline: packed by
+/// `battlemap::roof_plan_points`.
+pub const ROOF_PLAN_PART: u8 = 15;
+/// What of a roof plan's things the battlemap draws, in the order they are numbered (from 2: 0 is the
+/// stairs' hatch, 1 their house).
+pub const ROOF_ITEMS: [&str; 7] = ["water_jar", "planter", "bench", "sacks", "rug", "washing_line", "awning"];
 
 /// Binary payload for the renderer (little-endian):
 ///   0 magic "BATL" | 4 level | 8 x | 12 y | 16 n_objects | 20 atmosphere | 24 sea f32 | 28 stone u32

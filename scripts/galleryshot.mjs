@@ -37,7 +37,7 @@ const KINDS = [
   [52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 75, 76, 77, 78, 62, 63],
   [39, 100, 101, 102, 103, 104, 105, 106, 107, 150, 151, 152, 155, 140, 141, 142, 143, 144, 145],
 ];
-const PANELS = ['temple', 'terrain', 'dungeon4', 'civic', 'forecourt', 'townwalls', 'cemetery', 'flatroofs', 'harbour', 'falls', 'breakwaters', 'piers', 'lighthouse', 'fences', 'shadows', 'stairs', 'countryside'];
+const PANELS = ['temple', 'terrain', 'dungeon4', 'civic', 'forecourt', 'townwalls', 'cemetery', 'flatroofs', 'terraces', 'harbour', 'falls', 'breakwaters', 'piers', 'lighthouse', 'fences', 'shadows', 'stairs', 'countryside'];
 const common = '&scale=1&looks=1';
 const q = (s) => `${base}?gallery=1${compact ? '&scale=1&index=1&nolabels=1' : common}${s}`;
 const MAX_H = 1800;

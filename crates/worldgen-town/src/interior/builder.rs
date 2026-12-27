@@ -1,6 +1,7 @@
 //! `build`: an interior laid out level by level; terraces and styled rooms furnished, chapel doors.
 
 use super::*;
+use super::terrace::*;
 
 pub(super) fn build(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building) -> Interior {
     build_noting(world, t0, l, settlement, b, &mut Vec::new(), &mut Vec::new())
@@ -10,68 +11,20 @@ pub(super) fn build(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &t
 /// (`hub_fallbacks`) and its halls furnished as wholes (`hall_plans`).
 pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize, b: &town::Building, fell: &mut Vec<i8>, plans: &mut Vec<HallPlan>) -> Interior {
     let bi = b.id as usize;
-    let mut rng = Pcg32::new(hash3(world.stream("interior"), town::rng_key(t0, settlement), bi as i64, 0x1a7), 71);
+    let mut rng = interior_rng(world, t0, settlement, b);
     let arch = arch_of(b);
     let key = func_key(b);
 
     // Grid along the footprint's long axis.
     let sh = Shell::of(l, b);
     let (nx, ny, origin, u, v) = (sh.nx, sh.ny, sh.origin, sh.u, sh.v);
-    let world_at = |x: f64, y: f64| sh.world_at(x, y);
     let inside = &sh.inside;
     // (Roadmap 7, 164: an inn round its yard galleried onto it above its ground floor, `layout_level`.)
     let galleried = sh.yard(b).filter(|_| town::palace::is_inn(b));
     let ext_free = |i: isize, j: isize| sh.ext_free(i, j);
     let faith = town::temple::is_faith(b);
-    let (front, open) = street_front(l, b, &sh);
-    let sides = sides_of(nx, ny);
-    let any_open = open.iter().any(|&n| n > 0);
-    // R5 towns: a cemetery's tomb, one chamber on one storey, its door on its footprint's first side
-    // (toward its walk: `town::cemetery`).
+    let front = front_of(world, t0, l, b, &sh);
     let tomb = key == Some("tomb");
-    let front = if tomb && b.poly.len() >= 2 {
-        let door = geom::lerp(b.poly[0], b.poly[1], 0.5);
-        (0..4).min_by(|&x, &y| geom::dist(world_at(sides[x][0], sides[x][1]), door).total_cmp(&geom::dist(world_at(sides[y][0], sides[y][1]), door))).unwrap_or(front)
-    } else {
-        front
-    };
-    // (Roadmap 7 P8: a lighthouse's door not onto its keeper's cottage or oil store (`harbour::
-    // annexes`): else the side clear of them nearest it.)
-    let front = if key == Some("lighthouse") {
-        let annex: Vec<&Vec<P>> = l.buildings.iter().filter(|o| town::harbour::is_annex(o) && geom::poly_gap(&o.poly, &b.poly) < 2.0).map(|o| &o.poly).collect();
-        let along = |k: usize, t: f64| {
-            let d = [[0.0, -0.5], [0.5, 0.0], [0.0, 0.5], [-0.5, 0.0]][k];
-            world_at(sides[k][0] + d[0] + t * d[1].abs() * 2.0, sides[k][1] + d[1] + t * d[0].abs() * 2.0)
-        };
-        let out = |k: usize| along(k, 0.0);
-        // (Its door's outside square anywhere along the middle of that side, a battlemap square off them.)
-        // (And on the breakwater's made ground, the whole square round it, not out on its armour.)
-        let made: Vec<Vec<P>> = l.moles.iter().filter(|m| m.pts.last().is_some_and(|t| geom::dist(*t, geom::centroid(&b.poly)) < 4.0)).flat_map(|m| m.polys()).collect();
-        let dry = |p: P| made.is_empty() || [[-2.0, -2.0], [2.0, -2.0], [2.0, 2.0], [-2.0, 2.0]].iter().all(|d| made.iter().any(|g| geom::contains(g, add(p, *d))));
-        let clear = |k: usize| dry(out(k)) && annex.iter().all(|a| [-1.0, 0.0, 1.0].iter().all(|&t| geom::poly_gap(a, &[along(k, t)]) >= 3.6));
-        // (On a breakwater's head its grid runs along the mole (`shell::lighthouse_back`): the door
-        // on the side toward the bank, down the lane its annexes leave along the mole's middle.)
-        if shell::lighthouse_back(l, b).is_some() && open[1] > 0 {
-            1
-        } else if clear(front) {
-            front
-        } else {
-            (0..4).filter(|&k| clear(k) && (!any_open || open[k] > 0)).min_by(|&x, &y| geom::dist(out(x), out(front)).total_cmp(&geom::dist(out(y), out(front)))).unwrap_or(front)
-        }
-    } else {
-        front
-    };
-    // R5 M20: a building on a deck over the water opens on the deck's lane: the side nearest its
-    // centre line.
-    let front = match b.deck {
-        Some([a, e]) => (0..4).min_by(|&x, &y| geom::seg_dist(world_at(sides[x][0], sides[x][1]), a, e).total_cmp(&geom::seg_dist(world_at(sides[y][0], sides[y][1]), a, e))).unwrap_or(front),
-        None => front,
-    };
-    // (Roadmap 6 R4: a row's house opens on its row's road: the side nearest its `faces` chord.)
-    let front = match town::sites::faces(world, t0, l) {
-        Some([a, e]) => (0..4).min_by(|&x, &y| geom::seg_dist(world_at(sides[x][0], sides[x][1]), a, e).total_cmp(&geom::seg_dist(world_at(sides[y][0], sides[y][1]), a, e))).unwrap_or(front),
-        None => front,
-    };
 
     // A home on a round footprint (under a round roof: `town::round_off`): a yurt, one round room
     // on one storey (no cellar, no stairs).
@@ -145,8 +98,6 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         m
     };
     let whole = off_towers(sh.whole.clone());
-    // (A tower mill's stair up its wall, a straight one: the stones and the gearing in the middle.)
-    let arch_st = if mill { Arch::Warehouse } else { arch };
     // (Roadmap 7 P8: a lighthouse's spiral stair against its wall, two squares by two, from its
     // foot to its roof, the lamp room on its middle squares there: `lighthouse_squares`.)
     let lamp = if arch == Arch::Tower && key == Some("lighthouse") && plan.is_none() { lighthouse_squares(inside, &whole, nx, ny, front) } else { None };
@@ -154,63 +105,19 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         Some(p) => p.stairs,
         None if winding => [0, 0, 1, 1],
         None if lamp.is_some() => lamp.as_ref().map_or([0, 0, 1, 1], |(st, _, _)| *st),
-        None if mill => mill_stairs(&whole, nx, ny, front).unwrap_or_else(|| place_stairs(&whole, nx, ny, front, arch_st)),
-        None if key == Some("shrine") => shrine_stairs(&whole, nx, ny, front).unwrap_or_else(|| place_stairs(&whole, nx, ny, front, arch_st)),
-        None => place_stairs(&whole, nx, ny, front, arch_st),
+        None if roof_terrace.is_some() => roof_block(&sh, &b.poly, roof_terrace.as_deref().unwrap_or_default(), front, arch, key),
+        None => place_block(&whole, nx, ny, front, arch, key),
     };
-    let on = |st: [usize; 4], m: &[bool]| (st[1]..st[1] + st[3]).all(|j| (st[0]..st[0] + st[2]).all(|i| m[j * nx + i]));
-    if plan.is_none() && lamp.is_none() && !winding && !on(stairs, &whole) {
-        for t in [0.1, 0.0, f64::MIN] {
-            let m = off_towers(sh.whole_by(t));
-            stairs = place_stairs(&m, nx, ny, front, arch_st);
-            if on(stairs, &m) {
-                break;
-            }
-        }
-        // (Where no two squares side by side are clear of the wall but one is: a ladder's square
-        // there, the clear one nearest the stairs' place.)
-        if !on(stairs, &whole) {
-            let c = [stairs[0] as f64 + 0.5 * stairs[2] as f64, stairs[1] as f64 + 0.5 * stairs[3] as f64];
-            let d = |k: usize| ((k % nx) as f64 + 0.5 - c[0]).abs() + ((k / nx) as f64 + 0.5 - c[1]).abs();
-            let clear = off_towers(sh.whole_by(WALL_HALF - 1e-3));
-            if let Some(k) = (0..nx * ny).filter(|&k| clear[k]).min_by(|&a, &b| d(a).total_cmp(&d(b)).then(a.cmp(&b))) {
-                stairs = [k % nx, k / nx, 1, 1];
-            }
-        }
+    if plan.is_none() && lamp.is_none() && !winding {
+        stairs = clear_block(stairs, &sh, &whole, front, arch, key, &off_towers);
     }
     // (An inn laid out by zones has its stairs in its taproom already: `hub::inn`.)
-    if is_pub(arch) && plan.is_none() {
-        let prog = program(arch, 0, floors == 1, key);
-        let lvl = layout_level(&inside, nx, ny, &prog, [0, 0, 0, 0], front, true, arch, rings.as_deref(), None, &ext_free, &mut rng);
-        // (Clear of the outer wall as drawn if they can be; in the taproom whatever.)
-        // (Then on squares the wall cuts if it leaves them clear enough (or none is), else, in a
-        // taproom of 12 squares or more, a square beside a door clear of it, else on the cut squares;
-        // where the taproom has room for them nowhere, the ground floor all taproom, as a small inn's
-        // is, and a square beside a door if need be.)
-        let clear = sh.whole_by(WALL_HALF - 1e-3);
-        let cut = pub_stairs(&lvl, nx, ny, inside, true, false);
-        let roomy = lvl.doors.iter().find(|d| d.kind == "front").is_some_and(|d| lvl.cells.iter().filter(|&&c| c == d.rooms[0]).count() >= 12);
-        let st = pub_stairs(&lvl, nx, ny, &sh.whole, true, false)
-            .or_else(|| pub_stairs(&lvl, nx, ny, &sh.whole, false, false))
-            .or_else(|| cut.filter(|&s| on(s, &clear) || !clear.iter().any(|&c| c)))
-            .or_else(|| if roomy { pub_stairs(&lvl, nx, ny, &sh.whole, false, true) } else { None })
-            .or(cut);
-        if let Some(st) = st {
-            stairs = st;
-            ground_pre = Some(lvl);
-        } else {
-            let all = LevelProgram { rooms: prog.rooms[..1].to_vec(), filler: None, ..prog };
-            let lvl = layout_level(&inside, nx, ny, &all, [0, 0, 0, 0], front, true, arch, rings.as_deref(), None, &ext_free, &mut rng);
-            let st = pub_stairs(&lvl, nx, ny, &sh.whole, true, false)
-                .or_else(|| pub_stairs(&lvl, nx, ny, &sh.whole, false, false))
-                .or_else(|| pub_stairs(&lvl, nx, ny, inside, true, false))
-                .or_else(|| pub_stairs(&lvl, nx, ny, &sh.whole, false, true))
-                .or_else(|| pub_stairs(&lvl, nx, ny, inside, false, true));
-            if let Some(st) = st {
-                stairs = st;
-                ground_pre = Some(lvl);
-            }
-        }
+    if is_pub(arch)
+        && plan.is_none()
+        && let Some((st, lvl)) = pub_ground(&sh, front, arch, floors == 1, key, rings.as_deref(), &mut rng)
+    {
+        stairs = st;
+        ground_pre = Some(lvl);
     }
 
     // (An arena's sand, stands and gates: `arena`.)
@@ -432,7 +339,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         // it in pieces or over the stairs).
         if z == ROOF
             && let Some(domes) = &roof_terrace
-            && !furnish_terrace(&mut lvl, nx, ny, stairs, domes, &sh, hash3(world.stream("interior.terrace"), town::rng_key(t0, settlement), bi as i64, 0))
+            && !furnish_terrace(&mut lvl, stairs, b, domes, &sh, terrace_seed(world, t0, settlement, b))
         {
             continue;
         }
@@ -540,6 +447,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             }
         }
     }
+    let roof = roof_skin(l, b, &sh, &levels);
     Interior {
         id: format!("b:{}:{}", l.index, bi),
         settlement: settlement as u32,
@@ -560,156 +468,8 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         sprites: Vec::new(),
         outlines: sh.outlines(),
         yard: sh.yard(b).map(|y| y.1).unwrap_or_default(),
+        roof,
     }
-}
-
-/// A roof terrace (`terrace`, one room): its domes as pieces standing on it, each over the squares
-/// whose middles lie inside its drum by a quarter of a square or more; then, sparsely, along its
-/// parapet water jars, planters, a bench and sacks of grain, out on it a rug and a washing line,
-/// clear of the stairs and never cutting it in two. False (no terrace) where a dome stands on the
-/// stairs or leaves fewer than six squares, or parts of it out of reach.
-fn furnish_terrace(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4], domes: &[(P, f64)], sh: &Shell, seed: u64) -> bool {
-    let n = nx * ny;
-    let Some(ri) = lvl.cells.iter().copied().find(|&c| c >= 0 && lvl.rooms[c as usize].kind == TERRACE) else { return false };
-    let mine = |k: usize| lvl.cells[k] == ri;
-    let on_st = |k: usize| (st[0]..st[0] + st[2]).contains(&(k % nx)) && (st[1]..st[1] + st[3]).contains(&(k / nx));
-    let mut blocked = vec![false; n];
-    let mut items: Vec<Item> = Vec::new();
-    for &(c, r) in domes {
-        let ks: Vec<usize> = (0..n).filter(|&k| mine(k) && geom::dist(sh.world_at((k % nx) as f64 + 0.5, (k / nx) as f64 + 0.5), c) < r - 0.25 * SQUARE_FT).collect();
-        if ks.is_empty() {
-            continue;
-        }
-        let (x0, x1) = ks.iter().fold((usize::MAX, 0), |a, &k| (a.0.min(k % nx), a.1.max(k % nx)));
-        let (y0, y1) = ks.iter().fold((usize::MAX, 0), |a, &k| (a.0.min(k / nx), a.1.max(k / nx)));
-        for k in (y0..=y1).flat_map(|j| (x0..=x1).map(move |i| j * nx + i)) {
-            if on_st(k) {
-                return false;
-            }
-            blocked[k] = true;
-        }
-        items.extend(building_item("roof_dome", x0, y0, x1 - x0 + 1, y1 - y0 + 1));
-    }
-    // (Every square of it not under a dome reached from the stairs.)
-    let whole = |blocked: &[bool]| {
-        let mut seen = vec![false; n];
-        let mut stack: Vec<usize> = (0..n).filter(|&k| on_st(k) && mine(k)).collect();
-        for &k in &stack {
-            seen[k] = true;
-        }
-        let mut count = 0;
-        while let Some(k) = stack.pop() {
-            count += 1;
-            let (i, j) = (k % nx, k / nx);
-            for q in [(i > 0).then(|| k - 1), (i + 1 < nx).then(|| k + 1), (j > 0).then(|| k - nx), (j + 1 < ny).then(|| k + nx)].into_iter().flatten() {
-                if !seen[q] && mine(q) && !blocked[q] {
-                    seen[q] = true;
-                    stack.push(q);
-                }
-            }
-        }
-        (count, (0..n).all(|k| seen[k] || !mine(k) || blocked[k]))
-    };
-    let (open, ok) = whole(&blocked);
-    if !ok || open < 6 + st[2] * st[3] {
-        return false;
-    }
-    // (Its name off its domes: on the open square nearest the open squares' middle.)
-    if !items.is_empty() {
-        let free: Vec<usize> = (0..n).filter(|&k| mine(k) && !blocked[k] && !on_st(k)).collect();
-        let m = free.iter().fold([0.0, 0.0], |a, &k| [a[0] + ((k % nx) as f64 + 0.5) / free.len() as f64, a[1] + ((k / nx) as f64 + 0.5) / free.len() as f64]);
-        let d = |k: usize| geom::dist([(k % nx) as f64 + 0.5, (k / nx) as f64 + 0.5], m);
-        if let Some(&k) = free.iter().min_by(|&&a, &&b| d(a).total_cmp(&d(b)).then(a.cmp(&b))) {
-            lvl.rooms[ri as usize].center = [(k % nx) as f32 + 0.5, (k / nx) as f32 + 0.5];
-        }
-    }
-    // Free squares: on it, off the domes, the stairs and their landing squares round them.
-    let mut taken = blocked.clone();
-    for k in 0..n {
-        let (i, j) = ((k % nx) as isize, (k / nx) as isize);
-        if !mine(k) || (-1..=1).any(|dj| (-1..=1).any(|di| (i + di) >= 0 && (j + dj) >= 0 && ((i + di) as usize) < nx && ((j + dj) as usize) < ny && on_st((j + dj) as usize * nx + (i + di) as usize))) {
-            taken[k] = true;
-        }
-    }
-    for it in &items {
-        for j in (it.y as usize).saturating_sub(1)..((it.y + it.h) as usize + 1).min(ny) {
-            for i in (it.x as usize).saturating_sub(1)..((it.x + it.w) as usize + 1).min(nx) {
-                taken[j * nx + i] = true;
-            }
-        }
-    }
-    let wall = |k: usize| {
-        let (i, j) = (k % nx, k / nx);
-        i == 0 || j == 0 || i + 1 == nx || j + 1 == ny || [k - 1, k + 1, k - nx, k + nx].iter().any(|&q| !mine(q))
-    };
-    let mut rng = Pcg32::new(seed, 83);
-    let mut spots: Vec<usize> = (0..n).filter(|&k| !taken[k] && wall(k)).collect();
-    for k in (1..spots.len()).rev() {
-        spots.swap(k, rng.below(k as u32 + 1) as usize);
-    }
-    // Along the parapet: a few of these, more on a big terrace.
-    let along = ["water_jar", "planter", "bench", "water_jar", "sacks", "planter", "water_jar"];
-    let want = (open / 10).clamp(2, along.len());
-    let mut placed = 0;
-    for &k in &spots {
-        if placed >= want {
-            break;
-        }
-        if taken[k] {
-            continue;
-        }
-        let kind = along[placed];
-        // (A bench two squares along the parapet where there is room, else one.)
-        let (i, j) = (k % nx, k / nx);
-        let pair = if kind == "bench" { [(i + 1 < nx).then(|| k + 1), (j + 1 < ny).then(|| k + nx)].into_iter().flatten().find(|&q| !taken[q] && wall(q)) } else { None };
-        let (w, h) = match pair {
-            Some(q) if q == k + 1 => (2, 1),
-            Some(_) => (1, 2),
-            None => (1, 1),
-        };
-        let Some(it) = building_item(kind, i, j, w, h) else { continue };
-        let cells: Vec<usize> = (j..j + h).flat_map(|y| (i..i + w).map(move |x| y * nx + x)).collect();
-        if it.blocks_move {
-            let mut b2 = blocked.clone();
-            for &q in &cells {
-                b2[q] = true;
-            }
-            if !whole(&b2).1 {
-                continue;
-            }
-            blocked = b2;
-        }
-        for &q in &cells {
-            taken[q] = true;
-        }
-        items.push(it);
-        placed += 1;
-    }
-    // Out on it (walked over, walked under): a rug laid out, a washing line between its posts.
-    for (kind, w, h) in [("rug", 2, 2), ("washing_line", 3, 1), ("washing_line", 1, 3)] {
-        if kind == "washing_line" && items.iter().any(|it| it.kind == kind) {
-            continue;
-        }
-        let fits: Vec<(usize, usize)> = (0..ny.saturating_sub(h - 1))
-            .flat_map(|j| (0..nx.saturating_sub(w - 1)).map(move |i| (i, j)))
-            .filter(|&(i, j)| (j..j + h).all(|y| (i..i + w).all(|x| !taken[y * nx + x])))
-            .collect();
-        // (Off the parapet where it can be.)
-        let inner: Vec<(usize, usize)> = fits.iter().copied().filter(|&(i, j)| (j..j + h).all(|y| (i..i + w).all(|x| !wall(y * nx + x)))).collect();
-        let fits = if inner.is_empty() { fits } else { inner };
-        if fits.is_empty() {
-            continue;
-        }
-        let (i, j) = fits[rng.below(fits.len() as u32) as usize];
-        for y in j..j + h {
-            for x in i..i + w {
-                taken[y * nx + x] = true;
-            }
-        }
-        items.extend(building_item(kind, i, j, w, h));
-    }
-    lvl.furniture.extend(items);
-    true
 }
 
 /// Room `ri` furnished as a hall (`hall::furnish_hall`) in frame `f`; where it may be turned (`f.1`,
@@ -788,7 +548,7 @@ fn chapel_door(lvl: &mut Level, nx: usize, ny: usize, stairs: [usize; 4], ri: i1
 }
 
 /// The middles of a grid's sides (grid units): top, right, bottom, left.
-fn sides_of(nx: usize, ny: usize) -> [P; 4] {
+pub(super) fn sides_of(nx: usize, ny: usize) -> [P; 4] {
     [[0.5 * nx as f64, 0.0], [nx as f64, 0.5 * ny as f64], [0.5 * nx as f64, ny as f64], [0.0, 0.5 * ny as f64]]
 }
 

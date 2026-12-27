@@ -1,5 +1,6 @@
 import type { Graphics } from 'pixi.js';
-import type { InteriorItem } from '../../gen/protocol';
+import { AWNING_RGB, RUG_RGB, type InteriorItem } from '../../gen/protocol';
+import { JARS, LEAVES, POST, rugPattern, washing } from '../../gen/roofDetails';
 import { BOX_FRONT, hearthFire } from './hearthfire';
 import { trueShape } from './squash';
 import { BOOKS, BRASS, DARK_WOOD, DYES, INK, IRON, LINE, LINEN, type Light, OUT, WOOD, board, castShadow, frame, mute, oval, patch, planks, quad, ring, shade } from './common';
@@ -743,16 +744,11 @@ export function boothSeat(g: Graphics, f: InteriorItem, light: Light, rnd: () =>
   pad(rect(0.12, 0.23, 0.88, 0.47), t.map((c) => shade(c, 1.06)));
 }
 
-/** Rug: a woven rug in two dyes, a border and a pattern of diamonds down the middle, fringed ends. */
+/** Rug: a woven rug in two dyes, a border and one of four patterns (`rugPattern`), fringed ends. */
 export function rug(g: Graphics, f: InteriorItem, v: number, rnd: () => number) {
   const { len, rect, at } = frame(f);
   const wid = f.w >= f.h ? f.h : f.w;
-  const [ground, border, motif] = [
-    [0x8a2e26, 0x2e4a5a, 0xc8a45a],
-    [0x2e4a6a, 0xa8742e, 0xe0cca0],
-    [0x6a4a2a, 0x8a2e26, 0xd0b070],
-    [0x4a5a32, 0x6a2e3a, 0xd8c08a],
-  ][v % 4].map((c) => mute(c, 0.3));
+  const [ground, border, motif] = RUG_RGB[v % 4];
   // Fringes at the ends.
   for (const u of [0.1, len - 0.1]) {
     for (let s = 0.2; s < wid - 0.15; s += 0.06) g.moveTo(...at(u, s)).lineTo(...at(u + (u < 1 ? -0.07 : 0.07), s));
@@ -761,14 +757,8 @@ export function rug(g: Graphics, f: InteriorItem, v: number, rnd: () => number) 
   g.poly(quad(rect(0.12, 0.12, len - 0.12, wid - 0.12), rnd, 0.006)).fill(border).stroke({ width: LINE, color: INK });
   g.poly(quad(rect(0.22, 0.22, len - 0.22, wid - 0.22), rnd, 0.004)).fill(ground);
   g.poly(quad(rect(0.27, 0.27, len - 0.27, wid - 0.27), rnd, 0.002)).stroke({ width: 0.015, color: motif, alpha: 0.8 });
-  // Diamonds down the middle.
-  const n = Math.max(1, Math.round(len * 1.2));
-  for (let i = 0; i < n; i++) {
-    const u = 0.3 + ((len - 0.6) * (i + 0.5)) / n;
-    const r = Math.min(0.2, (len - 0.6) / n / 2.4, wid * 0.18);
-    g.poly([...at(u - r, wid / 2), ...at(u, wid / 2 - r), ...at(u + r, wid / 2), ...at(u, wid / 2 + r)]).fill(motif);
-    g.poly([...at(u - r * 0.45, wid / 2), ...at(u, wid / 2 - r * 0.45), ...at(u + r * 0.45, wid / 2), ...at(u, wid / 2 + r * 0.45)]).fill(border);
-  }
+  // Its weave (the map's too, on a roof terrace).
+  for (const { dye, pts } of rugPattern(len, wid, v)) g.poly(pts.flatMap(([u, q]) => at(u, q))).fill([ground, border, motif][dye]);
 }
 
 /** Bath: a wooden tub bound with iron hoops, oval (or round, on two by two), full of water with a glint. */
@@ -863,20 +853,19 @@ export function roofDome(g: Graphics, f: InteriorItem, light: Light, rnd: () => 
   g.circle(cx, cy, 0.07).fill(0x9c8a6e).stroke({ width: LINE, color: INK });
 }
 
-/** A water jar on a roof terrace from above: a round clay belly lit on the light side, shaded in a
- * crescent away from it, its mouth (whitewashed on some) open on dark water. */
+/** Water jars together on a roof terrace, from above (`JARS`, the map's own): round clay bellies lit on the light side,
+ * shaded in a crescent away from it, their mouths open on dark water. */
 export function waterJar(g: Graphics, f: InteriorItem, light: Light, v: number, rnd: () => number) {
-  const [cx, cy] = [f.x + 0.5, f.y + 0.5];
   const [lx, ly] = light;
-  const r = 0.27;
-  const body = ring(cx, cy, r, rnd, 0.006, 20);
-  castShadow(g, body, light, 0.24);
-  g.poly(body).fill(0x7a5640).stroke({ width: LINE, color: INK, join: 'round' });
-  g.circle(cx + lx * 0.045, cy + ly * 0.045, r * 0.82).fill(0xa47a58);
-  g.circle(cx + lx * 0.12, cy + ly * 0.12, r * 0.3).fill(0xc09a76);
-  const lip = v % 2 ? 0xe0d6bc : 0xb88a64;
-  g.circle(cx, cy, 0.12).fill(lip).stroke({ width: LINE, color: INK });
-  g.circle(cx - lx * 0.012, cy - ly * 0.012, 0.075).fill(0x34403e).stroke({ width: 0.018, color: INK });
+  const jars = JARS[v % 2].map(([dx, dy, r, rgb]) => ({ x: f.x + dx, y: f.y + dy, r, rgb }));
+  const bodies = jars.map(({ x, y, r }) => ring(x, y, r, rnd, 0.005, 20));
+  for (const b of bodies) castShadow(g, b, light, 0.2);
+  jars.forEach(({ x, y, r, rgb }, k) => {
+    g.poly(bodies[k]).fill(shade(rgb, 0.74)).stroke({ width: LINE, color: INK, join: 'round' });
+    g.circle(x + lx * r * 0.14, y + ly * r * 0.14, r * 0.84).fill(rgb);
+    g.circle(x, y, r * 0.52).fill(shade(rgb, 1.16)).stroke({ width: LINE * 0.8, color: INK });
+    g.circle(x, y, r * 0.36).fill(0x2e1f18);
+  });
 }
 
 /** A planter on a roof terrace: a clay (or plank) trough of earth, a few big clumps of herbs and
@@ -888,7 +877,6 @@ export function planter(g: Graphics, f: InteriorItem, light: Light, v: number, r
   const face = board(g, r, box, light, rnd, f.w >= f.h, 0.07, 0);
   const soil = [face[0] + 0.04, face[1] + 0.04, face[2] - 0.04, face[3] - 0.04];
   g.poly(quad(soil, rnd, 0.01)).fill(0x6a4c34).stroke({ width: 0.018, color: INK });
-  const greens = [0x4a6a34, 0x6a8a44, 0x8ca85c];
   const along = f.w >= f.h;
   const [L, W] = along ? [soil[2] - soil[0], soil[3] - soil[1]] : [soil[3] - soil[1], soil[2] - soil[0]];
   const n = Math.max(1, Math.round(L / 0.42));
@@ -899,15 +887,47 @@ export function planter(g: Graphics, f: InteriorItem, light: Light, v: number, r
     spots.push(along ? [soil[0] + u, soil[1] + s] : [soil[0] + s, soil[1] + u]);
   }
   for (const [px, py] of spots) {
-    const s = Math.min(W * 0.46, 0.21) * (0.9 + rnd() * 0.15);
-    g.poly(patch(px, py, s, s * 0.92, rnd, 0.3, 9)).fill(greens[0]).stroke({ width: LINE, color: INK, join: 'round' });
-    g.poly(patch(px + light[0] * s * 0.18, py + light[1] * s * 0.18, s * 0.7, s * 0.64, rnd, 0.25, 8)).fill(greens[1]);
-    g.circle(px + light[0] * s * 0.4, py + light[1] * s * 0.4, s * 0.26).fill(greens[2]);
+    for (const [dx, dy, r, rgb] of LEAVES) {
+      const s = r * (0.96 + rnd() * 0.1);
+      g.poly(patch(px + dx, py + dy, s, s * 0.95, rnd, 0.28, 9)).fill(rgb).stroke({ width: LINE, color: INK, join: 'round' });
+      g.poly(patch(px + dx + light[0] * s * 0.2, py + dy + light[1] * s * 0.2, s * 0.55, s * 0.5, rnd, 0.25, 7)).fill(shade(rgb, 1.14));
+    }
   }
   if (v % 4 >= 2) {
     const c = [0xb04a36, 0xd0b048, 0xe8dcc4][v % 3];
     for (const [px, py] of spots) g.circle(px - light[0] * 0.07, py - light[1] * 0.07, 0.045).fill(c).stroke({ width: 0.018, color: INK });
   }
+}
+
+/** A roof terrace's striped awning on four thin posts, as the roof on the map has it (`gen/roofDetails`): its cloth in
+ * stripes across it, a scalloped edge along the sides, a soft sag of light between the posts, its shadow on the roof. */
+export function awning(g: Graphics, f: InteriorItem, light: Light, v: number) {
+  const along = f.w >= f.h;
+  const [L, W] = along ? [f.w, f.h] : [f.h, f.w];
+  const p = (t: number, s: number): [number, number] => (along ? [f.x + t, f.y + s] : [f.x + s, f.y + t]);
+  const [a, b] = [0.08, L - 0.08];
+  const n = 2 * L - 1;
+  const step = (b - a) / n;
+  // The outline: straight at the ends, a scallop to each stripe along the sides.
+  const edge = (dx = 0, dy = 0) => {
+    const pts: number[] = [];
+    const push = (t: number, s: number) => pts.push(p(t, s)[0] + dx, p(t, s)[1] + dy);
+    for (let k = 0; k < n; k++) for (const u of [0, 0.25, 0.5, 0.75]) push(a + (k + u) * step, 0.12 - 0.07 * Math.sin(Math.PI * u));
+    push(b, 0.12);
+    for (let k = n; k > 0; k--) for (const u of [0, 0.25, 0.5, 0.75]) push(a + (k - u) * step, W - 0.12 + 0.07 * Math.sin(Math.PI * u));
+    push(a, W - 0.12);
+    return pts;
+  };
+  g.poly(edge(-light[0] * 0.48, -light[1] * 0.48)).fill({ color: 0x000000, alpha: 0.28 });
+  // (Its poles, out at its corners.)
+  for (const t of [a - 0.01, b + 0.01]) for (const s of [0.11, W - 0.11]) g.rect(p(t, s)[0] - 0.06, p(t, s)[1] - 0.06, 0.12, 0.12).fill(0x5a3f2d).stroke({ width: 0.018, color: INK });
+  g.poly(edge()).fill(0xe9dcc0);
+  const cloth = AWNING_RGB[v % AWNING_RGB.length];
+  for (let k = 0; k < n; k += 2) {
+    const [t0, t1, m] = [a + k * step, a + (k + 1) * step, a + (k + 0.5) * step];
+    g.poly([...p(t0, 0.12), ...p(m, 0.05), ...p(t1, 0.12), ...p(t1, W - 0.12), ...p(m, W - 0.05), ...p(t0, W - 0.12)]).fill(cloth);
+  }
+  g.poly(edge()).stroke({ width: LINE, color: INK, join: 'round' });
 }
 
 /** A washing line along its squares between two posts, sagging a little, linen and undyed cloths
@@ -917,38 +937,31 @@ export function washingLine(g: Graphics, f: InteriorItem, light: Light, v: numbe
   const L = along ? f.w : f.h;
   const p = (t: number, s: number): [number, number] => (along ? [f.x + t, f.y + f.h / 2 + s] : [f.x + f.w / 2 + s, f.y + t]);
   const [lx, ly] = light;
-  const colors = [LINEN[1], 0xc4b08a, LINEN[2], 0xb0a084];
-  const cloths: [number, number, number, number][] = [];
-  for (let t = 0.4; ; ) {
-    const w = 0.32 + rnd() * 0.14;
-    if (t + w > L - 0.34) break;
-    cloths.push([t, w, 0.3 + rnd() * 0.1, colors[(v + cloths.length) % colors.length]]);
-    t += w + 0.06 + rnd() * 0.1;
-  }
-  // (One small accent: a blue cloth.)
-  if (cloths.length) cloths[(v + 1) % cloths.length][3] = 0x4e6a84;
-  const sag = (t: number) => 0.05 * Math.sin((Math.PI * (t - 0.25)) / (L - 0.5));
+  // (The map's own, `gen/roofDetails`.)
+  const cloths = washing(L, v);
+  const sag = (t: number) => 0.05 * Math.sin((Math.PI * (t - POST)) / (L - 2 * POST));
   const cloth = (t: number, w: number, d: number, ox = 0, oy = 0) => {
     // (Seen from above, hung over the line: as much of it either side.)
-    const [a, b, c, e] = [p(t, sag(t) - d * 0.45), p(t + w, sag(t + w) - d * 0.45), p(t + w - 0.02, sag(t + w) + d * 0.55), p(t + 0.02, sag(t) + d * 0.55 + 0.02)];
-    return [a[0] + ox, a[1] + oy, b[0] + ox, b[1] + oy, c[0] + ox, c[1] + oy, e[0] + ox, e[1] + oy];
+    const [a, b, c, e] = [p(t, sag(t) - d * 0.5), p(t + w, sag(t + w) - d * 0.5), p(t + w, sag(t + w) + d * 0.5), p(t, sag(t) + d * 0.5)];
+    const [m0, m1] = [p(t + w * 0.4, sag(t + w * 0.4) - d * 0.44), p(t + w * 0.6, sag(t + w * 0.6) + d * 0.44)];
+    return [a, m0, b, c, m1, e].flatMap(([q, z]) => [q + ox, z + oy]);
   };
-  for (const [t, w, d] of cloths) g.poly(cloth(t, w, d, -lx * 0.2, -ly * 0.2)).fill({ color: 0x000000, alpha: 0.16 });
-  const [a, b] = [p(0.25, 0), p(L - 0.25, 0)];
+  for (const [t, w, d] of cloths) g.poly(cloth(t, w, d, -lx * 0.34, -ly * 0.34)).fill({ color: 0x000000, alpha: 0.24 });
+  const [a, b] = [p(POST, 0), p(L - POST, 0)];
   const m = p(L / 2, 0.1);
   g.moveTo(a[0] - lx * 0.2, a[1] - ly * 0.2).quadraticCurveTo(m[0] - lx * 0.2, m[1] - ly * 0.2, b[0] - lx * 0.2, b[1] - ly * 0.2).stroke({ width: 0.02, color: 0x000000, alpha: 0.18 });
   g.moveTo(...a).quadraticCurveTo(...m, ...b).stroke({ width: LINE, color: INK });
   for (const [t, w, d, c] of cloths) {
     g.poly(cloth(t, w, d)).fill(c).stroke({ width: LINE, color: INK, join: 'round' });
+    g.poly([...p(t + 0.02, sag(t)), ...p(t + w - 0.02, sag(t + w)), ...p(t + w - 0.02, sag(t + w) + d * 0.48), ...p(t + w * 0.6, sag(t + w * 0.6) + d * 0.42), ...p(t + 0.02, sag(t) + d * 0.48)]).fill(shade(c, 0.8));
     // (The fold where it hangs over the line, a crease down it.)
     g.moveTo(...p(t + 0.03, sag(t))).lineTo(...p(t + w - 0.03, sag(t + w))).stroke({ width: 0.018, color: shade(c, 0.72) });
-    const [q0, q1] = [p(t + w * 0.5, sag(t + w * 0.5) + 0.04), p(t + w * 0.5 + (rnd() - 0.5) * 0.06, sag(t + w * 0.5) + d * 0.48)];
+    const [q0, q1] = [p(t + w * 0.5, sag(t + w * 0.5) + 0.04), p(t + w * 0.5 + (rnd() - 0.5) * 0.06, sag(t + w * 0.5) + d * 0.4)];
     g.moveTo(...q0).lineTo(...q1).stroke({ width: 0.016, color: shade(c, 0.78) });
     for (const u of [t + 0.04, t + w - 0.04]) g.circle(...p(u, sag(u)), 0.024).fill(WOOD[0]).stroke({ width: 0.016, color: INK });
   }
   for (const q of [a, b]) {
-    g.circle(q[0] - lx * 0.06, q[1] - ly * 0.06, 0.08).fill({ color: 0x000000, alpha: 0.25 });
-    g.circle(q[0], q[1], 0.075).fill(WOOD[0]).stroke({ width: LINE, color: INK });
-    g.circle(q[0] + lx * 0.02, q[1] + ly * 0.02, 0.045).fill(WOOD[2]);
+    g.rect(q[0] - 0.08 - lx * 0.08, q[1] - 0.08 - ly * 0.08, 0.16, 0.16).fill({ color: 0x000000, alpha: 0.25 });
+    g.rect(q[0] - 0.08, q[1] - 0.08, 0.16, 0.16).fill(0x7a5638).stroke({ width: LINE, color: INK });
   }
 }

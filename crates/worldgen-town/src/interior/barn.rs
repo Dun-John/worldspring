@@ -77,5 +77,6 @@ fn build(world: &World, t0: &T0, y: &Farmyard) -> Interior {
         sprites: Vec::new(),
         outlines: Vec::new(),
         yard: Vec::new(),
+        roof: None,
     }
 }

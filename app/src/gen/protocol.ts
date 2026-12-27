@@ -26,11 +26,11 @@ export const TINTS: Tint[] = ['terracotta', 'slate', 'thatch', 'shingle', 'moss'
 export const ROOF_MATERIALS: RoofMaterial[] = ['thatch', 'slate', 'clay_tile', 'shingle', 'turf', 'lead', 'copper', 'glazed_tile', 'flat_clay', 'hide', 'plank', 'whitewash', 'stone'];
 /** The materials the old tints map to (`roof::TINT_MATERIAL`). */
 export const TINT_MATERIAL: Record<Tint, RoofMaterial> = { terracotta: 'clay_tile', slate: 'slate', thatch: 'thatch', shingle: 'shingle', moss: 'turf' };
-export const ROOF_MATERIAL_RGB = [0xa88b5c, 0x5c6470, 0x995742, 0x7a6656, 0x7f7b54, 0x7c848c, 0x6a9282, 0x587386, 0xcbab87, 0x9c8a6c, 0x86684a, 0xc4baa7, 0x8d8a82];
+export const ROOF_MATERIAL_RGB = [0xa88b5c, 0x5c6470, 0x995742, 0x7a6656, 0x7f7b54, 0x7c848c, 0x6a9282, 0x587386, 0xcbab87, 0xa88258, 0x86684a, 0xc4baa7, 0x8d8a82];
 /** Five colours per material (`Look.shade` 0-4, matte; index 2 is `ROOF_MATERIAL_RGB`, the usual one). Slate
  * keeps two hues (cool grey, warm grey-moss), glaze is dusty (saturation about 0.5), plaster a warm cream. */
 export const ROOF_SHADES = [
-  [0x86775f, 0x957d58, 0xa88b5c, 0xb0966c, 0x765d42], // thatch: silver, dark straw, golden, bright gold, brown
+  [0x86775f, 0x957d58, 0xa88b5c, 0xb0966c, 0x89704e], // thatch: silver, dark straw, golden, bright gold, brown
   [0x5f6874, 0x71766a, 0x5c6470, 0x6a6560, 0x55575c], // slate: blue-grey, moss-grey, grey, warm grey, dark
   [0x864c40, 0xa5684a, 0x995742, 0x86614c, 0xac6350], // clay tile: dark brick, orange, red, brown, salmon
   [0x665a50, 0x6e6a5c, 0x7a6656, 0x94745a, 0x948a7e], // shingle: dark, grey-green, brown, warm, weathered
@@ -39,7 +39,7 @@ export const ROOF_SHADES = [
   [0x94705a, 0x7c8e68, 0x6a9282, 0x5f877a, 0x7fa192], // copper: bare, olive, verdigris, teal, pale
   [0x4f7868, 0x546b80, 0x587386, 0x5d8790, 0x675786], // glazed tile: green, deep blue, blue, turquoise, violet
   [0xbd9c78, 0xd6c1a3, 0xcbab87, 0xd6b48e, 0xbfa587], // flat clay: darker, pale, sand, warm, dusty
-  [0x7c6a52, 0x8a7c64, 0x9c8a6c, 0xaa9a7c, 0x9a7e66], // hide: dark, grey, tan, pale, reddish
+  [0x8a6a4c, 0x94805f, 0xa88258, 0xb8986c, 0x94765c], // hide: dark, dun, tan, pale, reddish
   [0x6e5a44, 0x7a6a56, 0x86684a, 0x94744e, 0x8a6a56], // plank: dark, grey, brown, warm, rosy
   [0xb6b3aa, 0xbdb399, 0xc4baa7, 0xcbc1ae, 0xbdac96], // whitewash: cool, cream, lime, bright, sand
   [0x74726c, 0x827e72, 0x8d8a82, 0x9b968a, 0x7a7770], // stone: dark, warm, grey, pale, weathered
@@ -48,7 +48,7 @@ export const ROOF_SHADES = [
 export const FELT = [0xc9bea6, 0xc4bdad, 0xaea595, 0xc2b394, 0xa39a88];
 /** A yurt's felt (`Roof.shade` 0-7, R5 towns 115 `town::yurts::felt`): cream, off-white, grey, warm cream, dusty
  * grey, smoke-browned, cream (with a red band), pale (with a sooty crown). */
-export const YURT_FELT = [0xd3c6a6, 0xe0dccf, 0xa9a192, 0xcdb88f, 0xb5ad9d, 0x8a6843, 0xd0c3a2, 0xdcd6c6];
+export const YURT_FELT = [0xd3c6a6, 0xd9d1bd, 0xa9a192, 0xcdb88f, 0xb5ad9d, 0x8a6843, 0xd0c3a2, 0xd6cdb8];
 /** A roof material's colour in a variant (0-4; bad values: the usual). */
 export const roofRgb = (material: number, shade = 2): number => ROOF_SHADES[material]?.[shade] ?? ROOF_MATERIAL_RGB[material] ?? ROOF_MATERIAL_RGB[3];
 export const ROOF_SHAPES: RoofShape[] = ['hip', 'gable', 'cone', 'dome', 'flat', 'round'];
@@ -122,6 +122,15 @@ export const OPEN_BELOW = 'open to below';
 export const ROOF_SLOPE = 'roof';
 /** A flat roof walked on inside its parapet (`interior::TERRACE`). */
 export const TERRACE = 'roof terrace';
+/** The striped awnings' cloths, on a shop's front and a roof terrace, by variant. */
+export const AWNING_RGB = [0xb5523f, 0x3f7a86, 0xc79a45, 0x6f8a4e, 0x8a5f8c];
+/** Rugs by variant: ground, border, motif. */
+export const RUG_RGB = [
+  [0x964c40, 0x354852, 0xd0b67c],
+  [0x4f6a84, 0x9c7642, 0xe4d6b6],
+  [0x9a7746, 0x77362f, 0xe0cc9c],
+  [0x6f7c4e, 0x5f343b, 0xdccca2],
+];
 /** Pieces others stand on (`interior::hall::is_platform`, `arena::underfoot`): the kinds another piece may overlap (a low dais, a court's gravel walk). */
 export const PLATFORMS = new Set(['low_dais', 'garden_path', 'platform']);
 /** A piece of an arena's floor on the battlemap (`ShapeKind::ArenaPiece`), and the kinds it names by their place (`arena::PIECES`, the same list). */

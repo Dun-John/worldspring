@@ -7,7 +7,7 @@ use super::*;
 /// squares on every level, one front door on the ground floor, no furniture on a doorway (but a
 /// low dais, walked over) or the stairs, and every door and room reachable from the front door across open floor
 /// (stairs join the levels); inns, taverns, breweries and the like have a bar and at least two
-/// tables on the ground floor. Each interior generates within the 300 ms budget.
+/// tables on the ground floor. A flat roof's level inside and its roof on the map hold the same. Each interior generates within the 300 ms budget.
 #[test]
 fn interiors_guarantee() {
     use worldgen::interior;
@@ -20,7 +20,10 @@ fn interiors_guarantee() {
     if let Some(p) = t0.pois.iter().position(|p| p.kind == worldgen::t0::settle::PoiKind::Tower) {
         picks.push(t0.settlements.len() + p);
     }
+    // (0.68: and a town in the dry lands, its flat roofs walked on.)
+    picks.extend((0..t0.settlements.len()).filter(|&i| t0.settlements[i].tier == Tier::Town && town::layout(&world, &t0, i).culture % 5 == 3).take(1));
     let mut barns = 0;
+    let (mut terraces, mut heads) = (0, 0);
     let (mut checked, mut worst_ms, mut drinking, mut towers, mut cells, mut thrones_looked) = (0, 0.0f64, 0, 0, 0, 0);
     for si in picks {
         let l = town::layout(&world, &t0, si);
@@ -53,6 +56,21 @@ fn interiors_guarantee() {
                     assert!(throned || !lv.furniture.iter().any(|f| matches!(f.kind, "throne" | "throne_dais")), "{id} ({}) {}: a throne outside a castle or a palace", it.function, lv.name);
                 }
                 thrones_looked += 1;
+                // The roof the battlemap draws holds what the interior's roof level does.
+                let up = it.levels.iter().find(|lv| lv.rooms.iter().any(|r| r.kind == interior::TERRACE));
+                let plan = interior::roof_plan(&world, &t0, &l, b);
+                assert_eq!(up.is_some(), plan.is_some(), "{id} ({}): a roof level or its roof without the other", it.function);
+                if let (Some(lv), Some(plan)) = (up, plan) {
+                    let list = |items: &[interior::Item]| items.iter().map(|f| (f.kind, f.x, f.y, f.w, f.h, f.variant)).collect::<Vec<_>>();
+                    assert_eq!((it.stairs, it.origin, list(&lv.furniture)), (plan.stairs, plan.origin, list(&plan.items)), "{id} ({}): its roof not as its roof level", it.function);
+                    let door = plan.head.map(|(k, side)| {
+                        let at = [plan.stairs[0] + if plan.stairs[2] == 2 { k } else { 0 }, plan.stairs[1] + if plan.stairs[3] == 2 { k } else { 0 }];
+                        [(at[0] + usize::from(side == 1)) as f32, (at[1] + usize::from(side == 2)) as f32]
+                    });
+                    assert_eq!(lv.doors.first().map(|d| d.a), door, "{id} ({}): its stair house's door", it.function);
+                    terraces += 1;
+                    heads += usize::from(door.is_some());
+                }
             }
         }
     }
@@ -75,6 +93,7 @@ fn interiors_guarantee() {
     designed_building(&world, &t0, by_tier(Tier::Town).expect("a town"));
     assert!(checked > 500, "too few interiors ({checked})");
     assert!(drinking > 10, "too few inns and taverns checked ({drinking})");
+    assert!(terraces > 20 && heads > 5, "too few roof terraces checked ({terraces}, {heads} with a stair house)");
     assert!(barns > 3, "too few field barns checked ({barns})");
     assert!(towers > 20, "too few wall towers checked ({towers})");
     assert!(cells > 50, "too few prison cells checked ({cells})");

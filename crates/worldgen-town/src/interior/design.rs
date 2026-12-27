@@ -228,10 +228,10 @@ pub fn level_of(d: &SiteDesign, li: usize, inside: Option<&[bool]>, sprites: &mu
             .map(|it| f.posed(it))
         })
         .collect();
-    // (A roof terrace's name stands off its domes, as generated: on the open square nearest the open squares' middle.)
+    // (A roof terrace's name stands off its domes, as generated: `terrace::name_spot`.)
     let st = stairs_of(d);
     for ri in 0..rooms.len() {
-        let domes: Vec<&Item> = furniture.iter().filter(|it: &&Item| it.kind == "roof_dome").collect();
+        let domes: Vec<Item> = furniture.iter().filter(|it: &&Item| it.kind == "roof_dome").cloned().collect();
         if rooms[ri].kind != super::TERRACE || domes.is_empty() {
             continue;
         }
@@ -239,10 +239,8 @@ pub fn level_of(d: &SiteDesign, li: usize, inside: Option<&[bool]>, sprites: &mu
         let on_st = |k: usize| (st[0]..st[0] + st[2]).contains(&(k % nx)) && (st[1]..st[1] + st[3]).contains(&(k / nx));
         let blocked = |k: usize| domes.iter().any(|it| (it.x as usize..(it.x + it.w) as usize).contains(&(k % nx)) && (it.y as usize..(it.y + it.h) as usize).contains(&(k / nx)));
         let free: Vec<usize> = (0..nx * ny).filter(|&k| mine(k) && !blocked(k) && !on_st(k)).collect();
-        let m = free.iter().fold([0.0, 0.0], |a, &k| [a[0] + ((k % nx) as f64 + 0.5) / free.len() as f64, a[1] + ((k / nx) as f64 + 0.5) / free.len() as f64]);
-        let d = |k: usize| crate::core::geom::dist([(k % nx) as f64 + 0.5, (k / nx) as f64 + 0.5], m);
-        if let Some(&k) = free.iter().min_by(|&&a, &&b| d(a).total_cmp(&d(b)).then(a.cmp(&b))) {
-            rooms[ri].center = [(k % nx) as f32 + 0.5, (k / nx) as f32 + 0.5];
+        if let Some(c) = super::terrace::name_spot(&free, &domes, nx) {
+            rooms[ri].center = c;
         }
     }
     let mut level = Level {
@@ -297,6 +295,7 @@ pub fn build(world: &World, d: &SiteDesign, t0: &T0, l: &Layout, settlement: usi
     if deepest.is_none() {
         want = cellar_links(None, world, t0, l, b, sh, stairs, true);
     }
+    let roof = super::terrace::roof_skin(l, b, sh, &levels);
     let it = Interior {
         id: format!("b:{}:{}", l.index, b.id),
         settlement: settlement as u32,
@@ -317,6 +316,7 @@ pub fn build(world: &World, d: &SiteDesign, t0: &T0, l: &Layout, settlement: usi
         sprites: sprites.table(),
         outlines: sh.outlines(),
         yard: sh.yard(b).map(|y| y.1).unwrap_or_default(),
+        roof,
     };
     (it, want)
 }

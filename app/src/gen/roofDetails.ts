@@ -1,10 +1,11 @@
 // What stands on ordinary roofs (0.68 cities): chimneys, dormers, a guildhall's lantern, a shop's awning or a big
-// house's balcony over the street, and on flat ones a hatch, and an awning or pots.
+// house's balcony over the street, and on flat ones what the interior's roof level holds.
 // Drawn into the roof mesh (`roofMesh.ts`), so nothing more to draw; each roof's own by its place (`Roof.idx`).
 import type { Roof } from './battlePrep';
 import type { MeshBuilder } from './roofMesh';
 import { shade as shadeHex } from './color';
 import { frame, signedArea } from './roofGeom';
+import { AWNING_RGB, RUG_RGB } from './protocol';
 import { PX } from '../render/scale';
 import { INK, FT } from '../render/pen';
 
@@ -15,8 +16,6 @@ const HIP = 0;
 const GABLE = 1;
 /** Chimney stone, brick, limewash. */
 const STACKS = [0x8f877a, 0x9a5a48, 0xc9bda3];
-/** Awning cloths and rugs. */
-const CLOTHS = [0xb5523f, 0x3f7a86, 0xc79a45, 0x6f8a4e, 0x8a5f8c];
 
 type Fr = ReturnType<typeof frame>;
 /** A place on a roof: `t` along its ridge, `s` across it (px). */
@@ -122,63 +121,274 @@ export function pitchedDetails(g: MeshBuilder, roof: Roof, pts: number[], tint: 
   for (let i = 0; i < n; i++) dormer(g, f, room[0] + (room[1] - room[0]) * (n === 1 ? one : i / (n - 1)), side, w, tint);
 }
 
-/** Whether every corner of `box` lies on a roof `pts`, `clear` px in from its sides. */
-function holds(pts: number[], box: number[], clear: number): boolean {
-  const n = pts.length / 2;
-  for (let k = 0; k < box.length; k += 2) {
-    const [x, y] = [box[k], box[k + 1]];
+/** The stairs' block (x, y, w, h) as drawn on a roof `outline` (both in grid units): its corners (x0, y0, x1, y1), `from`
+ * in from its squares, a side by the parapet drawn in until `clear` lies between them. */
+export function stairBox(outline: number[], [x, y, w, h]: readonly number[], from: number, clear: number): [number, number, number, number] {
+  const n = outline.length / 2;
+  const on = (px: number, py: number) => {
     let c = false;
     for (let i = 0, j = n - 1; i < n; j = i++) {
-      const [ax, ay, bx, by] = [pts[i * 2], pts[i * 2 + 1], pts[j * 2], pts[j * 2 + 1]];
-      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) c = !c;
-      const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
-      if (Math.hypot(ax + (bx - ax) * t - x, ay + (by - ay) * t - y) < clear) return false;
+      const [ax, ay, bx, by] = [outline[i * 2], outline[i * 2 + 1], outline[j * 2], outline[j * 2 + 1]];
+      if (ay > py !== by > py && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) c = !c;
     }
-    if (!c) return false;
-  }
-  return true;
+    return c;
+  };
+  const inset = (at: (d: number) => [number, number]) => {
+    let d = from;
+    while (d < 0.4 && !on(...at(d - clear))) d += 0.05;
+    return d;
+  };
+  const [mx, my] = [x + w / 2, y + h / 2];
+  return [x + inset((d) => [x + d, my]), y + inset((d) => [mx, y + d]), x + w - inset((d) => [x + w - d, my]), y + h - inset((d) => [mx, y + h - d])];
 }
 
-/** A flat roof lived on: its stair's hatch, and on some a striped awning, or pots along the parapet (a big one both).
- * `pts` its main part, whose skewed corners may lie off the roof: what won't fit there goes to another, or nowhere. */
-export function flatDetails(g: MeshBuilder, roof: Roof, pts: number[], tint: number) {
-  if (pts.length !== 8 || roll(roof, 1) >= 0.75) return;
-  const f = frame(pts);
-  const [long, half] = [(f.hi - f.lo) / FT, f.halfW / FT];
-  if (half < 7.5 || long < 16) return;
-  const mid = (f.lo + f.hi) / 2;
-  const [T, S] = [(f.hi - f.lo) / 2 - 2 * FT, f.halfW - 2 * FT];
-  const [ra, rb] = [roll(roof, 2) < 0.5 ? 1 : -1, roll(roof, 3) < 0.5 ? 1 : -1];
-  const fits = (b: number[]) => holds(roof.pts, b, 1.5 * FT);
-  const hatchAt = ([a, b]: number[]) => box(f, mid + a * (T - 2.4 * FT), b * (S - 2 * FT), 2.2 * FT, 1.7 * FT);
-  const spot = [[ra, rb], [-ra, rb], [ra, -rb], [-ra, -rb]].find((k) => fits(hatchAt(k)));
-  if (!spot) return;
-  const [ka, kb] = spot;
-  const hatch = hatchAt(spot);
-  g.poly(hatch.map((v) => v + 1.2 * FT), 0x000000, 0.26);
-  inked(g, f, mid + ka * (T - 2.4 * FT), kb * (S - 2 * FT), 2.2 * FT, 1.7 * FT);
-  g.poly(hatch, shadeHex(tint, 1.16));
-  g.poly(box(f, mid + ka * (T - 2.4 * FT), kb * (S - 2 * FT), 1.5 * FT, 1.05 * FT), 0x5a4030);
-  const lived = roll(roof, 4);
-  const big = long * half * 2 > 1500;
-  if (!big && lived >= 0.55) return;
-  if (big || lived < 0.2) {
-    for (let i = 0; i < 3; i++) {
-      const [pt, ps] = [mid + ka * (T - FT), -kb * (S - (1 + 2.1 * i) * FT)];
-      if (!fits(box(f, pt, ps, 0.65 * FT, 0.65 * FT))) continue;
-      inked(g, f, pt, ps, 0.65 * FT, 0.65 * FT);
-      g.poly(box(f, pt, ps, 0.65 * FT, 0.65 * FT), i % 2 ? 0x7d9a4c : 0xa8603f);
+/** How far (x, y) a box (x0, y0, x1, y1) on a roof `outline` moves in to stand `clear` inside its edges (the parapet), all in grid units. */
+export function offParapet(outline: number[], box: readonly number[], clear: number): [number, number] {
+  const n = outline.length / 2;
+  const sg = signedArea(outline) > 0 ? 1 : -1;
+  let [mx, my] = [0, 0];
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const [ax, ay] = [outline[i * 2], outline[i * 2 + 1]];
+      const [ex, ey] = [outline[j * 2] - ax, outline[j * 2 + 1] - ay];
+      const l = Math.hypot(ex, ey);
+      if (l < 1e-6) continue;
+      let need = 0;
+      for (const k of [0, 1, 2, 3]) {
+        const [px, py] = [box[k % 2 ? 2 : 0] + mx - ax, box[k > 1 ? 3 : 1] + my - ay];
+        const [t, d] = [(px * ex + py * ey) / l, (sg * (py * ex - px * ey)) / l];
+        if (t >= 0 && t <= l && d > -0.6) need = Math.max(need, clear - d);
+      }
+      mx -= (sg * ey * need) / l;
+      my += (sg * ex * need) / l;
     }
-    if (!big) return;
   }
-  const cloth = CLOTHS[Math.floor(roll(roof, 5) * CLOTHS.length)];
-  const [a, b] = [Math.min((3 + 3 * roll(roof, 6)) * FT, T * 0.42), Math.min((2.8 + 1.4 * roll(roof, 7)) * FT, S * 0.45)];
-  const [ct, cs] = [mid - ka * (T - a - 0.4 * FT), -kb * (S - b - 0.4 * FT)];
-  const sheet = box(f, ct, cs, a, b);
-  if (!fits(sheet)) return;
-  g.poly(sheet.map((v) => v + 1.5 * FT), 0x000000, 0.24);
-  inked(g, f, ct, cs, a, b);
-  for (let i = 0; i < 6; i++) g.poly(box(f, ct - a + ((i + 0.5) * a) / 3, cs, a / 6, b), i % 2 ? 0xe9dcc0 : cloth);
+  return [mx, my];
+}
+
+/** The parapet's width and a hand's breadth (squares): what stands on a roof keeps clear of it. */
+export const PARAPET = 0.27;
+
+/** Where a thing on a roof `outline` is drawn: its box, moved in off the parapet. */
+export function onRoof(outline: number[], f: { x: number; y: number; w: number; h: number }): [number, number] {
+  // (An awning or a rug reaches its squares' edges, a smaller thing stands in from them.)
+  const d = f.w > 1 && f.h > 1 ? 0.03 : 0.12;
+  const [mx, my] = offParapet(outline, [f.x + d, f.y + d, f.x + f.w - d, f.y + f.h - d], PARAPET);
+  return [f.x + mx, f.y + my];
+}
+
+/** A washing line `L` squares long, by look `v`: its cloths folded over it (where along it, how long, how far across, colour),
+ * its posts at `POST` from either end. */
+export const POST = 0.22;
+const CLOTHS = [0xe9dfc8, 0x5f82a6, 0xc47a62];
+export function washing(L: number, v: number): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [];
+  const wide = [0.8, 0.55, 0.95];
+  for (let t = POST + 0.18, k = v; ; k++) {
+    const w = wide[k % 3];
+    if (t + w > L - POST - 0.1) return out;
+    out.push([t, w, 0.5 + 0.08 * (k % 2), CLOTHS[(k + (v >> 1)) % 3]]);
+    t += w + 0.18;
+  }
+}
+
+/** Water jars standing together in a square, by look: each one's middle, radius and clay. */
+export const JARS: [number, number, number, number][][] = [
+  [[0.36, 0.37, 0.21, 0xb8734f], [0.7, 0.5, 0.17, 0xc98b62], [0.43, 0.74, 0.14, 0x9c5f45]],
+  [[0.38, 0.42, 0.22, 0xc98b62], [0.68, 0.68, 0.16, 0xb8734f]],
+];
+/** The leafy clumps of a planter's square: each one's middle off the square's, its size and green. */
+export const LEAVES: [number, number, number, number][] = [[-0.09, 0.07, 0.19, 0x4f7a3a], [0.1, 0.05, 0.17, 0x6b9648], [-0.01, -0.09, 0.15, 0x86ad58]];
+
+/** The stair down through a flat roof, straight from above: its treads across a well (x0, y0, x1, y1), the top one at the far end of
+ * its long side (as `InteriorLayer`'s stairs climb), each lower one deeper in shade: [x0, y0, x1, y1, colour]. */
+const TREADS = [0xd0a56c, 0xb58c5a, 0x977148, 0x765638, 0x543c29, 0x33241b];
+export function treads([x0, y0, x1, y1]: readonly number[]): [number, number, number, number, number][] {
+  const n = TREADS.length;
+  const along = x1 - x0 >= y1 - y0;
+  return TREADS.map((c, k) => {
+    const [a, b] = [1 - (k + 1) / n, 1 - k / n];
+    return along ? [x0 + (x1 - x0) * a, y0, x0 + (x1 - x0) * b, y1, c] : [x0, y0 + (y1 - y0) * a, x1, y0 + (y1 - y0) * b, c];
+  });
+}
+
+/** A rug's woven pattern by look, `L` by `W` squares: pieces of its border's (1), its motif's (2) and its ground's (0) dye, each a
+ * convex outline (along it, across it). Diamonds down the middle; a medallion; bands at the ends; stripes across. */
+export function rugPattern(L: number, W: number, v: number): { dye: 0 | 1 | 2; pts: [number, number][] }[] {
+  const out: { dye: 0 | 1 | 2; pts: [number, number][] }[] = [];
+  const m = W / 2;
+  const diamond = (t: number, a: number, b: number, dye: 0 | 1 | 2) => out.push({ dye, pts: [[t - a, m], [t, m - b], [t + a, m], [t, m + b]] });
+  const band = (t: number, w: number, dye: 0 | 1 | 2) => out.push({ dye, pts: [[t, 0.24], [t + w, 0.24], [t + w, W - 0.24], [t, W - 0.24]] });
+  const k = v % 4;
+  if (k === 0) {
+    const n = Math.max(1, Math.round(L * 0.9));
+    const a = Math.min(0.32, (L - 0.7) / n / 2.2);
+    for (let i = 0; i < n; i++) diamond(0.35 + ((L - 0.7) * (i + 0.5)) / n, a, Math.min(a * 1.2, W * 0.26), 2);
+  } else if (k === 1) {
+    const [a, b] = [Math.min(L * 0.3, W * 0.62), W * 0.29];
+    diamond(L / 2, a, b, 2);
+    diamond(L / 2, a * 0.6, b * 0.6, 1);
+    diamond(L / 2, a * 0.25, b * 0.25, 2);
+  } else if (k === 2) {
+    for (const t of [L * 0.17, L * 0.83 - 0.1]) band(t, 0.1, 2);
+    for (const t of [L * 0.17 + 0.18, L * 0.83 - 0.28]) band(t, 0.1, 1);
+    diamond(L / 2, Math.min(0.34, L * 0.16), W * 0.22, 2);
+  } else {
+    const n = Math.max(2, Math.round(L * 1.4));
+    for (let i = 0; i < n; i++) band(0.24 + ((L - 0.48) * (i + 0.5)) / n - 0.07, 0.14, i % 2 ? 1 : 2);
+  }
+  return out;
+}
+
+/** What stands on a flat roof walked on (`Roof.plan`), each thing where the interior's roof level has it: the hatch or
+ * the house its stairs come up in, jars, planters, a bench, sacks, an awning, a rug, washing on its line. */
+export function flatDetails(g: MeshBuilder, roof: Roof, tint: number) {
+  if (!roof.plan) return;
+  const { o, u, items } = roof.plan;
+  const at = (i: number, j: number): [number, number] => [o[0] + (u[0] * i - u[1] * j) * PX, o[1] + (u[1] * i + u[0] * j) * PX];
+  const quad = (x0: number, y0: number, x1: number, y1: number, off = 0) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)].flat().map((v) => v + off * PX);
+  const blob = (x: number, y: number, r: number, n: number, off = 0) => Array.from({ length: n }, (_, k) => at(x + r * Math.cos((k * 2 * Math.PI) / n + 0.4), y + r * Math.sin((k * 2 * Math.PI) / n + 0.4))).flat().map((v) => v + off * PX);
+  const outline: number[] = [];
+  for (let k = 0; k < roof.pts.length; k += 2) {
+    const [dx, dy] = [(roof.pts[k] - o[0]) / PX, (roof.pts[k + 1] - o[1]) / PX];
+    outline.push(dx * u[0] + dy * u[1], dy * u[0] - dx * u[1]);
+  }
+  const shadow = (pts: number[], a = 0.26) => g.poly(pts, 0x000000, a);
+  const inkedPoly = (pts: number[], rgb: number) => {
+    g.ink(pts, LINE * 0.6);
+    g.poly(pts, rgb);
+  };
+  /** Bands `d` squares deep inside a box's four sides, each by how it faces the light (1 toward it, -1 away). */
+  const sides = (c: number[], d: number, dye: (lit: number) => [number, number] | null) => {
+    const [mx, my] = [(c[0] + c[4]) / 2, (c[1] + c[5]) / 2];
+    for (let k = 0; k < 4; k++) {
+      const q = (k + 1) % 4;
+      const [ex, ey] = [(c[k * 2] + c[q * 2]) / 2 - mx, (c[k * 2 + 1] + c[q * 2 + 1]) / 2 - my];
+      const l = Math.hypot(ex, ey);
+      const rgb = dye(-(ex + ey) / (l * Math.SQRT2));
+      if (!rgb) continue;
+      // (Mitred: in along the two sides it runs between.)
+      const m = Math.hypot(c[q * 2] - c[k * 2], c[q * 2 + 1] - c[k * 2 + 1]);
+      const [tx, ty] = [((c[q * 2] - c[k * 2]) / m) * d * PX, ((c[q * 2 + 1] - c[k * 2 + 1]) / m) * d * PX];
+      const [nx, ny] = [(-ex / l) * d * PX, (-ey / l) * d * PX];
+      g.poly([c[k * 2], c[k * 2 + 1], c[q * 2], c[q * 2 + 1], c[q * 2] - tx + nx, c[q * 2 + 1] - ty + ny, c[k * 2] + tx + nx, c[k * 2 + 1] + ty + ny], rgb[0], rgb[1]);
+    }
+  };
+  /** A plaster kerb `d` squares wide inside a box, its sides lit and shaded as the parapet's. */
+  const kerb = ([x0, y0, x1, y1]: number[], d: number) => {
+    const c = quad(x0, y0, x1, y1);
+    g.ink(c, LINE * 0.7);
+    sides(c, d, (lit) => [shadeHex(tint, lit > 0.3 ? 1.3 : lit < -0.3 ? 0.84 : 1.12), 1]);
+  };
+  for (const { what, v, w, h, ...at0 } of items) {
+    // (Off the parapet; the stairs have their own way, `stairBox`.)
+    const [x, y] = what < 2 ? [at0.x, at0.y] : onRoof(outline, { ...at0, w, h });
+    const along = w >= h;
+    /** `t` along its long side, `s` across it (squares). */
+    const strip = (t0: number, t1: number, s0: number, s1: number, off = 0) => (along ? quad(x + t0, y + s0, x + t1, y + s1, off) : quad(x + s0, y + t0, x + s1, y + t1, off));
+    const [L, W] = along ? [w, h] : [h, w];
+    if (what === 0) {
+      // (Its stair seen down the well, in a kerb of plaster.)
+      const [x0, y0, x1, y1] = stairBox(outline, [x, y, w, h], 0.08, 0.26);
+      kerb([x0, y0, x1, y1], 0.12);
+      const well = [x0 + 0.12, y0 + 0.12, x1 - 0.12, y1 - 0.12];
+      for (const [a, b, c, d, rgb] of treads(well)) g.poly(quad(a, b, c, d), rgb);
+      for (const [a, b, c, d] of treads(well).slice(0, -1)) g.poly(along ? quad(a, b, a + 0.035, d) : quad(a, b, c, b + 0.035), 0x241a12, 0.75);
+      g.outline(quad(well[0], well[1], well[2], well[3]), LINE * 0.5, INK);
+    } else if (what === 1) {
+      // The stair house, as seen from above: a little hipped roof of clay, the dark of its doorway under the eave, a step out from it.
+      const [x0, y0, x1, y1] = stairBox(outline, [x, y, w, h], 0.02, 0);
+      const [i, j] = v & 1 ? (along ? [x + 1, y] : [x, y + 1]) : [x, y];
+      const side = v >> 1;
+      /** A strip along the door's side of the house, from `d0` to `d1` out of it. */
+      const by = (a: number, b: number, d0: number, d1: number) => (side === 0 ? quad(i + a, y0 - d1, i + b, y0 - d0) : side === 1 ? quad(x1 + d0, j + a, x1 + d1, j + b) : side === 2 ? quad(i + a, y1 + d0, i + b, y1 + d1) : quad(x0 - d1, j + a, x0 - d0, j + b));
+      inkedPoly(by(0.14, 0.86, 0, 0.36), shadeHex(tint, 1.16));
+      shadow(quad(x0, y0, x1, y1, 0.42), 0.36);
+      g.poly(by(0.2, 0.8, 0, 0.13), 0x3b2a20);
+      const c = quad(x0, y0, x1, y1);
+      g.ink(c, LINE);
+      const half = (along ? y1 - y0 : x1 - x0) / 2;
+      const [r0, r1] = along ? [at(x0 + half, y0 + half), at(x1 - half, y0 + half)] : [at(x0 + half, y0 + half), at(x0 + half, y1 - half)];
+      const ends = along ? [r0, r1, r1, r0] : [r0, r0, r1, r1];
+      for (let k = 0; k < 4; k++) {
+        const q = (k + 1) % 4;
+        const [e, f] = [ends[k], ends[q]];
+        const [nx, ny] = [(c[k * 2] + c[q * 2]) / 2 - (c[0] + c[4]) / 2, (c[k * 2 + 1] + c[q * 2 + 1]) / 2 - (c[1] + c[5]) / 2];
+        const lit = -(nx + ny) / (Math.hypot(nx, ny) * Math.SQRT2);
+        g.poly([c[k * 2], c[k * 2 + 1], c[q * 2], c[q * 2 + 1], ...f, ...(e === f ? [] : e)], shadeHex(0xb27a5a, 1 + 0.17 * lit));
+      }
+      for (let k = 0; k < 4; k++) g.line(c[k * 2], c[k * 2 + 1], ends[k][0], ends[k][1], LINE * 0.45, 0x5e3a2a, 1);
+      g.line(r0[0], r0[1], r1[0], r1[1], LINE * 0.7, 0x5e3a2a, 1);
+    } else if (what === 2) {
+      const jars = JARS[v % 2];
+      shadow(blob(x + 0.52, y + 0.52, 0.34, 6, 0.08), 0.2);
+      for (const [dx, dy, r, rgb] of jars) {
+        inkedPoly(blob(x + dx, y + dy, r, 7), rgb);
+        g.poly(blob(x + dx, y + dy, r * 0.44, 5), 0x2e1f18);
+      }
+    } else if (what === 3) {
+      shadow(strip(0.12, L - 0.12, 0.12, W - 0.12, 0.1));
+      inkedPoly(strip(0.12, L - 0.12, 0.12, W - 0.12), v % 2 ? 0xa87252 : 0x9a7448);
+      g.poly(strip(0.2, L - 0.2, 0.2, W - 0.2), 0x5e432e);
+      for (const [dx, dy, r, rgb] of LEAVES) inkedPoly(blob(x + w / 2 + dx, y + h / 2 + dy, r, 6), rgb);
+      if (v % 4 >= 2) g.poly(blob(x + w / 2, y + h / 2, 0.1, 4), [0xb04a36, 0xd0b048, 0xe8dcc4][v % 3]);
+    } else if (what === 4) {
+      // (Its legs' ends out from under the seat, the seat of two planks, the back one lit.)
+      shadow(strip(0.06, L - 0.06, 0.32, 0.68, 0.12));
+      for (const t of [0.16, L - 0.26]) g.poly(strip(t, t + 0.1, 0.25, 0.75), 0x5a4030);
+      inkedPoly(strip(0.06, L - 0.06, 0.32, 0.68), 0x5a3d2b);
+      // (Two planks, a gap between, a batten at each end.)
+      g.poly(strip(0.09, L - 0.09, 0.34, 0.485), 0xc0935c);
+      g.poly(strip(0.09, L - 0.09, 0.52, 0.66), 0xa67c4e);
+    } else if (what === 5) {
+      // (Three, as `grainSacks` has them, each tied in the middle.)
+      shadow(blob(x + 0.5, y + 0.5, 0.42, 5, 0.12), 0.2);
+      const oval = (cx: number, cy: number, a: number, b: number, n: number, off = 0) => Array.from({ length: n }, (_, k) => (k * 2 * Math.PI) / n).flatMap((q) => at(cx + a * Math.cos(q) * 0.955 - b * Math.sin(q) * 0.295, cy + a * Math.cos(q) * 0.295 + b * Math.sin(q) * 0.955)).map((q) => q + off * PX);
+      // (Two standing, one on its side, its neck at its end.)
+      for (const [dx, dy, a, b, nx, ny, rgb] of [[0.31, 0.33, 0.22, 0.2, 0.02, 0.03, 0xbf9a5e], [0.71, 0.37, 0.21, 0.19, -0.02, 0.03, 0xae8a52], [0.43, 0.71, 0.29, 0.18, 0.25, 0.08, 0xc9a66b]]) {
+        inkedPoly(oval(x + dx, y + dy, a, b, 7), rgb);
+        g.poly(oval(x + dx, y + dy, a * 0.62, b * 0.6, 5, -0.03), shadeHex(rgb, 1.12));
+        g.poly(blob(x + dx + nx, y + dy + ny, 0.065, 4), 0x6a4526);
+      }
+    } else if (what === 6) {
+      const [ground, border, motif] = RUG_RGB[v % RUG_RGB.length];
+      const p = ([t, q]: [number, number]) => (along ? at(x + t, y + q) : at(x + q, y + t));
+      // (Its fringes, its border, its weave.)
+      for (const t of [0, L - 0.12]) for (let k = 0; k < 6; k++) g.poly(strip(t, t + 0.12, 0.16 + (k * (W - 0.32)) / 6, 0.16 + ((k + 0.6) * (W - 0.32)) / 6), 0xe8dcc0);
+      inkedPoly(strip(0.12, L - 0.12, 0.12, W - 0.12), border);
+      g.poly(strip(0.22, L - 0.22, 0.22, W - 0.22), ground);
+      for (const { dye, pts } of rugPattern(L, W, v)) g.poly(pts.map(p).flat(), [ground, border, motif][dye]);
+    } else if (what === 7) {
+      // (The line, its washing hung over it.)
+      const cloths = washing(L, v);
+      const p = (t: number, q: number) => (along ? at(x + t, y + 0.5 + q) : at(x + 0.5 + q, y + t));
+      /** A cloth from `q0` to `q1` across the line, its long edges bellied. */
+      const cloth = (t: number, wide: number, q0: number, q1: number) => [p(t, q0), p(t + wide * 0.4, q0 * 0.88), p(t + wide, q0), p(t + wide, q1), p(t + wide * 0.6, q1 * 0.88), p(t, q1)].flat();
+      for (const [t, wide, long] of cloths) shadow(cloth(t, wide, -long / 2, long / 2).map((q) => q + 0.24 * PX), 0.24);
+      g.poly(strip(POST, L - POST, 0.475, 0.525), INK);
+      for (const [t, wide, long, rgb] of cloths) {
+        // (Folded over the line, straight from above: one side of it in the light, one out of it.)
+        inkedPoly(cloth(t, wide, -long / 2, long / 2), rgb);
+        g.poly(cloth(t, wide, 0, long / 2), shadeHex(rgb, 0.8));
+      }
+      for (const t of [POST, L - POST]) inkedPoly(strip(t - 0.08, t + 0.08, 0.42, 0.58), 0x7a5638);
+    } else if (what === 8) {
+      shadow(strip(0.08, L - 0.08, 0.12, W - 0.12, 0.34), 0.28);
+      // (Its poles, out at its corners.)
+      for (const t of [0.07, L - 0.07]) for (const q of [0.11, W - 0.11]) inkedPoly(strip(t - 0.06, t + 0.06, q - 0.06, q + 0.06), 0x5a3f2d);
+      const n = 2 * L - 1;
+      const step = (L - 0.16) / n;
+      const p = (t: number, q: number) => (along ? at(x + t, y + q) : at(x + q, y + t));
+      // (Its two long edges scalloped, a stripe to each scallop.)
+      const edge = (q: number, m: number) => Array.from({ length: 2 * n + 1 }, (_, k) => p(0.08 + (k * step) / 2, k % 2 ? m : q));
+      g.ink([...edge(0.14, 0.05), ...edge(W - 0.14, W - 0.05).reverse()].flat(), LINE * 0.6);
+      for (let k = 0; k < n; k++) {
+        const [t0, t1, m] = [0.08 + k * step, 0.08 + (k + 1) * step, 0.08 + (k + 0.5) * step];
+        g.poly([p(t0, 0.14), p(m, 0.05), p(t1, 0.14), p(t1, W - 0.14), p(m, W - 0.05), p(t0, W - 0.14)].flat(), k % 2 ? 0xe9dcc0 : AWNING_RGB[v % AWNING_RGB.length]);
+      }
+    }
+  }
 }
 
 /** What hangs over a building's street front (`Roof.front`): a shop's striped awning, a big house's balcony. */
@@ -202,13 +412,14 @@ export function frontDetails(g: MeshBuilder, roof: Roof) {
   if (awning) {
     const m = Math.max(5, Math.round(w / (2 * FT)) | 1);
     g.poly(quad(t0, t0 + w, 0, deep), 0xe9dcc0);
-    for (let k = 0; k < m; k += 2) g.poly(quad(t0 + (k * w) / m, t0 + ((k + 1) * w) / m, 0, deep), CLOTHS[Math.floor(roll(roof, 23) * CLOTHS.length)]);
+    for (let k = 0; k < m; k += 2) g.poly(quad(t0 + (k * w) / m, t0 + ((k + 1) * w) / m, 0, deep), AWNING_RGB[Math.floor(roll(roof, 23) * AWNING_RGB.length)]);
     // (Its valance, hanging in its own shade.)
     g.poly(quad(t0, t0 + w, deep - 0.6 * FT, deep), 0x000000, 0.18);
   } else {
     // (Its rail, then its boards inside.)
     g.poly(quad(t0, t0 + w, 0, deep), 0x8d6a48);
     g.poly(quad(t0 + 0.45 * FT, t0 + w - 0.45 * FT, 0, deep - 0.45 * FT), 0xb58e63);
+    for (let k = 1, m = Math.round(w / (2.4 * FT)); k < m; k++) g.poly(quad(t0 + (k * w) / m - 0.08 * FT, t0 + (k * w) / m + 0.08 * FT, 0, deep - 0.45 * FT), 0x8d6a48);
   }
 }
 

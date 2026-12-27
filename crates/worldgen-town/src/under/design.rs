@@ -366,6 +366,7 @@ impl SiteDesignOps for SiteDesign {
             sprites: sprites.table(),
             outlines: Vec::new(),
             yard: Vec::new(),
+            roof: None,
         }
     }
 

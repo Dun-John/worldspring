@@ -16,28 +16,17 @@ pub(super) fn part_code(kind: crate::town::PartKind) -> u8 {
     }
 }
 
-/// A roof as packed: style (0 hip, 1 battlements, 2 cone) | (tint + 1) << 2 (0: picked) | what else
-/// it shows << 5 (`town::roof::mark`).
-pub(super) fn roof_byte(l: &crate::town::Layout, b: &crate::town::Building, battlements: bool) -> u8 {
-    let style = if battlements {
-        1
-    } else if b.roof == Some(crate::town::RoofStyle::Cone) {
-        2
-    } else {
-        0
-    };
-    let mark = if style == 0 { crate::town::roof::mark(l, b) as u8 } else { 0 };
-    style | (b.tint.map_or(0, |t| t + 1) & 7) << 2 | mark << 5
-}
-
-/// A roof's look as packed (`town::roof::look`): material id | its street front << 4 (the side of its
-/// footprint + 1, for a mark that hangs there, `town::roof::front`) | 0x80 a steppe home's yurt (R5 towns,
-/// 115: its colour variant then its felt, `town::yurts::felt`), or on clay tile no round roof's the south's and
-/// the dry lands' barrel tile (0.68 cities; the rest's flat scales), shape id | 0x10 smoke-darkened |
-/// colour variant << 5, weathering 0-255.
-pub(super) fn look_bytes(l: &crate::town::Layout, b: &crate::town::Building) -> [u8; 3] {
-    let k = crate::town::roof::look(l, b);
-    let yurt = k.shape == crate::town::roof::Shape::Round && b.poly.len() == crate::town::roof::ROUND_SIDES && crate::town::yurts::is_steppe_home(l, b);
-    let barrel = k.material == crate::town::roof::Material::ClayTile && k.shape != crate::town::roof::Shape::Round && matches!(l.culture_of(b.id) % 5, 2 | 3);
-    [k.material as u8 | crate::town::roof::front(l, b) << 4 | if yurt || barrel { 0x80 } else { 0 }, k.shape as u8 | if k.smoke { 0x10 } else { 0 } | k.shade << 5, k.wear]
+/// A flat roof's plan as a piece's points (`ROOF_PLAN_PART`): its grid's corner (chunk squares), the way
+/// grid x runs, then the stairs and each thing standing on it (`ROOF_ITEMS`) as two whole numbers: x | y << 8,
+/// and what | width << 4 | height << 8 | variant << 12 (the stairs' variant the stair house's door: its square
+/// | its side << 1). Its domes aren't listed: the roof's own (`town::roof::domes`).
+pub(super) fn roof_plan_points(p: &crate::interior::RoofPlan, origin: [f32; 2]) -> Vec<[f32; 2]> {
+    let packed = |x: usize, y: usize, w: usize, h: usize, what: usize, v: usize| [(x.min(255) | y.min(255) << 8) as f32, (what | w.min(15) << 4 | h.min(15) << 8 | v.min(15) << 12) as f32];
+    let [x, y, w, h] = p.stairs;
+    let stairs = p.head.map_or(packed(x, y, w, h, 0, 0), |(k, side)| packed(x, y, w, h, 1, k | side << 1));
+    let items = p.items.iter().filter_map(|it| {
+        let what = ROOF_ITEMS.iter().position(|k| *k == it.kind)? + 2;
+        Some(packed(it.x as usize, it.y as usize, it.w as usize, it.h as usize, what, it.variant.unwrap_or(0) as usize))
+    });
+    [origin, [p.axis[0] as f32, p.axis[1] as f32], stairs].into_iter().chain(items).collect()
 }

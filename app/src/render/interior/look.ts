@@ -192,7 +192,7 @@ const STONE = (c: number) => c === 0x9d978c || c === 0x8f8a80 || c === 0xa8a296 
 /** A court's lawn (`floorColor`). */
 const LAWN = 0x7f9a56;
 /** A roof terrace's plaster (`floorColor`): no joints. */
-const PLASTER = 0xc4ad88;
+export const PLASTER = 0xc4ad88;
 /** A yurt's floor of undyed felt (`floorColor`): no joints. */
 const FELT_FLOOR = 0xb39d78;
 /** An arena's sand; its stands by what they are built of (`Interior.stone`: timber, stone, mudbrick, a turfed bank). */

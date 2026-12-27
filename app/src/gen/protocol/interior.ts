@@ -35,6 +35,8 @@ export interface Interior {
   /** (Roadmap 7, 164) A U's or a court's yard: its ranges' box (four corners, grid units); the ground in
    * it outside the footprint is open yard, shown undimmed (as on the battlemap) on and above the ground floor. */
   yard?: [number, number][];
+  /** A roof terrace's roof as the battlemap draws it (`interior::RoofSkin`): outline (grid units), style byte, look. */
+  roof?: { outline: [number, number][]; style: number; look: [number, number, number] };
 }
 
 export interface InteriorLevel {

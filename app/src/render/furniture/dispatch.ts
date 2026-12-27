@@ -8,7 +8,7 @@ import { candleStand, carvedScreen, godStatue, screenGate, sideAltar } from './g
 import { type HallTone, carpetRunner, chairOfOffice, cloisterWell, danceFloor, font, harpsichord, highTable, lowDais, musiciansCorner, refreshmentTable, standingBanner, throneDais } from './hall';
 import { type Light } from './common';
 import { alchemyBench, altar, barricade, bell, cage, cauldron, lighthouseLamp, linkDown, millstones, pillar, sarcophagus, spiralStair, spurWheel, stage, statue, telescope, throne, tortureRack, trapdoor, vat, weaponRack, winch } from './sacred';
-import { anvil, bar, barrel, bath, bed, bench, bookcase, boothSeat, boothTable, bucket, chair, chest, cot, couch, counter, crates, desk, display, forge, hearth, keg, oven, pew, planter, roofDome, roundTable, rug, shelf, sideboard, table, wardrobe, washingLine, waterJar, workbench } from './home';
+import { anvil, awning, bar, barrel, bath, bed, bench, bookcase, boothSeat, boothTable, bucket, chair, chest, cot, couch, counter, crates, desk, display, forge, hearth, keg, oven, pew, planter, roofDome, roundTable, rug, shelf, sideboard, table, wardrobe, washingLine, waterJar, workbench } from './home';
 import { gravelWalk } from './under';
 import { armchair, billiardTable, dresser, longClock, piano, washstand } from './victorian';
 import { lifeSize } from './lifesize';
@@ -196,6 +196,9 @@ function drawKind(g: Graphics, f: InteriorItem, light: Light, v: number, rnd: ()
       break;
     case 'washing_line':
       washingLine(g, f, light, v, rnd);
+      break;
+    case 'awning':
+      awning(g, f, light, v);
       break;
     case 'chest':
       chest(g, f, light, v, rnd);

@@ -903,5 +903,6 @@ fn site(
         sprites: Vec::new(),
         outlines: Vec::new(),
         yard: Vec::new(),
+        roof: None,
     })
 }

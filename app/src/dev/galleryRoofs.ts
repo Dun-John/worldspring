@@ -21,8 +21,8 @@ const SHAPES: [string, number[]][] = [
 ];
 
 /** Each shape in flat clay and in whitewash, square to the map and at 45 degrees (Tinabad's streets),
- * one smoky, one domed; at `sq` px a square on paving. Returns the y below it. */
-export function flatRoofs(root: Container, y0: number, width: number, nolabels: boolean, sq: number): number {
+ * one smoky, one domed (`terraces`: instead, what stands on a roof terrace, by kind and look); at `sq` px a square on paving. Returns the y below it. */
+export function flatRoofs(root: Container, y0: number, width: number, nolabels: boolean, sq: number, terraces = false): number {
   const cell = 11;
   const k = sq / PX;
   const cols = Math.max(1, Math.floor((width - 32) / (cell * sq)));
@@ -49,6 +49,24 @@ export function flatRoofs(root: Container, y0: number, width: number, nolabels: 
   for (const [name, pts] of SHAPES) add(name, pts, WHITEWASH, Math.PI / 4);
   add('box', SHAPES[0][1], FLAT_CLAY, Math.PI / 4, { smoke: true });
   add('long', SHAPES[1][1], WHITEWASH, 0, { shape: DOME });
+  // What stands on a roof terrace, by kind and look (`Roof.plan`).
+  const terrace = (name: string, items: [number, number, number, number, number, number][], turn = 0) => {
+    const [bw, bh] = [9, 7];
+    const [c, r] = [(n % cols) + 0.5, Math.floor(n / cols) + 0.5];
+    const [cs, sn] = [Math.cos(turn), Math.sin(turn)];
+    const o: [number, number] = [(c * cell - (bw / 2) * cs + (bh / 2) * sn) * PX, (r * cell - (bw / 2) * sn - (bh / 2) * cs) * PX];
+    add(name, [0, 0, bw, 0, bw, bh, 0, bh], FLAT_CLAY, turn, { shade: 2, plan: { o, u: [cs, sn], items: items.map(([what, x, y, w, h, v]) => ({ what, x, y, w, h, v })) } });
+  };
+  if (terraces) {
+    n = 0;
+    roofs.length = labels.length = 0;
+    terrace('stairs, stair houses', [[0, 1, 1, 2, 1, 0], [0, 1, 3, 1, 2, 0], [1, 5, 1, 2, 1, 1 | (1 << 1)], [1, 5, 4, 1, 2, 1 | (2 << 1)]]);
+    terrace('awnings', [[8, 1, 1, 3, 2, 0], [8, 5, 1, 3, 2, 1], [8, 1, 4, 3, 2, 2], [8, 6, 4, 2, 3, 3]]);
+    terrace('rugs', [[6, 1, 1, 3, 2, 0], [6, 5, 1, 3, 2, 1], [6, 1, 4, 3, 2, 2], [6, 6, 4, 2, 3, 3]]);
+    terrace('washing', [[7, 1, 1, 4, 1, 0], [7, 1, 3, 4, 1, 1], [7, 1, 5, 4, 1, 2], [7, 7, 1, 1, 4, 3]]);
+    terrace('jars, planters, benches, sacks', [[2, 1, 1, 1, 1, 0], [2, 3, 1, 1, 1, 1], [3, 5, 1, 1, 1, 0], [3, 7, 1, 1, 1, 1], [3, 1, 3, 1, 1, 2], [3, 3, 3, 1, 1, 3], [4, 5, 3, 2, 1, 0], [4, 7, 4, 1, 2, 1], [5, 1, 5, 1, 1, 0], [5, 3, 5, 1, 1, 1], [4, 5, 5, 1, 1, 0]]);
+    terrace('lived on', [[0, 0, 0, 1, 2, 0], [8, 6, 0, 3, 2, 1], [6, 3, 3, 3, 2, 0], [2, 0, 6, 1, 1, 0], [2, 1, 6, 1, 1, 1], [3, 8, 6, 1, 1, 2], [4, 3, 0, 2, 1, 0], [5, 8, 4, 1, 1, 0]], Math.PI / 9);
+  }
   const rows = Math.ceil(n / cols);
   const panel = new Container();
   panel.position.set(16, y0);

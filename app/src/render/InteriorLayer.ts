@@ -30,10 +30,12 @@ import { nearestWall, wallDistance, type WallDistance } from './wallField';
 import { drawMass, drawnDoorsOf, drawnWindows, drawOpening, drawShapedFloors, shapedWalls, massOf, WALL_OUT, fromSquares, insetParts, shapedPlanOf, shapeIndex, undergroundWalls, yurtRing, YURT_ROOMS, WALL_HALF, wallTangent, within, type Pt, type ShapedPlan } from './roomShapes';
 import { drawWinders, winderLinks } from './interior/winder';
 import { LAMP_ROOM, drawLampFloor, drawLampGlass, isLampTop } from './interior/lamp';
-import { ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCATTERED, INK, lockColor, TERRAIN_KINDS, SPAN_KINDS, hash2, IRON, padlock, keyGlyph, blob, COVER, underProgram, yardProgram, UNDER_DIM, itemAt, inOutfallWall, itemVariant, BANNERS, floorColor, floorPattern, standsColor, OPEN_TOP, itemColor, wallTone, GLASS } from './interior/look';
+import { PLASTER, ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCATTERED, INK, lockColor, TERRAIN_KINDS, SPAN_KINDS, hash2, IRON, padlock, keyGlyph, blob, COVER, underProgram, yardProgram, UNDER_DIM, itemAt, inOutfallWall, itemVariant, BANNERS, floorColor, floorPattern, standsColor, OPEN_TOP, itemColor, wallTone, GLASS } from './interior/look';
 import { SQUARE_FT } from './scale';
 import { RAIL_SQUARES, drawRails, drawArcade, drawGatePassage } from './interior/rails';
 import { roundVoids, drawRoofs } from './interior/roofs';
+import { onRoof, stairBox, treads } from '../gen/roofDetails';
+import { terraceRoof, terraceWalls, type TerraceRoof } from './interior/terrace';
 import { platformTop, tierLines, waterPatch } from './interior/arena';
 import { MADDER, ROOM_FELT, KHANA, yurtRugs, khana, yurtDoor } from './interior/yurt';
 
@@ -302,6 +304,8 @@ export class InteriorLayer {
   /** The underground level's shader mesh, its uniforms and textures. */
   /** A coaching inn's yard paving mesh (under the gallery): its uniforms, shader and geometry, freed with the plan. */
   private yard: { uniforms: UniformGroup; shader: Shader; geometry: Geometry } | null = null;
+  /** The roof under a roof terrace, freed with the plan. */
+  private terrace: TerraceRoof | null = null;
   private under: { uniforms: UniformGroup; sources: BufferImageSource[]; shader: Shader; mesh: Mesh<any, any>; level: number } | null = null;
   /** Underground levels' textures, worked out once each (`underField`). */
   private readonly fields = new Map<number, UnderField>();
@@ -656,6 +660,7 @@ export class InteriorLayer {
       this.under.uniforms.uniforms.uTime = performance.now() / 1000;
       this.under.uniforms.uniforms.uGrid = undergroundGrid ? 1 : 0;
     }
+    if (this.terrace) this.terrace.uniforms.uniforms.uPxPerSq = s;
     if (this.yard) {
       this.yard.uniforms.uniforms.uPxPerSq = s;
       this.yard.uniforms.uniforms.uGrid = undergroundGrid ? 1 : 0;
@@ -870,6 +875,8 @@ export class InteriorLayer {
   }
 
   private freeYard() {
+    this.terrace?.free();
+    this.terrace = null;
     if (!this.yard) return;
     this.yard.shader.destroy();
     this.yard.geometry.destroy();
@@ -964,10 +971,14 @@ export class InteriorLayer {
     let g = new Graphics();
     this.plan.addChild(g);
     const { nx, ny } = it;
+    // (A flat roof walked on: the map's own under the level, its parapet the outer wall.)
+    const roof = !this.underground && lv.rooms.some((r) => r.kind === TERRACE) ? terraceRoof(it, lv, this.cam ? SQUARE_FT * this.cam.ppf : 16) : null;
+    this.terrace = roof;
+    if (roof) this.plan.addChildAt(roof.mesh, 0);
     // (A coaching inn's yard and its arch lane are the street's own paving, the battlemap ground's cobbles or earth showing through: no floor over them.)
-    const colorOf = (r: number) => (lv.rooms[r].kind === 'inn yard' || lv.rooms[r].kind === 'dirt yard' ? -1 : lv.rooms[r].kind === 'stands' ? standsColor(it.stone ?? 0) : floorColor(lv.rooms[r].kind, lv.z, lv.natural, lv.rooms[r].raise_ft));
+    const colorOf = (r: number) => ((roof && lv.rooms[r].kind === TERRACE) || lv.rooms[r].kind === 'inn yard' || lv.rooms[r].kind === 'dirt yard' ? -1 : lv.rooms[r].kind === 'stands' ? standsColor(it.stone ?? 0) : floorColor(lv.rooms[r].kind, lv.z, lv.natural, lv.rooms[r].raise_ft));
     // A footprint off the grid's rectangle, or shaped rooms: drawn to the walls as they stand.
-    const sp = this.underground ? null : shapedPlanOf(it, this.level);
+    const sp = this.underground || roof ? null : shapedPlanOf(it, this.level);
     // A hall open two storeys: the floor below shows through its open height, dimmed (over the
     // floors drawn here, to a round yard's circle).
     if (!this.underground) this.drawBelow(g, sp);
@@ -1056,6 +1067,21 @@ export class InteriorLayer {
       }
       g.stroke({ width: 0.04, color: 0x000000, alpha: 0.35 });
     }
+    if (roof) {
+      // (The 5-ft grid on the roof itself, held to its outline.)
+      const [grid, hold] = [new Graphics(), new Graphics()];
+      // (Nor over a dome.)
+      for (let k = 0; k < lv.cells.length; k++) {
+        const [i, j] = [k % nx, Math.floor(k / nx)];
+        if (lv.cells[k] >= 0 && lv.rooms[lv.cells[k]].kind === TERRACE) grid.rect(i, j, 1, 1);
+      }
+      grid.stroke({ width: 0.04, color: 0x000000, alpha: 0.3 });
+      hold.poly(it.roof!.outline.flat()).fill(0xffffff);
+      for (const [x, y, r] of roof.domes) hold.circle(x, y, r).cut();
+      grid.mask = hold;
+      this.plan.addChildAt(hold, 1);
+      this.plan.addChildAt(grid, 1);
+    }
     if (!this.underground) {
       if (it.stone) tierLines(g, lv, nx, ny, parts);
       // Raised floors (arena stands): an inked edge where they drop to a lower room.
@@ -1086,27 +1112,26 @@ export class InteriorLayer {
     // it to stand clear) goes over the wall, so it can be seen and used.
     const [sx, sy, sw, sh] = it.stairs;
     const stairsCut = !!parts && [[sx, sy], [sx + sw, sy], [sx, sy + sh], [sx + sw, sy + sh]].some((c) => insetParts(c as Pt, parts) < WALL_HALF - 1e-3);
-    // (A small building's roof terrace: reached by a ladder up through a hatch.)
-    const hatch = lv.rooms.some((r) => r.kind === TERRACE) && it.levels.filter((l) => l.z >= 0).length <= 2;
+    // (A roof terrace with no stair house: its stair comes up through a well in the roof.)
+    const hatch = lv.rooms.some((r) => r.kind === TERRACE) && !lv.rooms.some((r) => r.kind === 'landing');
     const drawStairs = (g: Graphics) => {
-      if (hatch) {
+      if (lv.rooms.some((r) => r.kind === TERRACE)) {
         const along = sw >= sh;
-        g.rect(sx + 0.08, sy + 0.08, sw - 0.16, sh - 0.16).fill(0x5e4028).stroke({ width: 0.06, color: INK });
-        g.rect(sx + 0.18, sy + 0.18, sw - 0.36, sh - 0.36).fill(0x241a12);
-        // The ladder's rails and rungs, seen down the hatch.
-        const [r0, r1] = along ? [sy + 0.34, sy + sh - 0.34] : [sx + 0.34, sx + sw - 0.34];
-        for (const r of [r0, r1]) {
-          if (along) g.moveTo(sx + 0.2, r).lineTo(sx + sw - 0.2, r);
-          else g.moveTo(r, sy + 0.2).lineTo(r, sy + sh - 0.2);
-        }
-        g.stroke({ width: 0.06, color: 0x9c7450 });
-        const n = Math.max(2, Math.round(Math.max(sw, sh) * 2.5));
-        for (let k = 1; k < n; k++) {
-          const t = (along ? sx + 0.2 : sy + 0.2) + (k / n) * ((along ? sw : sh) - 0.4);
-          if (along) g.moveTo(t, r0).lineTo(t, r1);
-          else g.moveTo(r0, t).lineTo(r1, t);
-        }
-        g.stroke({ width: 0.045, color: 0x86603c });
+        // (The map's own stair, `treads`, with the way down: in a kerb clear of the parapet, or in its stair house.)
+        const [x0, y0, x1, y1] = roof && it.roof && hatch ? stairBox(it.roof.outline.flat(), it.stairs, 0.08, 0.26) : [sx, sy, sx + sw, sy + sh];
+        const d = hatch ? 0.12 : 0;
+        if (hatch) g.rect(x0, y0, x1 - x0, y1 - y0).fill(0xe2bd92).stroke({ width: 0.05, color: INK });
+        const well = [x0 + d, y0 + d, x1 - d, y1 - d];
+        const steps = treads(well);
+        for (const [a, b, c, e, rgb] of steps) g.rect(a, b, c - a, e - b).fill(rgb);
+        for (const [a, b, c, e] of steps.slice(0, -1)) g.moveTo(a, b).lineTo(along ? a : c, along ? e : b);
+        g.stroke({ width: 0.035, color: 0x241a12, alpha: 0.75 });
+        g.rect(well[0], well[1], well[2] - well[0], well[3] - well[1]).stroke({ width: 0.04, color: INK });
+        const [mx, my] = [(x0 + x1) / 2, (y0 + y1) / 2];
+        const len = (along ? x1 - x0 : y1 - y0) * 0.3;
+        const p = (t: number, q: number): [number, number] => (along ? [mx - t, my + q] : [mx + q, my - t]);
+        g.moveTo(...p(-len, 0)).lineTo(...p(len, 0)).moveTo(...p(len - 0.2, 0.15)).lineTo(...p(len, 0)).lineTo(...p(len - 0.2, -0.15));
+        g.stroke({ width: 0.07, color: 0xf2e6c8 });
         return;
       }
       g.rect(sx, sy, sw, sh).fill(0x7a6a58);
@@ -1149,7 +1174,7 @@ export class InteriorLayer {
     if (!this.underground) for (const f of lv.furniture) if (f.kind === 'platform') platformTop(g, f, this.light);
     // (A platform under what stands on it.)
     for (const f of [...lv.furniture].sort((a, b) => +PLATFORMS.has(b.kind) - +PLATFORMS.has(a.kind))) {
-      if (!this.drawnAsItem(f)) continue;
+      if (!this.drawnAsItem(f) || roof?.own(f)) continue;
       if (f.sprite && atlas) {
         const s = this.pictureOf(f);
         if (s) items.addChild(s);
@@ -1162,7 +1187,9 @@ export class InteriorLayer {
       }
       const frame = atlas.get(this.itemKey(f), (ig) => this.drawItem(ig, f), [f.x, f.y]);
       if (!frame) continue;
-      items.addChild(this.itemSprite(f, frame));
+      // (On a roof, in off the parapet as on the map.)
+      const [x, y] = roof && lv.rooms[lv.cells[f.y * nx + f.x]]?.kind === TERRACE ? onRoof(it.roof!.outline.flat(), f) : [f.x, f.y];
+      items.addChild(this.itemSprite(x === f.x && y === f.y ? f : { ...f, x, y }, frame));
     }
     if (atlas) {
       atlas.flush();
@@ -1244,6 +1271,8 @@ export class InteriorLayer {
       if (!sp.real) inkedWalls(g, lv.walls.filter((w) => w.exterior), () => 0.45, tone);
       for (const d of gapped) if (d.threshold && d.room !== undefined) drawOpening(g, d.threshold, colorOf(d.room), INK);
       for (const w of panes) if (w.splay) drawOpening(g, w.splay, colorOf(w.room), INK);
+    } else if (roof) {
+      inkedWalls(g, terraceWalls(lv, nx), () => 0.26, PLASTER);
     } else {
       inkedWalls(g, lv.walls.filter((w) => !w.rail && !w.arcade), (w) => (w.exterior || lv.roof ? 0.45 : 0.28), tone);
     }
@@ -1348,6 +1377,12 @@ export class InteriorLayer {
       }
       const [ax, ay] = d.a;
       const [bx, by] = d.b;
+      // (A stair house's on a roof: shut, clear of its narrow stairs.)
+      if (roof) {
+        const [ux, uy] = [(bx - ax) * 0.16, (by - ay) * 0.16];
+        g.moveTo(ax + ux, ay + uy).lineTo(bx - ux, by - uy).stroke({ width: 0.2, color: INK }).moveTo(ax + ux * 1.2, ay + uy * 1.2).lineTo(bx - ux * 1.2, by - uy * 1.2).stroke({ width: 0.12, color: wood });
+        continue;
+      }
       // A door leaf hinged at `a`, swung a quarter open into the square on one side.
       const vert = ax === bx;
       const lx = vert ? ax + 0.9 : ax + 0.1;

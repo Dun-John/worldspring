@@ -504,6 +504,8 @@ pub fn look(l: &Layout, b: &Building) -> Look {
         None if material == Lead => pick(h(11), &[(3u8, 1), (4, 1)]),
         // (Plaster each house's own, four close ones: one all over is a blank.)
         None if material == FlatClay => pick(h(11), &[(0u8, 1), (1, 3), (2, 4), (3, 3), (4, 3)]),
+        // (Three shingle roofs in ten weathered grey among their quarter's brown: all one brown, a town is a blank.)
+        None if material == Shingle && culture != 4 && h(23) < 0.3 => pick(h(11), &[(4u8, 3), (0, 1), (1, 1)]),
         // (A district's own variant from all five nearly evenly, so that two in one material still differ.)
         None if district.is_some() && h(22) < DISTRICT_MAIN => pick(of(h(11), 22, 5, 6), &[(0u8, 2), (1, 3), (2, 4), (3, 3), (4, 2)]),
         None => pick(of(h(11), 22, 5, 6), &[(0u8, 1), (1, 3), (2, 8), (3, 3), (4, 1)]),
@@ -775,4 +777,30 @@ fn widest(poly: &[P]) -> (P, f64) {
         it += 1;
     }
     ([bx, by], clearance(poly, bx, by))
+}
+
+/// A roof as packed: style (0 hip, 1 battlements, 2 cone) | (tint + 1) << 2 (0: picked) | what else
+/// it shows << 5 (`town::roof::mark`).
+pub fn roof_byte(l: &super::Layout, b: &super::Building, battlements: bool) -> u8 {
+    let style = if battlements {
+        1
+    } else if b.roof == Some(super::RoofStyle::Cone) {
+        2
+    } else {
+        0
+    };
+    let mark = if style == 0 { mark(l, b) as u8 } else { 0 };
+    style | (b.tint.map_or(0, |t| t + 1) & 7) << 2 | mark << 5
+}
+
+/// A roof's look as packed (`town::roof::look`): material id | its street front << 4 (the side of its
+/// footprint + 1, for a mark that hangs there, `town::roof::front`) | 0x80 a steppe home's yurt (R5 towns,
+/// 115: its colour variant then its felt, `town::yurts::felt`), or on clay tile no round roof's the south's and
+/// the dry lands' barrel tile (0.68 cities; the rest's flat scales), shape id | 0x10 smoke-darkened |
+/// colour variant << 5, weathering 0-255.
+pub fn look_bytes(l: &super::Layout, b: &super::Building) -> [u8; 3] {
+    let k = look(l, b);
+    let yurt = k.shape == Shape::Round && b.poly.len() == ROUND_SIDES && super::yurts::is_steppe_home(l, b);
+    let barrel = k.material == Material::ClayTile && k.shape != Shape::Round && matches!(l.culture_of(b.id) % 5, 2 | 3);
+    [k.material as u8 | front(l, b) << 4 | if yurt || barrel { 0x80 } else { 0 }, k.shape as u8 | if k.smoke { 0x10 } else { 0 } | k.shade << 5, k.wear]
 }

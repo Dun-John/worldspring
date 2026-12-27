@@ -148,7 +148,7 @@ export const VARIED = new Set([
   'dance_floor', 'harpsichord', 'musicians_corner', 'refreshment_table', 'low_dais', 'garden_path',
   'god_statue', 'candle_stand', 'carved_screen', 'screen_gate', 'side_altar',
   'strongbox', 'counting_desk', 'job_board', 'stable_stall', 'guild_arms', 'council_table',
-  'roof_dome', 'water_jar', 'planter', 'washing_line',
+  'roof_dome', 'water_jar', 'planter', 'washing_line', 'awning',
   'yurt_hearth', 'yurt_pallet', 'painted_chest', 'floor_cushion',
   'armchair', 'piano', 'billiard_table', 'washstand', 'long_clock', 'dresser',
 ]);
