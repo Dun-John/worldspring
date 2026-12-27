@@ -9,6 +9,7 @@
 
 use super::geom::{P, add, area, clean, contains, cross, dot, len, mul, obb, seg_dist, segs_cross_mul, sub};
 use super::{Building, Layout, Structure, Ward, catalog, roof};
+use crate::core::hash::FastMap;
 use crate::core::rng::{hash3, unit};
 
 /// The share of the buildings that could take wings that do.
@@ -39,6 +40,16 @@ const NEAR_FT: f64 = 30.0;
 const PER_BLOCK: usize = 2;
 /// A court's gateway (squares wide).
 const GATE_SQ: i32 = 2;
+
+/// (0.68 cities) The share of the ordinary homes that could take a shape of their own that do
+/// (`shape_homes`); a range's least width, and a notch's least side (squares).
+const HOME_SHARE: f64 = 0.5;
+const HOME_ARM_SQ: i32 = 4;
+const HOME_NOTCH_SQ: i32 = 2;
+/// A home's side this near a street's edge (ft) is on it: a corner lot's (few stand between 2 and 6 ft).
+const BESIDE_FT: f64 = 4.0;
+/// The cells `Streets` sorts a town's streets into (ft).
+const STREETS_CELL: f64 = 40.0;
 
 /// A footprint's form.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -98,7 +109,7 @@ pub(super) fn shape_all(l: &mut Layout, edit: Option<(&crate::World, &Layout)>) 
             }
         }
         for (id, rect) in yards {
-            let taken = |h: &Building| h.id != id && g.building(h.id as usize).is_none_or(|w| w.poly != h.poly) && !edited.contains(&h.id) && (contains(&rect, super::geom::centroid(&h.poly)) || super::on_lot(&rect, &h.poly));
+            let taken = |h: &Building| h.id != id && g.building(h.id as usize).is_none_or(|w| home_lot(g, w.id).unwrap_or(&w.poly) != &h.poly[..]) && !edited.contains(&h.id) && (contains(&rect, super::geom::centroid(&h.poly)) || super::on_lot(&rect, &h.poly));
             let homes: Vec<Building> = l.buildings.iter().filter(|h| taken(h)).cloned().collect();
             l.buildings.retain(|h| !taken(h));
             if let Some(b) = l.buildings.iter_mut().find(|b| b.id == id) {
@@ -458,7 +469,166 @@ fn shape_of(l: &Layout, b: &Building, yard: bool) -> Option<(Vec<P>, Form)> {
     Some((out, form))
 }
 
-/// A building's ranges (`arms`) if it is an L, a U or a court `shape_all` made (`Layout::wings`): not one
+/// (0.68 cities) A home `shape_homes` shaped: the lot it was laid out on, and which of that lot's sides
+/// face a street (`sides_of`), kept by a conversion to a hand town, whose streets run inches off.
+#[derive(Clone, Debug)]
+pub struct Home {
+    pub id: u32,
+    pub lot: Vec<P>,
+    pub sides: u8,
+}
+
+/// The lot a home shaped by `shape_homes` was laid out on.
+#[inline]
+pub fn home_lot(l: &Layout, id: u32) -> Option<&[P]> {
+    l.homes.binary_search_by_key(&id, |h| h.id).ok().map(|k| &l.homes[k].lot[..])
+}
+
+/// A home as laid out, on its whole lot (`shape_homes` shapes it again alike); any other building as it is.
+pub(super) fn plain(l: &Layout, b: &Building) -> Building {
+    let mut b = b.clone();
+    if let Some(lot) = home_lot(l, b.id).filter(|_| b.poly.len() > 4) {
+        b.poly = lot.to_vec();
+    }
+    b
+}
+
+/// The streets of a town by `STREETS_CELL`-ft cell, for how far a point is from the nearest's edge.
+struct Streets {
+    segs: Vec<(P, P, f64)>,
+    cells: FastMap<(i64, i64), Vec<u32>>,
+}
+
+impl Streets {
+    fn new(l: &Layout) -> Streets {
+        let segs: Vec<(P, P, f64)> = l.roads.iter().flat_map(|(pts, _, w)| pts.windows(2).map(move |q| (q[0], q[1], 0.5 * w))).collect();
+        let mut cells: FastMap<(i64, i64), Vec<u32>> = FastMap::default();
+        let at = |x: f64| crate::core::floor(x / STREETS_CELL) as i64;
+        for (i, &(a, b, hw)) in segs.iter().enumerate() {
+            let m = hw + STREET_FT;
+            for cy in at(a[1].min(b[1]) - m)..=at(a[1].max(b[1]) + m) {
+                for cx in at(a[0].min(b[0]) - m)..=at(a[0].max(b[0]) + m) {
+                    cells.entry((cx, cy)).or_default().push(i as u32);
+                }
+            }
+        }
+        Streets { segs, cells }
+    }
+
+    /// How far `p` is from the nearest street's edge (ft): right up to `STREET_FT`, more than it past that.
+    fn dist(&self, p: P) -> f64 {
+        let c = (crate::core::floor(p[0] / STREETS_CELL) as i64, crate::core::floor(p[1] / STREETS_CELL) as i64);
+        let near = self.cells.get(&c).into_iter().flatten().map(|&i| self.segs[i as usize]);
+        near.map(|(a, b, hw)| seg_dist(p, a, b) - hw).fold(f64::MAX, f64::min)
+    }
+}
+
+/// (0.68 cities) Gives ordinary homes shapes of their own, after `shape_all`: at a corner a wing along
+/// the side street, else a rear wing, a T or a stepped front (`home_of`). Each from its own lot, streets
+/// and id alone, so that a town laid out anew shapes those it keeps alike. `kept`: in a town laid out by
+/// hand, the sides of the homes it kept (`Kept::homes`), by id; of those as converted only these are shaped.
+pub(super) fn shape_homes(l: &mut Layout, kept: Option<&FastMap<u32, u8>>) {
+    let streets = Streets::new(l);
+    let shaped: Vec<(usize, Vec<P>, u8)> = l
+        .buildings
+        .iter()
+        .enumerate()
+        .filter_map(|(k, b)| {
+            let sides = match kept {
+                Some(m) if b.id < super::hand::HAND_ID => Some(*m.get(&b.id)?),
+                _ => None,
+            };
+            home_of(l, &streets, b, sides).map(|(p, s)| (k, p, s))
+        })
+        .collect();
+    for (k, p, sides) in shaped {
+        let b = &mut l.buildings[k];
+        l.homes.push(Home { id: b.id, lot: std::mem::replace(&mut b.poly, p), sides });
+    }
+    l.homes.sort_unstable_by_key(|h| h.id);
+}
+
+/// Which sides of a lot (its corners `c`, side k from corner k to the next) face a street: the nearest
+/// one's, its front, | 4 the side before it does too | 8 the side after it.
+fn sides_of(streets: &Streets, c: &[P; 4]) -> Option<u8> {
+    let d: Vec<f64> = (0..4).map(|k| streets.dist(mul(add(c[k], c[(k + 1) % 4]), 0.5))).collect();
+    let f = (0..4).min_by(|&a, &b| d[a].total_cmp(&d[b]))?;
+    let by = |k: usize| d[k % 4] <= BESIDE_FT;
+    (d[f] <= STREET_FT).then(|| f as u8 | if by(f + 3) { 4 } else { 0 } | if by(f + 1) { 8 } else { 0 })
+}
+
+/// The footprint home `b` takes (`shape_homes`), if it takes one other than its lot, and its lot's sides
+/// on a street (`sides_of`; `sides` if known).
+fn home_of(l: &Layout, streets: &Streets, b: &Building, sides: Option<u8>) -> Option<(Vec<P>, u8)> {
+    if b.func.is_some() || !matches!(catalog::RESIDENTIAL[b.residential as usize], "house" | "townhouse" | "tenement") {
+        return None;
+    }
+    if b.structure != Structure::Roofed || !b.parts.is_empty() || b.keep.is_some() || b.deck.is_some() || b.ward == Ward::Castle || b.roof.is_some() || b.shape.is_some() || b.poly.len() != 4 {
+        return None;
+    }
+    let roll = |k: i64| unit(hash3(l.roof_seed, b.id as i64, 0x484f_4d45, k));
+    if roll(0) >= HOME_SHARE {
+        return None;
+    }
+    let u = obb(&b.poly).axis;
+    let v = [-u[1], u[0]];
+    let [s0, s1, t0, t1] = rect_in(&b.poly, u)?;
+    // (Square enough that the rectangle inside it is nearly all of it.)
+    if (s1 - s0) * (t1 - t0) < 0.93 * area(&b.poly).abs() {
+        return None;
+    }
+    let at = |a: f64, c: f64| add(mul(u, a), mul(v, c));
+    // Its corners round from (s0, t0), side k from corner k to the next.
+    let c = [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)];
+    let sides = sides.or_else(|| sides_of(streets, &c))?;
+    let f = (sides & 3) as usize;
+    if !matches!(roof::look(l, b).shape, roof::Shape::Hip | roof::Shape::Gable | roof::Shape::Flat) {
+        return None;
+    }
+    let (o, e, g) = (c[f], sub(c[(f + 1) % 4], c[f]), sub(c[(f + 3) % 4], c[f]));
+    let (xl, yl) = (len(e), len(g));
+    let world = |x: f64, y: f64| add(o, add(mul(e, x / xl), mul(g, y / yl)));
+    let (nx, ny) = (crate::core::round(xl / SQ) as i32, crate::core::round(yl / SQ) as i32);
+    let (most_x, most_y) = (nx - HOME_ARM_SQ, ny - HOME_ARM_SQ);
+    if most_x < HOME_NOTCH_SQ || most_y < HOME_NOTCH_SQ {
+        return None;
+    }
+    // (Its interior's grid lines, whole squares in from either side, as `shape_of`.)
+    let gx = |k: i32| 0.5 * (xl - nx as f64 * SQ) + k as f64 * SQ;
+    let gy = |k: i32| 0.5 * (yl - ny as f64 * SQ) + k as f64 * SQ;
+    let share = |n: i32, most: i32, lo: f64, k: i64| (crate::core::round(n as f64 * (lo + 0.2 * roll(k))) as i32).clamp(HOME_NOTCH_SQ, most);
+    let (left, right) = (sides & 4 != 0, sides & 8 != 0);
+    let pick = roll(1);
+    let pts: Vec<(f64, f64)> = if left != right || pick < 0.5 {
+        // A wing back from the front range: along the side street, or on either side.
+        let (w, y) = (share(nx, most_x, 0.35, 2), yl - gy(share(ny, most_y, 0.35, 3)));
+        if left || (!right && roll(4) < 0.5) {
+            vec![(0.0, 0.0), (xl, 0.0), (xl, y), (xl - gx(w), y), (xl - gx(w), yl), (0.0, yl)]
+        } else {
+            vec![(0.0, 0.0), (xl, 0.0), (xl, yl), (gx(w), yl), (gx(w), y), (0.0, y)]
+        }
+    } else if pick < 0.75 && nx >= HOME_ARM_SQ + 2 * HOME_NOTCH_SQ {
+        // A T: a wing back from its middle.
+        let (w, y) = (((nx - HOME_ARM_SQ) / 2).min(HOME_NOTCH_SQ + 1), yl - gy(share(ny, most_y, 0.3, 3)));
+        vec![(0.0, 0.0), (xl, 0.0), (xl, y), (xl - gx(w), y), (xl - gx(w), yl), (gx(w), yl), (gx(w), y), (0.0, y)]
+    } else {
+        // A stepped front: part of it set back from the street.
+        let (w, y) = (share(nx, most_x, 0.35, 2), gy(HOME_NOTCH_SQ));
+        if roll(4) < 0.5 {
+            vec![(gx(w), 0.0), (xl, 0.0), (xl, yl), (0.0, yl), (0.0, y), (gx(w), y)]
+        } else {
+            vec![(0.0, 0.0), (xl - gx(w), 0.0), (xl - gx(w), y), (xl, y), (xl, yl), (0.0, yl)]
+        }
+    };
+    let mut out: Vec<P> = pts.iter().map(|&(x, y)| world(x, y)).collect();
+    if (area(&out) < 0.0) != (area(&b.poly) < 0.0) {
+        out.reverse();
+    }
+    Some((out, sides))
+}
+
+/// A building's ranges (`arms`) if it is an L, a U or a court `shape_all` made (`Layout::wings`), or a
+/// home `shape_homes` shaped: not one
 /// drawn by hand, nor a keep's or a temple's pieces, nor a castle's.
 pub fn ranges(l: &Layout, b: &Building) -> Option<Vec<[P; 4]>> {
     if !is_shaped(l, b) || !b.parts.is_empty() || b.keep.is_some() || b.ward == Ward::Castle {
@@ -495,19 +665,19 @@ pub fn ranges(l: &Layout, b: &Building) -> Option<Vec<[P; 4]>> {
 /// The lot shaped building `id` stands on (`Layout::grounds`, its first entry): for an inn that took
 /// others in (`inn_yards`), the lot they make.
 pub fn lot(l: &Layout, id: u32) -> Option<&[P]> {
-    l.grounds.iter().find(|g| g.0 == id).map(|g| &g.1[..])
+    home_lot(l, id).or_else(|| l.grounds.iter().find(|g| g.0 == id).map(|g| &g.1[..]))
 }
 
 /// The lot shaped building `id` stood on as laid out (its last entry in `Layout::grounds`): for an
 /// inn that took others in, its own before it did; what a town laid out anew knows it by.
 pub fn own_lot(l: &Layout, id: u32) -> Option<&[P]> {
-    l.grounds.iter().rfind(|g| g.0 == id).map(|g| &g.1[..])
+    home_lot(l, id).or_else(|| l.grounds.iter().rfind(|g| g.0 == id).map(|g| &g.1[..]))
 }
 
-/// Whether `shape_all` shaped building `b` (its lot then in `Layout::grounds`).
+/// Whether `shape_all` or `shape_homes` shaped building `b` (its lot then in `Layout::grounds` or `homes`).
 #[inline]
 pub fn is_shaped(l: &Layout, b: &Building) -> bool {
-    b.poly.len() > 4 && l.wings.binary_search(&b.id).is_ok()
+    b.poly.len() > 4 && (l.wings.binary_search(&b.id).is_ok() || home_lot(l, b.id).is_some())
 }
 
 /// A rectilinear footprint's ranges (world ft, each four corners wound as the footprint is): the

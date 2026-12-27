@@ -373,6 +373,9 @@ pub struct Layout {
     /// (Roadmap 7, 163) The buildings shaped as an L, a U or a court (`wings::shape_all`), their ids in
     /// order (their lots in `grounds`); only these are roofed and laid out by their ranges (`wings::ranges`).
     pub wings: Vec<u32>,
+    /// (0.68 cities) The ordinary homes given a wing, a T or a stepped front (`wings::shape_homes`), in
+    /// id order, each with the lot it was laid out on; what the shape leaves of it is open yard.
+    pub homes: Vec<wings::Home>,
     /// R5 towns (115): a steppe town's yurts, by building id: the lot each stands on, its trodden
     /// ground, a pen beside some (`yurts::finish`; their horses, carts and haystacks in `props`).
     pub yurts: Vec<yurts::Yurt>,
@@ -785,6 +788,7 @@ impl Layout {
             yurts: Vec::new(),
             grounds: Vec::new(),
             wings: Vec::new(),
+            homes: Vec::new(),
             culture: 0,
             planning: 0,
             pattern: 0,
@@ -1405,6 +1409,7 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
         belfry::raise_all(&mut l, Some(&generated));
         wings::shape_all(&mut l, Some((world, &generated)));
     }
+    wings::shape_homes(&mut l, None);
     round_off(&mut l, Some(&site));
     fields::crofts_off_sand(&site, &mut l);
     // (0.68: its share of the open country's farmland past its own, `country`.)

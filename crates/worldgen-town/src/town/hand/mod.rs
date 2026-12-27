@@ -382,6 +382,10 @@ pub struct Kept {
     /// What else differs from the fill's (by id).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub set: Vec<Over>,
+    /// (0.68 cities) Its homes shaped on their lots (`wings::shape_homes`): (id, the lot's sides on a
+    /// street, `wings::Home`). The rest stand on their whole lots.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub homes: Vec<[u32; 2]>,
     /// Buildings stored whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub full: Vec<Full>,

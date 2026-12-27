@@ -200,7 +200,8 @@ pub(crate) fn wings(world: &World, t0: &T0, label: &str, r: &mut Report) {
             // (Fix B) Its narrowest range (ft): under 25 flagged.
             let narrow = arms.iter().map(|q| len(sub(q[1], q[0])).min(len(sub(q[3], q[0])))).fold(f64::MAX, f64::min);
             r.tally(&format!("{form}: narrowest range ft {}", (narrow / 5.0).round() * 5.0), 1);
-            if narrow < 23.0 {
+            // (0.68 cities: an ordinary home's 20 ft at least, `wings::shape_homes`.)
+            if narrow < if town::wings::home_lot(&l, b.id).is_some() { 18.0 } else { 23.0 } {
                 r.add(&format!("{form}s with a range under 23 ft"), narrow, format!("{label} L{li} b{} {kind}", b.id));
             }
             // Its ground floor's doors out, and those onto its yard (the ground inside its ranges' box).
@@ -252,7 +253,7 @@ pub(crate) fn wings(world: &World, t0: &T0, label: &str, r: &mut Report) {
             }
         }
         // (Fix B) Shaped ones within 30 ft of each other (their lots: footprints within 30 ft), and blocks with more than one U or court.
-        let shaped: Vec<&town::Building> = l.buildings.iter().filter(|b| town::wings::ranges(&l, b).is_some()).collect();
+        let shaped: Vec<&town::Building> = l.buildings.iter().filter(|b| town::wings::home_lot(&l, b.id).is_none() && town::wings::ranges(&l, b).is_some()).collect();
         let lot = |b: &town::Building| town::wings::lot(&l, b.id).map_or(b.poly.clone(), |g| g.to_vec());
         let gap = |a: &[P], b: &[P]| a.iter().flat_map(|p| (0..b.len()).map(move |k| worldgen::town::geom::seg_dist(*p, b[k], b[(k + 1) % b.len()]))).fold(f64::MAX, f64::min);
         for i in 0..shaped.len() {

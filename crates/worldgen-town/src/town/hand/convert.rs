@@ -379,6 +379,10 @@ pub fn convert(world: &World, t0: &T0, index: usize) -> Result<Vec<(String, Valu
     let mut runs: BTreeMap<usize, Vec<(u32, u32)>> = BTreeMap::new();
     let mut used: crate::core::hash::FastSet<(usize, usize)> = Default::default();
     for b in &base.buildings {
+        // (A home shaped on its lot recorded on the lot, with its sides on a street: a hand town shapes
+        // it again alike.)
+        let home = base.homes.binary_search_by_key(&b.id, |h| h.id).ok().map(|k| [b.id, base.homes[k].sides as u32]);
+        let b = &super::super::wings::plain(&base, b);
         let bits: Vec<u64> = b.poly.iter().flat_map(|p| [p[0].to_bits(), p[1].to_bits()]).collect();
         let try_one = |i: usize, k: usize| (!used.contains(&(i, k))).then(|| over(&to_world(cap.fills[&i].1[k].clone(), center), b, &roofs).map(|o| (i, k, o))).flatten();
         // (Else a yurt's ring on the lot it stands in.)
@@ -392,6 +396,7 @@ pub fn convert(world: &World, t0: &T0, index: usize) -> Result<Vec<(String, Valu
             Some((i, k, o)) => {
                 used.insert((i, k));
                 let kp = kept.entry(i).or_default();
+                kp.homes.extend(home);
                 kp.floors.push((b'0' + b.floors) as char);
                 if o != (Over { i: b.id, ..Over::default() }) {
                     kp.set.push(o);
@@ -399,7 +404,9 @@ pub fn convert(world: &World, t0: &T0, index: usize) -> Result<Vec<(String, Valu
                 runs.entry(i).or_default().push((k as u32, b.id));
             }
             None => {
-                kept.entry(patch_at(c).unwrap_or(usize::MAX)).or_default().full.push(Full::of(b));
+                let kp = kept.entry(patch_at(c).unwrap_or(usize::MAX)).or_default();
+                kp.homes.extend(home);
+                kp.full.push(Full::of(b));
             }
         }
     }
