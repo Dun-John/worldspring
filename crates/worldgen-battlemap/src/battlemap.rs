@@ -1301,7 +1301,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                             polys.push((
                                 foot.iter().map(|p| [((p[0] - ox) / SQUARE_FT) as f32, ((p[1] - oy) / SQUARE_FT) as f32]).collect(),
                                 b.floors,
-                                roof_byte(b, battlements.is_some()),
+                                roof_byte(&l, b, battlements.is_some()),
                                 crate::core::round(battlements.unwrap_or(0.0) / SQUARE_FT) as u8 | top << 6,
                                 look_bytes(&l, b),
                             ));

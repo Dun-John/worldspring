@@ -1,9 +1,10 @@
-// What stands on ordinary roofs (0.68 cities): chimneys, dormers, and on flat ones a hatch, an awning, rugs and pots.
+// What stands on ordinary roofs (0.68 cities): chimneys, dormers, a guildhall's lantern, a shop's awning or a big
+// house's balcony over the street, and on flat ones a hatch, an awning and pots.
 // Drawn into the roof mesh (`roofMesh.ts`), so nothing more to draw; each roof's own by its place (`Roof.idx`).
 import type { Roof } from './battlePrep';
 import type { MeshBuilder } from './roofMesh';
 import { shade as shadeHex } from './color';
-import { frame } from './roofGeom';
+import { frame, signedArea } from './roofGeom';
 import { PX } from '../render/scale';
 import { INK, FT } from '../render/pen';
 
@@ -60,7 +61,7 @@ function dormer(g: MeshBuilder, f: Fr, t: number, sg: number, w: number, tint: n
   const shadow = [...p(-w, v), ...p(w, v), ...p(w, s1), ...p(-w, s1)].map((x) => x + 1.1 * FT);
   g.poly(shadow, 0x000000, 0.24);
   // (Its ink under it, as `inked`: and the window's sill showing under its eave.)
-  const e = LINE * 0.7;
+  const e = LINE;
   g.poly([...p(-w - e, v - e * 0.4), ...p(0, s0 - e * 1.4), ...p(w + e, v - e * 0.4), ...p(w + e, s1 + e), ...p(-w - e, s1 + e)], INK);
   g.poly([...p(-w * 0.8, s1 + e), ...p(w * 0.8, s1 + e), ...p(w * 0.8, s1 + e + 0.4 * FT), ...p(-w * 0.8, s1 + e + 0.4 * FT)], 0xe3d3a6);
   for (const side of [-1, 1]) {
@@ -69,7 +70,8 @@ function dormer(g: MeshBuilder, f: Fr, t: number, sg: number, w: number, tint: n
     const pts = [...p(side * w, s1), ...p(0, s1), ...p(0, s0), ...p(side * w, v)];
     const uvd = [0, 0, 1, 0, w / FT, 1, (s1 - s0) / FT, w / FT, 1, (s1 - v) / FT, 0, 1];
     for (let i = 0; i < 4; i++) uvd[i * 3] += g.seed;
-    g.face(pts, uvd, shadeHex(tint, 0.84 + 0.36 * lit));
+    // (One cheek always lighter than the other, and than the slope: at 45 degrees to the light too.)
+    g.face(pts, uvd, shadeHex(tint, 0.9 + 0.3 * lit + (lit > 0.5 || (lit === 0.5 && side > 0) ? 0.1 : -0.1)));
   }
   const [ax, ay, bx, by] = [...p(0, s0), ...p(0, s1)];
   g.line(ax, ay, bx, by, LINE, INK, 0.7);
@@ -86,7 +88,7 @@ export function pitchedDetails(g: MeshBuilder, roof: Roof, pts: number[], tint: 
   const [lo, hi] = [f.lo + end, f.hi - end];
   const big = long * half * 2 > 1400;
   const stacks: number[] = [];
-  const dormers = roof.material !== THATCH && roof.material !== PLANK && roof.floors >= 2 && half >= 9.5 && roll(roof, 7) < 0.4;
+  const dormers = roof.mark !== 3 && roof.material !== THATCH && roof.material !== PLANK && roof.floors >= 2 && half >= 9.5 && roll(roof, 7) < 0.4;
   const side = roll(roof, 8) < 0.5 ? 1 : -1;
   const both = big && roll(roof, 9) < 0.5;
   if (roll(roof, 1) < 0.85) {
@@ -145,4 +147,63 @@ export function flatDetails(g: MeshBuilder, roof: Roof, pts: number[], tint: num
     inked(g, f, pt, ps, 0.65 * FT, 0.65 * FT);
     g.poly(box(f, pt, ps, 0.65 * FT, 0.65 * FT), i % 2 ? 0x7d9a4c : 0xa8603f);
   }
+}
+
+/** What hangs over a building's street front (`Roof.front`): a shop's striped awning, a big house's balcony. */
+export function frontDetails(g: MeshBuilder, roof: Roof) {
+  if (!roof.front || (roof.mark !== 1 && roof.mark !== 2)) return;
+  const n = roof.pts.length / 2;
+  const [i, j] = [roof.front - 1, roof.front % n];
+  const [ax, ay, bx, by] = [roof.pts[i * 2], roof.pts[i * 2 + 1], roof.pts[j * 2], roof.pts[j * 2 + 1]];
+  const long = Math.hypot(bx - ax, by - ay) || 1;
+  const [ex, ey] = [(bx - ax) / long, (by - ay) / long];
+  const out = signedArea(roof.pts) > 0 ? 1 : -1;
+  const [ox, oy] = [ey * out, -ex * out];
+  /** `t` along the front, `d` out from it (px). */
+  const quad = (t0: number, t1: number, d0: number, d1: number, off = 0) => [t0, d0, t1, d0, t1, d1, t0, d1].reduce<number[]>((p, _, k, q) => (k % 2 ? p : [...p, ax + ex * q[k] + ox * q[k + 1] + off, ay + ey * q[k] + oy * q[k + 1] + off]), []);
+  const awning = roof.mark === 1;
+  const w = awning ? Math.min(long - 2 * FT, Math.max(9 * FT, long * (0.4 + 0.25 * roll(roof, 21)))) : Math.min(long - 3 * FT, 9 * FT);
+  const t0 = (long - w) * (awning ? 0.25 + 0.5 * roll(roof, 22) : 0.5);
+  const deep = (awning ? 4 : 3.4) * FT;
+  g.poly(quad(t0, t0 + w, 0, deep, 1.3 * FT), 0x000000, 0.24);
+  g.poly(quad(t0 - LINE, t0 + w + LINE, 0, deep + LINE), INK);
+  if (awning) {
+    const m = Math.max(5, Math.round(w / (2 * FT)) | 1);
+    g.poly(quad(t0, t0 + w, 0, deep), 0xe9dcc0);
+    for (let k = 0; k < m; k += 2) g.poly(quad(t0 + (k * w) / m, t0 + ((k + 1) * w) / m, 0, deep), CLOTHS[Math.floor(roll(roof, 23) * CLOTHS.length)]);
+    // (Its valance, hanging in its own shade.)
+    g.poly(quad(t0, t0 + w, deep - 0.6 * FT, deep), 0x000000, 0.18);
+  } else {
+    // (Its rail, then its boards inside.)
+    g.poly(quad(t0, t0 + w, 0, deep), 0x8d6a48);
+    g.poly(quad(t0 + 0.45 * FT, t0 + w - 0.45 * FT, 0, deep - 0.45 * FT), 0xb58e63);
+    for (const t of [t0 + 1.3 * FT, t0 + w - 1.3 * FT]) {
+      g.poly(quad(t - 0.62 * FT, t + 0.62 * FT, deep - 1.75 * FT, deep - 0.5 * FT), INK);
+      g.poly(quad(t - 0.5 * FT, t + 0.5 * FT, deep - 1.63 * FT, deep - 0.62 * FT), 0x7d9a4c);
+    }
+  }
+}
+
+/** A guildhall's, a bank's or a library's lantern: a little square cupola on the middle of its ridge, in verdigris
+ * or lead, a gilt finial at its peak. */
+export function lantern(g: MeshBuilder, roof: Roof, pts: number[]) {
+  if (roof.mark !== 3 || pts.length !== 8) return;
+  const f = frame(pts);
+  const a = Math.min(4 * FT, f.halfW * 0.34);
+  const t = (f.lo + f.hi) / 2;
+  g.poly(box(f, t, 0, a, a, 2.6 * FT), 0x000000, 0.28);
+  inked(g, f, t, 0, a, a);
+  g.poly(box(f, t, 0, a, a), 0xd9cdb0);
+  const r = a - 0.7 * FT;
+  inked(g, f, t, 0, r, r);
+  const rgb = roll(roof, 31) < 0.6 ? 0x5f9c86 : 0x8c97a3;
+  const c = box(f, t, 0, r, r);
+  const [cx, cy] = on(f, t, 0);
+  for (let k = 0; k < 4; k++) {
+    const [px, py, qx, qy] = [c[k * 2], c[k * 2 + 1], c[((k + 1) % 4) * 2], c[((k + 1) % 4) * 2 + 1]];
+    const [mx, my] = [(px + qx) / 2 - cx, (py + qy) / 2 - cy];
+    g.poly([px, py, qx, qy, cx, cy], shadeHex(rgb, 1 - (0.24 * (mx + my)) / (Math.hypot(mx, my) || 1)));
+  }
+  inked(g, f, t, 0, 0.6 * FT, 0.6 * FT);
+  g.poly(box(f, t, 0, 0.6 * FT, 0.6 * FT), 0xe0b64a);
 }

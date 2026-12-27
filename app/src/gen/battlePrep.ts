@@ -28,6 +28,10 @@ export interface Roof {
   material: number;
   shape: number;
   smoke: boolean;
+  /** (0.68 cities) What else it shows (`town::roof::mark`: 1 an awning, 2 a balcony, 3 a lantern on its
+   * ridge), and the side of its footprint + 1 the first two hang over (0 none). */
+  mark?: number;
+  front?: number;
   wear: number;
   /** Colour variant 0-4 of the material (`ROOF_SHADES`); a yurt's felt 0-7 (`YURT_FELT`). */
   shade: number;
@@ -212,19 +216,19 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     for (let b = 0; b < count; b++) {
       const m = dv.getUint8(o);
       const floors = dv.getUint8(o + 1);
-      // Style 0 hip, 1 battlements, 2 cone | (tint + 1) << 2 (`battlemap::roof_byte`).
+      // Style 0 hip, 1 battlements, 2 cone | (tint + 1) << 2 | mark << 5 (`battlemap::roof_byte`).
       const roof = dv.getUint8(o + 2);
       const battlements = (roof & 3) === 1;
       const cone = (roof & 3) === 2;
-      const tint = (roof >> 2) - 1;
+      const tint = ((roof >> 2) & 7) - 1;
       // (255: a keep of pieces, listed after its outline; else the corner towers' side, a castle's
       // keep with no pieces its top in the high two bits.)
       const towerByte = dv.getUint8(o + 3);
       const tower = towerByte === 255 ? 0 : (towerByte & 63) * PX;
       const top = towerByte === 255 ? 0 : towerByte >> 6;
-      // Material, shape | 0x10 smoke | shade << 5, weathering (`battlemap::look_bytes`).
+      // Material | front << 4, shape | 0x10 smoke | shade << 5, weathering (`battlemap::look_bytes`).
       const matByte = dv.getUint8(o + 4);
-      const material = matByte & 0x7f;
+      const material = matByte & 15;
       const shapeByte = dv.getUint8(o + 5);
       const wear = dv.getUint8(o + 6);
       o += 7;
@@ -251,7 +255,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
           parts.push({ kind: code & 15, top: code >> 4, pts: pp });
         }
       }
-      roofs.push({ pts, floors, battlements, tower, top, cone, tint, material, shape: shapeByte & 15, smoke: (shapeByte & 0x10) !== 0, shade: shapeByte >> 5, yurt: (matByte & 0x80) !== 0, wear, idx: at, parts });
+      roofs.push({ pts, floors, battlements, tower, top, cone, tint, material, shape: shapeByte & 15, smoke: (shapeByte & 0x10) !== 0, mark: roof >> 5, front: (matByte >> 4) & 7, shade: shapeByte >> 5, yurt: (matByte & 0x80) !== 0, wear, idx: at, parts });
     }
     // Walls, towers and decks, drawn as vectors (see `battlemap::pack`).
     const nShapes = o + 4 <= buf.byteLength ? dv.getUint32(o, true) : 0;

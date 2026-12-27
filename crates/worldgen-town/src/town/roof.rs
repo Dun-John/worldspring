@@ -115,6 +115,66 @@ fn role(b: &Building) -> Role {
     }
 }
 
+/// (0.68 cities) What an ordinary roof shows besides its own covering, drawn by `roofDetails.ts`: a
+/// shop's awning or a big house's balcony over its street front (`front`), a guildhall's (and the
+/// like's) lantern on its ridge.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mark {
+    None = 0,
+    Awning = 1,
+    Balcony = 2,
+    Lantern = 3,
+}
+
+pub fn mark(l: &Layout, b: &Building) -> Mark {
+    if b.structure != super::Structure::Roofed || !b.parts.is_empty() || b.keep.is_some() || b.deck.is_some() || b.ward == Ward::Castle {
+        return Mark::None;
+    }
+    let roll = || unit(hash3(l.roof_seed, b.id as i64, 11, 0x726f_6f66));
+    let key = b.func.map_or("", |f| CATALOG[f as usize].key);
+    match role(b) {
+        Role::Civic if key != "arena" => Mark::Lantern,
+        Role::Trade if !matches!(key, "inn" | "caravanserai") && roll() < 0.75 => Mark::Awning,
+        Role::Home if b.floors >= 2 && (matches!(b.residential, 2 | 3) || b.floors >= 3) && roll() < 0.25 => Mark::Balcony,
+        _ => Mark::None,
+    }
+}
+
+/// The side of its footprint (+ 1; 0 none) a building's awning or balcony hangs over: its longest within
+/// 2 ft of being nearest a street, at least `HANG_FT` long. Read from the town's streets, not a chunk's
+/// ground, so it is the same in every chunk.
+pub fn front(l: &Layout, b: &Building) -> u8 {
+    const HANG_FT: f64 = 12.0;
+    if !matches!(mark(l, b), Mark::Awning | Mark::Balcony) || b.poly.len() > 8 {
+        return 0;
+    }
+    let bb = super::geom::bbox(&b.poly);
+    let near: Vec<(P, P, f64)> = l
+        .roads
+        .iter()
+        .flat_map(|(pts, _, w)| pts.windows(2).map(move |q| (q[0], q[1], 0.5 * w)))
+        .filter(|(p, q, hw)| {
+            let m = hw + 14.0;
+            p[0].min(q[0]) - m < bb[2] && p[0].max(q[0]) + m > bb[0] && p[1].min(q[1]) - m < bb[3] && p[1].max(q[1]) + m > bb[1]
+        })
+        .collect();
+    let n = b.poly.len();
+    let mut best: Option<(f64, f64, u8)> = None;
+    for k in 0..n.min(7) {
+        let (p, q) = (b.poly[k], b.poly[(k + 1) % n]);
+        let long = super::geom::dist(p, q);
+        let mid = [0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])];
+        let d = near.iter().map(|&(a, c, hw)| super::geom::seg_dist(mid, a, c) - hw).fold(f64::MAX, f64::min);
+        if long < HANG_FT || d > 14.0 {
+            continue;
+        }
+        if best.is_none_or(|(bd, bl, _)| d < bd - 2.0 || (d < bd + 2.0 && long > bl)) {
+            best = Some((d, long, k as u8 + 1));
+        }
+    }
+    best.map_or(0, |b| b.2)
+}
+
 /// Wealth 0 poor, 1 middling, 2 rich: the ward's, a home's kind nudging it.
 pub(crate) fn wealth(b: &Building) -> u8 {
     if b.func.is_none() {

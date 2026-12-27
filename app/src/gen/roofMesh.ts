@@ -7,7 +7,7 @@ import type { ColorMesh, Roof } from './battlePrep';
 import { PX } from '../render/scale';
 import { INK, FT } from '../render/pen';
 import { shade as shadeHex } from './color';
-import { flatDetails, pitchedDetails } from './roofDetails';
+import { flatDetails, frontDetails, lantern, pitchedDetails } from './roofDetails';
 
 export { PX };
 
@@ -244,6 +244,7 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
       if (roof.smoke) smoke(g, roof.pts, 0.2);
       else flatDetails(g, roof, roof.pts, tint);
       g.outline(roof.pts, INK_OUT, ROOF_INK);
+      frontDetails(g, roof);
       continue;
     }
     // (Roadmap 7, 163: an L, a U or a court, `town::wings`: each range hipped or gabled, the roof the
@@ -256,6 +257,8 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
       // (Inked round the ranges, not the footprint: a court's gateway range runs on over its arch.)
       for (const [ax, ay, bx, by] of unionEdges(wings)) g.line(ax, ay, bx, by, INK_OUT, ROOF_INK, 1, INK_OUT / 2);
       archMouth(g, roof, tint, false);
+      lantern(g, roof, wings[0]);
+      frontDetails(g, roof);
       continue;
     }
     const round = roof.cone ? null : roundOutline(roof);
@@ -285,7 +288,11 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
     if (roof.smoke) smoke(g, parts[0], roof.cone || roof.shape === CONE ? 0.5 : 0.28);
     if (parts.length > 1) for (const part of parts) g.outline(part, INK_LINE, ROOF_INK);
     g.outline(roof.pts, INK_OUT, ROOF_INK);
-    if (parts.length === 1 && !roof.cone) pitchedDetails(g, roof, parts[0], tint);
+    if (parts.length === 1 && !roof.cone) {
+      pitchedDetails(g, roof, parts[0], tint);
+      if (roof.shape === HIP || roof.shape === GABLE) lantern(g, roof, parts[0]);
+    }
+    if (!roof.cone) frontDetails(g, roof);
   }
   return g.build();
 }
