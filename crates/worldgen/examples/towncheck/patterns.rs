@@ -177,13 +177,19 @@ pub(crate) fn signed(world: &World, t0: &T0, r: &mut Report) {
                 ch.apply(&mut f.edits);
                 let w = World::new(f).unwrap();
                 let now = town::base_layout(&w, t0, k);
-                let (mut roofs, mut stands, mut gone) = (0, 0, 0);
+                let (mut roofs, mut worn, mut stands, mut gone) = (0, 0, 0, 0);
                 for b in &was.buildings {
                     match now.building(b.id as usize) {
                         None => gone += 1,
                         Some(n) => {
                             stands += (n.structure != b.structure || n.func != b.func || n.poly.len() != b.poly.len() || n.poly.iter().zip(&b.poly).any(|(p, q)| town::geom::dist(*p, *q) > 0.1)) as usize;
-                            roofs += (format!("{:?}", town::roof::look(&now, n)) != format!("{:?}", town::roof::look(&was, b))) as usize;
+                            // (Weathering apart: an L-shaped inn or shop laid out by hand is judged by its footprint, not its lot.)
+                            let (a, z) = (town::roof::look(&was, b), town::roof::look(&now, n));
+                            worn += (a.wear != z.wear) as usize;
+                            if (town::roof::Look { wear: a.wear, ..z }) != a {
+                                roofs += 1;
+                                say!("      roof of {} ({:?}): {a:?} then, {z:?} now", b.id, b.ward);
+                            }
                         }
                     }
                 }
@@ -207,8 +213,8 @@ pub(crate) fn signed(world: &World, t0: &T0, r: &mut Report) {
                 let walls = was.walls.len() != now.walls.len() || was.towers.len() != now.towers.len() || was.gate_towers.len() != now.gate_towers.len();
                 let squares: Vec<_> = was.plazas.iter().filter(|p| !now.plazas.iter().any(|q| q.kind == p.kind && round(q.pts[0]) == round(p.pts[0]))).map(|p| p.kind).collect();
                 let more = now.plazas.len() as i64 - was.plazas.len() as i64;
-                let bad = more.unsigned_abs() as usize + roofs / (1 + was.buildings.len() / 1000) + stands + gone + squares.len() + walls as usize;
-                say!("  L{k} {} by hand: {} buildings, {gone} gone, {stands} changed, {roofs} roofs changed, walls differ {walls}, squares missing {squares:?}, {more} more", sig.name(), was.buildings.len());
+                let bad = more.unsigned_abs() as usize + roofs + stands + gone + squares.len() + walls as usize;
+                say!("  L{k} {} by hand: {} buildings, {gone} gone, {stands} changed, {roofs} roofs changed, {worn} weathered otherwise, walls differ {walls}, squares missing {squares:?}, {more} more", sig.name(), was.buildings.len());
                 r.tally(if bad == 0 { "converted as generated" } else { "CONVERTED OTHERWISE" }, 1);
             }
         }

@@ -238,6 +238,8 @@ pub(super) fn settle_districts(l: &mut Layout) {
     let mut out: Vec<(u32, u64)> = l
         .buildings
         .iter()
+        // (Not a lined bridge's houses, over the water: no district's.)
+        .filter(|b| b.deck.is_none())
         .filter_map(|b| {
             let c = centroid(&b.poly);
             let near = cells.get(&(at(c[0]), at(c[1])))?;
