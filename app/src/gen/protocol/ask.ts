@@ -158,6 +158,8 @@ export interface SettlementFacts {
   capital: boolean;
   port_ok: boolean;
   fishing_ok: boolean;
+  /** What it is known for ("Canal city"; null: nothing). */
+  known_for: string | null;
 }
 
 export interface MadeSettlement {

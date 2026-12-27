@@ -39,7 +39,7 @@ pub fn layout_of(world: &World, t0: &T0, id: &str) -> Option<usize> {
 /// and the app's card): its layout, the pin that made it (a stroke index), its tier now and as
 /// placed, what it lives by (a `PIN_KINDS` key), its name now, its cell centre (the pin's spot),
 /// capital, and whether a port or a fishing village may stand there (sea or lake within reach,
-/// as a pin needs; fishing also on a river).
+/// as a pin needs; fishing also on a river), and what it is known for, as its card says it (`lod::signature`; none: null).
 pub fn settlement_facts(world: &World, t0: &T0, id: &str) -> Result<Value, String> {
     use crate::t0::settle::SettleKind;
     let li = layout_of(world, t0, id).filter(|&li| li < t0.settlements.len()).ok_or_else(|| format!("id: a settlement (a metropolis, city, town or village; search_features finds them), got {id:?}"))?;
@@ -58,6 +58,7 @@ pub fn settlement_facts(world: &World, t0: &T0, id: &str) -> Result<Value, Strin
     Ok(json!({
         "layout": li, "pin": s.pin, "tier": s.tier.name(), "planned": s.planned.name(), "kind": crate::world::PIN_KINDS[s.kind as usize],
         "name": name, "spot": spot, "capital": s.capital, "port_ok": shore, "fishing_ok": shore || s.river,
+        "known_for": crate::lod::signature::all(world, t0).get(li).copied().flatten().map(|g| g.label(s.tier)),
     }))
 }
 

@@ -56,8 +56,13 @@ impl Signature {
         NAMES.iter().position(|n| n.eq_ignore_ascii_case(s.trim())).map(|k| ALL[k])
     }
     /// What the town's card calls such a place.
-    pub fn label(self) -> &'static str {
-        ["Canal city", "Terraced city", "Bridge city", "Twin city", "Old-wall city", "Citadel city", "Temple city", "Half-ruined city", "City of two peoples"][self as usize]
+    pub fn label(self, tier: Tier) -> String {
+        let place = if tier >= Tier::City { "city" } else { "town" };
+        match self {
+            Signature::Foreigners => format!("{} of two peoples", if tier >= Tier::City { "City" } else { "Town" }),
+            Signature::Twins => format!("Twin {place}"),
+            _ => format!("{} {place}", ["Canal", "Terraced", "Bridge", "Twin", "Old-wall", "Citadel", "Temple", "Half-ruined", ""][self as usize]),
+        }
     }
 }
 

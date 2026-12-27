@@ -66,6 +66,8 @@
     /** A settlement: its Settlement block (culture; tier, living, name and move for one added by
      * hand). */
     settle?: ComponentProps<typeof SettlementEdit> | null;
+    /** What a town or city is known for ("Canal city"). */
+    knownFor?: string | null;
     /** In a phone's sheet (which has its own frame and close). */
     docked?: boolean;
     /** Only the name, what it is and the actions (the sheet is down to its strip). */
@@ -75,7 +77,7 @@
     /** Folded down (`peek`): a Details button that opens it up (Play folds the card so the table shows). */
     onMore?: () => void;
   }
-  let { selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, docked = false, peek = false, play = false, onMore }: Props = $props();
+  let { knownFor = null, selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, docked = false, peek = false, play = false, onMore }: Props = $props();
   // (Playing shows the place, not its making: no Streets, Edit or Settlement block.)
   const streets = $derived(play ? null : streetsIn);
   const onStreets = $derived(play ? undefined : onStreetsIn);
@@ -198,6 +200,7 @@
       {#if selection.kind === 'feature'}
         {@const f = selection.feature}
         {#if parent}<div>in {@render link(parent)}</div>{/if}
+        {#if knownFor}<div>{knownFor}</div>{/if}
         {#if f.detail}<div>{f.detail}</div>{/if}
         {#if f.elev_ft !== undefined}<div>Elevation {Math.round(f.elev_ft).toLocaleString()} ft</div>{/if}
         <div class="muted">{mi(f.x)} mi E, {mi(f.y)} mi S</div>

@@ -558,5 +558,7 @@ export function pendingTools(host: PendingHost) {
     restoreSettlement,
     moveSettlement,
     settleCard,
+    /** What the selected town or city `id` is known for. */
+    knownFor: (id: string) => (cardFacts?.id === id ? cardFacts.f.known_for : null),
   };
 }
