@@ -23,6 +23,7 @@ mod rows;
 /// QA only (`towncheck rows`): rows of lots along a street, not used by generation.
 pub use rows::{QaRow, QaRowOut, qa_bands, qa_rows};
 pub mod mesh;
+pub mod canal;
 pub mod moat;
 pub mod sites;
 pub mod lone;
@@ -422,6 +423,8 @@ pub struct Layout {
     pub moles: Vec<harbour::Mole>,
     /// (0.68 cities) The fort on its bridge (`fort`).
     pub forts: Vec<fort::Fort>,
+    /// (0.68 cities) Its canals (`canal`), where it is known for them.
+    pub canals: Vec<canal::Canal>,
     pub moored: Vec<harbour::Moored>,
     /// P2 160: a city's quay fronts along its docks' shore (`quays`), made ground.
     pub quays: Vec<harbour::Quay>,
@@ -827,6 +830,7 @@ impl Layout {
             lined: None,
             moles: Vec::new(),
             forts: Vec::new(),
+            canals: Vec::new(),
             moored: Vec::new(),
             quays: Vec::new(),
             port: None,
@@ -1333,6 +1337,7 @@ fn to_world(l: &mut Layout, center: P) {
     for f in &mut l.forts {
         f.pts.iter_mut().chain([&mut f.at]).for_each(tw);
     }
+    l.canals.iter_mut().flat_map(|c| &mut c.line).for_each(tw);
 }
 
 /// `generate_with` settlement `s` (layout `index`'s, in the culture it is laid out in).
@@ -1612,6 +1617,8 @@ struct TownPlan {
     fort: bool,
     /// (0.68 cities) What stands of the town's first wall, inside it.
     old_wall: signature::OldWall,
+    /// (0.68 cities) Its canals, along sides that are streets no longer.
+    canals: canal::Plan,
     lattice: Vec<bool>,
     /// (161) The planned lattice's heading (radians): its blocks' alleys and lots run with it.
     axis: f64,

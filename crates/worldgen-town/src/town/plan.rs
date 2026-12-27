@@ -1048,6 +1048,44 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         }
         None => Default::default(),
     };
+    // (0.68 cities) Its canals (`canal`): along side streets inside the wall, clear of the castle and the market.
+    let canals = if known == Some(Signature::Canals) {
+        let shore: std::collections::BTreeSet<usize> = shore_sides.iter().flat_map(|&(a, b)| [a, b]).collect();
+        let bridge: std::collections::BTreeSet<usize> = bridged.iter().map(|b| b.0.1).collect();
+        let bank: std::collections::BTreeSet<usize> = bridged.iter().flat_map(|b| [b.0.0, b.0.1, b.0.2]).collect();
+        let on_main: std::collections::BTreeSet<usize> = paths.iter().flatten().copied().collect();
+        let mouth = |v: usize| (in_river(mesh.pos[v]) && !bridge.contains(&v) || shore.contains(&v)) && !ring.contains(&v);
+        let ground_at = mesh.pos.clone();
+        let ground: Vec<f64> = mesh.pos.iter().map(|&p| site.height(p)).collect();
+        let can: FastSet<(usize, usize)> = (0..n_inner)
+            .filter(|&i| usable(i))
+            .flat_map(|i| {
+                let (f, m) = (&mesh.faces[i], mesh.faces[i].len());
+                (0..m)
+                    .filter(|&e| {
+                        let (a, b, nb) = (f[e], f[(e + 1) % m], labels[i][e]);
+                        let wet_end = |v: usize| in_river(mesh.pos[v]) || shore.contains(&v);
+                        nb >= 0
+                            && usable(nb as usize)
+                            && Some(i) != castle_face
+                            && Some(nb as usize) != castle_face
+                            && Some(i) != plaza
+                            && Some(nb as usize) != plaza
+                            // (Along a main street only clear of the market, the gates and the bridges.)
+                            && !(main_edge(a, b) && [a, b].iter().any(|v| keep_v.contains(v) || bank.contains(v)))
+                            && !is_river_edge(a, b)
+                            && !(wet_end(a) && wet_end(b))
+                            && [a, b].iter().all(|v| !ring.contains(v) && !gates.contains(v) && (!wet_end(*v) || mouth(*v)))
+                    })
+                    .map(|e| (f[e].min(f[(e + 1) % m]), f[e].max(f[(e + 1) % m])))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let free = |v: usize| !(gates.contains(&v) || pinned[v] || ring.contains(&v) || keep_v.contains(&v) || on_main.contains(&v) || on_grid(v));
+        super::canal::plan(&mut mesh, &vf, s.tier, r, &|a, b| can.contains(&(a.min(b), a.max(b))).then(|| if main_edge(a, b) { super::canal::MAIN_COST } else { 1.0 }), &|v| shore.contains(&v) || site.near_river(ground_at[v], 0.0), &|v| ground[v], &free)
+    } else {
+        Default::default()
+    };
     // Patches as planned (wards, districts and their names are decided on these).
     let cells: Vec<Labeled> = (0..total).map(|i| Labeled { pts: mesh.face_pts(i), labels: mesh.labels[i].clone() }).collect();
     let gate_pts: Vec<P> = gates.iter().map(|&g| mesh.pos[g]).collect();
@@ -1213,7 +1251,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     if let Some(g) = great {
         alone[g] = None;
     }
-    let (base_seed, group) = groups::merge(&cells, &alone, &wet, n_inner, pseed, &edge_v, &|a: usize, b: usize| main_edge(a, b) || old_wall.on(a, b));
+    let (base_seed, group) = groups::merge(&cells, &alone, &wet, n_inner, pseed, &edge_v, &|a: usize, b: usize| main_edge(a, b) || old_wall.on(a, b) || canals.on(a, b));
 
     // Named districts.
     let crossings: Vec<P> = bridged.iter().map(|&((_, v, _), _)| mesh.pos[v]).collect();
@@ -1287,6 +1325,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         wide,
         great,
         old_wall,
+        canals,
         fort: known == Some(Signature::BridgeFort),
         lattice,
         axis,

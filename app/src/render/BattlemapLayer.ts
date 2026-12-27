@@ -1212,7 +1212,9 @@ export class BattlemapLayer {
       roofMesh = new Mesh({ geometry, shader: new Shader({ glProgram: this.colorMeshProgram, resources: { roofFrame: this.roofFrame } }) });
     }
     // Daises and a court's gravel walks sit on the ground, under every prop.
+    // (Copings with the decks: shown as soon as the water they edge is.)
     const daisG = new Graphics();
+    const copingG = new Graphics();
     for (const s of c.shapes) {
       if (performance.now() - since > BUILD_SLICE_MS) {
         yield;
@@ -1223,7 +1225,7 @@ export class BattlemapLayer {
       // R5 M20: a breakwater's armour, on the ground and the water by it.
       else if (s.kind === BREAKWATER) drawArmour(daisG, s);
       // (Roadmap 7: a stone quay front's coping along its face.)
-      else if (s.kind === COPING) drawCoping(daisG, s);
+      else if (s.kind === COPING) drawCoping(copingG, s);
     }
     const battleG = new Graphics();
     for (const r of c.battlements) drawBattlements(battleG, r);
@@ -1318,7 +1320,7 @@ export class BattlemapLayer {
     const pathGridG = new Graphics();
     for (const s of c.shapes) topGrid(s.kind === 1 ? topGridG : s.kind === 9 ? gateGridG : s.kind === 13 || s.kind === 20 ? pathGridG : walkGridG, s);
     for (const gr of [gridG, walkGridG, topGridG, pathGridG, gateGridG, ...(sandGridG ? [sandGridG] : [])]) gr.visible = this.frame.uniforms.uGrid > 0;
-    for (const part of [roofMesh, bastionG, daisG, pathGridG, battleG, bridgeG, gridG, ...boundGs, structG, ...bridges.flatMap((b) => [b.deck, b.stub]), structHigh, walkGridG, gateG, gateGridG, towerG, topGridG, sandGridG, ...arenaGs]) {
+    for (const part of [roofMesh, bastionG, daisG, copingG, pathGridG, battleG, bridgeG, gridG, ...boundGs, structG, ...bridges.flatMap((b) => [b.deck, b.stub]), structHigh, walkGridG, gateG, gateGridG, towerG, topGridG, sandGridG, ...arenaGs]) {
       if (!part) continue;
       this.prewarm(part);
       yield;
@@ -1347,7 +1349,7 @@ export class BattlemapLayer {
     // Bridge and pier decks carry the road drawn on the ground: they show as soon as the
     // ground does (the rest fades in), under the shadows and walls.
     const decks = new Container();
-    decks.addChild(bridgeG, gridG);
+    decks.addChild(copingG, bridgeG, gridG);
     this.layers[2].addChildAt(decks, this.layers[2].getChildIndex(parts[2]));
     parts.push(decks);
     // Waterfalls on the chunk (`fallChunks`): over every chunk's ground, under the props; one

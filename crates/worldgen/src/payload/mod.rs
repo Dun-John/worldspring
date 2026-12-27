@@ -489,6 +489,13 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
                     push(&deck, 26);
                 }
             }
+            // (0.68 cities) Its canals (27), inked along their quays.
+            for c in &l.canals {
+                let (a, b) = c.edges(0.0);
+                for k in 0..a.len() - 1 {
+                    push(&[a[k], a[k + 1], b[k + 1], b[k]], 27 | 5 << 8);
+                }
+            }
             if fence_gone.is_empty() {
                 crate::town::village::plan_polys(&l, &mut push);
             } else {

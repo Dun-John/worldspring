@@ -23,6 +23,9 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
 
     // Bridges over the river and the lined bridge (`bridges`).
     let mut forts = bridges::lay(site, s, plan, &mut mesh, &mut pieces, l);
+    if !plan.canals.runs.is_empty() {
+        canal::lay(site, s, plan, &mesh, l);
+    }
 
     // Materialise: patches, walls, gates and streets as points.
     let cells: Vec<Labeled> = (0..total).map(|i| Labeled { pts: mesh.face_pts(i), labels: mesh.labels[i].clone() }).collect();
@@ -249,6 +252,9 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 // (The old wall, a lane along each side of it.)
                 if ch.walls != Some(false) && plan.old_wall.on(va, vb) {
                     return super::signature::OLD_WALL_BACK_FT;
+                }
+                if plan.canals.on(va, vb) {
+                    return plan.canals.back();
                 }
                 if nb >= 0 && group[i] != usize::MAX && group[nb as usize] == group[i] {
                     return 0.0;
@@ -625,7 +631,10 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             let inward = if ccw { [-ev[1], ev[0]] } else { [ev[1], -ev[0]] };
             // (Down the middle of its splayed strip.)
             let (oa, ob) = if d[e] == 0.5 * (dd[e].0 + dd[e].1) { dd[e] } else { (d[e], d[e]) };
-            let (pp, q) = (add(a, mul(inward, 0.5 * oa)), add(b, mul(inward, 0.5 * ob)));
+            // (Along a canal: its quay.)
+            let (va, vb) = edge_v(i, e);
+            let quay = if plan.canals.on(va, vb) { 0.5 * plan.canals.half } else { 0.0 };
+            let (pp, q) = (add(a, mul(inward, 0.5 * oa + quay)), add(b, mul(inward, 0.5 * ob + quay)));
             let n = (el / 5.0).ceil() as usize;
             // (From its middle out each way, as far as the water.)
             let clear = |j: usize| !site.near_river(lerp(pp, q, j as f64 / n as f64), 0.5 * d[e]);
@@ -642,9 +651,10 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             for e in 0..m {
                 let Some((pp, q, (from, to))) = strip(e, d) else { continue };
                 let (va, vb) = edge_v(i, e);
-                pieces.edge(va, vb, pp, q, d[e] + 1.0, false, l.roads.len());
+                let wide = d[e] + 1.0 - if plan.canals.on(va, vb) { plan.canals.half } else { 0.0 };
+                pieces.edge(va, vb, pp, q, wide, false, l.roads.len());
                 let at = |t: f64| if t <= 0.0 { pp } else if t >= 1.0 { q } else { lerp(pp, q, t) };
-                l.roads.push((vec![at(from), at(to)], 3, d[e] + 1.0));
+                l.roads.push((vec![at(from), at(to)], 3, wide));
             }
         };
         // (A castle's once its block is known to be there: never a patch of paved strips alone.)
@@ -1009,7 +1019,8 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
     }
     // Paved streets stop at the water's edge unless a bridge carries them (and lanes at a green).
     let bridges = l.bridges.clone();
-    let on_water = |p: P| site.wet(p) && !bridges.iter().any(|b| contains(b, p));
+    let canals = l.canals.clone();
+    let on_water = |p: P| (site.wet(p) || canals.iter().any(|c| c.inside(p) > 0.0)) && !bridges.iter().any(|b| contains(b, p));
     let mut clipped: Vec<(Vec<P>, u8, f64)> = Vec::new();
     for (pts, class, w) in std::mem::take(&mut l.roads) {
         if class < 3 {

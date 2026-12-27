@@ -156,6 +156,17 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
                 r.tally("NO BRIDGE FORT", 1);
             }
         }
+        if *sig == signature::Signature::Canals {
+            let l = worldgen::town::layout(world, t0, k);
+            let run: f64 = l.canals.iter().flat_map(|c| c.line.windows(2)).map(|w| worldgen::town::geom::dist(w[0], w[1])).sum();
+            let over = |c: &worldgen::town::canal::Canal| l.bridges.iter().filter(|d| c.inside(worldgen::town::geom::centroid(d)) > 0.0).count();
+            say!("      {} canals, {run:.0} ft, bridges {:?}, {} buildings, about fx {:.6} fy {:.6}", l.canals.len(), l.canals.iter().map(over).collect::<Vec<_>>(), l.buildings.len(), l.center[0] / world.geom.map_w_ft, l.center[1] / world.geom.map_h_ft);
+            for c in &l.canals {
+                let m = c.line[c.line.len() / 2];
+                say!("        by fx {:.6} fy {:.6}, level {:.1}", m[0] / world.geom.map_w_ft, m[1] / world.geom.map_h_ft, c.level);
+            }
+            r.tally(if l.canals.is_empty() { "NO CANALS" } else { "canals laid" }, 1);
+        }
         if *sig == signature::Signature::Foreigners {
             let l = worldgen::town::layout(world, t0, k);
             let at: Vec<[f64; 2]> = l.buildings.iter().filter(|b| l.foreign.binary_search(&b.id).is_ok()).map(|b| worldgen::town::geom::centroid(&b.poly)).collect();
@@ -232,6 +243,11 @@ pub(crate) fn signed(world: &World, t0: &T0, r: &mut Report) {
                 let walls = was.walls.len() != now.walls.len() || was.towers.len() != now.towers.len() || was.gate_towers.len() != now.gate_towers.len();
                 let squares: Vec<_> = was.plazas.iter().filter(|p| !now.plazas.iter().any(|q| q.kind == p.kind && round(q.pts[0]) == round(p.pts[0]))).map(|p| p.kind).collect();
                 let more = now.plazas.len() as i64 - was.plazas.len() as i64;
+                let wet = |l: &town::Layout| l.canals.iter().flat_map(|c| c.line.windows(2)).map(|w| town::geom::dist(w[0], w[1])).sum::<f64>();
+                if (wet(&was) - wet(&now)).abs() > 5.0 || was.bridges.len() != now.bridges.len() {
+                    say!("    canals {:.0} ft and {} bridges then, {:.0} ft and {} now", wet(&was), was.bridges.len(), wet(&now), now.bridges.len());
+                    r.tally("CANALS OR BRIDGES DIFFER", 1);
+                }
                 let bad = (now.forts.len() != was.forts.len()) as usize + more.unsigned_abs() as usize + roofs + stands + gone + squares.len() + walls as usize;
                 say!("  L{k} {} by hand: {} buildings, {gone} gone, {stands} changed, {roofs} roofs changed, {worn} weathered otherwise, walls differ {walls}, squares missing {squares:?}, {more} more", sig.name(), was.buildings.len());
                 r.tally(if bad == 0 { "converted as generated" } else { "CONVERTED OTHERWISE" }, 1);
@@ -243,7 +259,8 @@ pub(crate) fn signed(world: &World, t0: &T0, r: &mut Report) {
         let fallen = |l: &town::Layout| l.buildings.iter().filter(|b| b.structure == Structure::Ruin).count();
         say!("  L{k} {} without its wall: foreign {} -> {}, ruins {} -> {}, buildings {} -> {}", sig.name(), was.foreign.len(), now.foreign.len(), fallen(&was), fallen(&now), was.buildings.len(), now.buildings.len());
         let kept = |a: usize, b: usize| b as f64 >= 0.9 * a as f64;
-        r.tally(if kept(was.foreign.len(), now.foreign.len()) && kept(fallen(&was), fallen(&now)) { "edited, signature kept" } else { "SIGNATURE LOST IN AN EDIT" }, 1);
+        let canals = was.canals.len() == now.canals.len();
+        r.tally(if canals && kept(was.foreign.len(), now.foreign.len()) && kept(fallen(&was), fallen(&now)) { "edited, signature kept" } else { "SIGNATURE LOST IN AN EDIT" }, 1);
     }
 }
 

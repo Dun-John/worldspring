@@ -363,7 +363,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     }
     // Castles' moats, dug before anything stands on the ground, and their drawbridges (v63 castles).
     let moats: Vec<crate::town::moat::Moat> = near.iter().flat_map(|l| l.moats.clone()).collect();
-    let dug = moat::dig(&moats, ox - SQUARE_FT, oy - SQUARE_FT, &mut hh, &mut hw, &mut road_h, &mut lift);
+    let mut dug = moat::dig(&moats, ox - SQUARE_FT, oy - SQUARE_FT, &mut hh, &mut hw, &mut road_h, &mut lift);
     for m in &moats {
         for b in &m.bridges {
             let far = crate::town::geom::add(b.at, crate::town::geom::mul(b.dir, b.span));
@@ -376,6 +376,33 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         for &(a, z, down, bank) in &m.banks {
             if owns(crate::town::geom::lerp(a, z, 0.5)) {
                 shapes.push(VectorShape { kind: ShapeKind::DitchBank, size: 0.0, pts: vec![local(&a), local(&z), [down[0] as f32, down[1] as f32], [bank as u8 as f32, 0.0]] });
+            }
+        }
+    }
+    // (0.68 cities) A town's canals between their quays, coped in stone but for where a bridge or other water comes to them.
+    for l in &near {
+        moat::dig_canals(&l.canals, ox - SQUARE_FT, oy - SQUARE_FT, &mut hh, &mut hw, &mut road_h, &mut dug);
+        for (k, c) in l.canals.iter().enumerate() {
+            let (left, right) = c.edges(0.0);
+            let [first, last] = c.ends();
+            for (side, flip) in [(left, false), (right, true), (first, false), (last, false)] {
+                for s in side.windows(2) {
+                    let n = crate::core::ceil(crate::town::geom::dist(s[0], s[1]) / 20.0).max(1.0) as usize;
+                    for j in 0..n {
+                        let (a, b) = (crate::town::geom::lerp(s[0], s[1], j as f64 / n as f64), crate::town::geom::lerp(s[0], s[1], (j + 1) as f64 / n as f64));
+                        let m = crate::town::geom::lerp(a, b, 0.5);
+                        if !owns(m) || l.canals.iter().enumerate().any(|(o, x)| o != k && x.inside(m) > 0.0) || l.bridges.iter().any(|d| crate::town::geom::contains(d, m)) {
+                            continue;
+                        }
+                        let q = |v: f64, o: f64| (((v - o) / SQUARE_FT + 1.0).max(0.0) as usize).min(HS - 1);
+                        let h = q(m[1], oy) * HS + q(m[0], ox);
+                        if hw[h] > hh[h] && !dug.wet[h] {
+                            continue;
+                        }
+                        let pts = if flip { vec![local(&a), local(&b)] } else { vec![local(&b), local(&a)] };
+                        shapes.push(VectorShape { kind: ShapeKind::Coping, size: (2.2 / SQUARE_FT) as f32, pts });
+                    }
+                }
             }
         }
     }
@@ -1417,6 +1444,10 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 Afloat::FishingBoat => dock.push((m.at, m.rot, Kind::FishingBoat, look, true)),
                 Afloat::Buoy => dock.push((m.at, 0.0, Kind::Buoy, look, true)),
             }
+        }
+        // (0.68 cities: and the boats along its canals.)
+        for (at, rot) in crate::town::canal::boats(&l) {
+            dock.push((at, rot, Kind::Rowboat, (hash2(seed ^ 0xb0a7, crate::core::round(at[0]) as i64, crate::core::round(at[1]) as i64) >> 20) as u8 & 3, true));
         }
         for d in l.piers.iter().filter(|d| overlaps(bbox(d))) {
             pier_bollards(d, seed, &mut dock);
@@ -2479,6 +2510,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // Nothing generated grows or stands on a dry ditch's floor (its sides and floor kept clear to
     // read): cleared before the guarantee counts it as cover, and kept off after (`keep_off`).
     chunk.objects.retain(|o| !dug.ditch[((o.y.max(0.0) as usize).min(SQ - 1) + 1) * HS + (o.x.max(0.0) as usize).min(SQ - 1) + 1]);
+    // (0.68 cities: nor in a canal, but its boats.)
+    chunk.objects.retain(|o| o.kind == Kind::Rowboat || dug.rise[((o.y.max(0.0) as usize).min(SQ - 1) + 1) * HS + (o.x.max(0.0) as usize).min(SQ - 1) + 1] == 0.0);
     // (Nor on an arena's sand but its own pieces: a barrel by a street's wall.)
     if !sand_h.is_empty() {
         chunk.objects.retain(|o| !sand_h[((o.y.max(0.0) as usize).min(SQ - 1) + 1) * HS + (o.x.max(0.0) as usize).min(SQ - 1) + 1]);
@@ -2725,6 +2758,19 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             let (i, j) = (h % HS, h / HS);
             if (1..=SQ).contains(&i) && (1..=SQ).contains(&j) {
                 chunk.height[(j - 1) * SQ + i - 1] += d;
+            }
+        }
+    }
+    // (0.68 cities: and a canal's bed and water, together: `moat::dig_canals`; not under a bridge's deck.)
+    for (h, &d) in dug.rise.iter().enumerate() {
+        if d != 0.0 && chunk.halo_water[h] > chunk.halo_height[h] {
+            chunk.halo_height[h] += d;
+            chunk.halo_water[h] += d;
+            let (i, j) = (h % HS, h / HS);
+            if (1..=SQ).contains(&i) && (1..=SQ).contains(&j) {
+                let k = (j - 1) * SQ + i - 1;
+                chunk.height[k] += d;
+                chunk.water_level[k] += d;
             }
         }
     }

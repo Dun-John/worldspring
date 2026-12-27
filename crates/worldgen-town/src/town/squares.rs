@@ -109,6 +109,7 @@ pub(super) fn plan(plan: &TownPlan, site: &Site, tier: Tier) -> (Vec<(usize, Pla
                 && plaza.iter().all(|q| dist(*q, p) > 0.6 * sp)
                 && !site.wet(p)
                 && !site.near_river(p, 60.0)
+                && !plan.canals.at(v)
                 && level(p)
                 && shortest(plan, &plan.mesh, v) >= 100.0
         })

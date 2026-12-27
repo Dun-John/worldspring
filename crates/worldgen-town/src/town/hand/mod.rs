@@ -321,6 +321,9 @@ pub struct Works {
     /// way and its outline).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forts: Vec<(f32, f64, String)>,
+    /// (0.68 cities) Its canals (level, half their water's width, line).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub canals: Vec<(f32, f64, String)>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub moored: String,
     /// P2 160: quay fronts (level, timber, outline).

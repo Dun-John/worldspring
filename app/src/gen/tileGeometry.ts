@@ -535,7 +535,7 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       if (faces) tris += faces.length - Math.max(0, polys.starts[i + 1] - polys.starts[i] - 2);
     }
   }
-  const outlined = (kind: number) => kind === 0 || kind === 3 || kind === 4 || kind === 5 || kind === 6 || kind === 7 || kind === 9 || kind === 13 || kind === 14 || kind === 15 || kind === 23 || kind === 24 || kind === 25 || kind === 26 || kind === 29 || kind === 32 || kind === 33 || kind === 44 || kind === 45 || kind === 46 || kind === TOWER_KIND;
+  const outlined = (kind: number) => kind === 0 || kind === 3 || kind === 4 || kind === 5 || kind === 6 || kind === 7 || kind === 9 || kind === 13 || kind === 14 || kind === 15 || kind === 23 || kind === 24 || kind === 25 || kind === 26 || kind === 27 || kind === 29 || kind === 32 || kind === 33 || kind === 44 || kind === 45 || kind === 46 || kind === TOWER_KIND;
   let fill: SiteFill | null = null;
   let yard: SiteFill | null = null;
   if (n) {
@@ -621,6 +621,8 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       // earth to its block's edge; inked along their banks (and their ends at a gap) by the edges
       // in the ward's place (`Moat::inks`). Its drawbridge (26) a timber deck over the gap.
       else if (kind === 24) rgb = [0.3, 0.45, 0.57];
+      // (0.68 cities) A canal (27): the river's own water, inked along its quays.
+      else if (kind === 27) rgb = [0.7, 0.78, 0.77];
       else if (kind === 25) rgb = [0.6, 0.48, 0.33];
       else if (kind === 26) rgb = [0.55, 0.4, 0.25];
       // R5 M20: an islet drawn by hand (44) bare rock; a quay's or breakwater's made ground (45)
@@ -686,7 +688,7 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       // (A belfry's shadow not inked.)
       // (A field's hedge or wall inked.)
       const ink = (outlined(kind) || (kind === 2 && ((attr >> 16) & 3) !== 0) || (kind === 35 && ward > 1)) && ((attr >>> 25) & 15) !== 10;
-      const inks = kind === 24 || kind === 25 ? ward : -1;
+      const inks = kind === 24 || kind === 25 || kind === 27 ? ward : -1;
       const inkEdge = (j: number) => ink && (j >= 8 || ((inks >> j) & 1) !== 0);
       if (slopes[i]) {
         const { pos, color, edge, index } = over;
