@@ -296,6 +296,10 @@ export function startAtlas(renderer: Renderer, catalog: KindInfo[], background =
   // The big ones are drawn scaled by a half (strokes and all, so their lines keep their weight on the map).
   const res = (info: KindInfo) => (halfRes(info) ? 0.5 : 1);
   const bySize = [...catalog].sort((a, b) => frameRadiusPx(b) * res(b) - frameRadiusPx(a) * res(a));
+  // Each tree with its crown hidden too (the canopy toggle): a frame the size of its others, the ring where
+  // its first look's crown spreads. Beside its looks, so that it shares their rows (last of all, after the
+  // small frames, they stood the atlas 40 px past 4096).
+  const trunkAt: { id: number; x: number; y: number; size: number; px: number }[] = [];
   for (const info of bySize) {
     const rpx = frameRadiusPx(info);
     const size = rpx * 2;
@@ -320,15 +324,8 @@ export function startAtlas(renderer: Renderer, catalog: KindInfo[], background =
       });
       placements.push({ id: info.id, v, x: at.x, y: at.y, size, px: size * s });
     }
-  }
-  // Each tree with its crown hidden (the canopy toggle): a frame the size of its others, the ring where its
-  // first look's crown spreads.
-  const trunkAt: { id: number; x: number; y: number; size: number; px: number }[] = [];
-  for (const info of bySize) {
     if (!TREE_KINDS.has(info.id)) continue;
-    const rpx = frameRadiusPx(info);
-    const s = res(info);
-    const at = place(rpx * 2 * s);
+    const at = place(size * s);
     jobs.push(() => {
       const g = new Graphics();
       g.position.set(at.x + rpx * s, at.y + rpx * s);
@@ -337,7 +334,7 @@ export function startAtlas(renderer: Renderer, catalog: KindInfo[], background =
       trunkOnly(g, (DRAW_R[info.id] ?? info.radius) * PX, ring, rng(info.id * 131 + 977), info.id);
       return g;
     });
-    trunkAt.push({ id: info.id, x: at.x, y: at.y, size: rpx * 2, px: rpx * 2 * s });
+    trunkAt.push({ id: info.id, x: at.x, y: at.y, size, px: size * s });
   }
   // Shadow blob: stacked translucent discs approximate a soft falloff.
   const shadowAt = place(128);
