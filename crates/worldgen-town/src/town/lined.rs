@@ -199,9 +199,15 @@ pub(super) fn islet_towers(t0: &T0, index: usize, l: &mut Layout) {
 }
 
 /// The buildings and lots by the 64-ft cells their outlines (30 ft out: a ring drawn on a lot may stand
-/// a little past it) cover, so that a yurt asks only its neighbours.
+/// a little past it) cover, so that a yurt asks only its neighbours; and the pieces of its ways likewise.
 pub(super) struct Round {
     cells: FastMap<(i32, i32), (Vec<u32>, Vec<u32>)>,
+    /// The roads' pieces, the streets', then the squares' sides, in the layout's order: each its ends, which way it is
+    /// of (squares after the streets), and half its width (0 but for a road).
+    pub(super) segs: Vec<(P, P, u32, f64)>,
+    /// How many of the ways are roads, and how many roads or streets.
+    pub(super) ways: (u32, u32),
+    seg_cells: FastMap<(i32, i32), Vec<u32>>,
 }
 
 impl Round {
@@ -222,7 +228,25 @@ impl Round {
         for (k, g) in l.grounds.iter().enumerate().filter(|g| !g.1.1.is_empty()) {
             put(&g.1, k, true);
         }
-        Round { cells }
+        let ways = (l.roads.len() as u32, (l.roads.len() + l.streets.len()) as u32);
+        let lines = l.roads.iter().map(|r| (&r.0, 0.5 * r.2)).chain(l.streets.iter().map(|w| (w, 0.0))).chain(l.plazas.iter().map(|p| (&p.pts, 0.0)));
+        let segs: Vec<(P, P, u32, f64)> = lines.enumerate().flat_map(|(w, (pts, half))| pts.windows(2).map(move |s| (s[0], s[1], w as u32, half))).collect();
+        let mut seg_cells: FastMap<(i32, i32), Vec<u32>> = FastMap::default();
+        for (k, s) in segs.iter().enumerate() {
+            for c in Self::over([s.0[0].min(s.1[0]), s.0[1].min(s.1[1]), s.0[0].max(s.1[0]), s.0[1].max(s.1[1])]) {
+                seg_cells.entry(c).or_default().push(k as u32);
+            }
+        }
+        Round { cells, segs, ways, seg_cells }
+    }
+
+    /// The pieces of the ways that may come within `r` ft of `c`, in their order.
+    pub(super) fn segs_near(&self, c: P, r: f64) -> Vec<u32> {
+        let r = r + 1.0;
+        let mut out: Vec<u32> = Self::over([c[0] - r, c[1] - r, c[0] + r, c[1] + r]).filter_map(|k| self.seg_cells.get(&k)).flatten().copied().collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     fn over(b: [f64; 4]) -> impl Iterator<Item = (i32, i32)> {
@@ -302,16 +326,17 @@ pub(super) fn yurt_door(l: &Layout, round: &Round, i: usize, mut ring: Vec<P>, l
     let reach = if hall { YURT_LANE_REACH + (dist(ring[0], c) - 15.0).max(0.0) } else { YURT_LANE_REACH };
     let mut best: Option<(f64, P)> = None;
     // (A felt hall's: a square's edge too.)
-    let ways = l.roads.iter().map(|r| &r.0).chain(l.streets.iter()).chain(l.plazas.iter().filter(|_| hall).map(|p| &p.pts));
-    for w in ways {
-        for e in w.windows(2) {
-            let ab = sub(e[1], e[0]);
-            let t = (dot(sub(c, e[0]), ab) / dot(ab, ab).max(1e-12)).clamp(0.0, 1.0);
-            let q = add(e[0], mul(ab, t));
-            let d = dist(c, q);
-            if d <= reach && best.is_none_or(|b| d < b.0) {
-                best = Some((d, q));
-            }
+    for k in round.segs_near(c, reach) {
+        let (a, b, w, _) = round.segs[k as usize];
+        if w >= round.ways.1 && !hall {
+            continue;
+        }
+        let ab = sub(b, a);
+        let t = (dot(sub(c, a), ab) / dot(ab, ab).max(1e-12)).clamp(0.0, 1.0);
+        let q = add(a, mul(ab, t));
+        let d = dist(c, q);
+        if d <= reach && best.is_none_or(|b| d < b.0) {
+            best = Some((d, q));
         }
     }
     let forced = aim.filter(|q| dist(*q, c) > 1.0);

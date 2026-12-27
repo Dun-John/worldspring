@@ -1148,10 +1148,16 @@ pub(super) fn open_green(spots: impl Iterator<Item = P>, u: P, inside: &dyn Fn(P
     const MOST: f64 = 160.0;
     const STEP: f64 = 8.0;
     let v = [-u[1], u[0]];
+    let boxes: Vec<[f64; 4]> = houses.iter().map(|h| bbox(h)).collect();
     let mut best: Option<(f64, P)> = None;
     for p in spots.filter(|&p| inside(p)) {
         let mut room = f64::MAX;
-        for h in houses {
+        for (h, b) in houses.iter().zip(&boxes) {
+            // (One whose box is farther off than the nearest so far.)
+            let off = [(b[0] - p[0]).max(p[0] - b[2]).max(0.0), (b[1] - p[1]).max(p[1] - b[3]).max(0.0)];
+            if off[0].max(off[1]) > room + 1e-6 {
+                continue;
+            }
             room = if contains(h, p) { 0.0 } else { (0..h.len()).map(|k| seg_dist(p, h[k], h[(k + 1) % h.len()])).fold(room, f64::min) };
             if best.is_some_and(|q| room <= q.0) {
                 break;
@@ -1169,7 +1175,9 @@ pub(super) fn open_green(spots: impl Iterator<Item = P>, u: P, inside: &dyn Fn(P
     let ring = |r: [f64; 4]| [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]].map(|q| add(p, add(mul(u, q[0]), mul(v, q[1]))));
     let clear = |r: [f64; 4]| {
         let g = ring(r);
-        g.iter().all(|&q| inside(q)) && houses.iter().all(|b| !contains(&g, b[0]) && poly_gap(b, &g) >= 10.0)
+        let on = bbox(&g);
+        let far = |b: &[f64; 4]| b[0] > on[2] + 10.1 || b[2] < on[0] - 10.1 || b[1] > on[3] + 10.1 || b[3] < on[1] - 10.1;
+        g.iter().all(|&q| inside(q)) && houses.iter().zip(&boxes).all(|(b, o)| far(o) || !contains(&g, b[0]) && poly_gap(b, &g) >= 10.0)
     };
     let mut r = [-h, -h, h, h];
     if !clear(r) {

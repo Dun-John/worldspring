@@ -999,10 +999,11 @@ pub(super) fn fill(world: &World, t0: &T0, index: usize, s: &crate::t0::settle::
         .chain(l.streets.iter().flat_map(|p| p.windows(2).map(|s| (s[0], s[1], 0.5 * super::village::LANE_W + 4.0))))
         .chain(l.walls.iter().flat_map(|w| (0..w.len()).map(move |k| (w[k], w[(k + 1) % w.len()], 40.0))))
         .collect();
+    let reaches: Vec<[f64; 4]> = lines.iter().map(|&(a, b, off)| grow(bbox(&[a, b]), off)).collect();
     let mut mine: Vec<(Vec<P>, FieldInfo)> = Vec::new();
     for (f, info, _) in all.iter().flat_map(|p| &p.fields).filter(|f| f.2 == Some(index)) {
         let fb = bbox(f);
-        let hit = taken.iter().any(|(o, ob, gap)| meets(f, fb, o, *ob, *gap)) || lines.iter().any(|&(a, b, off)| boxes_meet(grow(bbox(&[a, b]), off), fb) && (contains(f, a) || poly_gap(f, &[a, b]) < off)) || l.walls.iter().any(|w| w.len() >= 3 && contains(w, f[0]));
+        let hit = taken.iter().any(|(o, ob, gap)| meets(f, fb, o, *ob, *gap)) || lines.iter().zip(&reaches).any(|(&(a, b, off), &lb)| boxes_meet(lb, fb) && (contains(f, a) || poly_gap(f, &[a, b]) < off)) || l.walls.iter().any(|w| w.len() >= 3 && contains(w, f[0]));
         if !hit {
             mine.push((f.clone(), *info));
         }

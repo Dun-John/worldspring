@@ -110,9 +110,9 @@ fn simplify(line: &[P], tol: f64) -> Vec<P> {
 pub(super) fn walls(site: &Site, plan: &TownPlan, mesh: &Mesh, castle: &dyn Fn(usize) -> bool, spacing: f64, l: &Layout) -> (Vec<Vec<P>>, Vec<P>, Vec<P>) {
     let faces: Vec<(Vec<P>, [f64; 4])> = (0..plan.n_inner).filter(|&i| plan.usable(i) && !castle(i)).map(|i| { let f = mesh.face_pts(i); let b = bbox(&f); (f, b) }).collect();
     let stands = |p: P| {
-        !site.near_river(p, WALL_FT - 3.0)
+        faces.iter().any(|(f, b)| p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && contains(f, p))
+            && !site.near_river(p, WALL_FT - 3.0)
             && !site.wet_or_near(p, 6.0)
-            && faces.iter().any(|(f, b)| p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && contains(f, p))
     };
     // The bridges' middles, reaching past the walls.
     let decks: Vec<(P, P)> = l

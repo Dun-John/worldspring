@@ -7,6 +7,13 @@ use super::*;
 pub(super) const RANGE: (f64, f64, f64, f64, usize) = (24.0, 44.0, 16.0, 24.0, usize::MAX);
 pub(super) const HALL: (f64, f64, f64, f64, usize) = (44.0, 64.0, 22.0, 30.0, 1);
 
+/// Whether the piece `a`-`b` may come within `r` ft of what stands in box `on` (2 ft to spare): of a whole town's walls
+/// and roads, those a castle's buildings need look at.
+fn by_box(on: &[f64; 4], a: P, b: P, r: f64) -> bool {
+    let r = r + 2.0;
+    a[0].min(b[0]) <= on[2] + r && a[0].max(b[0]) >= on[0] - r && a[1].min(b[1]) <= on[3] + r && a[1].max(b[1]) >= on[1] - r
+}
+
 /// Ranges against the inside of the curtain (local ft), or of the town wall where that is the
 /// castle's (`walled`): blocks `size` deep and long along each stretch (a hall range along the
 /// longest first), clear of the
@@ -37,7 +44,9 @@ pub(super) fn ranges<G: Ground>(
     let first = l.buildings.len();
     // (The side each range stands along; none for the castle's buildings before these.)
     let mut sides: Vec<usize> = vec![usize::MAX; first - from];
-    let walls: Vec<(P, P)> = l.walls.iter().flat_map(|w| w.windows(2).map(|s| (s[0], s[1]))).collect();
+    let on = bbox(ring);
+    let walls: Vec<(P, P)> = l.walls.iter().flat_map(|w| w.windows(2).map(|s| (s[0], s[1]))).filter(|s| by_box(&on, s.0, s.1, 16.0)).collect();
+    let roads: Vec<(P, P, f64)> = l.roads.iter().flat_map(|(pts, _, rw)| pts.windows(2).map(move |s| (s[0], s[1], 0.5 * rw + 1.0))).filter(|s| by_box(&on, s.0, s.1, s.2)).collect();
     let mut order: Vec<usize> = (0..n).collect();
     if most < usize::MAX {
         order.sort_by(|&x, &y| dist(ring[y], ring[(y + 1) % n]).total_cmp(&dist(ring[x], ring[(x + 1) % n])).then(x.cmp(&y)));
@@ -90,7 +99,7 @@ pub(super) fn ranges<G: Ground>(
                     !super::super::overlaps_or_crosses(&o.poly, &poly) && poly.iter().all(|p| inset_depth(&o.poly, *p) <= -gap) && o.poly.iter().all(|p| inset_depth(&poly, *p) <= -gap)
                 });
                 // (Off the streets and roads: a paved strip by the bailey.)
-                let clear_roads = || l.roads.iter().all(|(pts, _, rw)| pts.windows(2).all(|s| super::super::poly_seg_far(&poly, &pb, s[0], s[1], 0.5 * rw + 1.0)));
+                let clear_roads = || roads.iter().all(|&(p, q, off)| super::super::poly_seg_far(&poly, &pb, p, q, off));
                 let rest = inside && clear_inner && clear_lanes && clear_keep && clear_motte && clear_gate && clear_towers && clear_others;
                 // (Set back further only where it stands on a street.)
                 if !rest || clear_roads() {
@@ -195,8 +204,9 @@ pub(super) fn yard_buildings<G: Ground>(
         .iter()
         .flat_map(|(pts, _, rw)| pts.windows(2).map(move |s| (s[0], s[1], *rw)))
         .chain(l.streets.iter().flat_map(|pts| pts.windows(2).map(|s| (s[0], s[1], 18.0))))
+        .filter(|s| by_box(&[x0, y0, x1, y1], s.0, s.1, 0.5 * s.2 + 2.0))
         .collect();
-    let walls: Vec<(P, P)> = l.walls.iter().flat_map(|w| w.windows(2).map(|s| (s[0], s[1]))).collect();
+    let walls: Vec<(P, P)> = l.walls.iter().flat_map(|w| w.windows(2).map(|s| (s[0], s[1]))).filter(|s| by_box(&[x0, y0, x1, y1], s.0, s.1, 20.0)).collect();
     let mut placed = 0;
     for (yi, &(key, l0, l1, d0, d1)) in YARD.iter().enumerate().take(want) {
         // (Sized by the yard: the more room, the longer.)

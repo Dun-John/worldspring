@@ -247,7 +247,11 @@ fn cluster_doors(l: &mut Layout, by: &Round, site: Option<&Site>, found: &[(usiz
     for g in groups.iter().filter(|g| g.len() >= 2) {
         // (The way every one has in reach, the least far from them all.)
         let mut best: Option<(f64, usize)> = None;
-        for (w, way) in ways.iter().enumerate() {
+        // (Those the first has in reach.)
+        let mut tries: Vec<usize> = by.segs_near(frames[g[0]].0, super::YURT_LANE_REACH).iter().map(|&k| by.segs[k as usize].2 as usize).filter(|&w| w < ways.len()).collect();
+        tries.dedup();
+        for w in tries {
+            let way = &ways[w];
             let mut sum = 0.0;
             let mut all = true;
             for &k in g {
@@ -314,21 +318,29 @@ fn extra(l: &Layout, by: &Round, site: Option<&Site>, i: usize, lot: &[P], what:
     };
     // (A pen's fence stops short of a roof or a way, `rural::battle`: kept clear of them.)
     let (wall, roof_pad, way_pad) = if pen { (3.5, 3.5, 5.5) } else { (2.5, 1.0, 1.5) };
-    let near_roofs: Vec<&Building> = by.near(c0, 120.0).0.into_iter().filter(|&k| k != i).map(|k| &l.buildings[k]).filter(|o| dist(o.poly[0], c0) < 120.0).collect();
+    // (All it sets out stands inside the lot: only what comes within its own clearance of that counts.)
+    let on = bbox(lot);
+    let meets = |b: [f64; 4], gap: f64| {
+        let g = gap + 1.0;
+        b[0] < on[2] + g && b[2] > on[0] - g && b[1] < on[3] + g && b[3] > on[1] - g
+    };
+    let seg_box = |a: P, b: P| [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])];
+    let near_roofs: Vec<&Building> = by.near(c0, 120.0).0.into_iter().filter(|&k| k != i).map(|k| &l.buildings[k]).filter(|o| dist(o.poly[0], c0) < 120.0 && meets(bbox(&o.poly), roof_pad)).collect();
     // (What the others set out and the props, where anything on the lot could meet them.)
     let reach = 1.5 * lot.iter().map(|p| dist(*p, c0)).fold(0.0, f64::max) + 80.0;
     let placed: Vec<&[P; 4]> = placed.iter().filter(|q| dist(q[0], c0) < reach).collect();
     let props: Vec<P> = l.props.iter().map(|p| p.at).filter(|p| dist(*p, c0) < reach).collect();
     // (The ways, walls, squares and parks near it only.)
     let close = |a: P, b: P| seg_dist(c0, a, b) < 120.0;
-    let ways: Vec<(P, P, f64)> = l
-        .roads
-        .iter()
-        .flat_map(|r| r.0.windows(2).map(move |s| (s[0], s[1], 0.5 * r.2 + way_pad)))
-        .chain(l.streets.iter().flat_map(|w| w.windows(2).map(move |s| (s[0], s[1], 5.0 + way_pad.max(3.0)))))
-        .filter(|s| close(s.0, s.1))
+    let ways: Vec<(P, P, f64)> = by
+        .segs_near(c0, 120.0)
+        .into_iter()
+        .map(|k| by.segs[k as usize])
+        .filter(|s| s.2 < by.ways.1)
+        .map(|(a, b, w, half)| (a, b, if w < by.ways.0 { half + way_pad } else { 5.0 + way_pad.max(3.0) }))
+        .filter(|s| meets(seg_box(s.0, s.1), s.2) && close(s.0, s.1))
         .collect();
-    let walls: Vec<(P, P)> = l.walls.iter().flat_map(|w| w.windows(2).map(|s| (s[0], s[1]))).filter(|s| close(s.0, s.1)).collect();
+    let walls: Vec<(P, P)> = l.walls.iter().flat_map(|w| w.windows(2).map(|s| (s[0], s[1]))).filter(|s| meets(seg_box(s.0, s.1), 5.0) && close(s.0, s.1)).collect();
     let opens: Vec<&Vec<P>> = l
         .plazas
         .iter()
@@ -380,16 +392,32 @@ fn extra(l: &Layout, by: &Round, site: Option<&Site>, i: usize, lot: &[P], what:
         });
         let mut best: Option<(f64, [P; 4], P)> = None;
         let (l0, w0) = if pen { (pl, pw) } else { (12.0, 6.0) };
+        // (Its middle no nearer the yurt's than this, and as far inside the lot's own box as the pen or cart reaches.)
+        let least = r + wall + 0.5 * l0.min(w0) - 1e-6;
+        let spans = axes.map(|u| {
+            let v = [-u[1], u[0]];
+            let ((a0, a1), (b0, b1)) = (extent(lot, u), extent(lot, v));
+            (v, [a0 + 0.5 * l0 - 1e-6, a1 - 0.5 * l0 + 1e-6, b0 + 0.5 * w0 - 1e-6, b1 - 0.5 * w0 + 1e-6])
+        });
         let mut y = y0;
         while y <= y1 {
             let mut x = x0;
             while x <= x1 {
                 let p = [x, y];
-                for u in axes {
-                    let b = boxed(p, u, l0, w0);
-                    let score = dot(sub(p, c), n) / r.max(1.0) + 0.1 * dist(p, c);
-                    if best.as_ref().is_none_or(|bb| score < bb.0 - 1e-9) && fits(&b) {
-                        best = Some((score, b, u));
+                let away = dist(p, c);
+                if away >= least {
+                    let score = dot(sub(p, c), n) / r.max(1.0) + 0.1 * away;
+                    for (u, (v, s)) in axes.into_iter().zip(&spans) {
+                        let (pu, pv) = (dot(p, u), dot(p, *v));
+                        if pu < s[0] || pu > s[1] || pv < s[2] || pv > s[3] {
+                            continue;
+                        }
+                        if best.as_ref().is_none_or(|bb| score < bb.0 - 1e-9) {
+                            let b = boxed(p, u, l0, w0);
+                            if fits(&b) {
+                                best = Some((score, b, u));
+                            }
+                        }
                     }
                 }
                 x += 1.5;
