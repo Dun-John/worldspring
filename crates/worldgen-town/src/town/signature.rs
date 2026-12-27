@@ -1,12 +1,14 @@
 //! (0.68 cities) What a city's signature (`lod::signature`) does to its layout.
 
 use super::catalog::RUINED;
-use super::geom::{P, bbox, centroid, contains, dist};
+use super::geom::{P, area, bbox, centroid, contains, dist, dot, sub, unit};
+use super::mesh::Mesh;
 use super::{Layout, QuarterKind, Structure};
 use crate::World;
 use crate::core::rng;
 use crate::lod::signature::{self, Signature};
 use crate::t0::T0;
+use crate::t0::settle::Tier;
 
 /// Layout `index`'s signature: one of the world's own towns', else none.
 pub fn of(world: &World, t0: &T0, index: usize) -> Option<Signature> {
@@ -76,4 +78,68 @@ fn run_of(l: &Layout, want: f64, sprawl: bool) -> Option<Vec<usize>> {
         }
     }
     (out.len() >= 12).then_some(out)
+}
+
+/// A processional way's paved width (ft), by its town's size.
+pub(super) fn way_width(tier: Tier) -> f64 {
+    match tier {
+        Tier::Metropolis => 46.0,
+        Tier::City => 38.0,
+        _ => 30.0,
+    }
+}
+
+/// The least a great temple's patch covers (sq ft).
+const GREAT_PATCH: f64 = 9_000.0;
+
+/// The processional way: which of the main streets in from the gates (`paths`, each from its gate to a corner of the
+/// market, patch `pz`), and the patch beside the market its great temple stands on, among those `open`: the longest,
+/// straightest way with a roomy patch across the market from it.
+pub(super) fn procession(mesh: &Mesh, paths: &[Vec<usize>], pz: usize, beside: &[i32], open: &dyn Fn(usize) -> bool) -> Option<(usize, Option<usize>)> {
+    let square = centroid(&mesh.face_pts(pz));
+    let longest = paths.iter().map(|p| dist(mesh.pos[p[0]], square)).fold(1.0, f64::max);
+    let mut best: Option<(f64, (usize, Option<usize>))> = None;
+    for (pi, path) in paths.iter().enumerate().filter(|(_, p)| p.len() > 1) {
+        let gate = mesh.pos[path[0]];
+        let run: f64 = path.windows(2).map(|w| dist(mesh.pos[w[0]], mesh.pos[w[1]])).sum();
+        let straight = dist(gate, mesh.pos[path[path.len() - 1]]) / run.max(1.0);
+        // (With no patch for its temple a way is laid all the same.)
+        let way = 0.6 * dist(gate, square) / longest + straight;
+        if best.is_none_or(|b| way - 9.0 > b.0) {
+            best = Some((way - 9.0, (pi, None)));
+        }
+        for i in beside.iter().filter(|&&j| j >= 0).map(|&j| j as usize).filter(|&i| open(i)) {
+            let face = mesh.face_pts(i);
+            let size = area(&face).abs();
+            if size < GREAT_PATCH {
+                continue;
+            }
+            let across = dot(unit(sub(square, gate)), unit(sub(centroid(&face), square)));
+            let score = way + 0.7 * across + 1.5 * (size / 30_000.0).min(1.0);
+            if across > -0.2 && best.is_none_or(|b| score > b.0) {
+                best = Some((score, (pi, Some(i))));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// The corners of `path` that may move (`free`) onto the line between those either side of them that may not, as far
+/// as `mesh` allows and where it is dry.
+pub(super) fn straighten(mesh: &mut Mesh, vf: &[Vec<usize>], path: &[usize], free: &dyn Fn(usize) -> bool, dry: &dyn Fn(P) -> bool) {
+    let stays: Vec<usize> = (0..path.len()).filter(|&k| k == 0 || k + 1 == path.len() || !free(path[k])).collect();
+    // (Twice: a corner held back by its neighbours may go further once they have moved.)
+    for _ in 0..2 {
+        for w in stays.windows(2) {
+            let (a, b) = (mesh.pos[path[w[0]]], mesh.pos[path[w[1]]]);
+            let d = sub(b, a);
+            for &v in &path[w[0] + 1..w[1]] {
+                let t = (dot(sub(mesh.pos[v], a), d) / dot(d, d).max(1e-9)).clamp(0.05, 0.95);
+                let to = [a[0] + d[0] * t, a[1] + d[1] * t];
+                if dry(to) {
+                    mesh.try_move(vf, v, to);
+                }
+            }
+        }
+    }
 }

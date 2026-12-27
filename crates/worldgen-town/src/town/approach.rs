@@ -24,8 +24,8 @@ pub(super) fn lay(
     // they were with the gate, and their half widths and 3 ft, as `keep_clear` keeps roads.)
     let mut freed: Vec<(P, P, f64)> = Vec::new();
     for (pi, path) in plan.paths.iter().enumerate() {
-        // (189: a Linear town's high street wider, a street market's.)
-        let width = if plan.wide.get(pi) == Some(&true) { super::HIGH_STREET_FT } else { 18.0 };
+        // (189: a Linear town's high street wider, a street market's; a processional way.)
+        let width = plan.wide.get(pi).copied().unwrap_or(super::MAIN_STREET_FT);
         l.streets.push(path.iter().map(|&v| mesh.pos[v]).collect());
         let mut drawn: Vec<P> = Vec::new();
         for (k, &v) in path.iter().enumerate() {

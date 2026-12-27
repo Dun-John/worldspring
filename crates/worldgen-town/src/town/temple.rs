@@ -216,10 +216,18 @@ pub(super) fn shape_all(l: &mut Layout, generated: Option<&Layout>) {
         let same = |p: &[P], g: &Building| p.len() == g.poly.len() && p.iter().zip(&g.poly).all(|(a, c)| dist(*a, *c) < 0.01);
         let was = generated.and_then(|g| g.building(b.id as usize)).filter(|g| shaped(g) && g.func == b.func);
         let (d0, d1) = (street_d(door(&q0)), street_d(door(&q1)));
+        // (0.68 cities) A great temple's end over its forecourt.
+        let over = |q: &[Part]| {
+            let (d, back) = (door(q), q[q.len() - 1].poly[1 + APSE_SIDES / 2]);
+            let out = add(d, mul(unit(sub(d, back)), 12.0));
+            l.plazas.iter().any(|p| p.kind == super::PlazaKind::Civic && super::geom::contains(&p.pts, out))
+        };
+        let (v0, v1) = (over(&q0), over(&q1));
         let (w0, w1) = if was.is_some() { ((false, false), (false, false)) } else { (ways_out(l, b.id, &p0, &q0), ways_out(l, b.id, &p1, &q1)) };
         let first = match (d0 < 80.0, d1 < 80.0) {
             _ if was.is_some_and(|g| same(&p0, g)) => true,
             _ if was.is_some_and(|g| same(&p1, g)) => false,
+            _ if v0 != v1 => v0,
             _ if w0 != w1 => w0 > w1,
             (true, false) => true,
             (false, true) => false,

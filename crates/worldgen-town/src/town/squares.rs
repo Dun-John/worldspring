@@ -114,7 +114,7 @@ pub(super) fn plan(plan: &TownPlan, site: &Site, tier: Tier) -> (Vec<(usize, Pla
         })
         .collect();
     let temples: Vec<usize> = (0..plan.n_inner)
-        .filter(|&i| plan.usable(i) && plan.ward[i] == Some(Ward::Temple) && area(&plan.mesh.face_pts(i)).abs() > 15_000.0 && site.grade(&plan.mesh.face_pts(i)) < 0.15)
+        .filter(|&i| plan.usable(i) && plan.ward[i] == Some(Ward::Temple) && plan.great != Some(i) && area(&plan.mesh.face_pts(i)).abs() > 15_000.0 && site.grade(&plan.mesh.face_pts(i)) < 0.15)
         .collect();
     let main = |v: usize| plan.vf[v].iter().any(|&f| {
         let face = &plan.mesh.faces[f];
@@ -373,6 +373,64 @@ pub(super) fn lone_temple(site: &Site, block: &[P], t: f64, l: &mut Layout) {
     let hall = CLOSE_RING_FT.iter().chain(&[14.0]).find_map(|&ring| close_in(site, block, &[], t, ring, false)).map(|x| x.0);
     let (Some(temple), Some(hall)) = (super::catalog::index_of("temple"), hall) else { return };
     l.buildings.push(temple_part(site, hall, temple, Structure::Roofed));
+}
+
+/// (0.68 cities) The biggest temple's hall: 36 squares by 15 (`temple::cross_plan`'s widest), and how small it
+/// may be cut down to stand on its block; its forecourt's depth, most and least, and the ground kept open beside it.
+const GREAT_FT: (f64, f64) = (180.0, 75.0);
+const GREAT_LEAST: f64 = 0.45;
+const FORECOURT_FT: [f64; 4] = [90.0, 70.0, 50.0, 35.0];
+const PRECINCT_FT: f64 = 26.0;
+
+/// A great temple's place on `block` (local ft): as big a hall (`GREAT_FT` times `most` at the most) as stands behind
+/// a forecourt open to the side nearest `toward`, its front to it, and the paved precinct round them. None where
+/// none fits.
+pub(super) fn great_plan(site: &Site, block: &[P], toward: P, most: f64) -> Option<(Vec<P>, Vec<P>)> {
+    let (m, inner) = (block.len(), inset(block, &vec![8.0; block.len()]));
+    if m < 3 || inner.len() < 3 {
+        return None;
+    }
+    // (Square to the side it faces, a short one passed over.)
+    let ccw = area(block) > 0.0;
+    let e = (0..m).filter(|&e| dist(block[e], block[(e + 1) % m]) > 50.0).min_by(|&a, &b| {
+        let d = |e: usize| seg_dist(toward, block[e], block[(e + 1) % m]);
+        d(a).total_cmp(&d(b))
+    })?;
+    let (a, b) = (block[e], block[(e + 1) % m]);
+    let u = unit(sub(b, a));
+    let front = if ccw { [u[1], -u[0]] } else { [-u[1], u[0]] };
+    let mut f = most;
+    while f >= GREAT_LEAST {
+        let (hd, hs) = (GREAT_FT.0 * f, GREAT_FT.1 * f);
+        for fore in FORECOURT_FT {
+            for x in [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74] {
+                let door = add(lerp(a, b, x), mul(front, -fore));
+                let hall = super::rect(add(door, mul(front, -0.5 * hd)), front, hd, hs);
+                if !hall.iter().all(|p| contains(&inner, *p)) || !site.buildable(&hall) {
+                    continue;
+                }
+                // (From past the block's side to a few feet behind the hall.)
+                let (d, w) = (fore + 20.0 + hd + 8.0, hs + 2.0 * PRECINCT_FT);
+                let mut open = super::rect(add(door, mul(front, fore + 20.0 - 0.5 * d)), front, d, w);
+                for (n, c) in super::edge_lines(block) {
+                    open = clip_plain(&open, n, c);
+                }
+                let open = clean(&open);
+                if open.len() >= 3 {
+                    return Some((hall, open));
+                }
+            }
+        }
+        f -= 0.05;
+    }
+    None
+}
+
+/// The great temple itself on its place `hall` (`great_plan`).
+pub(super) fn raise_great(site: &Site, hall: Vec<P>, l: &mut Layout) {
+    if let Some(temple) = super::catalog::index_of("temple") {
+        l.buildings.push(temple_part(site, hall, temple, Structure::Roofed));
+    }
 }
 
 /// A temple's own building on `poly`: its hall or churchyard (function `func`), roofed or open.

@@ -32,6 +32,9 @@ pub(super) enum Fill {
     /// round them (the block is known to fit one). A temple's block with no lots that would do
     /// keeps its temple, alone.
     Lots { ward: Ward, dp: District, rng: Pcg32, thin: Option<(Vec<P>, f64)>, close: bool },
+    /// (0.68 cities) A temple ward's lots round a great temple, its front to `toward` (local ft) over a
+    /// paved forecourt (`squares::great_plan`), where one fits.
+    Great { toward: P, dp: District, rng: Pcg32 },
 }
 
 /// What a market square is for, by roll `t`: a market, busy, sparse or for a market day; a
@@ -131,6 +134,16 @@ pub(super) fn fill_block(site: &Site, block: &[P], streets: Vec<(P, f64)>, fill:
             pk.cemetery = cemetery;
             pk.spot = spot;
             l.parks.push(pk);
+        }
+        Fill::Great { toward, dp, mut rng } => {
+            let alleys = l.roads.len();
+            build_block(site, Block::Plain(block), &Front::of(block, &streets), Ward::Temple, &dp, &mut rng, l, None);
+            let most = if l.tier >= Tier::City { 1.0 } else { 0.75 };
+            if let Some((hall, open)) = squares::great_plan(site, block, toward, most) {
+                squares::clear_open(block, &open, first, alleys, l);
+                squares::raise_great(site, hall, l);
+                l.plazas.push(Plaza { pts: open, kind: PlazaKind::Civic, spot });
+            }
         }
         Fill::Lots { ward, dp, mut rng, thin, close } => {
             // A temple's close: the block's lots, then the temple and its churchyard in the

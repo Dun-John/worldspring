@@ -240,7 +240,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 // (Nor round the water the town encloses.)
                 let wall = (walled || plan.walled) && i < n_inner && (!plan.inner(nb) || (wet[nb as usize] && !plan.enclosed[nb as usize]));
                 // (189: a Linear town's high street wider: its blocks step back further.)
-                let main_back = if main && plan.high_edge(va, vb) { 0.5 * super::HIGH_STREET_FT + 3.0 } else { 12.0 };
+                let main_back = if main { 0.5 * plan.main_width(va, vb) + 3.0 } else { 12.0 };
                 back[e] = (if main { main_back } else { 7.0 }) + if wall { 18.0 } else { 0.0 };
                 // A castle's side on the town wall: that wall is the castle's there (`castle`; with
                 // the wall taken down, a curtain of its own on that side).
@@ -295,13 +295,13 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
     // half width is its corners', 6 to 9 ft for a side street, 12.5 to 20 for a main one, the widest by a gate
     // and the market, so it narrows and widens along its length, the same from both sides. A side by water, a wall
     // or the market, and a castle's, park's or market's block, keeps its inset.
-    let half_at = |v: usize, main: bool, high: bool| -> f64 {
+    let half_at = |v: usize, main: bool, half: f64| -> f64 {
         let u = unit(hash2(plan.pseed ^ 0x57ee7, v as i64, main as i64));
         if !main {
             return 6.0 + 3.0 * u;
         }
         let open = gates.contains(&v) || plan.plaza.is_some_and(|p| mesh.faces[p].contains(&v));
-        if open { 20.0 } else if high { 16.0 + 4.0 * u } else { 12.5 + 5.5 * u }
+        if open { half.max(17.0) + 3.0 } else if half > 12.0 { half - 1.0 + 4.0 * u } else { 12.5 + 5.5 * u }
     };
     let ends = |i: usize, w: Ward, d: &[f64]| -> Vec<(f64, f64)> {
         let c = &cells[i];
@@ -310,13 +310,13 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
         (0..m)
             .map(|e| {
                 let (va, vb) = edge_v(i, e);
-                let (main, high) = (plan.main_edge(va, vb), plan.high_edge(va, vb));
-                let usual = if !main { 7.0 } else if high { 0.5 * super::HIGH_STREET_FT + 3.0 } else { 12.0 };
+                let main = plan.main_edge(va, vb);
+                let usual = if main { 0.5 * plan.main_width(va, vb) + 3.0 } else { 7.0 };
                 let (a, b) = (c.pts[e], c.pts[(e + 1) % m]);
                 if !plain || d[e] != usual || c.labels[e] < 0 || site.near_river(lerp(a, b, 0.5), 2.0) {
                     return (d[e], d[e]);
                 }
-                let (ha, hb) = (half_at(va, main, high), half_at(vb, main, high));
+                let (ha, hb) = (half_at(va, main, usual), half_at(vb, main, usual));
                 // (Not splayed more than a foot in ten: a short side takes the mean.)
                 let (mid, off) = (0.5 * (ha + hb), (0.5 * (hb - ha)).clamp(-0.05 * dist(a, b), 0.05 * dist(a, b)));
                 (mid - off, mid + off)
@@ -863,6 +863,8 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                         });
                         Fill::Lots { ward: w, dp, rng: prng, thin, close: false }
                     }
+                    // (0.68 cities) The great temple a processional way leads to, open to the market.
+                    Ward::Temple if plan.great == Some(i) && !closes.contains(&i) => Fill::Great { toward: plan.plaza.map_or([0.0, 0.0], |pz| centroid(&cells[pz].pts)), dp, rng: prng },
                     // A temple's close where `fits` saw that it does (else, with no lots that would
                     // do, its temple alone).
                     _ => Fill::Lots { ward: w, dp, rng: prng, thin: None, close: w == Ward::Temple && closes.contains(&i) },

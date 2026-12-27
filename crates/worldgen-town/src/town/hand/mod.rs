@@ -591,6 +591,8 @@ impl Refill {
                 }
                 Some(Refill { k: 0, w: index_of(&WARDS, ward), close: *close, class: 0, nb, nl, nt: thin.as_ref().map(|t| t.0.len() as u32), st: dp.stepped, fr: dp.frame.map(|u| [u[0].to_bits(), u[1].to_bits()]), bu: dp.burgage, hi: dp.high.map(|h| [h[0].to_bits(), h[1].to_bits()]), al: Some(dp.alley.to_bits()), g: pack(&g) })
             }
+            // (Kept as it was laid out: nothing to lay out again.)
+            Fill::Great { .. } => None,
             Fill::Square(kind) => {
                 let mut g: Vec<f64> = block.iter().flat_map(|p| *p).collect();
                 g.extend((40..44).map(roll));

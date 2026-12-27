@@ -620,6 +620,8 @@ pub struct ParkGround {
 pub const PARK_GROUND_FT: f64 = 20.0;
 /// (189) A Linear town's high street's width (ft; other main streets 18): a street market's.
 pub const HIGH_STREET_FT: f64 = 28.0;
+/// A main street's paved width (ft).
+pub(crate) const MAIN_STREET_FT: f64 = 18.0;
 
 impl ParkGround {
     /// The planned ground at `p` (world ft), bilinear, clamped to the grid.
@@ -1579,8 +1581,11 @@ struct TownPlan {
     /// (189) The middle its rings run round (`seeds::Seeds::hub`); a Linear town's: a point on its
     /// high street.
     hub: P,
-    /// (189) Each main street's (`paths`): a Linear town's high street, wider (`HIGH_STREET_FT`).
-    wide: Vec<bool>,
+    /// Each main street's (`paths`) paved width (ft): `MAIN_STREET_FT`; (189) a Linear town's high street
+    /// `HIGH_STREET_FT`; (0.68 cities) a processional way `signature::way_width`.
+    wide: Vec<f64>,
+    /// (0.68 cities) The patch of the great temple a processional way leads to.
+    great: Option<usize>,
     lattice: Vec<bool>,
     /// (161) The planned lattice's heading (radians): its blocks' alleys and lots run with it.
     axis: f64,
@@ -1615,9 +1620,10 @@ impl TownPlan {
     fn main_edge(&self, a: usize, b: usize) -> bool {
         self.main_edges.contains(&(a.min(b), a.max(b)))
     }
-    /// (189) Whether the edge between corners `a` and `b` is on a Linear town's high street.
-    fn high_edge(&self, a: usize, b: usize) -> bool {
-        self.paths.iter().zip(&self.wide).filter(|x| *x.1).any(|(p, _)| p.windows(2).any(|w| (w[0], w[1]) == (a, b) || (w[0], w[1]) == (b, a)))
+    /// The paved width (ft) of the main street along the edge between corners `a` and `b`: the widest there.
+    fn main_width(&self, a: usize, b: usize) -> f64 {
+        let on = |p: &[usize]| p.windows(2).any(|w| (w[0], w[1]) == (a, b) || (w[0], w[1]) == (b, a));
+        self.paths.iter().zip(&self.wide).filter(|x| *x.1 > MAIN_STREET_FT && on(x.0)).fold(MAIN_STREET_FT, |w, x| w.max(*x.1))
     }
 
     fn roll(&self, i: usize, stage: i64) -> f64 {

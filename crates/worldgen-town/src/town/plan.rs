@@ -1,6 +1,7 @@
 //! Town plans: road ends and directions, Voronoi patches, `TownPlan` and `plan_town`.
 
 use super::*;
+use crate::lod::signature::Signature;
 pub(super) use crate::t0::radii::OUTSKIRTS;
 
 /// What a settlement is laid out from: its ground (`Site`), where its roads arrive (local
@@ -50,9 +51,10 @@ pub(super) fn plan_for(world: &World, t0: &T0, index: usize, site: &Site, s: &Se
     let pattern = set.or_else(frozen).unwrap_or_else(|| super::pattern::auto(site, s, r, planning));
     // (A pattern set by hand is followed at least fairly strictly, more as the slider rises.)
     let laid = if set.is_some() { planning.max(super::pattern::HAND_FLOOR) } else if pattern != super::pattern::Pattern::Grid { planning.max(super::planning::MIXED) } else { planning };
+    let known = super::signature::of(world, t0, index);
     match frozen_ends(world, t0, index) {
-        Some((was, heading)) => plan_town(site, s, r, &was, Some(&heading), planning, laid, pattern, rng),
-        None => plan_town(site, s, r, now, None, planning, laid, pattern, rng),
+        Some((was, heading)) => plan_town(site, s, r, &was, Some(&heading), planning, laid, pattern, known, rng),
+        None => plan_town(site, s, r, now, None, planning, laid, pattern, known, rng),
     }
 }
 
@@ -336,7 +338,7 @@ fn water_beyond(site: &Site, a: P, b: P, inside: P) -> bool {
 
 /// (161: `planning`, 0-1, how planned its streets are: `town::planning`.)
 #[allow(clippy::too_many_arguments)]
-pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8)], headings: Option<&[Option<P>]>, planning: f64, laid: f64, pattern: super::pattern::Pattern, rng: &mut Pcg32) -> TownPlan {
+pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8)], headings: Option<&[Option<P>]>, planning: f64, laid: f64, pattern: super::pattern::Pattern, known: Option<Signature>, rng: &mut Pcg32) -> TownPlan {
     // (161) A planned town's lattice runs with its chief road's way in (the first of the most
     // important class), else with a rolled heading.
     let axis = match road_ends.iter().filter(|(e, _)| len(*e) > 1.0).min_by_key(|(_, c)| *c) {
@@ -871,12 +873,12 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     }
     // (The main streets that are the high street: those laid along it, and a gate's run mostly
     // along its line.)
-    let wide: Vec<bool> = paths
+    let mut wide: Vec<f64> = paths
         .iter()
         .enumerate()
         .map(|(pi, p)| {
             if pattern != super::pattern::Pattern::Linear {
-                return false;
+                return super::MAIN_STREET_FT;
             }
             let u = [libm::cos(axis), libm::sin(axis)];
             let (mut on, mut all) = (0.0, 0.0);
@@ -888,9 +890,16 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
                     on += len(d);
                 }
             }
-            pi >= high_from || (all > 0.0 && on >= 0.5 * all)
+            if pi >= high_from || (all > 0.0 && on >= 0.5 * all) { super::HIGH_STREET_FT } else { super::MAIN_STREET_FT }
         })
         .collect();
+    // (0.68 cities) The processional way, one of the gates' main streets, and the patch of the great
+    // temple it leads to across the market (`signature::procession`).
+    let open = |i: usize| usable(i) && Some(i) != castle_face && Some(i) != plaza && site.grade(&mesh.face_pts(i)) < 0.12;
+    let procession = plaza.filter(|_| known == Some(Signature::Procession)).and_then(|pz| super::signature::procession(&mesh, &paths[..high_from], pz, &labels[pz], &open));
+    if let Some((pi, _)) = procession {
+        wide[pi] = super::signature::way_width(s.tier);
+    }
     // Curve the main streets: the patches along them bend with them.
     let mut keep_v: Vec<usize> = plaza.map(|pz| mesh.faces[pz].clone()).unwrap_or_default();
     if let Some(cf) = castle_face {
@@ -965,7 +974,13 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     }
     // (161: never among a planned quarter's blocks: its streets run straight.)
     let on_grid = |v: usize| !vf[v].is_empty() && vf[v].iter().all(|&f| lattice[f]);
-    for path in &paths {
+    for (pi, path) in paths.iter().enumerate() {
+        // (A processional way runs straight in from its gate, as far as the patches along it allow.)
+        if procession.is_some_and(|p| p.0 == pi) {
+            let free = |v: usize| !(gates.contains(&v) || pinned[v] || ring.contains(&v) || keep_v.contains(&v) || spoke_end.contains(&v));
+            super::signature::straighten(&mut mesh, &vf, path, &free, &|q| !site.wet(q) && !site.near_river(q, 0.0));
+            continue;
+        }
         mesh.smooth_chain(&vf, path, false, &|v| gates.contains(&v) || pinned[v] || ring.contains(&v) || keep_v.contains(&v) || spoke_end.contains(&v) || on_grid(v), 2);
     }
 
@@ -1035,6 +1050,10 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     if let Some(pz) = plaza {
         ward[pz] = Some(Ward::Plaza);
     }
+    let great = procession.and_then(|p| p.1);
+    if let Some(g) = great {
+        ward[g] = Some(Ward::Temple);
+    }
     let mut free: Vec<usize> = (0..n_inner).filter(|&i| usable(i) && ward[i].is_none()).collect();
     if let Some(castle) = castle_face {
         ward[castle] = Some(Ward::Castle);
@@ -1049,7 +1068,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         _ => 3,
     };
     if let Some(pz) = plaza {
-        let chosen: Vec<usize> = neighbors(pz).into_iter().filter(|&j| usable(j) && ward[j].is_none()).take(temples).collect();
+        let chosen: Vec<usize> = neighbors(pz).into_iter().filter(|&j| usable(j) && ward[j].is_none()).take(temples - great.is_some() as usize).collect();
         for j in chosen {
             ward[j] = Some(Ward::Temple);
         }
@@ -1179,7 +1198,12 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     shanty::grow(&cells, &wet, n_inner, pseed, spacing, r_out, &gate_pts, &usable, &neighbors, &mut ward);
 
     // District groups (`groups::merge`).
-    let (base_seed, group) = groups::merge(&cells, &ward, &wet, n_inner, pseed, &edge_v, &main_edge);
+    // (The great temple's patch keeps to itself.)
+    let mut alone = ward.clone();
+    if let Some(g) = great {
+        alone[g] = None;
+    }
+    let (base_seed, group) = groups::merge(&cells, &alone, &wet, n_inner, pseed, &edge_v, &main_edge);
 
     // Named districts.
     let crossings: Vec<P> = bridged.iter().map(|&((_, v, _), _)| mesh.pos[v]).collect();
@@ -1248,6 +1272,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         laid,
         hub,
         wide,
+        great,
         lattice,
         axis,
         pattern,

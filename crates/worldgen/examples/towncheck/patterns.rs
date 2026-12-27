@@ -117,6 +117,17 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
             say!("      {:?} ruined homes {} of {}, about fx {:.6} fy {:.6}", within.map(|q| q.kind), fallen.len(), l.buildings.len(), c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
             r.tally(if fallen.is_empty() { "RUINED QUARTER MISSING" } else { "ruined quarters laid" }, 1);
         }
+        if *sig == signature::Signature::Procession {
+            let l = worldgen::town::layout(world, t0, k);
+            let way = l.roads.iter().filter(|r| r.1 == 4).max_by(|a, b| a.2.total_cmp(&b.2));
+            let run = way.map_or(0.0, |w| w.0.windows(2).map(|s| worldgen::town::geom::dist(s[0], s[1])).sum::<f64>());
+            let direct = way.map_or(1.0, |w| worldgen::town::geom::dist(w.0[0], w.0[w.0.len() - 1]));
+            let great = l.buildings.iter().filter(|b| worldgen::town::temple::is_temple(b)).max_by(|a, b| worldgen::town::geom::area(&a.poly).abs().total_cmp(&worldgen::town::geom::area(&b.poly).abs()));
+            let (size, c) = great.map_or((0.0, [0.0, 0.0]), |b| (worldgen::town::geom::area(&b.poly).abs(), worldgen::town::geom::centroid(&b.poly)));
+            let ft = way.map_or(0.0, |w| w.2);
+            say!("      way {ft:.0} ft wide, {run:.0} ft long ({:.2} of straight), temple {size:.0} sq ft, about fx {:.6} fy {:.6}", run / direct.max(1.0), c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
+            r.tally(if ft >= 30.0 { "processional ways laid" } else { "PROCESSIONAL WAY MISSING" }, 1);
+        }
         let near = (0..all.len()).filter(|&o| o != k && all[o] == Some(*sig)).map(|o| ((t0.settlements[o].x - s.x).powi(2) + (t0.settlements[o].y - s.y).powi(2)).sqrt() / world.geom.map_w_ft).fold(f64::MAX, f64::min);
         if near < 0.06 {
             r.tally("two alike within 6% of the map's width", 1);
