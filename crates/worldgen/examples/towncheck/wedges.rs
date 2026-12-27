@@ -242,6 +242,19 @@ pub(crate) fn wings(world: &World, t0: &T0, label: &str, r: &mut Report) {
             say!("    {label} L{li} b{} {form} {kind} at {:.0},{:.0} fx {:.6} fy {:.6}", b.id, c[0], c[1], c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
         }
         r.tally("buildings", l.buildings.len());
+        // (0.68 cities) Houses granted dormers, and how many of them face a street (`roof::front`).
+        for b in l.buildings.iter().filter(|b| town::roof::mark(&l, b) == town::roof::Mark::Dormers) {
+            let (f, o) = (town::roof::front(&l, b) as usize, town::geom::obb(&b.poly));
+            let kind = if f == 0 {
+                "no street side"
+            } else if o.short < 19.0 {
+                "too narrow a roof"
+            } else {
+                let (p, q) = (b.poly[f - 1], b.poly[f % b.poly.len()]);
+                if town::geom::dist(p, q) > 0.6 * o.long { "drawn" } else { "a gable to the street" }
+            };
+            r.tally(&format!("houses with dormers: {kind}"), 1);
+        }
         // (0.68 cities) How much of each district (30 ordinary roofs or more) its commonest roof covers.
         if t0.settlements[li].tier >= Tier::City {
             let mut by: std::collections::BTreeMap<u64, Vec<u8>> = Default::default();

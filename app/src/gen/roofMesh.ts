@@ -242,7 +242,7 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
     if (!roof.cone && flat) {
       flatRoof(g, roof.pts, tint);
       if (roof.smoke) smoke(g, roof.pts, 0.2);
-      else flatDetails(g, roof, roof.pts, tint);
+      else flatDetails(g, roof, roof.pts.length === 8 ? roof.pts : mainPart(roof.pts), tint);
       g.outline(roof.pts, INK_OUT, ROOF_INK);
       frontDetails(g, roof);
       continue;
@@ -295,6 +295,11 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
     if (!roof.cone) frontDetails(g, roof);
   }
   return g.build();
+}
+
+/** The biggest convex part of an L's (or the like's) footprint: where its hatch and awning go. */
+function mainPart(pts: number[]): number[] {
+  return roofParts(pts).map((p) => p.pts).reduce((a, b) => (Math.abs(signedArea(b)) > Math.abs(signedArea(a)) ? b : a));
 }
 
 /** Roof shapes (`town::roof::Shape`). */
@@ -752,9 +757,14 @@ function faceShade(ax: number, ay: number, bx: number, by: number, ccw: boolean,
   // (Outward: a polygon of positive signed area has its inside to the left of a→b in these axes.)
   let [nx, ny] = [(by - ay) / l, -(bx - ax) / l];
   if (!ccw) [nx, ny] = [-nx, -ny];
-  const lit = (-(nx + ny) / Math.SQRT2 + 1) / 2;
-  // (The shadowed face about a quarter darker than the lit one.)
-  return shadeHex(tint, 0.86 + 0.28 * lit);
+  return shadeHex(tint, slopeLight(nx, ny));
+}
+
+/** How light a slope facing (nx, ny) is: the shadowed one about a quarter darker than the lit; where a ridge runs
+ * along the light, both sides at one angle to it, the north-eastern a step lighter, so it still reads as a ridge. */
+function slopeLight(nx: number, ny: number): number {
+  const [to, across] = [-(nx + ny) / Math.SQRT2, (nx - ny) / Math.SQRT2];
+  return 1 + 0.14 * to + 0.06 * across * (1 - Math.abs(to));
 }
 
 /** A temple's roof (`Roof.parts`: its body, transept and apse): the nave and choir under one ridge from a
@@ -1166,6 +1176,15 @@ function chord(pts: number[], ox: number, oy: number, ux: number, uy: number, cx
 function gableRoof(g: MeshBuilder, pts: number[], tint: number, dir?: [number, number]) {
   const { cx, cy, ux, uy, lo, hi, halfW, rx, ry } = frame(pts, dir);
   const [nx, ny] = [-uy, ux];
+  // (A lot that narrows by nearly half has no gable at its thin end: hipped to a short ridge.)
+  if (!dir) {
+    const across = (t: number) => {
+      const [a, b] = chord(pts, rx + ux * t, ry + uy * t, nx, ny, cx, cy, 4 * halfW + hi - lo);
+      return Math.max(0, b - a);
+    };
+    const [a, b] = [across(lo + 0.12 * (hi - lo)), across(hi - 0.12 * (hi - lo))];
+    if (Math.min(a, b) < 0.55 * Math.max(a, b)) return hipRoof(g, pts, tint);
+  }
   for (const sg of [1, -1]) {
     const half = clipHalf(pts, rx, ry, -sg * nx, -sg * ny);
     if (half.length < 6) continue;
@@ -1174,8 +1193,7 @@ function gableRoof(g: MeshBuilder, pts: number[], tint: number, dir?: [number, n
       const [dx, dy] = [half[i] - rx, half[i + 1] - ry];
       uvd.push(g.seed + (dx * ux + dy * uy) / FT, (halfW - sg * (dx * nx + dy * ny)) / FT, 1);
     }
-    const lit = (-(sg * nx + sg * ny) / Math.SQRT2 + 1) / 2;
-    g.face(half, uvd, shadeHex(tint, 0.86 + 0.28 * lit));
+    g.face(half, uvd, shadeHex(tint, slopeLight(sg * nx, sg * ny)));
   }
   const [t0, t1] = chord(pts, rx, ry, ux, uy, cx, cy, hi - lo + 1);
   if (t1 > t0) ridgeLine(g, rx + ux * t0, ry + uy * t0, rx + ux * t1, ry + uy * t1, tint);
@@ -1296,8 +1314,8 @@ const PLASTER = 0xb4a68b;
 /** A dome of radius r about (cx, cy) on its drum: its shadow on the roof round it, the drum's ring and a
  * lip on it, the dome in sixteen gores rising to a crown pulled towards the NW light (so it stands up off
  * the roof), each gore in one of three flat tones by the way it faces (lit NW, shaded SE), a lit cap at
- * the crown, ribs between gores up to a finial and (not whitewash) two courses of tiles round it, inked
- * round. */
+ * the crown, ribs between gores up to a finial and two courses of tiles round it, inked round; a
+ * whitewashed one smooth, in three round steps. */
 function dome(g: MeshBuilder, cx: number, cy: number, r: number, tint: number) {
   const n = 24;
   const white = g.mat === 11;
@@ -1309,6 +1327,17 @@ function dome(g: MeshBuilder, cx: number, cy: number, r: number, tint: number) {
   // (The crown: off the middle towards the light.)
   const nw = -Math.SQRT1_2;
   const [ax, ay] = [cx + nw * r * 0.22, cy + nw * r * 0.22];
+  if (white) {
+    // (Limewash, smooth: flat round steps of light, a crescent of shade left at the south-east.)
+    for (const [f, k] of [[1, 0.86], [0.87, 0.98], [0.56, 1.07]]) {
+      const d = nw * r * (1 - f) * 0.8;
+      g.poly(circle(cx + d, cy + d, r * f, 16), shadeHex(tint, k));
+    }
+    g.outline(circle(cx, cy, r, 16), INK_OUT, ROOF_INK);
+    g.poly(circle(ax, ay, Math.max(2, r * 0.09), 8), ROOF_INK);
+    g.poly(circle(ax - r * 0.015, ay - r * 0.015, Math.max(1, r * 0.05), 8), 0xb8963e);
+    return;
+  }
   const gores = 16;
   const rim = (k: number): [number, number] => [cx + r * Math.cos((2 * Math.PI * k) / gores), cy + r * Math.sin((2 * Math.PI * k) / gores)];
   for (let k = 0; k < gores; k++) {
@@ -1320,16 +1349,14 @@ function dome(g: MeshBuilder, cx: number, cy: number, r: number, tint: number) {
   }
   g.poly(circle(ax + nw * r * 0.06, ay + nw * r * 0.06, r * 0.3, 12), shadeHex(tint, 1.14), 0.9);
   // (Courses of tiles round it, each ring nearer the crown as it rises.)
-  const rib = shadeHex(tint, white ? 0.84 : 0.7);
-  if (!white) {
-    for (const f of [0.72, 0.44]) {
-      const [ox, oy] = [cx + (ax - cx) * (1 - f), cy + (ay - cy) * (1 - f)];
-      g.outline(circle(ox, oy, r * f, n), 0.016 * PX, rib, 0.75);
-    }
+  const rib = shadeHex(tint, 0.7);
+  for (const f of [0.72, 0.44]) {
+    const [ox, oy] = [cx + (ax - cx) * (1 - f), cy + (ay - cy) * (1 - f)];
+    g.outline(circle(ox, oy, r * f, n), 0.016 * PX, rib, 0.75);
   }
-  for (let k = 0; k < gores; k += white ? 2 : 1) {
+  for (let k = 0; k < gores; k++) {
     const [p] = [rim(k)];
-    g.line(p[0] + (ax - p[0]) * 0.03, p[1] + (ay - p[1]) * 0.03, ax + (p[0] - ax) * 0.12, ay + (p[1] - ay) * 0.12, (k % 2 ? 0.012 : 0.02) * PX, rib, white ? 0.65 : 0.85);
+    g.line(p[0] + (ax - p[0]) * 0.03, p[1] + (ay - p[1]) * 0.03, ax + (p[0] - ax) * 0.12, ay + (p[1] - ay) * 0.12, (k % 2 ? 0.012 : 0.02) * PX, rib, 0.85);
   }
   g.outline(circle(cx, cy, r, n), INK_OUT, ROOF_INK);
   g.poly(circle(ax, ay, Math.max(2, r * 0.09), 8), ROOF_INK);

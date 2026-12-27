@@ -132,8 +132,9 @@ void main() {
                     s = mix(1.0, fx < 0.32 ? 1.08 : fx < 0.7 ? 1.0 : 0.9, kp) * mix(0.86, 1.0, stp(0.8, q.w, px));
                     c = mix(c, vec3(0.45, 0.31, 0.23) / max(s, 0.5), 0.55 * ln(q.z, lw * 1.2, px));
                 } else if (mat == 3) {
-                    // Wood shingle: uneven courses of odd-width shingles, close tones, a grain stroke in each.
-                    float vv = v + wob;
+                    // Wood shingle: uneven courses of odd-width shingles, close tones.
+                    // (Its courses broken every 7 ft or so: unbroken they read as floorboards.)
+                    float vv = v + wob + 0.9 * hash(vec2(floor(u / 7.0), 3.0));
                     float row = floor(vv / 3.2);
                     float x = u / 2.8 + 0.37 * row + 0.3 * hash(vec2(row, 5.0));
                     x += 0.25 * sin(x * 1.9 + row * 1.7);
@@ -142,20 +143,20 @@ void main() {
                     float fv = fract(vv / 3.2 + 0.08 * (tile - 0.5)) * 3.2;
                     // (A tone per course.)
                     s = mix(1.0, tone3(hash(vec2(row, 2.0))), 0.7) * mix(1.0, 0.9, stp(2.6, fv, px));
-                    s *= 1.0 - 0.26 * ln(fv, lw, px);
-                    s *= 1.0 - 0.24 * kp * ln(min(fx, 1.0 - fx) * 2.8, lw, px);
-                    float gx = abs(fx - 0.3 - 0.4 * fract(tile * 7.3)) * 2.8;
-                    s *= 1.0 - 0.14 * kp * ln(gx, lw, px) * step(0.4, fv) * step(fv, 1.2 + 0.9 * tile);
+                    s *= 1.0 - 0.18 * ln(fv, lw, px);
+                    s *= 1.0 - 0.3 * kp * ln(min(fx, 1.0 - fx) * 2.8, lw, px);
                 } else if (mat == 4) {
                     // Turf: a few painted grassy lumps (lighter upslope, a soft rim below), now and then a flower.
                     vec2 cell = floor(p / 4.4);
                     float fh = hash(cell + 17.0);
-                    vec2 o = p - (cell + 0.5 + 0.18 * (vec2(fh, hash(cell + 5.0)) - 0.5)) * 4.4;
-                    float r = 1.3 + 0.4 * hash(cell + 3.0);
+                    vec2 o = p - (cell + 0.5 + 0.4 * (vec2(fh, hash(cell + 5.0)) - 0.5)) * 4.4;
+                    float r = 0.9 + 0.8 * hash(cell + 3.0);
                     float d = length(o * vec2(0.85, 1.0));
-                    float in1 = 1.0 - stp(r, d, px);
-                    s = mix(0.95, o.y > 0.15 * r ? 1.07 : 1.01, in1);
-                    s *= 1.0 - 0.14 * ln(abs(d - r), lw, px) * step(o.y, 0.1);
+                    // (A third of them bare: in full rows they read as studs.)
+                    float lump = step(0.33, hash(cell + 9.0));
+                    float in1 = lump * (1.0 - stp(r, d, px));
+                    s = mix(0.975, o.y > 0.15 * r ? 1.045 : 1.005, in1);
+                    s *= 1.0 - 0.1 * lump * ln(abs(d - r), lw, px) * step(o.y, 0.1);
                     // (Soft green tufts: the lumps' lit tops greener.)
                     c *= mix(vec3(1.0), vec3(0.94, 1.07, 0.88), in1 * step(0.15 * r, o.y));
                     if (fh > 0.92) c = mix(c, (fh > 0.96 ? vec3(0.84, 0.81, 0.68) : vec3(0.78, 0.66, 0.34)) / max(s, 0.5), ln(length(o - vec2(0.0, 0.3 * r)), 0.32, px));
@@ -189,7 +190,7 @@ void main() {
                     float twist = step(0.5, fract((u + v) * 1.2));
                     c = mix(c, vec3(0.42, 0.35, 0.26) * (0.88 + 0.18 * twist) / max(s, 0.5), rope);
                 } else if (mat == 10) {
-                    // Plank: broad boards down the slope in three tones, seams, butt joints here and there, a grain
+                    // Plank: broad boards down the slope in three tones, seams, butt joints on a board in three, a grain
                     // stroke on each board.
                     float x = u / 2.2;
                     float fx = fract(x);
@@ -199,7 +200,7 @@ void main() {
                     // (A tone per 3 boards.)
                     s = tone3(hash(vec2(floor(floor(x) / 3.0), 4.0)));
                     s *= 1.0 - 0.28 * ln(min(fx, 1.0 - fx) * 2.2, lw, px);
-                    s *= 1.0 - 0.24 * ln(min(e, 1.0 - e) * 9.0, lw, px);
+                    s *= 1.0 - 0.24 * step(0.65, bh) * ln(min(e, 1.0 - e) * 9.0, lw, px);
                     float gx = abs(fx - 0.3 - 0.4 * fract(tile * 5.1)) * 2.2;
                     s *= 1.0 - 0.12 * kp * ln(gx, lw, px) * step(0.15, e) * step(e, 0.7);
                 } else {

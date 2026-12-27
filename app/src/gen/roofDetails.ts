@@ -1,5 +1,5 @@
 // What stands on ordinary roofs (0.68 cities): chimneys, dormers, a guildhall's lantern, a shop's awning or a big
-// house's balcony over the street, and on flat ones a hatch, an awning and pots.
+// house's balcony over the street, and on flat ones a hatch, and an awning or pots.
 // Drawn into the roof mesh (`roofMesh.ts`), so nothing more to draw; each roof's own by its place (`Roof.idx`).
 import type { Roof } from './battlePrep';
 import type { MeshBuilder } from './roofMesh';
@@ -45,25 +45,24 @@ function chimney(g: MeshBuilder, f: Fr, t: number, s: number, a: number, b: numb
   g.poly(far, 0x000000, 0.26);
   inked(g, f, t, s, A, B);
   g.poly(near, shadeHex(rgb, 1.12));
-  g.poly(box(f, t, s, A - 0.35 * FT, B - 0.35 * FT), shadeHex(rgb, 0.84));
   for (let i = 0; i < pots; i++) {
-    const at = t + ((i + 0.5) / pots - 0.5) * 2 * (A - 0.35 * FT);
-    g.poly(box(f, at, s, 0.42 * FT, 0.42 * FT), 0x1e1a16);
+    const at = t + ((i + 0.5) / pots - 0.5) * 2 * (A - 0.3 * FT);
+    g.poly(box(f, at, s, 0.65 * FT, 0.65 * FT), 0x1e1a16);
   }
 }
 
 /** A gabled dormer on the slope to side `sg`, `w` half wide: its little ridge runs level out from the slope, its two
  * cheeks' roofs meeting the slope in valleys. */
 function dormer(g: MeshBuilder, f: Fr, t: number, sg: number, w: number, tint: number) {
-  const [s0, s1] = [f.halfW * 0.3, Math.min(f.halfW * 0.86, f.halfW - 0.8 * FT)];
+  const s1 = Math.min(f.halfW * 0.86, f.halfW - 0.8 * FT);
+  const s0 = Math.max(f.halfW * 0.3, s1 - 7 * FT);
   const v = Math.min(s0 + w, s1 - 0.8 * FT);
   const p = (dt: number, s: number) => on(f, t + dt, sg * s);
   const shadow = [...p(-w, v), ...p(w, v), ...p(w, s1), ...p(-w, s1)].map((x) => x + 1.1 * FT);
   g.poly(shadow, 0x000000, 0.24);
-  // (Its ink under it, as `inked`: and the window's sill showing under its eave.)
+  // (Its ink under it, as `inked`.)
   const e = LINE;
   g.poly([...p(-w - e, v - e * 0.4), ...p(0, s0 - e * 1.4), ...p(w + e, v - e * 0.4), ...p(w + e, s1 + e), ...p(-w - e, s1 + e)], INK);
-  g.poly([...p(-w * 0.8, s1 + e), ...p(w * 0.8, s1 + e), ...p(w * 0.8, s1 + e + 0.4 * FT), ...p(-w * 0.8, s1 + e + 0.4 * FT)], 0xe3d3a6);
   for (const side of [-1, 1]) {
     // (Facing along the ridge, `side`.)
     const lit = (-(side * (f.ux + f.uy)) / Math.SQRT2 + 1) / 2;
@@ -77,6 +76,16 @@ function dormer(g: MeshBuilder, f: Fr, t: number, sg: number, w: number, tint: n
   g.line(ax, ay, bx, by, LINE, INK, 0.7);
 }
 
+/** Which slope of its ridge (`dormer`'s `sg`) comes down to its street front (`Roof.front`); 0 neither: a gable end does. */
+function streetSlope(f: Fr, roof: Roof): number {
+  if (!roof.front) return 0;
+  const n = roof.pts.length / 2;
+  const [i, j] = [roof.front - 1, roof.front % n];
+  const [ax, ay, bx, by] = [roof.pts[i * 2], roof.pts[i * 2 + 1], roof.pts[j * 2], roof.pts[j * 2 + 1]];
+  if (Math.abs((bx - ax) * f.ux + (by - ay) * f.uy) < 0.85 * Math.hypot(bx - ax, by - ay)) return 0;
+  return ((ax + bx) / 2 - f.rx) * -f.uy + ((ay + by) / 2 - f.ry) * f.ux > 0 ? 1 : -1;
+}
+
 /** A pitched house's chimneys and dormers (`pts`: its roof's, or its main range's). */
 export function pitchedDetails(g: MeshBuilder, roof: Roof, pts: number[], tint: number) {
   if (roof.smoke || ![THATCH, SLATE, CLAY, SHINGLE, GLAZED, PLANK].includes(roof.material) || (roof.shape !== HIP && roof.shape !== GABLE) || pts.length !== 8) return;
@@ -87,39 +96,33 @@ export function pitchedDetails(g: MeshBuilder, roof: Roof, pts: number[], tint: 
   const end = roof.shape === HIP ? f.halfW : 2 * FT;
   const [lo, hi] = [f.lo + end, f.hi - end];
   const big = long * half * 2 > 1400;
-  const stacks: number[] = [];
-  const dormers = roof.mark !== 3 && roof.material !== THATCH && roof.material !== PLANK && roof.floors >= 2 && half >= 9.5 && roll(roof, 7) < 0.4;
-  const side = roll(roof, 8) < 0.5 ? 1 : -1;
-  const both = big && roll(roof, 9) < 0.5;
+  // (Down the slope over its street, never toward the house next door: none on a gable to the street.)
+  const side = roof.mark === 4 && roof.material !== THATCH && roof.material !== PLANK && half >= 9.5 ? streetSlope(f, roof) : 0;
+  const dormers = side !== 0;
   if (roll(roof, 1) < 0.85) {
     const rgb = roof.material === THATCH || roll(roof, 2) < 0.55 ? STACKS[0] : roll(roof, 3) < 0.75 ? STACKS[1] : STACKS[2];
     const first = roll(roof, 4) < 0.5;
     // (On the slope away from the dormers.)
     const s = dormers ? -side * 0.22 * f.halfW : (roll(roof, 5) - 0.5) * 0.5 * f.halfW;
-    const at = (first: boolean) => (hi > lo ? (first ? lo + 0.12 * (hi - lo) : hi - 0.12 * (hi - lo)) : (lo + hi) / 2);
-    stacks.push(at(first));
-    chimney(g, f, at(first), s, big ? 2.1 : 1.35, big ? 1.25 : 1.15, big ? 2 : 1, rgb);
-    if (hi - lo > 22 * FT && roll(roof, 6) < 0.6) {
-      stacks.push(at(!first));
-      chimney(g, f, at(!first), dormers ? s : -s, 1.35, 1.15, 1, rgb);
+    // (By an end, a third along, or amid it.)
+    const along = [0.05, 0.05, 0.35, 0.5][Math.floor(roll(roof, 10) * 4)];
+    const at = (first: boolean) => (hi > lo ? (first ? lo + along * (hi - lo) : hi - along * (hi - lo)) : (lo + hi) / 2);
+    chimney(g, f, at(first), s, big ? 2.3 : 1.8, 1.45, big ? 2 : 1, rgb);
+    if (big && along < 0.4 && hi - lo > 22 * FT && roll(roof, 6) < 0.6) {
+      chimney(g, f, at(!first), dormers ? s : -s, 1.8, 1.45, 1, rgb);
     }
   }
   if (!dormers) return;
-  // (In a row down one slope, or both on a big house; clear of the hips.)
+  // (One, off the middle as often as not, or a row of two or three; clear of the hips.)
   const w = Math.min(3, half * 0.24) * FT;
   const room = roof.shape === HIP ? [f.lo + 0.9 * f.halfW + w, f.hi - 0.9 * f.halfW - w] : [f.lo + 3 * FT + w, f.hi - 3 * FT - w];
   if (room[1] < room[0]) return;
-  const n = Math.min(3, 1 + Math.floor((room[1] - room[0]) / (4 * w)));
-  for (const sg of both ? [side, -side] : [side]) {
-    for (let i = 0; i < n; i++) {
-      const t = n === 1 ? (room[0] + room[1]) / 2 : room[0] + ((room[1] - room[0]) * i) / (n - 1);
-      // (Not against a chimney.)
-      if (sg === side || stacks.every((c) => Math.abs(c - t) > w + 2.8 * FT)) dormer(g, f, t, sg, w, tint);
-    }
-  }
+  const n = Math.min(1 + Math.floor((room[1] - room[0]) / (4 * w)), roll(roof, 7) < 0.45 ? 1 : roll(roof, 9) < 0.6 ? 2 : 3);
+  const one = [0.5, 0.2, 0.8][Math.floor(roll(roof, 8) * 3)];
+  for (let i = 0; i < n; i++) dormer(g, f, room[0] + (room[1] - room[0]) * (n === 1 ? one : i / (n - 1)), side, w, tint);
 }
 
-/** A flat roof lived on: its stair's hatch, and on some a striped awning with a rug and pots under the sky. */
+/** A flat roof lived on: its stair's hatch, and on some a striped awning, or pots along the parapet. */
 export function flatDetails(g: MeshBuilder, roof: Roof, pts: number[], tint: number) {
   if (pts.length !== 8 || roll(roof, 1) >= 0.75) return;
   const f = frame(pts);
@@ -133,20 +136,23 @@ export function flatDetails(g: MeshBuilder, roof: Roof, pts: number[], tint: num
   inked(g, f, mid + ka * (T - 2.4 * FT), kb * (S - 2 * FT), 2.2 * FT, 1.7 * FT);
   g.poly(hatch, shadeHex(tint, 1.16));
   g.poly(box(f, mid + ka * (T - 2.4 * FT), kb * (S - 2 * FT), 1.5 * FT, 1.05 * FT), 0x5a4030);
-  if (roll(roof, 4) >= 0.5) return;
+  const lived = roll(roof, 4);
+  if (lived >= 0.55) return;
+  if (lived < 0.2) {
+    for (let i = 0; i < 3; i++) {
+      const [pt, ps] = [mid + ka * (T - FT), -kb * (S - (1 + 2.1 * i) * FT)];
+      inked(g, f, pt, ps, 0.65 * FT, 0.65 * FT);
+      g.poly(box(f, pt, ps, 0.65 * FT, 0.65 * FT), i % 2 ? 0x7d9a4c : 0xa8603f);
+    }
+    return;
+  }
   const cloth = CLOTHS[Math.floor(roll(roof, 5) * CLOTHS.length)];
-  const [a, b] = [Math.min(4.5 * FT, T * 0.42), Math.min(3.6 * FT, S * 0.45)];
+  const [a, b] = [Math.min((3 + 3 * roll(roof, 6)) * FT, T * 0.42), Math.min((2.8 + 1.4 * roll(roof, 7)) * FT, S * 0.45)];
   const [ct, cs] = [mid - ka * (T - a - 0.4 * FT), -kb * (S - b - 0.4 * FT)];
   const sheet = box(f, ct, cs, a, b);
   g.poly(sheet.map((v) => v + 1.5 * FT), 0x000000, 0.24);
   inked(g, f, ct, cs, a, b);
   for (let i = 0; i < 6; i++) g.poly(box(f, ct - a + ((i + 0.5) * a) / 3, cs, a / 6, b), i % 2 ? 0xe9dcc0 : cloth);
-  // (Pots along the parapet.)
-  for (let i = 0; i < 3; i++) {
-    const [pt, ps] = [mid + ka * (T - FT), -kb * (S - (1 + 2.1 * i) * FT)];
-    inked(g, f, pt, ps, 0.65 * FT, 0.65 * FT);
-    g.poly(box(f, pt, ps, 0.65 * FT, 0.65 * FT), i % 2 ? 0x7d9a4c : 0xa8603f);
-  }
 }
 
 /** What hangs over a building's street front (`Roof.front`): a shop's striped awning, a big house's balcony. */
@@ -162,9 +168,9 @@ export function frontDetails(g: MeshBuilder, roof: Roof) {
   /** `t` along the front, `d` out from it (px). */
   const quad = (t0: number, t1: number, d0: number, d1: number, off = 0) => [t0, d0, t1, d0, t1, d1, t0, d1].reduce<number[]>((p, _, k, q) => (k % 2 ? p : [...p, ax + ex * q[k] + ox * q[k + 1] + off, ay + ey * q[k] + oy * q[k + 1] + off]), []);
   const awning = roof.mark === 1;
-  const w = awning ? Math.min(long - 2 * FT, Math.max(9 * FT, long * (0.4 + 0.25 * roll(roof, 21)))) : Math.min(long - 3 * FT, 9 * FT);
+  const w = awning ? Math.min(long - 2 * FT, Math.max(9 * FT, long * (0.4 + 0.25 * roll(roof, 21)))) : Math.min(long - 3 * FT, (10 + 4 * roll(roof, 21)) * FT);
   const t0 = (long - w) * (awning ? 0.25 + 0.5 * roll(roof, 22) : 0.5);
-  const deep = (awning ? 4 : 3.4) * FT;
+  const deep = (awning ? 4 : 3) * FT;
   g.poly(quad(t0, t0 + w, 0, deep, 1.3 * FT), 0x000000, 0.24);
   g.poly(quad(t0 - LINE, t0 + w + LINE, 0, deep + LINE), INK);
   if (awning) {
@@ -177,10 +183,6 @@ export function frontDetails(g: MeshBuilder, roof: Roof) {
     // (Its rail, then its boards inside.)
     g.poly(quad(t0, t0 + w, 0, deep), 0x8d6a48);
     g.poly(quad(t0 + 0.45 * FT, t0 + w - 0.45 * FT, 0, deep - 0.45 * FT), 0xb58e63);
-    for (const t of [t0 + 1.3 * FT, t0 + w - 1.3 * FT]) {
-      g.poly(quad(t - 0.62 * FT, t + 0.62 * FT, deep - 1.75 * FT, deep - 0.5 * FT), INK);
-      g.poly(quad(t - 0.5 * FT, t + 0.5 * FT, deep - 1.63 * FT, deep - 0.62 * FT), 0x7d9a4c);
-    }
   }
 }
 

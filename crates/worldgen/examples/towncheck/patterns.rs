@@ -107,6 +107,7 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
             continue;
         };
         let land = signature::land(world, t0, k);
+        say!("    {label} L{k} {} fx {:.6} fy {:.6}", worldgen::town::culture::NAMES[s.culture as usize % 5], s.x / world.geom.map_w_ft, s.y / world.geom.map_h_ft);
         say!("    {label} L{k} {:?} {} pop {}: river {:.0} at {:.1} r, span {:.0}, over {:.0}, cliff {}, {:?}", s.tier, sig.name(), s.population, land.river, land.river_off, land.span, land.over, land.cliff, s.reason);
         r.tally(&format!("{} {}", if s.tier >= Tier::City { "city" } else { "town" }, sig.name()), 1);
         if *sig == signature::Signature::Ruins {

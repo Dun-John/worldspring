@@ -70,7 +70,7 @@ fn main() {
                 let bat = worldgen::interior::battlements(b).is_some();
                 let domes: Vec<[f64; 3]> = worldgen::interior::terrace(&l, b).unwrap_or_default().iter().map(|(p, r)| [p[0], p[1], *r]).collect();
                 let poly: Vec<[f64; 2]> = b.poly.iter().map(|p| [p[0], p[1]]).collect();
-                bs.push(serde_json::json!({ "id": b.id, "shape": k.shape as u8, "bat": bat, "cone": b.roof == Some(town::RoofStyle::Cone), "parts": b.parts.len(), "poly": poly, "domes": domes }));
+                bs.push(serde_json::json!({ "id": b.id, "shape": k.shape as u8, "material": k.material as u8, "mark": town::roof::mark(&l, b) as u8, "front": town::roof::front(&l, b), "floors": b.floors, "bat": bat, "cone": b.roof == Some(town::RoofStyle::Cone), "parts": b.parts.len(), "poly": poly, "domes": domes }));
             }
             out.push(serde_json::json!({ "seed": seed, "si": si, "culture": t0.settlements[si].culture % 5, "ain": Some(si) == ain && seed == 1, "w": w, "h": h, "b": bs }));
         }

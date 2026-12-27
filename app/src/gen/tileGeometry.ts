@@ -672,8 +672,10 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
         // A building drawn by hand shows the roof chosen for it, barely softened (`DRAWN_ROOF_MIX`).
         const base = WARD_RGB[ward] ?? WARD_RGB[6];
         const m = roofRgb(material, (attr >>> 29) & 7);
-        const mix = drawn ? DRAWN_ROOF_MIX : 0.6;
-        const shade = drawn ? 1 : (0.94 + 0.12 * (((i * 2654435761) >>> 0) / 4294967296)) * (hasFunc ? 0.88 : 1);
+        // (0.68 cities: a landmark's copper or glaze hardly softened nor deepened, to be found from afar.)
+        const landmark = hasFunc && (material === 6 || material === 7);
+        const mix = drawn ? DRAWN_ROOF_MIX : landmark ? 0.88 : 0.72;
+        const shade = drawn || landmark ? 1 : (0.94 + 0.12 * (((i * 2654435761) >>> 0) / 4294967296)) * (hasFunc ? 0.88 : 1);
         rgb = [0, 1, 2].map((c) => (mix * (((m >> (16 - 8 * c)) & 255) / 255) + (1 - mix) * base[c]) * shade) as [number, number, number];
       } else {
         const base = WARD_RGB[ward] ?? WARD_RGB[6];
