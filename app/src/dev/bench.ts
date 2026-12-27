@@ -97,7 +97,9 @@ export async function runBench(view: MapView, route?: { segs: Seg[]; tick?: (now
 
   const focus = findFocus(view);
   const big = view.overlay?.features.find((f) => f.kind === 'metropolis') ?? view.overlay?.features.find((f) => f.kind === 'city');
-  const city: [number, number] = big ? [big.x, big.y] : focus;
+  // (`&city=<fx>,<fy>`: down into the city there instead, by its share of the map each way.)
+  const at = new URLSearchParams(location.search).get('city')?.split(',').map(Number);
+  const city: [number, number] = at?.length === 2 ? [at[0] * geom.map_w_ft, at[1] * geom.map_h_ft] : big ? [big.x, big.y] : focus;
   const fit = cam.fitZoom(geom.map_w_ft, geom.map_h_ft);
   const region = BATTLEMAP_ZOOM - 10;
   const segs: Seg[] = route?.segs ?? [
