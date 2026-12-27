@@ -914,6 +914,7 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
         let w = |v: Vec<P>| v.into_iter().map(|p| add(p, origin)).collect::<Vec<P>>();
         l.quarters.push(super::super::Quarter { name, kind, patches: patches.into_iter().map(w).collect(), label: w(label) });
     }
+    super::super::roof::settle_districts(&mut l);
     let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     for p in l.buildings.iter().flat_map(|b| b.poly.iter()).chain(l.walls.iter().flatten()).chain(l.fields.iter().flatten()).chain(l.plazas.iter().flat_map(|p| p.pts.iter())).chain(l.parks.iter().flat_map(|p| p.pts.iter())).chain(l.districts.iter().flatten()) {
         bb = [bb[0].min(p[0]), bb[1].min(p[1]), bb[2].max(p[0]), bb[3].max(p[1])];

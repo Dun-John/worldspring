@@ -242,6 +242,37 @@ pub(crate) fn wings(world: &World, t0: &T0, label: &str, r: &mut Report) {
             say!("    {label} L{li} b{} {form} {kind} at {:.0},{:.0} fx {:.6} fy {:.6}", b.id, c[0], c[1], c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
         }
         r.tally("buildings", l.buildings.len());
+        // (0.68 cities) How much of each district (30 ordinary roofs or more) its commonest roof covers.
+        if t0.settlements[li].tier >= Tier::City {
+            let mut by: std::collections::BTreeMap<u64, Vec<u8>> = Default::default();
+            for b in l.buildings.iter().filter(|b| b.func.is_none() && b.structure == town::Structure::Roofed) {
+                if let Ok(k) = l.roof_districts.binary_search_by_key(&b.id, |d| d.0) {
+                    by.entry(l.roof_districts[k].1).or_default().push(town::roof::look(&l, b).material as u8);
+                }
+            }
+            for m in by.values().filter(|m| m.len() >= 30) {
+                let most = m.iter().map(|x| m.iter().filter(|y| *y == x).count()).max().unwrap_or(0);
+                r.tally(&format!("districts whose main roof covers {}", match 100 * most / m.len() { 0..50 => "under half", 50..65 => "50-65%", 65..85 => "65-85%", _ => "over 85%" }), 1);
+            }
+        }
+        // (0.68 cities) Its landmarks against its homes: each kind's floor over the median home's.
+        if t0.settlements[li].tier >= Tier::City {
+            let floor = |b: &town::Building| area(town::wings::lot(&l, b.id).unwrap_or(&b.poly)).abs();
+            let mut homes: Vec<f64> = l.buildings.iter().filter(|b| b.func.is_none() && b.structure == town::Structure::Roofed).map(floor).collect();
+            homes.sort_by(f64::total_cmp);
+            let mid = homes.get(homes.len() / 2).copied().unwrap_or(1.0);
+            for b in l.buildings.iter().filter(|b| b.keep.is_none()) {
+                let Some(key) = b.func.map(|f| town::catalog::CATALOG[f as usize].key) else { continue };
+                if matches!(key, "temple" | "town_hall" | "courthouse" | "bank" | "library" | "theater" | "merchant_guild" | "craft_guild" | "adventurers_guild" | "mages_guild" | "bathhouse" | "auction_house") {
+                    let k = floor(b) / mid;
+                    if key == "town_hall" {
+                        let o = town::geom::obb(&b.poly);
+                        say!("    HALL {label} L{li} {:?} b{} ward {:?} floor {:.0} ({:.0} x {:.0}, {} corners, {} parts, {} floors) median home {mid:.0}", t0.settlements[li].tier, b.id, b.ward, floor(b), o.long, o.short, b.poly.len(), b.parts.len(), b.floors);
+                    }
+                    r.tally(&format!("landmark {key}: {} the median home's floor", if k < 1.5 { "under 1.5 x" } else if k < 2.5 { "1.5-2.5 x" } else { "over 2.5 x" }), 1);
+                }
+            }
+        }
         // (Fix C) Inns and taverns of towns and up: all, and those round a yard (a U or a court).
         if t0.settlements[li].tier >= Tier::Town {
             for b in l.buildings.iter().filter(|b| b.func.is_some_and(|f| matches!(town::catalog::CATALOG[f as usize].key, "inn" | "tavern"))) {

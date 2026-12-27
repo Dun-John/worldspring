@@ -209,6 +209,45 @@ fn pick<T: Copy>(u: f64, opts: &[(T, u32)]) -> T {
     opts[opts.len() - 1].0
 }
 
+/// (0.68 cities) The share of a district's ordinary roofs (homes, trades, workshops) that take its own
+/// main roll, and its second; the rest roll their own. One in the colour variant most have there, and
+/// one with its ridge laid as most there, likewise (`DISTRICT_MAIN`).
+const DISTRICT_MAIN: f64 = 0.72;
+const DISTRICT_SECOND: f64 = 0.2;
+
+/// Puts each building in the named district it stands in (`Layout::roof_districts`): its roof then rolls
+/// with its neighbours' (`look`), so a quarter reads as one colour family from above.
+pub(super) fn settle_districts(l: &mut Layout) {
+    use super::geom::{bbox, centroid, contains};
+    const CELL: f64 = 120.0;
+    let key = |name: &str| name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, c| (h ^ c as u64).wrapping_mul(0x0100_0000_01b3));
+    let at = |x: f64| crate::core::floor(x / CELL) as i64;
+    // (Its patches by the cells they reach, so that a city's thousands of houses each try a few.)
+    let mut cells: crate::core::hash::FastMap<(i64, i64), Vec<(u32, u32)>> = Default::default();
+    for (q, d) in l.quarters.iter().enumerate() {
+        for (k, p) in d.patches.iter().enumerate().filter(|(_, p)| p.len() > 2) {
+            let b = bbox(p);
+            for cy in at(b[1])..=at(b[3]) {
+                for cx in at(b[0])..=at(b[2]) {
+                    cells.entry((cx, cy)).or_default().push((q as u32, k as u32));
+                }
+            }
+        }
+    }
+    let keys: Vec<u64> = l.quarters.iter().map(|q| key(&q.name)).collect();
+    let mut out: Vec<(u32, u64)> = l
+        .buildings
+        .iter()
+        .filter_map(|b| {
+            let c = centroid(&b.poly);
+            let near = cells.get(&(at(c[0]), at(c[1])))?;
+            near.iter().find(|&&(q, k)| contains(&l.quarters[q as usize].patches[k as usize], c)).map(|&(q, _)| (b.id, keys[q as usize]))
+        })
+        .collect();
+    out.sort_unstable();
+    l.roof_districts = out;
+}
+
 /// A building's roof: as set by hand, else as its culture, ward, function and size have it.
 pub fn look(l: &Layout, b: &Building) -> Look {
     let h = |k: i64| unit(hash3(l.roof_seed, b.id as i64, k, 0x726f_6f66));
@@ -227,7 +266,18 @@ pub fn look(l: &Layout, b: &Building) -> Look {
     let key = b.func.map(|f| CATALOG[f as usize].key).unwrap_or("");
     // (R5 towns: a cemetery's tombs in the dry lands domed, `cemetery`.)
     let temple = matches!(key, "temple" | "monastery" | "mausoleum") || (key == "tomb" && culture == 3);
-    let (u0, u1, u2) = (h(1), h(2), h(3));
+    // (0.68 cities) An ordinary roof mostly as its district's (`settle_districts`): the same roll on the
+    // same table, so rich and poor, home and workshop still differ, each quarter in a few of its own.
+    let district = match role {
+        Role::Home | Role::Trade | Role::Working if city => l.roof_districts.binary_search_by_key(&b.id, |d| d.0).ok().map(|k| l.roof_districts[k].1),
+        _ => None,
+    };
+    let of = |own: f64, by: i64, main: i64, second: i64| match district {
+        Some(d) if h(by) < DISTRICT_MAIN => unit(hash3(l.roof_seed, d as i64, main, 0x6469_7374)),
+        Some(d) if h(by) < DISTRICT_MAIN + DISTRICT_SECOND => unit(hash3(l.roof_seed, d as i64, second, 0x6469_7374)),
+        _ => own,
+    };
+    let (u0, u1, u2) = (of(h(1), 20, 1, 2), of(h(2), 21, 3, 4), h(3));
     let (material, shape) = match culture {
         // North: steep shake and turf, dark slate on the rich; stave-like shingle on the sacred.
         0 => {
@@ -419,7 +469,7 @@ pub fn look(l: &Layout, b: &Building) -> Look {
         // (R5 towns, 115: a yurt's felt, off-white to smoke-browned, a few banded or crowned dark:
         // `yurts::felt`.)
         None if culture == 4 && shape == Round && b.poly.len() == ROUND_SIDES && role == Role::Home => super::yurts::felt(h(14)),
-        None => pick(h(11), &[(0u8, 1), (1, 3), (2, 8), (3, 3), (4, 1)]),
+        None => pick(of(h(11), 22, 5, 6), &[(0u8, 1), (1, 3), (2, 8), (3, 3), (4, 1)]),
     };
     Look { material, shape, wear: wear.clamp(0.0, 255.0) as u8, smoke, shade }
 }

@@ -376,6 +376,10 @@ pub struct Layout {
     /// (0.68 cities) The ordinary homes given a wing, a T or a stepped front (`wings::shape_homes`), in
     /// id order, each with the lot it was laid out on; what the shape leaves of it is open yard.
     pub homes: Vec<wings::Home>,
+    /// (0.68 cities) The named district each building stands in, by id, in id order: a key made of its
+    /// name (`roof::settle_districts`), so that a conversion to a hand town, or a district put in or taken
+    /// out by hand, leaves the others' roofs alone.
+    pub roof_districts: Vec<(u32, u64)>,
     /// R5 towns (115): a steppe town's yurts, by building id: the lot each stands on, its trodden
     /// ground, a pen beside some (`yurts::finish`; their horses, carts and haystacks in `props`).
     pub yurts: Vec<yurts::Yurt>,
@@ -789,6 +793,7 @@ impl Layout {
             grounds: Vec::new(),
             wings: Vec::new(),
             homes: Vec::new(),
+            roof_districts: Vec::new(),
             culture: 0,
             planning: 0,
             pattern: 0,
@@ -1389,6 +1394,9 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
         arena::place(&site, s, &mut l);
     }
     to_world(&mut l, center);
+    if edit.is_none() {
+        roof::settle_districts(&mut l);
+    }
     // Temples on their lots in pieces (world ft, so that a town laid out anew shapes them alike), a shrine
     // shut in a block's middle moved first to a home with a way out.
     if edit.is_none() {
@@ -1401,6 +1409,7 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
         let generated = generated_layout(world, t0, index);
         let kept = palace::follow(&site, &mut l, &generated, center, s.capital);
         wards::inherit(world, t0, e, &generated, spacing, &mut l);
+        roof::settle_districts(&mut l);
         palace::merge(&site, &mut l, center, s.capital, s.tier, &kept, Some(&generated));
         palace::approach(&site, &mut l, center, s.capital, &kept, Some(&generated));
         palace::gardens(&site, &mut l, center);
