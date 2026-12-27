@@ -24,6 +24,10 @@ void main() {
     vRoof = aRoof.xyw;
     vCode = aRoof.z;
     vec2 pos = aPos;
+    if (aRoof.z > -1.5 && aRoof.z < -1.1) {
+        // (A small shape's ink under it, `MeshBuilder.ink`: out by its width, never under a screen pixel.)
+        pos += aRoof.xy * max(aRoof.w, 64.0 / uPxPerSq);
+    }
     if (aRoof.z < -1.5) {
         // (Screen px per chunk px: the battlemap's 64 a square.)
         float sc = uPxPerSq / 64.0;

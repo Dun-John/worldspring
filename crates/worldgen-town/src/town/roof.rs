@@ -307,8 +307,8 @@ pub fn look(l: &Layout, b: &Building) -> Look {
         // North: steep shake and turf, dark slate on the rich; stave-like shingle on the sacred.
         0 => {
             let m = match role {
-                Role::Sacred => pick(u0, &[(Copper, 4), (Shingle, 3), (Lead, 3)]),
-                Role::Civic => pick(u0, &[(Copper, 5), (Lead, 3), (Slate, 2)]),
+                Role::Sacred => pick(u0, &[(Copper, 6), (Shingle, 2), (Lead, 2)]),
+                Role::Civic => pick(u0, &[(Copper, 8), (Lead, 2)]),
                 Role::Working => pick(u0, &[(Shingle, 4), (Turf, 3), (Plank, 3)]),
                 _ => match kin {
                     0 => pick(u0, &[(Turf, 6), (Shingle, 3), (Thatch, 1)]),
@@ -321,8 +321,8 @@ pub fn look(l: &Layout, b: &Building) -> Look {
         // West: thatch on the poor, slate on the rich, red clay tile in the big cities.
         1 => {
             let m = match role {
-                Role::Sacred => pick(u0, &[(Lead, 4), (Slate, 1), (Copper, 5)]),
-                Role::Civic => pick(u0, &[(Slate, 2), (Lead, 3), (Copper, 5)]),
+                Role::Sacred => pick(u0, &[(Lead, 2), (Copper, 8)]),
+                Role::Civic => pick(u0, &[(Lead, 4), (Copper, 6)]),
                 Role::Working => pick(u0, &[(Shingle, 4), (Plank, 2), (Thatch, 3), (ClayTile, if city { 2 } else { 0 })]),
                 _ => match (kin, city) {
                     (0, false) => pick(u0, &[(Thatch, 8), (Shingle, 2)]),
@@ -333,7 +333,7 @@ pub fn look(l: &Layout, b: &Building) -> Look {
                     (_, true) => pick(u0, &[(Slate, 6), (ClayTile, 4)]),
                 },
             };
-            (m, pick(u1, &[(Hip, 5), (Gable, 5)]))
+            (m, pick(u1, &[(Hip, 4), (Gable, 6)]))
         }
         // South: terracotta barrel tile at a low pitch, tiled domes on temples.
         2 => {
@@ -347,6 +347,8 @@ pub fn look(l: &Layout, b: &Building) -> Look {
                     _ => pick(u0, &[(ClayTile, 8), (GlazedTile, 2)]),
                 },
             };
+            // (Glazed homes only as their whole quarter is: scattered, they pass for landmarks.)
+            let m = if m == GlazedTile && matches!(role, Role::Home | Role::Trade) && district.is_some() && h(20) >= DISTRICT_MAIN { ClayTile } else { m };
             let shape = if m == FlatClay {
                 Flat
             } else if (temple || (grand && compact && u2 < 0.4)) && role != Role::Working {
@@ -496,6 +498,12 @@ pub fn look(l: &Layout, b: &Building) -> Look {
         None if culture == 4 && shape == Round && b.poly.len() == ROUND_SIDES && role == Role::Home => super::yurts::felt(h(14)),
         // (Glazed homes all in their district's one glaze, blue or green: mixed they speckle. Purple is a landmark's.)
         None if material == GlazedTile && district.is_some() => pick(unit(hash3(l.roof_seed, district.unwrap_or(0) as i64, 5, 0x6469_7374)), &[(0u8, 2), (1, 3), (2, 3), (3, 3)]),
+        // (A grand building's tile the bright ones, never the brown that sinks among its neighbours'.)
+        None if material == ClayTile && matches!(role, Role::Civic | Role::Sacred) => pick(h(11), &[(1u8, 1), (2, 1), (4, 1)]),
+        // (A landmark's lead warm or light, clear of the slate round it.)
+        None if material == Lead => pick(h(11), &[(3u8, 1), (4, 1)]),
+        // (Plaster each house's own, four close ones: one all over is a blank.)
+        None if material == FlatClay => pick(h(11), &[(0u8, 1), (1, 3), (2, 4), (3, 3), (4, 3)]),
         // (A district's own variant from all five nearly evenly, so that two in one material still differ.)
         None if district.is_some() && h(22) < DISTRICT_MAIN => pick(of(h(11), 22, 5, 6), &[(0u8, 2), (1, 3), (2, 4), (3, 3), (4, 2)]),
         None => pick(of(h(11), 22, 5, 6), &[(0u8, 1), (1, 3), (2, 8), (3, 3), (4, 1)]),

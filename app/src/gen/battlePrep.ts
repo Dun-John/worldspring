@@ -37,6 +37,8 @@ export interface Roof {
   shade: number;
   /** R5 towns (115): a steppe home's yurt (the material byte's high bit, `battlemap::look_bytes`). */
   yurt: boolean;
+  /** (0.68 cities) Clay tile in half-round rows down the slope (the south's and the dry lands'), not scales. */
+  barrel?: boolean;
   /** A hash of where it stands. */
   idx: number;
   /** A keep's pieces (`battlemap::part_code`: 0 body, 1 round tower, 2 square tower, 3
@@ -255,7 +257,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
           parts.push({ kind: code & 15, top: code >> 4, pts: pp });
         }
       }
-      roofs.push({ pts, floors, battlements, tower, top, cone, tint, material, shape: shapeByte & 15, smoke: (shapeByte & 0x10) !== 0, mark: roof >> 5, front: (matByte >> 4) & 7, shade: shapeByte >> 5, yurt: (matByte & 0x80) !== 0, wear, idx: at, parts });
+      roofs.push({ pts, floors, battlements, tower, top, cone, tint, material, shape: shapeByte & 15, smoke: (shapeByte & 0x10) !== 0, mark: roof >> 5, front: (matByte >> 4) & 7, shade: shapeByte >> 5, yurt: (matByte & 0x80) !== 0 && !(material === 2 && (shapeByte & 15) !== 5), barrel: (matByte & 0x80) !== 0 && material === 2 && (shapeByte & 15) !== 5, wear, idx: at, parts });
     }
     // Walls, towers and decks, drawn as vectors (see `battlemap::pack`).
     const nShapes = o + 4 <= buf.byteLength ? dv.getUint32(o, true) : 0;
@@ -396,7 +398,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     surface: surface.slice(),
     raised,
     objs,
-    roofMesh: roofs.length ? roofMesh(roofs) : null,
+    roofMesh: roofs.length ? roofMesh(roofs, SQ * PX) : null,
     battlements: roofs.filter((r) => r.battlements),
     sands: roofs.flatMap((r) => r.parts.filter((p) => p.kind === SAND && !r.battlements).map((p) => p.pts)),
     shapes,

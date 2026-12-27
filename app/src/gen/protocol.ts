@@ -26,7 +26,7 @@ export const TINTS: Tint[] = ['terracotta', 'slate', 'thatch', 'shingle', 'moss'
 export const ROOF_MATERIALS: RoofMaterial[] = ['thatch', 'slate', 'clay_tile', 'shingle', 'turf', 'lead', 'copper', 'glazed_tile', 'flat_clay', 'hide', 'plank', 'whitewash', 'stone'];
 /** The materials the old tints map to (`roof::TINT_MATERIAL`). */
 export const TINT_MATERIAL: Record<Tint, RoofMaterial> = { terracotta: 'clay_tile', slate: 'slate', thatch: 'thatch', shingle: 'shingle', moss: 'turf' };
-export const ROOF_MATERIAL_RGB = [0xa88b5c, 0x5c6470, 0x995742, 0x7a6656, 0x7f7b54, 0x7c848c, 0x6a9282, 0x527288, 0xc3a685, 0x9c8a6c, 0x86684a, 0xc4baa7, 0x8d8a82];
+export const ROOF_MATERIAL_RGB = [0xa88b5c, 0x5c6470, 0x995742, 0x7a6656, 0x7f7b54, 0x7c848c, 0x6a9282, 0x587386, 0xcbab87, 0x9c8a6c, 0x86684a, 0xc4baa7, 0x8d8a82];
 /** Five colours per material (`Look.shade` 0-4, matte; index 2 is `ROOF_MATERIAL_RGB`, the usual one). Slate
  * keeps two hues (cool grey, warm grey-moss), glaze is dusty (saturation about 0.5), plaster a warm cream. */
 export const ROOF_SHADES = [
@@ -36,9 +36,9 @@ export const ROOF_SHADES = [
   [0x665a50, 0x6e6a5c, 0x7a6656, 0x94745a, 0x948a7e], // shingle: dark, grey-green, brown, warm, weathered
   [0x6a7c4e, 0x727756, 0x7f7b54, 0x8c8454, 0x6a6a4b], // turf: green, moss, olive, dry, dark
   [0x6c747c, 0x727e86, 0x7c848c, 0x8a8c88, 0x9098a0], // lead: dark, blue, grey, warm, light
-  [0x9a6a4c, 0x7c8e68, 0x6a9282, 0x5f877a, 0x7fa192], // copper: bare, olive, verdigris, teal, pale
-  [0x4f7868, 0x4f6a84, 0x527288, 0x5d8790, 0x675786], // glazed tile: green, deep blue, blue, turquoise, violet
-  [0xa58667, 0xcdb99e, 0xc3a685, 0xcab08f, 0xb09479], // flat clay: darker, pale, sand, warm, umber
+  [0x94705a, 0x7c8e68, 0x6a9282, 0x5f877a, 0x7fa192], // copper: bare, olive, verdigris, teal, pale
+  [0x4f7868, 0x546b80, 0x587386, 0x5d8790, 0x675786], // glazed tile: green, deep blue, blue, turquoise, violet
+  [0xbd9c78, 0xd6c1a3, 0xcbab87, 0xd6b48e, 0xbfa587], // flat clay: darker, pale, sand, warm, dusty
   [0x7c6a52, 0x8a7c64, 0x9c8a6c, 0xaa9a7c, 0x9a7e66], // hide: dark, grey, tan, pale, reddish
   [0x6e5a44, 0x7a6a56, 0x86684a, 0x94744e, 0x8a6a56], // plank: dark, grey, brown, warm, rosy
   [0xb6b3aa, 0xbdb399, 0xc4baa7, 0xcbc1ae, 0xbdac96], // whitewash: cool, cream, lime, bright, sand

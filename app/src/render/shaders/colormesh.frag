@@ -87,7 +87,7 @@ void main() {
             if (sat > cap) col = mx - (mx - col) * (cap / sat);
             // The pieces' size (ft; shrinking toward a cone's or dome's apex): under ~4 px the drawing fades
             // to the flat colour.
-            float size = mat == 0 ? 4.6 : mat == 1 ? 3.4 : mat == 2 ? 4.8 : mat == 3 ? 3.0 : mat == 4 ? 4.4 : mat <= 6 ? 4.4 : mat == 7 ? 2.8 : mat == 9 ? 5.5 : mat == 10 ? 2.2 : 8.0;
+            float size = mat == 0 ? 4.0 : mat == 1 ? 3.4 : mat == 2 ? 4.8 : mat == 3 ? 3.0 : mat == 4 ? 4.4 : mat <= 6 ? 4.4 : mat == 7 ? 2.8 : mat == 9 ? 5.5 : mat == 10 ? 2.2 : mat == 13 ? 2.8 : 8.0;
             float sp = size * pxFt * min(vRoof.z, 1.0);
             // (Clay's scale rows go sooner: at a wide zoom they alias into hatching.)
             float k = mat == 2 ? smoothstep(8.0, 13.0, sp) : smoothstep(4.0, 7.0, sp);
@@ -103,13 +103,29 @@ void main() {
                 // The piece's hash (patched ones), -1 where there are no pieces.
                 float tile = -1.0;
                 // Moss takes to it (not metal, glaze or plaster).
+                // The hand's finer strokes: only close in (from afar they are dirt).
+                float ks = smoothstep(4.2, 7.0, pxFt);
                 bool mossy = mat <= 4 || mat == 9 || mat == 10;
                 if (mat == 0) {
-                    // Thatch: a few wide wavy courses of straw hanging over the one below, each lit along
-                    // its lower lip, the next course's shadow on its top; no strokes inside.
-                    vec4 q = scallops(u, v + wob, 4.6, 4.4, 0.7 * kp, 0.0);
-                    s = (q.z < 0.9 ? 1.05 : 1.0) * mix(0.88, 1.0, stp(0.8, q.w, px));
-                    s *= 1.0 - 0.16 * ln(q.z, lw, px);
+                    // Thatch: bundles of straw side by side, short strokes down the slope, and every 6 ft or so a
+                    // course's broken, uneven lip with its shade under it and its straws' ends lit over it.
+                    s = 1.0 + 0.045 * sin(u * 1.15 + 1.7 * sin(u * 0.37)) + 0.025 * sin(u * 0.53 + v * 0.3);
+                    float cu = floor(u / 0.95);
+                    float vv = v / 3.0 + hash(vec2(cu, 4.0));
+                    vec2 sc = vec2(cu, floor(vv));
+                    float sh = hash(sc);
+                    float fv = fract(vv) * 3.0;
+                    float sx = abs(fract(u / 0.95) - 0.3 - 0.4 * hash(sc + 7.0)) * 0.95 + 0.05 * abs(fv - 1.2);
+                    s *= 1.0 - ks * (sh < 0.35 ? 0.27 : sh < 0.65 ? 0.14 : 0.0) * ln(sx, lw * 1.2, px) * step(0.25, fv) * step(fv, 1.3 + 1.5 * fract(sh * 7.0));
+                    float lip = v + 0.45 * sin(u * 0.61 + 2.0 * sin(u * 0.23)) + 0.2 * sin(u * 1.7) + 0.1 * ks * sin(u * 5.1);
+                    float row = floor(lip / 6.0);
+                    float fl = lip - row * 6.0;
+                    // (Its ends fading out, one in seven or so left out: unbroken they read as sand ripples.)
+                    float lx = u / 9.0 + hash(vec2(row, 21.0));
+                    float part = hash(vec2(floor(lx), row + 11.0)) < 0.15 ? 0.0 : smoothstep(0.02, 0.14, min(fract(lx), 1.0 - fract(lx)));
+                    s *= 1.0 - 0.17 * part * smoothstep(4.6, 6.0, fl);
+                    s *= 1.0 + 0.07 * part * smoothstep(1.3, 0.4, fl);
+                    s *= 1.0 - 0.26 * part * ln(fl, lw * 1.4, px);
                 } else if (mat == 1) {
                     // Slate: big offset rectangles in two soft tones, a course line under each row and a joint
                     // between slates, the next course's shadow on its top.
@@ -131,6 +147,23 @@ void main() {
                     tile = hash(vec2(floor(q.y), q.x));
                     s = mix(1.0, fx < 0.32 ? 1.08 : fx < 0.7 ? 1.0 : 0.9, kp) * mix(0.86, 1.0, stp(0.8, q.w, px));
                     c = mix(c, vec3(0.45, 0.31, 0.23) / max(s, 0.5), 0.55 * ln(q.z, lw * 1.2, px));
+                } else if (mat == 13) {
+                    // Barrel tile: half-round rows down the slope, lit along one flank, the gutter between in shade, each
+                    // tile's end a little lip over the next, neighbours' staggered.
+                    // (By hand: rows a little crooked, some gutters faint, breaking off here and there.)
+                    float x = u / 2.8 + 0.05 * sin(v * 0.55 + 2.0 * sin(u * 0.2)) + 0.03 * sin(v * 1.3 + u);
+                    float col0 = floor(x);
+                    float fx = x - col0;
+                    float vv = v / 3.6 + hash(vec2(col0, 6.0)) + 0.13 * sin(3.14159 * fx);
+                    float fv = fract(vv) * 3.6;
+                    tile = hash(vec2(col0, floor(vv)));
+                    s = (tile < 0.4 ? 0.965 : tile < 0.8 ? 1.0 : 1.045) * mix(1.0, fx < 0.3 ? 1.08 : fx < 0.62 ? 1.02 : 0.94, kp);
+                    float gut = floor(x + 0.5);
+                    float ink = 0.1 + 0.17 * hash(vec2(gut, 8.0));
+                    if (hash(vec2(gut, floor(v / 6.0 + hash(vec2(gut, 2.0))))) < 0.22) ink *= 0.25;
+                    s *= 1.0 - ink * ln(min(fx, 1.0 - fx) * 2.8, lw * 1.5, px);
+                    // (A few tiles' ends from afar, all close in.)
+                    s *= 1.0 - 0.2 * max(ks, tile < 0.3 ? 1.0 : 0.0) * ln(min(fv, 3.6 - fv), lw, px);
                 } else if (mat == 3) {
                     // Wood shingle: uneven courses of odd-width shingles, close tones.
                     // (Its courses broken every 7 ft or so: unbroken they read as floorboards.)
@@ -146,20 +179,20 @@ void main() {
                     s *= 1.0 - 0.18 * ln(fv, lw, px);
                     s *= 1.0 - 0.3 * kp * ln(min(fx, 1.0 - fx) * 2.8, lw, px);
                 } else if (mat == 4) {
-                    // Turf: a few painted grassy lumps (lighter upslope, a soft rim below), now and then a flower.
-                    vec2 cell = floor(p / 4.4);
-                    float fh = hash(cell + 17.0);
-                    vec2 o = p - (cell + 0.5 + 0.4 * (vec2(fh, hash(cell + 5.0)) - 0.5)) * 4.4;
-                    float r = 0.9 + 0.8 * hash(cell + 3.0);
-                    float d = length(o * vec2(0.85, 1.0));
-                    // (A third of them bare: in full rows they read as studs.)
-                    float lump = step(0.33, hash(cell + 9.0));
-                    float in1 = lump * (1.0 - stp(r, d, px));
-                    s = mix(0.975, o.y > 0.15 * r ? 1.045 : 1.005, in1);
-                    s *= 1.0 - 0.1 * lump * ln(abs(d - r), lw, px) * step(o.y, 0.1);
-                    // (Soft green tufts: the lumps' lit tops greener.)
-                    c *= mix(vec3(1.0), vec3(0.94, 1.07, 0.88), in1 * step(0.15 * r, o.y));
-                    if (fh > 0.92) c = mix(c, (fh > 0.96 ? vec3(0.84, 0.81, 0.68) : vec3(0.78, 0.66, 0.34)) / max(s, 0.5), ln(length(o - vec2(0.0, 0.3 * r)), 0.32, px));
+                    // Turf: a few soft greener patches with uneven edges, small grass tufts, now and then a flower.
+                    vec2 pc = floor(p / 8.0);
+                    float ph = hash(pc + 17.0);
+                    vec2 po = p - (pc + 0.35 + 0.3 * vec2(ph, hash(pc + 5.0))) * 8.0;
+                    float pd = length(po * vec2(0.8, 1.15)) + 0.4 * sin(po.x * 1.3 + ph * 9.0) + 0.3 * sin(po.y * 1.9 + ph * 5.0);
+                    float patchy = ph < 0.6 ? 1.0 - smoothstep(1.4, 3.6, pd) : 0.0;
+                    c *= mix(vec3(1.0), ph < 0.4 ? vec3(0.95, 1.05, 0.88) : vec3(1.05, 1.02, 0.94), patchy);
+                    vec2 cell = floor(p / 3.6);
+                    float fh = hash(cell + 31.0);
+                    vec2 o = p - (cell + 0.3 + 0.4 * vec2(hash(cell + 3.0), fract(fh * 13.0))) * 3.6;
+                    // (Three blades fanned up the slope from one foot.)
+                    float blades = max(ln(abs(o.x), lw * 1.3, px), ln(abs(abs(o.x) - 0.6 * o.y), lw * 1.3, px)) * step(0.0, o.y) * step(o.y, 1.15 - 0.5 * abs(o.x));
+                    if (fh < 0.42) s *= 1.0 - 0.24 * ks * blades;
+                    else if (fh > 0.97) c = mix(c, (fh > 0.985 ? vec3(0.84, 0.81, 0.68) : vec3(0.78, 0.66, 0.34)) / max(s, 0.5), ln(length(o), 0.36, px));
                 } else if (mat <= 6) {
                     // Lead and copper: a few standing seams down the slope (lit, a shadow beside); copper in flat
                     // patches of verdigris.
@@ -169,7 +202,7 @@ void main() {
                     tile = hash(vec2(floor(x), floor(v / 7.0)));
                     s = (tile < 0.5 ? 0.98 : 1.02) * (1.0 + 0.12 * ln(d, lw * 1.6, px) - 0.18 * ln(abs(d - 0.3), lw * 1.3, px));
                     // (Copper: flat patches of verdigris, two bays by a course.)
-                    if (mat == 6 && hash(vec2(floor(floor(x) / 2.0), floor(v / 9.0)) + 31.0) > 0.55) c *= vec3(1.12, 1.1, 1.04);
+                    if (mat == 6 && hash(vec2(floor(floor(x) / 2.0), floor(v / 9.0)) + 31.0) > 0.55) c *= vec3(1.06, 1.055, 1.02);
                 } else if (mat == 7) {
                     // Glazed tile: neat offset rows of big tiles in three tones, a flat sheen on each.
                     float vv = v + wob;
@@ -180,15 +213,20 @@ void main() {
                     s = tone3(hash(floor(floor(gq) / vec2(3.0, 2.0)))) * mix(1.0, ((1.0 - f.x) * f.y > 0.55 ? 1.06 : 1.0) * (f.y > 0.82 ? 0.92 : 1.0), kp);
                     s *= 1.0 - 0.26 * ln(min(min(f.x, 1.0 - f.x) * kp + (1.0 - kp), min(f.y, 1.0 - f.y)) * 2.8, lw, px);
                 } else if (mat == 9) {
-                    // Hide / felt: broad panels in three tones, stitched seams, rope bands across.
-                    float x = u / 5.5;
-                    float fx = fract(x);
-                    tile = hash(vec2(floor(x), floor(v / 9.0)));
-                    s = tone3(tile);
-                    s *= 1.0 - 0.22 * kp * ln(min(fx, 1.0 - fx) * 5.5, lw, px) * step(0.4, fract(v * 0.8));
-                    float rope = ln(abs(fract(v / 8.0) - 0.5) * 8.0, 0.5, px);
-                    float twist = step(0.5, fract((u + v) * 1.2));
-                    c = mix(c, vec3(0.42, 0.35, 0.26) * (0.88 + 0.18 * twist) / max(s, 0.5), rope);
+                    // Hide / felt: big skins, no two alike, sewn edge to edge: seams that wander, a few stitches across
+                    // them close in, each skin its own close tone.
+                    float vv = v + 0.9 * sin(u * 0.31 + 1.3 * sin(u * 0.13)) + 0.35 * sin(u * 0.9);
+                    float row = floor(vv / 9.0);
+                    float hy = vv - row * 9.0;
+                    float x = rowX(u + 1.1 * sin(vv * 0.42 + row * 2.1) + 0.3 * sin(vv * 1.3), row, 11.0, 0.6);
+                    float hx = fract(x);
+                    s = mix(1.0, tone3(hash(vec2(floor(x), row))), 0.8);
+                    float seam = min(min(hy, 9.0 - hy), min(hx, 1.0 - hx) * 11.0);
+                    s *= 1.0 - 0.07 * smoothstep(1.3, 0.0, seam);
+                    s *= 1.0 - 0.2 * ln(seam, lw, px);
+                    float along = min(hy, 9.0 - hy) < min(hx, 1.0 - hx) * 11.0 ? u : v;
+                    float st = fract(along / 1.5);
+                    s *= 1.0 - 0.24 * ks * ln(min(st, 1.0 - st) * 1.5, lw * 1.2, px) * step(seam, 0.45);
                 } else if (mat == 10) {
                     // Plank: broad boards down the slope in three tones, seams, butt joints on a board in three, a grain
                     // stroke on each board.
@@ -206,13 +244,13 @@ void main() {
                 } else {
                     // Flat clay and whitewash: smooth plaster, a few soft painted patches.
                     if (mat == 8) c *= vec3(1.03, 1.0, 0.96);
-                    vec2 cell = floor(p / 11.0);
+                    vec2 cell = floor(p / 16.0);
                     float ph = hash(cell + 61.0);
-                    if (ph < 0.4) {
-                        vec2 o = p - (cell + 0.3 + 0.4 * vec2(hash(cell + 63.0), hash(cell + 67.0))) * 11.0;
-                        float r = 2.2 + 1.6 * fract(ph * 17.0);
-                        float d = length(o * vec2(1.0, 1.3)) + 0.35 * sin(o.x * 0.9 + o.y * 0.7 + ph * 20.0);
-                        s = mix(1.0, ph < 0.2 ? 0.95 : 1.04, 1.0 - smoothstep(r - 0.8, r + 0.4, d));
+                    if (ph < 0.42) {
+                        vec2 o = p - (cell + 0.35 + 0.3 * vec2(hash(cell + 63.0), hash(cell + 67.0))) * 16.0;
+                        float r = 3.6 + 1.8 * fract(ph * 17.0);
+                        float d = length(o * vec2(0.8, 1.15)) + 0.7 * sin(o.x * 0.7 + ph * 20.0) + 0.5 * sin(o.y * 0.9 + ph * 31.0);
+                        s = mix(1.0, ph < 0.21 ? 0.955 : 1.035, 1.0 - smoothstep(r - 2.2, r + 0.6, d));
                     }
                     // A few soft patches of hatching (the hand's strokes on a flat roof, so it reads as a
                     // surface, not a floor plan): diagonal strokes 1.4 ft apart, gone before they alias.

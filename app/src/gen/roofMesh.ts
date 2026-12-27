@@ -125,16 +125,40 @@ export class MeshBuilder {
     for (let i = 0; i < m; i++) this.line(pts[i * 2], pts[i * 2 + 1], pts[((i + 1) % m) * 2], pts[((i + 1) % m) * 2 + 1], w, c, a, w / 2);
   }
 
+  /** A shape's ink, laid under it: the shape itself, its corners moved out by `w` in `colormesh.vert`, and at least a
+   * screen pixel (a thinner rim breaks into dots). */
+  ink(pts: number[], w: number) {
+    const tri = earcut(pts);
+    const m = pts.length / 2;
+    const sg = signedArea(pts) > 0 ? 1 : -1;
+    const out = (i: number, j: number): [number, number] => {
+      const [ex, ey] = [pts[j * 2] - pts[i * 2], pts[j * 2 + 1] - pts[i * 2 + 1]];
+      const l = Math.hypot(ex, ey) || 1;
+      return [(sg * ey) / l, (-sg * ex) / l];
+    };
+    const v0 = this.pos.length / 2;
+    for (let i = 0; i < m; i++) {
+      const [ax, ay] = out((i + m - 1) % m, i);
+      const [bx, by] = out(i, (i + 1) % m);
+      const k = Math.max(0.35, 1 + ax * bx + ay * by);
+      this.vert(pts[i * 2], pts[i * 2 + 1], ROOF_INK, 1);
+      this.roof.splice(-4, 4, (ax + bx) / k, (ay + by) / k, -1.25, w);
+    }
+    for (const t of tri) this.index.push(v0 + t);
+  }
+
   build(): ColorMesh {
     return { pos: new Float32Array(this.pos), color: new Float32Array(this.color), roof: new Float32Array(this.roof), index: new Uint32Array(this.index) };
   }
 }
 
 /** Pitched, domed and flat roofs, each face patterned in its material (`colormesh.frag`), ridges,
- * hips and an inked eave; drop shadows of every roof (battlemented ones included) first. */
-export function roofMesh(roofs: Roof[]): ColorMesh {
+ * hips and an inked eave; drop shadows of every roof (battlemented ones included) first. `span`: a chunk's
+ * side (px): a roof over its edge is in each chunk it reaches, its shadow and its awning only in its own (`owned`). */
+export function roofMesh(roofs: Roof[], span = 0): ColorMesh {
   const g = new MeshBuilder();
   for (const roof of roofs) {
+    if (!owned(roof, span)) continue;
     const off = PX * (0.25 + 0.3 * roof.floors);
     const round = roundOutline(roof);
     // (A coaching inn's gatehouse roof standing proud of its eaves casts its shadow with the building's, one shade.)
@@ -149,8 +173,10 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
   }
   for (const roof of roofs) {
     if (roof.battlements || roof.pts.length < 6) continue;
-    const tint = roof.tint >= 0 && roof.tint < ROOF_TINTS.length && roof.shade === 2 ? ROOF_TINTS[roof.tint] : (ROOF_MATERIAL_RGB[roof.material] === undefined ? ROOF_TINTS[3] : roofRgb(roof.material, roof.shade));
-    g.mat = roof.material === 12 ? 1 : roof.material < ROOF_MATERIAL_RGB.length ? roof.material : 3; // (stone: slate's pattern)
+    const base = roof.tint >= 0 && roof.tint < ROOF_TINTS.length && roof.shade === 2 ? ROOF_TINTS[roof.tint] : (ROOF_MATERIAL_RGB[roof.material] === undefined ? ROOF_TINTS[3] : roofRgb(roof.material, roof.shade));
+    // (A generated roof a touch lighter or darker than its neighbour in the same colour.)
+    const tint = roof.tint >= 0 || roof.shape === FLAT ? base : shadeHex(base, 0.955 + 0.09 * ((((roof.idx * 1597334677) >>> 0) % 1024) / 1023));
+    g.mat = roof.barrel ? BARREL : roof.material === 12 ? 1 : roof.material < ROOF_MATERIAL_RGB.length ? roof.material : 3; // (stone: slate's pattern)
     g.code = g.mat + 16 * Math.min(15, roof.wear >> 4);
     g.seed = (((roof.idx * 2654435761) >>> 0) % 509) * 0.73;
     // (Ranges, halls and wings of a domed roof behind parapets, as flat ones.)
@@ -244,7 +270,7 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
       if (roof.smoke) smoke(g, roof.pts, 0.2);
       else flatDetails(g, roof, roof.pts.length === 8 ? roof.pts : mainPart(roof.pts), tint);
       g.outline(roof.pts, INK_OUT, ROOF_INK);
-      frontDetails(g, roof);
+      if (owned(roof, span)) frontDetails(g, roof);
       continue;
     }
     // (Roadmap 7, 163: an L, a U or a court, `town::wings`: each range hipped or gabled, the roof the
@@ -258,7 +284,7 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
       for (const [ax, ay, bx, by] of unionEdges(wings)) g.line(ax, ay, bx, by, INK_OUT, ROOF_INK, 1, INK_OUT / 2);
       archMouth(g, roof, tint, false);
       lantern(g, roof, wings[0]);
-      frontDetails(g, roof);
+      if (owned(roof, span)) frontDetails(g, roof);
       continue;
     }
     const round = roof.cone ? null : roundOutline(roof);
@@ -292,9 +318,18 @@ export function roofMesh(roofs: Roof[]): ColorMesh {
       pitchedDetails(g, roof, parts[0], tint);
       if (roof.shape === HIP || roof.shape === GABLE) lantern(g, roof, parts[0]);
     }
-    if (!roof.cone) frontDetails(g, roof);
+    if (!roof.cone && owned(roof, span)) frontDetails(g, roof);
   }
   return g.build();
+}
+
+/** Whether a chunk `span` px across is the one that draws a roof's shadow: the middle of its main part lies in it (in
+ * all four round a corner, its shadow lay four deep, over the roofs of the chunks drawn before). */
+function owned(roof: Roof, span: number): boolean {
+  if (!span || roof.pts.every((v) => v >= 0 && v < span)) return true;
+  const p = mainPart(roof.pts);
+  const mid = (o: number) => p.reduce((a, v, i) => (i % 2 === o ? a + v : a), 0) / (p.length / 2);
+  return [mid(0), mid(1)].every((v) => v >= 0 && v < span);
 }
 
 /** The biggest convex part of an L's (or the like's) footprint: where its hatch and awning go. */
@@ -308,6 +343,8 @@ const GABLE = 1;
 const CONE = 2;
 const DOME = 3;
 const FLAT = 4;
+/** Clay tile laid in barrel rows (`Roof.barrel`): a pattern of its own (`colormesh.frag`). */
+const BARREL = 13;
 /** Roof materials (`ROOF_MATERIALS`): turf, hide (felt). */
 const TURF = 4;
 const HIDE = 9;
@@ -675,13 +712,13 @@ function archMouth(g: MeshBuilder, roof: Roof, tint: number, flat: boolean) {
     ]) {
       if (s * (ux + uy) <= 0) continue;
       for (const [w, a] of [
-        [0.7, 0.1],
-        [1.4, 0.08],
+        [0.9, 0.18],
+        [1.8, 0.12],
       ]) {
         g.poly(box(t, t + s * w * FT, -0.05 * FT, -depth + 0.05 * FT), GATE_SHADE, a);
       }
     }
-    gableRoof(g, gate, shadeHex(tint, 0.86), [nx, ny]);
+    gableRoof(g, gate, shadeHex(tint, 0.97), [nx, ny]);
     g.outline(gate, INK_OUT, ROOF_INK);
     // Soft shade on the lane's ground under each end (the yard's only on its ground), lane-wide, two steps.
     for (const side of mouths) {
@@ -764,7 +801,7 @@ function faceShade(ax: number, ay: number, bx: number, by: number, ccw: boolean,
  * along the light, both sides at one angle to it, the north-eastern a step lighter, so it still reads as a ridge. */
 function slopeLight(nx: number, ny: number): number {
   const [to, across] = [-(nx + ny) / Math.SQRT2, (nx - ny) / Math.SQRT2];
-  return 1 + 0.14 * to + 0.06 * across * (1 - Math.abs(to));
+  return 1 + 0.14 * to + 0.06 * across * (1 - 0.5 * Math.abs(to));
 }
 
 /** A temple's roof (`Roof.parts`: its body, transept and apse): the nave and choir under one ridge from a
@@ -1065,7 +1102,7 @@ function ridgeLine(g: MeshBuilder, ax: number, ay: number, bx: number, by: numbe
     for (const k of hip ? [-0.5] : [0.5, -0.5]) g.line(ax + nx * w * k, ay + ny * w * k, bx + nx * w * k, by + ny * w * k, INK_LINE, ROOF_INK, 1, hip ? 0 : w / 3);
     return;
   }
-  if (m === 2 || m === 7) band((hip ? 0.35 : 0.5) * FT, 0.92, 0);
+  if (m === 2 || m === 7 || m === BARREL) band((hip ? 0.35 : 0.5) * FT, 0.92, 0);
   else if (m === 5 || m === 6) band(0.22 * FT, 1.14, 0.12 * FT);
   g.line(ax, ay, bx, by, INK_LINE, ROOF_INK, m === 4 ? 0.5 : 1);
 }
@@ -1107,9 +1144,22 @@ function crossGable(g: MeshBuilder, pts: number[], range: number[], wing: number
 
 /** (Roadmap 7, 163) The ranges of an L, a U or a court under one roof (`rangesRoof`): each face shaded
  * by how its eave faces the light, its courses along the eave (in line across ranges sharing an eave
- * line), ridges and hips in the material, valleys inked. */
+ * line), ridges and hips in the material, valleys inked; where a gable's end stands over a lower range, its
+ * edge inked and its shade on the roof below. */
 function rangesMesh(g: MeshBuilder, arms: number[][], tint: number, gable: boolean) {
-  const { faces, lines, top } = rangesRoof(arms, gable);
+  const { faces, lines, top, cuts } = rangesRoof(arms, gable);
+  /** The stretch of a line a-b along which the roof on its inner side stands `step` px over the one on its outer
+   * (`ox`, `oy`), if any. */
+  const stands = (ax: number, ay: number, bx: number, by: number, ox: number, oy: number, step: number) => {
+    const n = Math.ceil(Math.hypot(bx - ax, by - ay) / (0.5 * FT));
+    const over = [...Array(n).keys()].map((k) => {
+      const [x, y] = [ax + ((bx - ax) * (k + 0.5)) / n, ay + ((by - ay) * (k + 0.5)) / n];
+      const low = top(x + ox * 0.1 * FT, y + oy * 0.1 * FT);
+      return low > -Infinity && top(x - ox * 0.1 * FT, y - oy * 0.1 * FT) - low > step;
+    });
+    const [k0, k1] = [over.indexOf(true) / n, (over.lastIndexOf(true) + 1) / n];
+    return k0 < 0 ? null : [ax + (bx - ax) * k0, ay + (by - ay) * k0, ax + (bx - ax) * k1, ay + (by - ay) * k1];
+  };
   for (const f of faces) {
     const [px, py, qx, qy] = f.eave;
     const uvd: number[] = [];
@@ -1118,6 +1168,29 @@ function rangesMesh(g: MeshBuilder, arms: number[][], tint: number, gable: boole
       uvd.push(g.seed + (x * f.s.ex + y * f.s.ey) / FT, ((x - f.s.ax) * f.s.nx + (y - f.s.ay) * f.s.ny) / FT, 1);
     }
     g.face(f.pts, uvd, faceShade(px, py, qx, qy, f.ccw, tint));
+  }
+  if (gable) {
+    for (const p of arms) {
+      const { ux, uy, cx, cy } = frame(p);
+      for (let i = 0; i < p.length; i += 2) {
+        const [ax, ay, bx, by] = [p[i], p[i + 1], p[(i + 2) % p.length], p[(i + 3) % p.length]];
+        const l = Math.hypot(bx - ax, by - ay);
+        const [ex, ey] = [(bx - ax) / (l || 1), (by - ay) / (l || 1)];
+        if (l < FT || Math.abs(ex * ux + ey * uy) > 0.7) continue;
+        // (Out from the range.)
+        const [ox, oy] = (ax - cx) * -ey + (ay - cy) * ex > 0 ? [-ey, ex] : [ey, -ex];
+        const s = stands(ax, ay, bx, by, ox, oy, 0.8 * FT);
+        if (!s) continue;
+        const w = 1.6 * FT;
+        if (ox + oy > 0) g.poly([...s, s[2] + ox * w, s[3] + oy * w, s[0] + ox * w, s[1] + oy * w], 0x000000, 0.24);
+        g.line(s[0], s[1], s[2], s[3], INK_OUT, ROOF_INK, 1);
+      }
+    }
+  }
+  // (A wing as tall as the range it runs into, cut off at that one's ridge: the ridge there too.)
+  for (const [ax, ay, bx, by, ox, oy] of cuts) {
+    const s = stands(ax, ay, bx, by, ox, oy, 0.05 * FT);
+    if (s) ridgeLine(g, s[0], s[1], s[2], s[3], tint);
   }
   for (const { seg, valley } of lines) {
     const [ax, ay, bx, by] = seg;
@@ -1324,9 +1397,9 @@ function dome(g: MeshBuilder, cx: number, cy: number, r: number, tint: number) {
   g.poly(drum, white ? shadeHex(tint, 0.94) : PLASTER);
   g.outline(drum, INK_LINE, ROOF_INK);
   g.outline(circle(cx, cy, r * 1.07, n), 0.012 * PX, shadeHex(white ? tint : PLASTER, 0.8), 0.8);
-  // (The crown: off the middle towards the light.)
+  // (Seen from straight above: its crown on the middle, only the light off it.)
   const nw = -Math.SQRT1_2;
-  const [ax, ay] = [cx + nw * r * 0.22, cy + nw * r * 0.22];
+  const [ax, ay] = [cx, cy];
   if (white) {
     // (Limewash, smooth: flat round steps of light, a crescent of shade left at the south-east.)
     for (const [f, k] of [[1, 0.86], [0.87, 0.98], [0.56, 1.07]]) {
@@ -1347,7 +1420,7 @@ function dome(g: MeshBuilder, cx: number, cy: number, r: number, tint: number) {
     const [p, q] = [rim(k), rim(k + 1)];
     g.tri(g.vert(p[0], p[1], c, 1), g.vert(q[0], q[1], c, 1), g.vert(ax, ay, c, 1));
   }
-  g.poly(circle(ax + nw * r * 0.06, ay + nw * r * 0.06, r * 0.3, 12), shadeHex(tint, 1.14), 0.9);
+  g.poly(circle(ax + nw * r * 0.3, ay + nw * r * 0.3, r * 0.3, 12), shadeHex(tint, 1.14), 0.9);
   // (Courses of tiles round it, each ring nearer the crown as it rises.)
   const rib = shadeHex(tint, 0.7);
   for (const f of [0.72, 0.44]) {

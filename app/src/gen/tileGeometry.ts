@@ -674,7 +674,8 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
         const m = roofRgb(material, (attr >>> 29) & 7);
         // (0.68 cities: a landmark's copper or glaze hardly softened nor deepened, to be found from afar.)
         const landmark = hasFunc && (material === 6 || material === 7);
-        const mix = drawn ? DRAWN_ROOF_MIX : landmark ? 0.88 : 0.72;
+        // (Plaster hardly softened either: browned, it is the ground's own colour.)
+        const mix = drawn ? DRAWN_ROOF_MIX : landmark ? 0.88 : material === 8 || material === 11 ? 0.94 : 0.85;
         const shade = drawn || landmark ? 1 : (0.94 + 0.12 * (((i * 2654435761) >>> 0) / 4294967296)) * (hasFunc ? 0.88 : 1);
         rgb = [0, 1, 2].map((c) => (mix * (((m >> (16 - 8 * c)) & 255) / 255) + (1 - mix) * base[c]) * shade) as [number, number, number];
       } else {

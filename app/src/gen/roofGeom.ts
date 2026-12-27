@@ -326,6 +326,8 @@ export function rangesRoof(arms: number[][], gable: boolean) {
   // (Gabled: a range joining a longer one runs on into it only to its ridge, so the longer one's gable
   // ends stand and the join has a valley each side.)
   const dom = arms.slice();
+  // (Where each such one is cut off, and which way is out.)
+  const cuts: number[][] = [];
   if (gable) {
     const len = arms.map((p) => frame(p).hi - frame(p).lo);
     arms.forEach((p, i) => {
@@ -336,6 +338,8 @@ export function rangesRoof(arms: number[][], gable: boolean) {
         const [ex, ey] = [fj.ux, fj.uy];
         let [nx, ny] = [-ey, ex];
         if ((fi.cx - fj.rx) * nx + (fi.cy - fj.ry) * ny < 0) [nx, ny] = [-nx, -ny];
+        // (One running on past both its sides crosses it: whole, a wing either side.)
+        if (Math.min(...p.filter((_, k) => k % 2 === 0).map((x, k) => (x - fj.rx) * nx + (p[k * 2 + 1] - fj.ry) * ny)) < -1.05 * fj.halfW) return;
         // (Only where the two overlap.)
         let o = p;
         for (const sd of rs[j].sides) o = clipBy(o, sd, null, 0);
@@ -344,6 +348,11 @@ export function rangesRoof(arms: number[][], gable: boolean) {
         rs[i].sides.push(side);
         dom[i] = clipBy(dom[i], side, null, 0);
       });
+      for (let k = 0; k < dom[i].length; k += 2) {
+        const [ax, ay, bx, by] = [dom[i][k], dom[i][k + 1], dom[i][(k + 2) % dom[i].length], dom[i][(k + 3) % dom[i].length]];
+        const on = rs[i].sides.slice(p.length / 2).find((s) => Math.abs(d(s, ax, ay)) < 0.05 && Math.abs(d(s, bx, by)) < 0.05);
+        if (on) cuts.push([ax, ay, bx, by, -on.nx, -on.ny]);
+      }
     });
   }
   const top = (x: number, y: number) => Math.max(...rs.map((r) => heightOf(r, x, y)));
@@ -424,7 +433,7 @@ export function rangesRoof(arms: number[][], gable: boolean) {
     }
     flush();
   }
-  return { faces, lines, top };
+  return { faces, lines, top, cuts };
 }
 /** Where slopes s (over convex f) and q (over convex g) meet, inside both (a segment), or null. */
 function foldLine(f: number[], g: number[], s: Slope, q: Slope): number[] | null {
@@ -442,16 +451,23 @@ function foldLine(f: number[], g: number[], s: Slope, q: Slope): number[] | null
     for (let i = 0; i < m; i++) {
       const [bx, by, cx, cy] = [poly[i * 2], poly[i * 2 + 1], poly[((i + 1) % m) * 2], poly[((i + 1) % m) * 2 + 1]];
       // (Inside: to the left of b→c when anticlockwise.)
-      const [inx, iny] = ccw ? [-(cy - by), cx - bx] : [cy - by, -(cx - bx)];
-      const c0 = (px - bx) * inx + (py - by) * iny;
+      const l = (ccw ? 1 : -1) * Math.hypot(cx - bx, cy - by);
+      if (Math.abs(l) < 1e-6) continue;
+      const [inx, iny] = [-(cy - by) / l, (cx - bx) / l];
       const c1 = ux * inx + uy * iny;
-      if (Math.abs(c1) < 1e-12) {
-        if (c0 < -1e-6) return null;
-      } else if (c1 > 0) t0 = Math.max(t0, -c0 / c1);
+      // (The line mostly runs along a side of both, each cut by it: rounded, neither quite parallel nor quite on it.
+      // Taken for parallel, and how far off by the side's middle: else the crossing falls anywhere along it.)
+      if (Math.abs(c1) < 1e-3) {
+        const t = ((bx + cx) / 2 - px) * ux + ((by + cy) / 2 - py) * uy;
+        if ((px + ux * t - bx) * inx + (py + uy * t - by) * iny < -0.05) return null;
+        continue;
+      }
+      const c0 = (px - bx) * inx + (py - by) * iny;
+      if (c1 > 0) t0 = Math.max(t0, -c0 / c1);
       else t1 = Math.min(t1, -c0 / c1);
     }
   }
-  if (t1 - t0 < 1e-3) return null;
+  if (t1 - t0 < 0.05) return null;
   return [px + ux * t0, py + uy * t0, px + ux * t1, py + uy * t1];
 }
 
