@@ -1,7 +1,7 @@
 //! (0.68 cities) What a city's signature (`lod::signature`) does to its layout.
 
 use super::catalog::RUINED;
-use super::geom::{P, area, bbox, centroid, contains, dist, dot, sub, unit};
+use super::geom::{P, area, bbox, centroid, contains, dist, dot, lerp, sub, unit};
 use super::mesh::Mesh;
 use super::{Layout, QuarterKind, Structure};
 use crate::World;
@@ -142,4 +142,187 @@ pub(super) fn straighten(mesh: &mut Mesh, vf: &[Vec<usize>], path: &[usize], fre
             }
         }
     }
+}
+
+/// How far a block stands back from the old wall's line (ft): the wall's half, and a lane.
+pub(super) const OLD_WALL_BACK_FT: f64 = 16.0;
+/// The share of the town's ground its first wall took in, and of that wall's sides since lost to houses.
+const OLD_TOWN: f64 = 0.34;
+const OLD_LOST: f64 = 0.3;
+/// The least and the most it may come to, moved off the main streets.
+const OLD_TOWN_SPAN: (f64, f64) = (0.22, 0.5);
+/// Half a gate's opening in it (ft), as a town wall's (`quarters::wall_pieces_spaced`).
+const OLD_GATE_FT: f64 = 26.0;
+
+/// What stands of a town's first wall: its runs of corners (each with whether a gate stands there; whether the run
+/// closes on itself).
+#[derive(Clone, Debug, Default)]
+pub(super) struct OldWall {
+    runs: Vec<(Vec<(usize, bool)>, bool)>,
+    sides: std::collections::BTreeSet<(usize, usize)>,
+}
+
+impl OldWall {
+    /// Whether it stands along the side between corners `a` and `b`.
+    pub(super) fn on(&self, a: usize, b: usize) -> bool {
+        !self.sides.is_empty() && self.sides.contains(&(a.min(b), a.max(b)))
+    }
+
+    /// Its curtains, towers and gates' towers on `mesh`, a tower every `spacing` ft.
+    pub(super) fn pieces(&self, mesh: &Mesh, spacing: f64) -> (Vec<Vec<P>>, Vec<P>, Vec<P>) {
+        let mut out: (Vec<Vec<P>>, Vec<P>, Vec<P>) = Default::default();
+        for (run, closed) in &self.runs {
+            let n = run.len();
+            let mut corners: Vec<(P, bool)> = run.iter().map(|&(v, gate)| (mesh.pos[v], gate)).collect();
+            if !closed {
+                // (A run ending at a gate's street, its other side gone: it stops short of the street.)
+                for (e, next) in [(0, 1), (n - 1, n - 2)] {
+                    if run[e].1 {
+                        let (a, b) = (mesh.pos[run[e].0], mesh.pos[run[next].0]);
+                        corners[e] = (lerp(a, b, (OLD_GATE_FT / dist(a, b).max(1e-9)).min(0.6)), false);
+                    }
+                }
+            }
+            let (walls, towers, gates) = super::quarters::wall_pieces(&corners, *closed, spacing);
+            out.0.extend(walls);
+            out.1.extend(towers);
+            out.2.extend(gates);
+        }
+        out
+    }
+}
+
+/// A town's first wall, round the patches nearest its market (`pz`; those `open`), smoothed where its corners are
+/// `free`, with a gate where a main street went through: less the sides a main street runs along, by water or the
+/// castle, on the town's own wall (`ring`), and some lost since.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn old_wall(
+    mesh: &mut Mesh,
+    vf: &[Vec<usize>],
+    pz: usize,
+    open: &dyn Fn(usize) -> bool,
+    castle: Option<usize>,
+    main_edge: &dyn Fn(usize, usize) -> bool,
+    ring: &std::collections::BTreeSet<usize>,
+    free: &dyn Fn(usize) -> bool,
+    dry: &dyn Fn(P, P) -> bool,
+    pseed: u64,
+) -> OldWall {
+    // The old town: from the market out, the nearest patch beside it first.
+    let mid = centroid(&mesh.face_pts(pz));
+    let size = |i: usize| area(&mesh.face_pts(i)).abs();
+    let whole: f64 = (0..mesh.faces.len()).filter(|&i| open(i)).map(size).sum();
+    let mut within = vec![false; mesh.faces.len()];
+    within[pz] = true;
+    let mut taken = size(pz);
+    while taken < OLD_TOWN * whole {
+        let beside = |i: usize| mesh.labels[i].iter().any(|&j| j >= 0 && within[j as usize]);
+        let far = |i: usize| dist(centroid(&mesh.face_pts(i)), mid);
+        let Some(i) = (0..within.len()).filter(|&i| !within[i] && open(i) && beside(i)).min_by(|&a, &b| far(a).total_cmp(&far(b))) else { break };
+        within[i] = true;
+        taken += size(i);
+    }
+    // (A patch taken in or left out at a time while that leaves less of it along main streets, which are to go
+    // through it at gates.)
+    let along = |within: &[bool]| -> f64 {
+        let mut run = 0.0;
+        for i in (0..within.len()).filter(|&i| within[i]) {
+            let (face, m) = (&mesh.faces[i], mesh.faces[i].len());
+            for e in 0..m {
+                let (nb, a, b) = (mesh.labels[i][e], face[e], face[(e + 1) % m]);
+                if (nb < 0 || !within[nb as usize]) && main_edge(a, b) {
+                    run += dist(mesh.pos[a], mesh.pos[b]);
+                }
+            }
+        }
+        run
+    };
+    let mut now = along(&within);
+    for _ in 0..12 {
+        let edge = |i: usize| mesh.labels[i].iter().any(|&j| j >= 0 && within[j as usize] != within[i]);
+        let turns: Vec<usize> = (0..within.len()).filter(|&i| i != pz && (within[i] || open(i)) && edge(i)).collect();
+        let mut best: Option<(f64, usize)> = None;
+        for i in turns {
+            let share = (taken + if within[i] { -size(i) } else { size(i) }) / whole.max(1.0);
+            if !(OLD_TOWN_SPAN.0..=OLD_TOWN_SPAN.1).contains(&share) {
+                continue;
+            }
+            let mut other = within.clone();
+            other[i] = !other[i];
+            let run = along(&other);
+            if run < now - 1.0 && best.is_none_or(|b| run < b.0) {
+                best = Some((run, i));
+            }
+        }
+        let Some((run, i)) = best else { break };
+        taken += if within[i] { -size(i) } else { size(i) };
+        within[i] = !within[i];
+        now = run;
+    }
+    // Its sides, chained round it: the longest ring.
+    let mut next: std::collections::BTreeMap<usize, (usize, i32)> = Default::default();
+    for i in (0..within.len()).filter(|&i| within[i]) {
+        let (face, m) = (&mesh.faces[i], mesh.faces[i].len());
+        for e in 0..m {
+            let nb = mesh.labels[i][e];
+            if nb < 0 || !within[nb as usize] {
+                next.insert(face[e], (face[(e + 1) % m], nb));
+            }
+        }
+    }
+    let mut chain: Vec<(usize, i32)> = Vec::new();
+    let mut seen: std::collections::BTreeSet<usize> = Default::default();
+    for &start in next.keys() {
+        let (mut run, mut at) = (Vec::new(), start);
+        while let Some(&(to, nb)) = next.get(&at).filter(|_| seen.insert(at)) {
+            run.push((at, nb));
+            at = to;
+        }
+        if at == start && run.len() > chain.len() {
+            chain = run;
+        }
+    }
+    let n = chain.len();
+    if n < 4 {
+        return OldWall::default();
+    }
+    let corners: Vec<usize> = chain.iter().map(|c| c.0).collect();
+    mesh.smooth_chain(vf, &corners, true, &|v| !free(v), 2);
+    // A gate where a main street leaves the ring.
+    let gate: Vec<bool> = (0..n)
+        .map(|k| {
+            let v = corners[k];
+            let round = [corners[(k + n - 1) % n], corners[(k + 1) % n]];
+            vf[v].iter().any(|&f| {
+                let (face, m) = (&mesh.faces[f], mesh.faces[f].len());
+                (0..m).any(|e| {
+                    let (a, b) = (face[e], face[(e + 1) % m]);
+                    (a == v || b == v) && !round.contains(&(a + b - v)) && main_edge(a, b)
+                })
+            })
+        })
+        .collect();
+    let stands: Vec<bool> = (0..n)
+        .map(|k| {
+            let (a, b) = (corners[k], corners[(k + 1) % n]);
+            let long = dist(mesh.pos[a], mesh.pos[b]) > 2.4 * OLD_GATE_FT || !(gate[k] || gate[(k + 1) % n]);
+            let kept = gate[k] || gate[(k + 1) % n] || rng::unit(rng::hash3(pseed, a as i64, b as i64, 0x01d)) >= OLD_LOST;
+            let nb = chain[k].1;
+            let there = nb >= 0 && Some(nb as usize) != castle && !(ring.contains(&a) && ring.contains(&b));
+            there && long && kept && !main_edge(a, b) && dry(mesh.pos[a], mesh.pos[b])
+        })
+        .collect();
+    let mut out = OldWall::default();
+    if stands.iter().all(|&s| s) {
+        // (Closed: begun at a plain corner, so that no gate falls on the seam.)
+        let from = (0..n).find(|&k| !gate[k]).unwrap_or(0);
+        out.runs.push(((0..n).map(|j| (corners[(from + j) % n], gate[(from + j) % n])).collect(), true));
+    } else {
+        for k in (0..n).filter(|&k| stands[k] && !stands[(k + n - 1) % n]) {
+            let many = (0..n).take_while(|&j| stands[(k + j) % n]).count();
+            out.runs.push(((0..=many).map(|j| (corners[(k + j) % n], gate[(k + j) % n])).collect(), false));
+        }
+    }
+    out.sides = (0..n).filter(|&k| stands[k]).map(|k| (corners[k].min(corners[(k + 1) % n]), corners[k].max(corners[(k + 1) % n]))).collect();
+    out
 }

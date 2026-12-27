@@ -74,6 +74,15 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
         }
     }
     outline::tidy(&mut wall_laid.0, &mut wall_laid.1);
+    // (0.68 cities) What stands of the old wall inside the town, its towers kept clear of houses.
+    let mut old_clear: Vec<(P, P, f64)> = Vec::new();
+    if ch.walls != Some(false) {
+        let (pieces, towers, gate_towers) = plan.old_wall.pieces(&mesh, l.wall_style.spacing);
+        old_clear.extend(towers.iter().map(|&t| (t, t, 13.0)).chain(gate_towers.iter().map(|&t| (t, t, 18.0))));
+        l.walls.extend(pieces);
+        l.towers.extend(towers);
+        l.gate_towers.extend(gate_towers);
+    }
     if walled {
         l.walls.extend(wall_laid.0.iter().cloned());
         l.towers.extend(wall_laid.1.iter().copied());
@@ -232,6 +241,10 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 }
                 if nb >= 0 && Some(nb as usize) == plan.plaza && plan.plaza_face.is_some() {
                     return 13.0_f64.max(if main { 12.0 } else { 7.0 });
+                }
+                // (The old wall, a lane along each side of it.)
+                if ch.walls != Some(false) && plan.old_wall.on(va, vb) {
+                    return super::signature::OLD_WALL_BACK_FT;
                 }
                 if nb >= 0 && group[i] != usize::MAX && group[nb as usize] == group[i] {
                     return 0.0;
@@ -428,6 +441,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
     // walls grows up to them, not over them.
     let mut keep_clear: Vec<(P, P, f64)> = l.roads.iter().filter(|r| r.1 != 3).flat_map(|(pts, _, w)| pts.windows(2).map(move |s| (s[0], s[1], 0.5 * w + 3.0))).collect();
     keep_clear.extend(freed.iter().copied());
+    keep_clear.extend(old_clear);
     let within = OUTSKIRTS * r * 1.1;
     let c = site.center;
     for (ri, k) in site.t0.roads.segments_near([c[0] - within, c[1] - within, c[0] + within, c[1] + within], 0.0) {

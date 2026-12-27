@@ -128,6 +128,15 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
             say!("      way {ft:.0} ft wide, {run:.0} ft long ({:.2} of straight), temple {size:.0} sq ft, about fx {:.6} fy {:.6}", run / direct.max(1.0), c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
             r.tally(if ft >= 30.0 { "processional ways laid" } else { "PROCESSIONAL WAY MISSING" }, 1);
         }
+        if *sig == signature::Signature::OldWall {
+            let l = worldgen::town::layout(world, t0, k);
+            // (Inside: its middle under 0.62 of the town's radius from its middle.)
+            let deep = |p: [f64; 2]| worldgen::town::geom::dist(p, l.center) < 0.62 * l.radius && !l.castles.iter().any(|(c, r)| worldgen::town::geom::dist(p, *c) < r + 30.0);
+            let run: f64 = l.walls.iter().flat_map(|w| w.windows(2)).filter(|s| deep(worldgen::town::geom::lerp(s[0], s[1], 0.5))).map(|s| worldgen::town::geom::dist(s[0], s[1])).sum();
+            let gates = l.gate_towers.iter().filter(|p| deep(**p)).count();
+            say!("      old wall {run:.0} ft standing, {gates} gate towers, town radius {:.0}, about fx {:.6} fy {:.6}", l.radius, l.center[0] / world.geom.map_w_ft, l.center[1] / world.geom.map_h_ft);
+            r.tally(if run > 200.0 { "old walls laid" } else { "OLD WALL MISSING" }, 1);
+        }
         let near = (0..all.len()).filter(|&o| o != k && all[o] == Some(*sig)).map(|o| ((t0.settlements[o].x - s.x).powi(2) + (t0.settlements[o].y - s.y).powi(2)).sqrt() / world.geom.map_w_ft).fold(f64::MAX, f64::min);
         if near < 0.06 {
             r.tally("two alike within 6% of the map's width", 1);

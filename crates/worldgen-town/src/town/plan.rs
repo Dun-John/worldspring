@@ -1038,6 +1038,16 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         wall_runs.push((chain, *closed, along));
     }
 
+    // (0.68 cities) The town's first wall, outgrown (`signature::old_wall`).
+    let old_wall = match plaza.filter(|_| known == Some(Signature::OldWall)) {
+        Some(pz) => {
+            let on_main: std::collections::BTreeSet<usize> = paths.iter().flatten().copied().collect();
+            let free = |v: usize| !(gates.contains(&v) || pinned[v] || ring.contains(&v) || keep_v.contains(&v) || on_main.contains(&v) || on_grid(v));
+            let dry = |a: P, b: P| (0..=4).all(|j| !site.near_river(lerp(a, b, j as f64 / 4.0), 12.0) && !site.wet_or_near(lerp(a, b, j as f64 / 4.0), 12.0));
+            super::signature::old_wall(&mut mesh, &vf, pz, &|i| usable(i) && Some(i) != castle_face, castle_face, &main_edge, &ring, &free, &dry, pseed)
+        }
+        None => Default::default(),
+    };
     // Patches as planned (wards, districts and their names are decided on these).
     let cells: Vec<Labeled> = (0..total).map(|i| Labeled { pts: mesh.face_pts(i), labels: mesh.labels[i].clone() }).collect();
     let gate_pts: Vec<P> = gates.iter().map(|&g| mesh.pos[g]).collect();
@@ -1203,7 +1213,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     if let Some(g) = great {
         alone[g] = None;
     }
-    let (base_seed, group) = groups::merge(&cells, &alone, &wet, n_inner, pseed, &edge_v, &main_edge);
+    let (base_seed, group) = groups::merge(&cells, &alone, &wet, n_inner, pseed, &edge_v, &|a: usize, b: usize| main_edge(a, b) || old_wall.on(a, b));
 
     // Named districts.
     let crossings: Vec<P> = bridged.iter().map(|&((_, v, _), _)| mesh.pos[v]).collect();
@@ -1273,6 +1283,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         hub,
         wide,
         great,
+        old_wall,
         lattice,
         axis,
         pattern,

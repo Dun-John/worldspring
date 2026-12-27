@@ -1586,6 +1586,8 @@ struct TownPlan {
     wide: Vec<f64>,
     /// (0.68 cities) The patch of the great temple a processional way leads to.
     great: Option<usize>,
+    /// (0.68 cities) What stands of the town's first wall, inside it.
+    old_wall: signature::OldWall,
     lattice: Vec<bool>,
     /// (161) The planned lattice's heading (radians): its blocks' alleys and lots run with it.
     axis: f64,
