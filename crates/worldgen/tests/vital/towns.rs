@@ -168,7 +168,8 @@ fn towns_meet_roads_and_water() {
             continue;
         }
         // Walls end at the banks (water guards the gap), towers stand on land, and every street
-        // over a river runs on a bridge.
+        // over a river runs on a bridge. (Only a bridge fort's stand in the river, on its platform.)
+        let fort = |p: [f64; 2]| l.forts.iter().any(|f| geom::contains(&f.pts, p));
         let ch = channel(t0, l.bbox);
         if !ch.0.is_empty() {
             for w in &l.walls {
@@ -176,7 +177,7 @@ fn towns_meet_roads_and_water() {
                     let n = (geom::dist(seg[0], seg[1]) / 10.0).ceil().max(1.0) as usize;
                     for j in 0..=n {
                         let p = geom::lerp(seg[0], seg[1], j as f64 / n as f64);
-                        assert!(!in_channel(&ch, p, 2.0), "settlement {i}: wall in the river at {p:?}");
+                        assert!(!in_channel(&ch, p, 2.0) || fort(p), "settlement {i}: wall in the river at {p:?}");
                     }
                 }
                 walls_checked += 1;

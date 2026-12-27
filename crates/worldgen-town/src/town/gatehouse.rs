@@ -189,7 +189,9 @@ pub fn houses(l: &Layout) -> Vec<House> {
         .into_iter()
         .map(|(a, b)| {
             let mut h = framed(l, a, b, l.center);
-            if h.form == Form::Bent {
+            if h.form == Form::Bent && super::fort::holds(l, a, b) {
+                h.form = Form::SquareTower;
+            } else if h.form == Form::Bent {
                 // (Out behind `b`'s tower where the ground is clear, else `a`'s; else a square tower.)
                 let fit = [1.0, -1.0].into_iter().find(|&e| h.len() >= BENT_MIN_LEN && bent_fits(l, &House { exit: e, ..h }));
                 match fit {

@@ -643,6 +643,10 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
                     push(&p, 45);
                 }
             }
+            // (0.68 cities) The platform of the fort on its bridge.
+            for f in &l.forts {
+                push(&f.pts, 45);
+            }
             // P2 160: a city's quay fronts along the face, made ground (45), a timber one planked over (6).
             // (Roadmap 7: one outline along the whole front, drawn by every tile it crosses, so the
             // next tile's paving never covers it.)

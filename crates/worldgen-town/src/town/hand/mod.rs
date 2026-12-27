@@ -317,6 +317,10 @@ pub struct Works {
     pub piers: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moles: Vec<(f64, f32, String)>,
+    /// (0.68 cities) The fort on its bridge (level, how far its gatehouses stand from its middle; its middle, the road's
+    /// way and its outline).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forts: Vec<(f32, f64, String)>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub moored: String,
     /// P2 160: quay fronts (level, timber, outline).

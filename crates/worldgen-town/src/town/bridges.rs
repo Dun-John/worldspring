@@ -3,11 +3,13 @@
 use super::*;
 
 /// Bridges: the river vertex back on the bank-to-bank line, and the deck along it; then the
-/// lined bridge over the main streets' (`lined_bridge`).
-pub(super) fn lay(site: &Site, s: &Settlement, plan: &TownPlan, mesh: &mut Mesh, pieces: &mut stairs::Pieces, l: &mut Layout) {
+/// lined bridge over the main streets' (`lined_bridge`). (0.68 cities) In a town known for a fort on its bridge, the
+/// bridges it may stand on instead (`fort::site_on`, once the walls are laid; a main street's or not, and its extent).
+pub(super) fn lay(site: &Site, s: &Settlement, plan: &TownPlan, mesh: &mut Mesh, pieces: &mut stairs::Pieces, l: &mut Layout) -> Vec<fort::Over> {
     let mut bridge_streets: Vec<(Vec<P>, bool)> = Vec::new();
     // (R5 M20: the main streets' bridges with their water's extent, for the lined bridge.)
     let mut over_water: Vec<(f64, P, P, f64, f64)> = Vec::new();
+    let mut forts: Vec<fort::Over> = Vec::new();
     for &((a, v, b), main) in &plan.bridged {
         mesh.pos[v] = river_crossing(site, mesh.pos[a], mesh.pos[b]);
         bridge_streets.push((vec![mesh.pos[a], mesh.pos[v], mesh.pos[b]], main));
@@ -29,9 +31,12 @@ pub(super) fn lay(site: &Site, s: &Settlement, plan: &TownPlan, mesh: &mut Mesh,
         let (fwd, back) = (site.dry_reach(pts[1], u, width, 1.0, fwd - 14.0) + 14.0, site.dry_reach(pts[1], u, width, -1.0, back - 14.0) + 14.0);
         let c = add(pts[1], mul(u, 0.5 * (fwd - back)));
         l.bridges.push(rect(c, u, fwd + back, width));
-        if *main {
+        if *main || plan.fort {
             let (wf, wb) = (site.dry_reach(pts[1], u, 0.0, 1.0, 0.0), site.dry_reach(pts[1], u, 0.0, -1.0, 0.0));
-            over_water.push((wf + wb, pts[1], u, wf, wb));
+            forts.push((*main, (wf + wb, pts[1], u, wf, wb)));
+            if *main {
+                over_water.push((wf + wb, pts[1], u, wf, wb));
+            }
         }
         pieces.bridge((a, v, b), pts, if *main { 18.0 } else { 12.0 }, (!main).then_some(l.roads.len()));
         if !main {
@@ -39,5 +44,9 @@ pub(super) fn lay(site: &Site, s: &Settlement, plan: &TownPlan, mesh: &mut Mesh,
         }
     }
 
-    lined_bridge(site, s, &over_water, l);
+    if !plan.fort {
+        lined_bridge(site, s, &over_water, l);
+        forts.clear();
+    }
+    forts
 }

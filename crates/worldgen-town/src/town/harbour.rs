@@ -946,10 +946,12 @@ pub fn raised_near(world: &World, t0: &T0, rect: [f64; 4]) -> Vec<crate::ground:
     let hit = |x: f64, y: f64, r: f64| x + r >= rect[0] && x - r <= rect[2] && y + r >= rect[1] && y - r <= rect[3];
     let mut out = Vec::new();
     for (i, s) in t0.settlements.iter().enumerate() {
-        if s.tier < Tier::City || !hit(s.x, s.y, reach(s)) {
+        if s.tier < Tier::Town || !hit(s.x, s.y, reach(s)) || (s.tier == Tier::Town && super::signature::of(world, t0, i) != Some(crate::lod::signature::Signature::BridgeFort)) {
             continue;
         }
         let l = layout(world, t0, i);
+        // (0.68 cities: the platform of the fort on its bridge.)
+        out.extend(l.forts.iter().filter(|f| { let b = bbox(&f.pts); b[2] >= rect[0] && b[0] <= rect[2] && b[3] >= rect[1] && b[1] <= rect[3] }).map(|f| f.raised()));
         for m in &l.moles {
             let b = m.bbox();
             if b[2] + 10.0 >= rect[0] && b[0] - 10.0 <= rect[2] && b[3] + 10.0 >= rect[1] && b[1] - 10.0 <= rect[3] {

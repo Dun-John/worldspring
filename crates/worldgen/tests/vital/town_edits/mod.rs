@@ -160,7 +160,9 @@ pub(super) fn ward_edits(base: &World, t0: &worldgen::t0::T0) {
         e3.towns.insert(wards::key(ti), edit3.expect("walls put up"));
         let w3 = World::new(WorldFile { edits: e3, ..base.file.clone() }).unwrap();
         let (open, walled) = (town::layout(base, t0, ti), town::layout(&w3, t0, ti));
-        assert!(open.walls.is_empty() && !walled.walls.is_empty() && walled.towers.len() >= 3 && walled.gates == open.gates, "no walls put up round town {ti}");
+        // (But for the fort on its bridge, `town::fort`.)
+        let round = |l: &town::Layout| l.walls.iter().filter(|w| !w.iter().all(|p| l.forts.iter().any(|f| worldgen::town::geom::contains(&f.pts, *p)))).count();
+        assert!(round(&open) == 0 && round(&walled) > 0 && walled.forts == open.forts && walled.towers.len() >= 3 && walled.gates == open.gates, "no walls put up round town {ti}");
     }
 
     // Set aside when the town is elsewhere; a corner on the water refused.

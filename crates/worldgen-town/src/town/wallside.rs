@@ -19,7 +19,8 @@ pub fn outward(l: &Layout) -> Vec<f32> {
                 return 0.0;
             }
             let mid = w[w.len() / 2];
-            let castle = l.castles.iter().filter(|(c, r)| dist(*c, mid) <= r + 1.0).map(|x| x.0).next();
+            // (A bridge fort's curtains away from its yard: `fort`.)
+            let castle = l.castles.iter().filter(|(c, r)| dist(*c, mid) <= r + 1.0).map(|x| x.0).next().or_else(|| l.forts.iter().find(|f| contains(&f.pts, mid)).map(|f| f.at));
             let mut vote = 0.0;
             for s in w.windows(2) {
                 let (d, m) = (sub(s[1], s[0]), lerp(s[0], s[1], 0.5));

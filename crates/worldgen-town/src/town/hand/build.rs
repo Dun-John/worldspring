@@ -910,6 +910,14 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
     if let Some(w) = works {
         l.plaza_patch = w.main;
         l.piers = w.piers.iter().map(|p| unpk(p)).filter(|p| p.len() == 4).collect();
+        l.forts = w
+            .forts
+            .iter()
+            .filter_map(|f| {
+                let p = unpk(&f.2);
+                (p.len() > 4).then(|| super::super::fort::Fort { pts: p[2..].to_vec(), level: f.0, at: p[0], way: mul(sub(p[1], p[0]), 1.0 / dist(p[0], p[1]).max(1e-9)), yard: f.1 })
+            })
+            .collect();
         l.moles = w.moles.iter().map(|m| super::super::harbour::Mole { pts: unpk(&m.2), width: m.0, level: m.1 }).filter(|m| m.pts.len() >= 2).collect();
         l.quays = w.quays.iter().map(|q| super::super::harbour::Quay { pts: unpk(&q.2), level: q.0, timber: q.1 }).filter(|q| q.pts.len() >= 4 && q.pts.len() % 2 == 0).collect();
         l.moored = unpack(&w.moored)

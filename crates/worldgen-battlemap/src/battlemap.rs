@@ -492,6 +492,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             lined_decks.push(d.clone());
         }
         // (A lone castle's bridge over its chasm, flat at its level.)
+        // (0.68 cities: the road through the fort on a town's bridge, flat at its platform's level.)
+        islet_decks.extend(l.forts.iter().filter(|f| overlaps(bbox(&f.pts))).map(|f| (f.pts.clone(), f.level)));
         islet_decks.extend(l.spans.iter().filter(|s| overlaps(bbox(&s.0))).cloned());
         for y in &l.yards {
             stamp(&y.0, URBAN_YARD, &mut urb_h);
@@ -1358,12 +1360,19 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         // Deck style: 0 pier, else `bridge_style`.
         let style = |d: &Vec<[f64; 2]>| bridge_style(seed, &l, d);
         for (d, size) in l.bridges.iter().enumerate().filter(|(k, _)| !cut_deck(*k)).map(|(_, d)| (d, style(d))).chain(l.piers.iter().map(|d| (d, 0.0))) {
-            if owns(crate::town::geom::centroid(d)) {
+            // (0.68 cities: a stone one a fort stands on, either side of it, its road there paved; a town's planks run through.)
+            let pieces = l.forts.iter().find(|f| l.tier >= crate::t0::settle::Tier::City && crate::town::geom::contains(d, f.at)).map_or_else(|| vec![d.clone()], |f| f.deck_pieces(d));
+            for d in pieces.iter().filter(|d| owns(crate::town::geom::centroid(d))) {
                 shapes.push(VectorShape { kind: ShapeKind::Deck, size, pts: d.iter().map(local).collect() });
             }
         }
         // R5 M20: a port's breakwater armoured where water meets it, its lighthouse's lantern, the
         // boats moored by its piers, bollards along them.
+        // (0.68 cities: and the foot of the fort on a town's bridge.)
+        for f in &l.forts {
+            let (line, runs) = f.foot();
+            armour(&line, &runs, &hh, &hw, hx0, hy0, &owns, &local, &mut shapes);
+        }
         for m in &l.moles {
             armour(&m.pts, &m.edges(crate::town::harbour::MOLE_HEAD_FT), &hh, &hw, hx0, hy0, &owns, &local, &mut shapes);
         }

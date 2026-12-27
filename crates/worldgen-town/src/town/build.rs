@@ -22,7 +22,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
     let mut pieces = stairs::Pieces::default();
 
     // Bridges over the river and the lined bridge (`bridges`).
-    bridges::lay(site, s, plan, &mut mesh, &mut pieces, l);
+    let mut forts = bridges::lay(site, s, plan, &mut mesh, &mut pieces, l);
 
     // Materialise: patches, walls, gates and streets as points.
     let cells: Vec<Labeled> = (0..total).map(|i| Labeled { pts: mesh.face_pts(i), labels: mesh.labels[i].clone() }).collect();
@@ -74,6 +74,10 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
         }
     }
     outline::tidy(&mut wall_laid.0, &mut wall_laid.1);
+    // (0.68 cities) The fort on its bridge; with room for none, houses on it as anywhere.
+    if plan.fort && !fort::site_on(site, &mut forts, &wall_laid.0, l) {
+        lined_bridge(site, s, &forts.iter().filter(|o| o.0).map(|o| o.1).collect::<Vec<_>>(), l);
+    }
     // (0.68 cities) What stands of the old wall inside the town, its towers kept clear of houses.
     let mut old_clear: Vec<(P, P, f64)> = Vec::new();
     if ch.walls != Some(false) {

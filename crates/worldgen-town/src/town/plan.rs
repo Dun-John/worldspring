@@ -1287,6 +1287,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         wide,
         great,
         old_wall,
+        fort: known == Some(Signature::BridgeFort),
         lattice,
         axis,
         pattern,

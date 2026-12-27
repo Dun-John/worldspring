@@ -137,6 +137,24 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
             say!("      old wall {run:.0} ft standing, {gates} gate towers, town radius {:.0}, about fx {:.6} fy {:.6}", l.radius, l.center[0] / world.geom.map_w_ft, l.center[1] / world.geom.map_h_ft);
             r.tally(if run > 200.0 { "old walls laid" } else { "OLD WALL MISSING" }, 1);
         }
+        if *sig == signature::Signature::BridgeFort {
+            let l = worldgen::town::layout(world, t0, k);
+            let houses = worldgen::town::gatehouse::houses(&l);
+            for f in &l.forts {
+                let on = |p: [f64; 2]| worldgen::town::geom::contains(&f.pts, p);
+                let gates = houses.iter().filter(|h| on(worldgen::town::geom::lerp(h.a, h.b, 0.5))).count();
+                let want = if f.yard > 0.0 { 2 } else { 1 };
+                // (The road over the bridge, through it from end to end.)
+                let decks = l.bridges.iter().filter(|d| on(f.at) && worldgen::town::geom::contains(d, f.at)).count();
+                let inside = l.buildings.iter().filter(|b| on(worldgen::town::geom::centroid(&b.poly))).count();
+                say!("      fort: {gates} of {want} gatehouses, yard {:.0} ft, level {:.1}, {decks} decks through it, {inside} buildings, about fx {:.6} fy {:.6}", 2.0 * f.yard, f.level, f.at[0] / world.geom.map_w_ft, f.at[1] / world.geom.map_h_ft);
+                r.tally(if gates == want && decks > 0 { "bridge forts laid" } else { "BRIDGE FORT INCOMPLETE" }, 1);
+            }
+            if l.forts.is_empty() {
+                say!("      no fort: {} bridges, longest {:.0} ft", l.bridges.len(), l.bridges.iter().map(|d| worldgen::town::geom::obb(d).long).fold(0.0, f64::max));
+                r.tally("NO BRIDGE FORT", 1);
+            }
+        }
         if *sig == signature::Signature::Foreigners {
             let l = worldgen::town::layout(world, t0, k);
             let at: Vec<[f64; 2]> = l.buildings.iter().filter(|b| l.foreign.binary_search(&b.id).is_ok()).map(|b| worldgen::town::geom::centroid(&b.poly)).collect();
@@ -213,7 +231,7 @@ pub(crate) fn signed(world: &World, t0: &T0, r: &mut Report) {
                 let walls = was.walls.len() != now.walls.len() || was.towers.len() != now.towers.len() || was.gate_towers.len() != now.gate_towers.len();
                 let squares: Vec<_> = was.plazas.iter().filter(|p| !now.plazas.iter().any(|q| q.kind == p.kind && round(q.pts[0]) == round(p.pts[0]))).map(|p| p.kind).collect();
                 let more = now.plazas.len() as i64 - was.plazas.len() as i64;
-                let bad = more.unsigned_abs() as usize + roofs + stands + gone + squares.len() + walls as usize;
+                let bad = (now.forts.len() != was.forts.len()) as usize + more.unsigned_abs() as usize + roofs + stands + gone + squares.len() + walls as usize;
                 say!("  L{k} {} by hand: {} buildings, {gone} gone, {stands} changed, {roofs} roofs changed, {worn} weathered otherwise, walls differ {walls}, squares missing {squares:?}, {more} more", sig.name(), was.buildings.len());
                 r.tally(if bad == 0 { "converted as generated" } else { "CONVERTED OTHERWISE" }, 1);
             }
@@ -225,5 +243,58 @@ pub(crate) fn signed(world: &World, t0: &T0, r: &mut Report) {
         say!("  L{k} {} without its wall: foreign {} -> {}, ruins {} -> {}, buildings {} -> {}", sig.name(), was.foreign.len(), now.foreign.len(), fallen(&was), fallen(&now), was.buildings.len(), now.buildings.len());
         let kept = |a: usize, b: usize| b as f64 >= 0.9 * a as f64;
         r.tally(if kept(was.foreign.len(), now.foreign.len()) && kept(fallen(&was), fallen(&now)) { "edited, signature kept" } else { "SIGNATURE LOST IN AN EDIT" }, 1);
+    }
+}
+
+/// The bridge forts on the battlemap (`town::fort`): no water on the platform, the road through it open from bank to
+/// bank, no step over 3 ft on to it or along it (a bridge's own step at its banks apart).
+pub(crate) fn forts(ctx: &mut Ctx, r: &mut Report) {
+    use worldgen::battlemap::{URBAN_TOWER, URBAN_WALL};
+    use worldgen::town::{self, geom::*};
+    let size = ctx.ex.world.geom.tile_size_ft(ctx.ex.world.geom.max_level);
+    for k in 0..ctx.ex.t0.settlements.len() {
+        if worldgen::lod::signature::all(&ctx.ex.world, &ctx.ex.t0)[k] != Some(worldgen::lod::signature::Signature::BridgeFort) {
+            continue;
+        }
+        let l = town::layout(&ctx.ex.world, &ctx.ex.t0, k);
+        for f in l.forts.clone() {
+            let mut square = |p: [f64; 2]| {
+                let c = ctx.chunk((p[0] / size) as u32, (p[1] / size) as u32);
+                let q = (((p[1] / size).fract() * SQ as f64) as usize) * SQ + ((p[0] / size).fract() * SQ as f64) as usize;
+                (c.height[q], c.water_level[q] > c.height[q], c.urban[q], c.building[q] != 0, c.surface[q])
+            };
+            let bb = bbox(&f.pts);
+            let sq = worldgen::battlemap::SQUARE_FT;
+            let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+            let (mut wet, mut all) = (Vec::new(), 0);
+            for j in (bb[1] / sq) as i64..=(bb[3] / sq) as i64 {
+                for i in (bb[0] / sq) as i64..=(bb[2] / sq) as i64 {
+                    let p = [(i as f64 + 0.5) * sq, (j as f64 + 0.5) * sq];
+                    if contains(&f.pts, p) {
+                        all += 1;
+                        let s = square(p);
+                        *kinds.entry(format!("{:?}/{}", s.4, s.2)).or_default() += 1;
+                        if s.1 || matches!(s.4, Surface::Deep | Surface::Shallow) {
+                            let edge = (0..f.pts.len()).map(|k| seg_dist(p, f.pts[k], f.pts[(k + 1) % f.pts.len()])).fold(f64::MAX, f64::min);
+                            wet.push(format!("{:?} {} {:.1} ft high, {edge:.0} ft in", s.4, s.2, s.0));
+                        }
+                    }
+                }
+            }
+            let deck = l.bridges.iter().find(|d| contains(d, f.at)).map_or(0.0, |d| 0.5 * obb(d).long);
+            let line: Vec<_> = (-(deck / 5.0) as i64..=(deck / 5.0) as i64).map(|n| square(add(f.at, mul(f.way, 5.0 * n as f64)))).collect();
+            let own = ((f.yard + 40.0) / 5.0) as i64;
+            let on: Vec<f32> = (-own..=own).filter(|n| (5.0 * *n as f64).abs() < deck - 25.0).map(|n| square(add(f.at, mul(f.way, 5.0 * n as f64))).0).collect();
+            let step = on.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+            let shut = line.iter().filter(|s| s.1 || s.3 || matches!(s.2, URBAN_WALL | URBAN_TOWER)).count();
+            say!("  L{k} fort: {} of {all} squares wet, road's greatest step {step:.1} ft, {shut} of {} squares shut; level {:.1}", wet.len(), line.len(), f.level);
+            say!("    heights {:?}", line.iter().map(|s| format!("{:.1}/{}", s.0, s.2)).collect::<Vec<_>>().join(" "));
+            say!("    ground {kinds:?}");
+            say!("    ends at {:?} (fx, fy)", [-1.0, 1.0].map(|q| add(f.at, mul(f.way, q * deck))).map(|p| (p[0] / ctx.ex.world.geom.map_w_ft, p[1] / ctx.ex.world.geom.map_h_ft)));
+            for w in wet.iter().take(4) {
+                say!("    wet: {w}");
+            }
+            r.tally(if wet.is_empty() && step <= 3.0 && shut == 0 { "forts sound" } else { "FORT UNSOUND" }, 1);
+        }
     }
 }

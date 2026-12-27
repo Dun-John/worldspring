@@ -42,6 +42,7 @@ pub mod outline;
 mod curtain;
 pub mod wallside;
 pub mod gatehouse;
+pub mod fort;
 pub mod handwall;
 pub mod harbour;
 pub mod village;
@@ -419,6 +420,8 @@ pub struct Layout {
     /// R5 M20: a big port's breakwaters (`harbour`), the boats moored by its piers (any place's),
     /// and whether it is a big port: `None` not one, `Some("")` with a breakwater, else why not.
     pub moles: Vec<harbour::Mole>,
+    /// (0.68 cities) The fort on its bridge (`fort`).
+    pub forts: Vec<fort::Fort>,
     pub moored: Vec<harbour::Moored>,
     /// P2 160: a city's quay fronts along its docks' shore (`quays`), made ground.
     pub quays: Vec<harbour::Quay>,
@@ -823,6 +826,7 @@ impl Layout {
             wheels: Vec::new(),
             lined: None,
             moles: Vec::new(),
+            forts: Vec::new(),
             moored: Vec::new(),
             quays: Vec::new(),
             port: None,
@@ -1326,6 +1330,9 @@ fn to_world(l: &mut Layout, center: P) {
     if let Some((d, _)) = &mut l.lined {
         d.iter_mut().for_each(tw);
     }
+    for f in &mut l.forts {
+        f.pts.iter_mut().chain([&mut f.at]).for_each(tw);
+    }
 }
 
 /// `generate_with` settlement `s` (layout `index`'s, in the culture it is laid out in).
@@ -1381,6 +1388,7 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
         // (A castle's curtain meeting the town's wall, or a run cut at a river: stopped at the
         // line it meets, as the town's own pieces, `outline::tidy`.)
         outline::tidy(&mut l.walls, &mut l.towers);
+        fort::raise(&mut l);
     }
     // A pin's ward names go to its districts in order, the central one first.
     if let Some(pin) = s.pin.and_then(|i| world.file.sketch.strokes.get(i as usize)) {
@@ -1470,7 +1478,7 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
     // R5 M20: the houses on a lined bridge, after every other building (an edited town with the
     // same lined bridge keeps them as generated, ids and all).
     match edit {
-        Some(_) if l.lined.is_some() && generated_layout(world, t0, index).lined == l.lined => {
+        Some(_) if (l.lined.is_some() || !l.forts.is_empty()) && { let g = generated_layout(world, t0, index); g.lined == l.lined && g.forts == l.forts } => {
             let generated = generated_layout(world, t0, index);
             for h in generated.buildings.iter().filter(|b| b.deck.is_some()) {
                 let at = l.buildings.partition_point(|b| b.id < h.id);
@@ -1480,7 +1488,10 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
                 }
             }
         }
-        _ => bridge_houses(index, &mut l),
+        _ => {
+            bridge_houses(index, &mut l);
+            fort::houses(&mut l);
+        }
     }
     // R5 M20: the watchtowers on its islets, after every other building (an edited town keeps
     // them as generated, ids and all, where they stand clear of its bridges).
@@ -1597,6 +1608,8 @@ struct TownPlan {
     wide: Vec<f64>,
     /// (0.68 cities) The patch of the great temple a processional way leads to.
     great: Option<usize>,
+    /// (0.68 cities) Known for the fort on its bridge (`fort`).
+    fort: bool,
     /// (0.68 cities) What stands of the town's first wall, inside it.
     old_wall: signature::OldWall,
     lattice: Vec<bool>,
