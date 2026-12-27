@@ -111,17 +111,66 @@ pub fn land(world: &World, t0: &T0, k: usize) -> Land {
     Land { river, river_off, span: hi - lo, over: mid - sum, cliff: super::bluffs::towns(world, t0).iter().any(|c| c.town == k) }
 }
 
+/// The least of a city on the river's far bank for it to have been a town of its own.
+const FAR_SHARE: f64 = 0.2;
+
+/// The share of settlement `k`'s ground its rivers cut off from the largest part of it, in the largest such piece.
+fn far_share(t0: &T0, k: usize) -> f64 {
+    const N: usize = 25;
+    let s = &t0.settlements[k];
+    let r = radii::urban_radius(s.tier, s.population);
+    let cell = 2.0 * r / N as f64;
+    let segs: Vec<([f64; 2], [f64; 2], f64)> = super::rivers::pieces(&t0.rivers, [s.x - r, s.y - r, s.x + r, s.y + r], &|w| 0.5 * w, 80.0, t0.cell_ft)
+        .iter()
+        .flat_map(|p| p.pts.windows(2).map(|q| (q[0].p, q[1].p, 0.5 * q[0].w.max(q[1].w))).collect::<Vec<_>>())
+        .collect();
+    // (Ground a cell can be crossed at, corner to corner, only where the river is not: it counts as at least that wide.)
+    let mut free: Vec<bool> = (0..N * N)
+        .map(|c| {
+            let (x, y) = (((c % N) as f64 + 0.5) * cell - r, ((c / N) as f64 + 0.5) * cell - r);
+            let p = [s.x + x, s.y + y];
+            x * x + y * y <= r * r
+                && t0.sample_water(p[0], p[1]) <= crate::t0::hydro::DRY
+                && segs.iter().all(|&(a, b, half)| {
+                    let (u, d) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+                    let t = ((d[0] * u[0] + d[1] * u[1]) / (u[0] * u[0] + u[1] * u[1]).max(1e-9)).clamp(0.0, 1.0);
+                    let o = [d[0] - t * u[0], d[1] - t * u[1]];
+                    o[0] * o[0] + o[1] * o[1] > half.max(0.75 * cell) * half.max(0.75 * cell)
+                })
+        })
+        .collect();
+    let mut parts: Vec<usize> = Vec::new();
+    for c in 0..N * N {
+        if !std::mem::take(&mut free[c]) {
+            continue;
+        }
+        let (mut todo, mut n) = (vec![c], 0);
+        while let Some(c) = todo.pop() {
+            n += 1;
+            let (i, j) = (c % N, c / N);
+            for (ok, o) in [(i > 0, c.wrapping_sub(1)), (i + 1 < N, c + 1), (j > 0, c.wrapping_sub(N)), (j + 1 < N, c + N)] {
+                if ok && std::mem::take(&mut free[o]) {
+                    todo.push(o);
+                }
+            }
+        }
+        parts.push(n);
+    }
+    parts.sort_unstable_by(|a, b| b.cmp(a));
+    parts.get(1).map_or(0.0, |&n| n as f64 / parts.iter().sum::<usize>() as f64)
+}
+
 /// How well `sig` suits settlement `k` on `land`, about 0 to 1; none where it can't be.
 pub fn suits(world: &World, t0: &T0, k: usize, land: &Land, sig: Signature) -> Option<f64> {
     let s = &t0.settlements[k];
     let city = s.tier >= Tier::City;
-    let water = s.coastal || land.river >= 30.0;
     let trade = matches!(s.reason, Reason::Harbour | Reason::Mouth | Reason::Crossroads | Reason::Crossing | Reason::Confluence);
     match sig {
-        Signature::Canals => (water && land.span <= 30.0).then(|| 1.0 - land.span / 60.0),
-        Signature::Terraces => (land.span >= 60.0).then(|| (land.span / 140.0).min(1.0)),
-        Signature::BridgeFort => (land.river >= 60.0 && land.river_off < 0.7).then(|| 0.6 + (land.river / 600.0).min(0.4)),
-        Signature::Twins => (city && land.river >= 30.0 && land.river_off < 0.4).then_some(0.85),
+        // (Fed by water that comes into the town, not a river going by at its edge.)
+        Signature::Canals => ((s.coastal || (land.river >= 30.0 && (city || land.river_off < 0.75))) && land.span <= 30.0).then(|| 1.0 - land.span / 60.0),
+        Signature::Terraces => super::shelves::place(world, t0, k).map(|c| 0.45 + (3.0 * c.grade).min(0.4)),
+        Signature::BridgeFort => (land.river >= 60.0 && land.river_off < if city { 0.7 } else { 0.55 }).then(|| 0.6 + (land.river / 600.0).min(0.4)),
+        Signature::Twins => (city && land.river >= 80.0 && land.river_off < 0.4 && far_share(t0, k) >= FAR_SHARE).then_some(0.85),
         Signature::OldWall => city.then_some(if s.tier == Tier::Metropolis { 0.75 } else { 0.5 }),
         // (On a rock of its own, `knolls`: a city's, whose castle it is.)
         Signature::Citadel => (city && super::knolls::place(world, t0, k).is_some()).then_some(if land.over >= 18.0 { 0.9 } else if land.cliff { 0.7 } else { 0.5 }),

@@ -382,6 +382,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     // whose lattice is turned to it as a whole).
     let square = |v: usize| rhombus && vf[v].contains(&0) || vf[v].iter().any(|&f| lattice[f]) || vf[v].iter().all(|&f| f >= n_inner);
     reach::along_contours(site, &mut mesh, &vf, &square, 0.34 * spacing);
+    reach::to_banks(site, &mut mesh, &vf, &|v| rhombus && vf[v].contains(&0) || vf[v].iter().all(|&f| f >= n_inner));
     reach::to_brows(site, &mut mesh, &vf, n_inner, (0.22 * spacing).min(50.0));
     let inner = |j: i32| j >= 0 && (j as usize) < n_inner;
     // (An outer cell left empty, reaching past the outskirts, is water only if its seed is: it

@@ -188,6 +188,26 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
                 }
             }
         }
+        if *sig == signature::Signature::Terraces {
+            let l = worldgen::town::layout(world, t0, k);
+            match worldgen::lod::shelves::of_town(world, t0, k) {
+                None => r.tally("NO SHELVES", 1),
+                Some(n) => {
+                    let half = 0.5 * n.bank().1;
+                    let on = |b: &worldgen::town::Building| {
+                        let v: Vec<f64> = b.poly.iter().filter_map(|p| n.bank_at(p[0], p[1])).collect();
+                        let (lo, hi) = v.iter().fold((f64::MAX, f64::MIN), |m, x| (m.0.min(*x), m.1.max(*x)));
+                        hi - lo < 0.7 * n.depth && lo < half - 2.0 && hi > 2.0 - half
+                    };
+                    let shelved = l.buildings.iter().filter(|b| b.poly.first().is_some_and(|p| n.bank_at(p[0], p[1]).is_some())).count();
+                    let bad = l.buildings.iter().filter(|b| on(b)).count();
+                    let steps = l.stairs.iter().filter(|s| s.pts.first().is_some_and(|p| n.bank_at(p[0], p[1]).is_some())).count();
+                    say!("      shelves {:.0} ft deep, banks {:.0} ft high, {} buildings, {shelved} on shelves, {bad} over a bank, {steps} flights", n.depth, n.bank().0, l.buildings.len());
+                    r.tally("terraced towns laid", 1);
+                    r.tally("buildings over a bank", bad);
+                }
+            }
+        }
         if *sig == signature::Signature::Twins {
             use worldgen::town::geom::{centroid, contains, dist, obb, seg_seg_dist};
             let by = |p: &[[f64; 2]], s: &([f64; 2], [f64; 2])| (0..p.len()).map(|e| seg_seg_dist(p[e], p[(e + 1) % p.len()], s.0, s.1)).fold(f64::MAX, f64::min);
@@ -219,7 +239,8 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
             for (id, f, c) in on.iter().take(4) {
                 say!("        {id} ({f:?}) by fx {:.6} fy {:.6}", c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
             }
-            r.tally(if markets.contains(&true) && markets.contains(&false) && shut == 0 { "twin towns laid" } else { "TWIN TOWNS INCOMPLETE" }, 1);
+            // (The first town's square may be a civic one.)
+            r.tally(if markets.contains(&true) && l.plaza_patch.is_some() && shut == 0 { "twin towns laid" } else { "TWIN TOWNS INCOMPLETE" }, 1);
         }
         if *sig == signature::Signature::Foreigners {
             let l = worldgen::town::layout(world, t0, k);

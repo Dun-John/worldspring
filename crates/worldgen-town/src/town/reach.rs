@@ -94,6 +94,23 @@ impl Reach {
     }
 }
 
+/// A terraced town's corners near a bank drawn on to one line along its foot, where a street runs. `held`: corners
+/// that stay.
+pub(super) fn to_banks(site: &Site, mesh: &mut Mesh, vf: &[Vec<usize>], held: &dyn Fn(usize) -> bool) {
+    let Some(k) = site.shelves else { return };
+    // (A few passes: a corner held by its patches' shapes is freed as its neighbours move.)
+    for _ in 0..8 {
+        for v in 0..mesh.pos.len() {
+            let p = mesh.pos[v];
+            let Some(off) = site.bank_at(p) else { continue };
+            let by = off - k.street();
+            if (1.0..0.36 * k.depth).contains(&by.abs()) && !held(v) && !site.wet_or_near(p, 40.0) && !site.near_river(p, 80.0) {
+                mesh.try_move(vf, v, add(p, mul(k.up, -by)));
+            }
+        }
+    }
+}
+
 /// The town's edge corners moved in or out, `most` ft at the furthest, to the brow near each: level
 /// ground behind it, falling ground before it.
 pub(super) fn to_brows(site: &Site, mesh: &mut Mesh, vf: &[Vec<usize>], n_inner: usize, most: f64) {
@@ -157,6 +174,14 @@ pub(super) fn in_rows(site: &Site, seeds: &mut [P], held: &[bool], spacing: f64)
         let (l, r, u, d) = (at(-e, 0.0), at(e, 0.0), at(0.0, -e), at(0.0, e));
         ([(r - l) / (2.0 * e), (d - u) / (2.0 * e)], 0.25 * (l + r + u + d))
     };
+    // (On a terraced town's shelves the rows are those: one to a shelf, or more on a deep one, from the street
+    // along the foot of its bank.)
+    let shelf = |p: P| {
+        let (k, off) = (site.shelves?, site.bank_at(p)?);
+        let row = k.depth / crate::core::round(k.depth / spacing).max(1.0);
+        let u = (off - k.street()) / row;
+        Some((k.up, (crate::core::floor(u) + 0.5 - u) * row))
+    };
     let start: Vec<P> = seeds.to_vec();
     let mut moved = false;
     for _ in 0..3 {
@@ -165,7 +190,8 @@ pub(super) fn in_rows(site: &Site, seeds: &mut [P], held: &[bool], spacing: f64)
                 continue;
             }
             let p = seeds[i];
-            let (g, h) = lie(p);
+            let on = shelf(p);
+            let (g, h) = on.map_or_else(|| lie(p), |(up, _)| (up, 0.0));
             let fall = len(g);
             if fall <= FROM {
                 continue;
@@ -175,7 +201,7 @@ pub(super) fn in_rows(site: &Site, seeds: &mut [P], held: &[bool], spacing: f64)
             // (Rows about two thirds of a block apart on the ground: as many feet of height as that
             // is on a slope like this, doubled or halved from one steepness to the next.)
             let row = 0.066 * spacing * libm::exp2(crate::core::round(libm::log2(fall / 0.1)));
-            let to_row = (((crate::core::floor(h / row) + 0.5) * row - h) / fall).clamp(-0.4 * spacing, 0.4 * spacing);
+            let to_row = on.map_or_else(|| ((crate::core::floor(h / row) + 0.5) * row - h) / fall, |o| o.1).clamp(-0.4 * spacing, 0.4 * spacing);
             // (Off those beside it in its row.)
             let mut aside = 0.0;
             for (j, &q) in seeds.iter().enumerate() {

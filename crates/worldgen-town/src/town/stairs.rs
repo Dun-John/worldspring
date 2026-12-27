@@ -29,6 +29,8 @@ impl StairParams {
 
 /// Past this grade it is a drop (a sea cliff's edge), not a street's climb: no steps.
 const SHEER: f64 = 1.0;
+/// And in a terraced town, whose streets climb the banks between its shelves by steps (`lod::shelves`).
+const SHEER_SHELVED: f64 = 1.5;
 /// The least grade the survey looks at further (its gentlest `g_off`).
 pub const SURVEY_FROM: f64 = 0.09;
 /// The smallest settlement with stepped streets (towns too since Roadmap 7 item 168).
@@ -84,6 +86,8 @@ pub struct Profile {
     pub level: Vec<bool>,
     /// Landing lengths at the start and the end.
     pub ends: [f64; 2],
+    /// The steepest grade steps climb here.
+    pub sheer: f64,
 }
 
 impl Profile {
@@ -348,7 +352,7 @@ fn stations(site: &Site, line: Vec<P>, kind: Kind, class: u8, width: f64) -> Pro
     let cum = cumulative(&line);
     let h: Vec<f64> = s.iter().map(|&s| site.height(along(&line, &cum, s).0)).collect();
     let g = grades(&s, &h);
-    Profile { kind, class, line, len, pieces: Vec::new(), width, s, h, g, level: vec![false; n], ends: [0.0; 2] }
+    Profile { kind, class, line, len, pieces: Vec::new(), width, s, h, g, level: vec![false; n], ends: [0.0; 2], sheer: if site.shelves.is_some() { SHEER_SHELVED } else { SHEER } }
 }
 
 /// The grade at each station: a central difference over its neighbours (one-sided at the ends).
@@ -388,7 +392,7 @@ pub fn runs(p: &Profile, prm: &StairParams) -> Vec<(f64, f64, f64)> {
     let mut spans: Vec<(f64, f64)> = Vec::new();
     let mut cur: Option<(usize, usize)> = None;
     for k in 0..=n {
-        let on = k < n && !p.level[k] && p.g[k] <= SHEER && p.g[k] >= if cur.is_some() { prm.g_off } else { prm.g_on };
+        let on = k < n && !p.level[k] && p.g[k] <= p.sheer && p.g[k] >= if cur.is_some() { prm.g_off } else { prm.g_on };
         let stepped = |j: usize, g: f64| !p.level[j] && p.g[j] >= g;
         if on {
             // Steps start at `g_on` from either side: back down to `g_off` behind.
@@ -426,7 +430,8 @@ pub fn runs(p: &Profile, prm: &StairParams) -> Vec<(f64, f64, f64)> {
             let rise = (p.h_at(s1) - p.h_at(s0)).abs();
             // A flight cut short by a landing (its slope goes on past the corner, down a street
             // meeting it) may be shorter than `min_run`: two treads at least.
-            let least = if cut0 || cut1 { 2.0 * TREAD } else { prm.min_run };
+            // (Not on a terraced town's banks, whose edge is sharp: a square or two of it is no flight.)
+            let least = if !(cut0 || cut1) { prm.min_run } else if p.sheer > SHEER { 2.0 * STATION } else { 2.0 * TREAD };
             (s1 - s0 >= least && rise >= prm.min_rise).then_some((s0, s1, rise))
         })
         .collect()

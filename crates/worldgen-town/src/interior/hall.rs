@@ -829,6 +829,8 @@ pub fn furnish_hall(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4], ri: i
         let near = tries.len();
         if throne {
             tries.extend(sizes.iter().flat_map(|&(d, w)| [1, 2].map(|g| (d, w, g))));
+            // (Last a square narrower, to one side of the axis: a small hall's, with a door in the middle of its far end.)
+            tries.extend([deep, 1].into_iter().flat_map(|d| widths.iter().filter(|&&w| w > 1).flat_map(move |&w| [0, 1].map(|g| (d, w - 1, g)))));
         }
         for (i, &(deep, dw, g)) in tries.iter().enumerate() {
             let t0 = (w - dw as isize) / 2;

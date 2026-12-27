@@ -136,7 +136,7 @@ pub(super) fn place(world: &World, t0: &T0, k: usize) -> Option<Knoll> {
         for (m, share) in OUT.into_iter().enumerate() {
             let off = share * r;
             let p = [s.x + off * out[0], s.y + off * out[1]];
-            let dry = |q: P| t0.sample(q[0], q[1], 0.0) > t0.sample_water(q[0], q[1]) as f64 + 2.0;
+            let dry = |q: P| t0.sample_water(q[0], q[1]) <= crate::t0::hydro::DRY && t0.sample(q[0], q[1], 0.0) > world.params().sea_level_ft + 2.0;
             let clear = |q: &(P, f64)| {
                 let d = [q.0[0] - p[0], q.0[1] - p[1]];
                 crate::core::sqrt(d[0] * d[0] + d[1] * d[1]) > n.top + n.foot() + 30.0 + q.1 + RIVER_CLEAR_FT

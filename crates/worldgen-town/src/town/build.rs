@@ -228,6 +228,17 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             })
         })
     };
+    // (0.68 cities) How far a block at the top of a terraced town's bank stands back at the side over it: on level
+    // ground, a walk along the brow before it.
+    let brow_back = |pts: &[P], e: usize| -> Option<f64> {
+        let k = site.shelves?;
+        let (a, b) = (pts[e], pts[(e + 1) % pts.len()]);
+        let u = mul(sub(b, a), 1.0 / dist(a, b).max(1e-9));
+        let inward = if area(pts) > 0.0 { [-u[1], u[0]] } else { [u[1], -u[0]] };
+        let half = 0.5 * k.bank().1;
+        let low = [a, lerp(a, b, 0.5), b].iter().filter_map(|p| site.bank_at(*p)).fold(f64::MAX, f64::min);
+        (dot(inward, k.up) > 0.6 && low > -half - 60.0 && low < half + 8.0).then(|| (half - low) / dot(inward, k.up) + 8.0)
+    };
     // How far each side of a patch its block stands back (streets, quays, the wall's strip).
     let insets = |i: usize, w: Ward| -> Vec<f64> {
         let c = &cells[i];
@@ -286,6 +297,9 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 if w == Ward::Castle && wall && castle_wall_edge(i, e) {
                     on_wall[e] = true;
                     return 0.0;
+                }
+                if let Some(brow) = brow_back(&c.pts, e) {
+                    back[e] = back[e].max(brow);
                 }
                 back[e]
             })

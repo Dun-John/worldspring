@@ -114,6 +114,15 @@ fn monument(block: &[P], roll: &dyn Fn(i64) -> f64, l: &mut Layout) {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fill_block(site: &Site, block: &[P], streets: Vec<(P, f64)>, fill: Fill, roll: &dyn Fn(i64) -> f64, spot: places::Spot, l: &mut Layout, plots: &mut Vec<(Vec<P>, u8)>) {
     let first = l.buildings.len();
+    // (0.68 cities) Crossed by a terraced town's banks: its houses on each band between them, anything laid out as a
+    // whole on the largest.
+    let bands = if matches!(fill, Fill::Lots { .. } | Fill::Great { .. } | Fill::Park { .. }) { super::shelved::bands(site, block) } else { None };
+    let largest = bands.as_ref().and_then(|v| v.iter().max_by(|a, b| area(&a.pts).abs().total_cmp(&area(&b.pts).abs())));
+    let (block, streets) = match (&bands, largest) {
+        (Some(_), None) => return,
+        (_, Some(b)) => (&b.pts[..], streets.iter().chain(&b.sides).copied().collect()),
+        _ => (block, streets),
+    };
     match fill {
         Fill::Square(kind) => {
             monument(block, roll, l);
@@ -157,6 +166,13 @@ pub(super) fn fill_block(site: &Site, block: &[P], streets: Vec<(P, f64)>, fill:
             // A temple's close: the block's lots, then the temple and its churchyard in the
             // middle, the houses round them cut back to face them.
             let alleys = l.roads.len();
+            if let Some(bands) = bands.as_ref().filter(|_| !close) {
+                for b in bands {
+                    let streets: Vec<(P, f64)> = streets.iter().filter(|s| largest.is_none_or(|k| !k.sides.contains(s))).chain(&b.sides).copied().collect();
+                    build_block(site, Block::Plain(&b.pts), &Front::of(&b.pts, &streets), ward, &dp, &mut rng, l, thin.as_ref().map(|(a, reach)| (a.as_slice(), *reach)));
+                }
+                return;
+            }
             build_block(site, Block::Plain(block), &Front::of(block, &streets), ward, &dp, &mut rng, l, thin.as_ref().map(|(a, reach)| (a.as_slice(), *reach)));
             if close {
                 let laid = squares::close(site, block, &streets, roll(65), first, alleys, l);

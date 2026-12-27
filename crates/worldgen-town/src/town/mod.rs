@@ -84,6 +84,7 @@ mod plan;
 pub mod standin;
 pub use standin::{Standin, standin};
 mod seeds;
+mod shelved;
 mod wallring;
 mod shanty;
 mod groups;
@@ -879,6 +880,8 @@ pub(crate) struct Site<'a> {
     knoll: Option<(P, f64)>,
     /// The way down that rock's gentle side.
     knoll_way: P,
+    /// The shelves it is built up on, terraced (`lod::shelves`).
+    shelves: Option<&'a crate::lod::shelves::Shelves>,
 }
 
 /// A town's cliff (`lod::bluffs::towns`), local.
@@ -973,11 +976,17 @@ impl<'a> Site<'a> {
         });
         let knoll = crate::lod::knolls::all(world, t0).iter().find(|k| dist([t0.settlements[k.town].x, t0.settlements[k.town].y], center) < 1.0).map(|k| (sub(k.at, center), k.top + k.foot()));
         let knoll_way = crate::lod::knolls::all(world, t0).iter().find(|k| dist([t0.settlements[k.town].x, t0.settlements[k.town].y], center) < 1.0).map_or([0.0, 0.0], |k| k.way);
-        Site { knoll, knoll_way, t0, center, plan, lakeside, river, river_grid, river_max_hw, roads: std::cell::OnceCell::new(), reach: layout_reach, sea, over: crate::lod::bluffs::Over::rect(world, t0, [center[0] - e, center[1] - e, center[0] + e, center[1] + e]), cliff }
+        let shelves = crate::lod::shelves::all(world, t0).iter().find(|k| dist(k.at, center) < 1.0);
+        Site { knoll, knoll_way, shelves, t0, center, plan, lakeside, river, river_grid, river_max_hw, roads: std::cell::OnceCell::new(), reach: layout_reach, sea, over: crate::lod::bluffs::Over::rect(world, t0, [center[0] - e, center[1] - e, center[0] + e, center[1] + e]), cliff }
     }
 }
 
 impl Site<'_> {
+    /// How far `p` is uphill of the middle of the nearest bank between a terraced town's shelves (ft).
+    fn bank_at(&self, p: P) -> Option<f64> {
+        let w = self.world(p);
+        self.shelves?.bank_at(w[0], w[1])
+    }
     fn world(&self, p: P) -> P {
         add(p, self.center)
     }
@@ -1260,6 +1269,10 @@ impl Site<'_> {
     /// Mean grade across a polygon: its relief over its width.
     fn grade(&self, poly: &[P]) -> f64 {
         let c = centroid(poly);
+        // (On a terraced town's shelves: level, but for the banks its blocks are cut at, `shelved`.)
+        if self.bank_at(c).is_some() {
+            return 0.0;
+        }
         let width = 2.0 * poly.iter().map(|p| dist(*p, c)).fold(0.0, f64::max);
         let (lo, hi) = self.relief(poly);
         (hi - lo) / width.max(1.0)
@@ -1396,6 +1409,9 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
             l.quay_dropped = (was - l.buildings.len()) as u16;
             quays::lanes(&site, &mut l);
             quays::aprons(&site, &mut l);
+        }
+        if site.shelves.is_some() {
+            l.blocks = l.blocks.iter().flat_map(|b| shelved::bands(&site, b).map_or_else(|| vec![b.clone()], |v| v.into_iter().map(|b| b.pts).collect())).collect();
         }
         // (Read by a conversion to a hand town alone: `hand::convert`.)
         hand::cap_plan(index, &plan);

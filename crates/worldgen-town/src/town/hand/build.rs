@@ -432,9 +432,11 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
     let local = |v: Vec<P>| v.into_iter().map(|p| sub(p, origin)).collect::<Vec<P>>();
     let kept_decks: Vec<Vec<P>> = works.map(|w| w.bridges.iter().map(|b| local(unpk(b))).collect()).unwrap_or_default();
     let approaches: Vec<(u8, f64, Vec<P>)> = works.map(|w| w.roads.iter().map(|r| (r.0, r.1, local(unpk(&r.2)))).collect()).unwrap_or_default();
+    let canal_lines: Vec<Vec<P>> = works.map(|w| w.canals.iter().map(|c| local(unpk(&c.2))).collect()).unwrap_or_default();
     let mut deck_kept = vec![false; kept_decks.len()];
     for (k, d) in kept_decks.iter().enumerate() {
-        deck_kept[k] = approaches.iter().any(|r| r.2.windows(2).any(|s| runs_over(d, s[0], s[1])));
+        // (One over a canal as long as that is there, whatever crosses it: an alley's too.)
+        deck_kept[k] = canal_lines.iter().any(|c| c.windows(2).any(|s| runs_over(d, s[0], s[1]))) || approaches.iter().any(|r| r.2.windows(2).any(|s| runs_over(d, s[0], s[1])));
     }
     let mut decks: Vec<Vec<P>> = Vec::new();
     for (k, &(u, v, id)) in graph.segs.iter().enumerate() {
