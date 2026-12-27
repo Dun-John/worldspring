@@ -727,7 +727,9 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 // the market): a lane along the cut, and the rest of the patch a noble ward's lots,
                 // unless that would leave out a side on the wall or too little for lots.
                 let want_inner = s.capital || plan.roll(i, 73) < CASTLE_INNER;
-                let target = if s.tier == Tier::Metropolis { 50_000.0 } else { 35_000.0 } + if s.capital { 60_000.0 } else if want_inner { 50_000.0 } else { 0.0 };
+                // (0.68 cities) A citadel's is the whole of its rock, and has no moat.
+                let on_rock = site.knoll.is_some_and(|k| contains(&c.pts, k.0));
+                let target = if on_rock { 1e9 } else if s.tier == Tier::Metropolis { 50_000.0 } else { 35_000.0 } + if s.capital { 60_000.0 } else if want_inner { 50_000.0 } else { 0.0 };
                 let wall_sides: Vec<(P, P)> = (0..m).filter(|&e| i < n_inner && !plan.inner(c.labels[e])).map(|e| (c.pts[e], c.pts[(e + 1) % m])).collect();
                 let away = match plan.plaza {
                     Some(pz) if inside && pz != i => sub(toward, centroid(&c.pts)),
@@ -742,7 +744,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 let wide = if s.capital { 320.0 } else if want_inner { 280.0 } else { 120.0 };
                 // v63 castles: a citadel's moat by roll, its room taken from the
                 // patch's leftover (the castle's part cut the bigger for it).
-                let rolled = castle_moat(s, want_inner, l.roof_age, plan.roll(i, 163), plan.roll(i, 164));
+                let rolled = castle_moat(s, want_inner, l.roof_age, plan.roll(i, 163), plan.roll(i, 164)).filter(|_| !on_rock);
                 // (A capital's castle keeps its inner curtain first: should the moat's room leave
                 // none, the castle is laid again without a moat.)
                 let before = (s.capital && rolled.is_some()).then(|| l.clone());
@@ -779,6 +781,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                         inner: cut.is_ok().then_some(want_inner),
                         hall: cut.is_ok() && (s.capital || s.tier == Tier::Metropolis),
                         moat,
+                        rock: site.knoll.filter(|_| on_rock).map(|k| (k.0, site.knoll_way)),
                     };
                     let mut ways_at = l.roads.len();
                     let mut laid = castle(site, &cblock, toward, w, &dp, set, &on_wall, &gate_pts, (&town_segs, &town_towers), &mut prng, l, true, true, None);

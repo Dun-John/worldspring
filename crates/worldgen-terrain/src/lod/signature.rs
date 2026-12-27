@@ -112,7 +112,7 @@ pub fn land(world: &World, t0: &T0, k: usize) -> Land {
 }
 
 /// How well `sig` suits settlement `k` on `land`, about 0 to 1; none where it can't be.
-pub fn suits(t0: &T0, k: usize, land: &Land, sig: Signature) -> Option<f64> {
+pub fn suits(world: &World, t0: &T0, k: usize, land: &Land, sig: Signature) -> Option<f64> {
     let s = &t0.settlements[k];
     let city = s.tier >= Tier::City;
     let water = s.coastal || land.river >= 30.0;
@@ -123,7 +123,8 @@ pub fn suits(t0: &T0, k: usize, land: &Land, sig: Signature) -> Option<f64> {
         Signature::BridgeFort => (land.river >= 60.0 && land.river_off < 0.7).then(|| 0.6 + (land.river / 600.0).min(0.4)),
         Signature::Twins => (city && land.river >= 30.0 && land.river_off < 0.4).then_some(0.85),
         Signature::OldWall => city.then_some(if s.tier == Tier::Metropolis { 0.75 } else { 0.5 }),
-        Signature::Citadel => (land.over >= 18.0 || land.cliff).then(|| if land.over >= 18.0 { 0.9 } else { 0.7 }),
+        // (On a rock of its own, `knolls`: a city's, whose castle it is.)
+        Signature::Citadel => (city && super::knolls::place(world, t0, k).is_some()).then_some(if land.over >= 18.0 { 0.9 } else if land.cliff { 0.7 } else { 0.5 }),
         Signature::Procession => Some(if s.capital { 0.75 } else { 0.4 }),
         Signature::Ruins => Some(0.4),
         Signature::Foreigners => (city || trade).then_some(if trade || s.coastal { 0.7 } else { 0.3 }),
@@ -154,7 +155,7 @@ pub fn all<'a>(world: &World, t0: &'a T0) -> &'a [Option<Signature>] {
             };
             let best = ALL
                 .into_iter()
-                .filter_map(|sig| suits(t0, k, &ground, sig).map(|v| (v + LUCK * roll(k, 1 + sig as i64) - cost(sig), sig)))
+                .filter_map(|sig| suits(world, t0, k, &ground, sig).map(|v| (v + LUCK * roll(k, 1 + sig as i64) - cost(sig), sig)))
                 .max_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, sig)) = best {
                 out[k] = Some(sig);

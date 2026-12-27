@@ -875,6 +875,10 @@ pub(crate) struct Site<'a> {
     over: crate::lod::bluffs::Over,
     /// Its own cliff, if it has one.
     cliff: Option<Cliff>,
+    /// (0.68 cities) The rock its citadel stands on (`lod::knolls`): its middle (local) and out to its foot (ft).
+    knoll: Option<(P, f64)>,
+    /// The way down that rock's gentle side.
+    knoll_way: P,
 }
 
 /// A town's cliff (`lod::bluffs::towns`), local.
@@ -967,7 +971,9 @@ impl<'a> Site<'a> {
             }
             Cliff { at: sub(b.at, center), up: b.up, brow, foot: b.foot() }
         });
-        Site { t0, center, plan, lakeside, river, river_grid, river_max_hw, roads: std::cell::OnceCell::new(), reach: layout_reach, sea, over: crate::lod::bluffs::Over::rect(world, t0, [center[0] - e, center[1] - e, center[0] + e, center[1] + e]), cliff }
+        let knoll = crate::lod::knolls::all(world, t0).iter().find(|k| dist([t0.settlements[k.town].x, t0.settlements[k.town].y], center) < 1.0).map(|k| (sub(k.at, center), k.top + k.foot()));
+        let knoll_way = crate::lod::knolls::all(world, t0).iter().find(|k| dist([t0.settlements[k.town].x, t0.settlements[k.town].y], center) < 1.0).map_or([0.0, 0.0], |k| k.way);
+        Site { knoll, knoll_way, t0, center, plan, lakeside, river, river_grid, river_max_hw, roads: std::cell::OnceCell::new(), reach: layout_reach, sea, over: crate::lod::bluffs::Over::rect(world, t0, [center[0] - e, center[1] - e, center[0] + e, center[1] + e]), cliff }
     }
 }
 

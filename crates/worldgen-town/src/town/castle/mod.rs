@@ -73,6 +73,29 @@ const TOWERS_CLEAR: f64 = 12.0;
 const SPIKE_DEG: f64 = 40.0;
 const SPIKE_WIDE: f64 = 60.0;
 
+/// How far off the middle of its rock's gentle side a citadel's gate may be (the cosine).
+const GENTLE_COS: f64 = 0.93;
+
+/// How far out a citadel's front stands from its rock's middle at the most and the least, and how long it is (ft).
+const FRONT_OUT: (f64, f64) = (118.0, 70.0);
+const FRONT_FT: f64 = 126.0;
+
+/// A citadel's `ring` cut straight across the top of its rock's slope (`c`, `way`: `Setting::rock`): one side there
+/// with room for a gatehouse, open ground before it.
+fn gate_front(ring: Vec<P>, c: P, way: P) -> Vec<P> {
+    let mut out = FRONT_OUT.0;
+    while out >= FRONT_OUT.1 {
+        let cut = clip_plain(&ring, way, dot(c, way) + out);
+        let n = cut.len();
+        let front = (0..n).map(|e| (cut[e], cut[(e + 1) % n])).filter(|&(a, b)| (dot(sub(a, c), way) - out).abs() < 0.5 && (dot(sub(b, c), way) - out).abs() < 0.5).map(|(a, b)| dist(a, b)).fold(0.0, f64::max);
+        if front >= FRONT_FT {
+            return cut;
+        }
+        out -= 4.0;
+    }
+    ring
+}
+
 /// How a castle is laid out.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Setting {
@@ -95,6 +118,8 @@ pub(super) struct Setting {
     /// A moat round the outer curtain (v63 castles: `moat`): a town's castle's curtain stands its
     /// width further in from the block.
     pub moat: Option<super::moat::Plan>,
+    /// (0.68 cities) A citadel's rock: its middle, and the way down its gentle side, where the gate goes.
+    pub rock: Option<(P, P)>,
 }
 
 /// (Roadmap 6 P7) What a castle drawn by hand asks for (`world::Created`): its gates, its keep's
@@ -394,6 +419,7 @@ pub(super) fn castle<G: Ground>(
         // (Its corners slid along the town wall within the bound, and not up to a town gate.)
         let room = |p: P| inset_depth(&outer, p) >= -1.0 && town_gates.iter().all(|g| dist(*g, p) >= 60.0);
         let ring = if set.follow { meet_wall(&cut_spikes(&ring, &along), &along, &room) } else { ring };
+        let ring = match set.rock { Some((c, way)) => gate_front(ring, c, way), None => ring };
         // A road running through it (one the castle's ground lies across: an approach bent through
         // it, a main street) cuts the bound off it, its larger side kept, and the ring is laid
         // again.
@@ -466,7 +492,9 @@ pub(super) fn castle<G: Ground>(
     let outer_score = |p: P| {
         let near = by_town_gate(p);
         let away = if near > 0.0 { 1_000.0 + 10.0 * near } else { 0.0 } + if open_before(p) { 0.0 } else { 2_000.0 };
-        away + if streets.is_empty() {
+        // (Not over a citadel's cliff: `GENTLE_COS` off the middle of its slope at the most.)
+        let sheer = set.rock.map_or(0.0, |(c, way)| 3_000.0 * (GENTLE_COS - dot(mul(sub(p, c), 1.0 / dist(p, c).max(1e-9)), way)).max(0.0));
+        sheer + away + if streets.is_empty() {
             dist(p, gate_toward)
         } else {
             street_dist(p).max(15.0) + 0.2 * dist(p, gate_toward)

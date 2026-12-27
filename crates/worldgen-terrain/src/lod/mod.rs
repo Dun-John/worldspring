@@ -1,5 +1,6 @@
 pub mod bluffs;
 pub mod crags;
+pub mod knolls;
 pub mod plan_ground;
 pub mod relief;
 pub mod rivers;

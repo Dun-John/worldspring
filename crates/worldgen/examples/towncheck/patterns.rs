@@ -167,6 +167,27 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
             }
             r.tally(if l.canals.is_empty() { "NO CANALS" } else { "canals laid" }, 1);
         }
+        if *sig == signature::Signature::Citadel {
+            use worldgen::town::geom::{centroid, dist};
+            let l = worldgen::town::layout(world, t0, k);
+            match worldgen::lod::knolls::of_town(world, t0, k) {
+                None => {
+                    say!("      no rock for its citadel");
+                    r.tally("NO CITADEL ROCK", 1);
+                }
+                Some(n) => {
+                    let near = l.castles.iter().map(|c| dist(c.0, n.at)).fold(f64::MAX, f64::min);
+                    let on: Vec<f64> = l.buildings.iter().filter(|b| dist(centroid(&b.poly), n.at) < n.top + n.foot()).map(|b| b.pad_ft as f64).collect();
+                    let round: Vec<f64> = l.buildings.iter().filter(|b| (n.reach()..n.reach() + 300.0).contains(&dist(centroid(&b.poly), n.at))).map(|b| b.pad_ft as f64).collect();
+                    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+                    say!("      rock {:.0} ft high by fx {:.6} fy {:.6}, castle {near:.0} ft from its middle, {} buildings on it {:.0} ft over the {} round it, {} in all", n.rise, n.at[0] / world.geom.map_w_ft, n.at[1] / world.geom.map_h_ft, on.len(), mean(&on) - mean(&round), round.len(), l.buildings.len());
+                    let gates: Vec<f64> = l.gate_towers.chunks(2).filter(|g| g.len() == 2 && dist(g[0], n.at) < n.top + n.foot()).map(|g| { let m = [(g[0][0] + g[1][0]) / 2.0 - n.at[0], (g[0][1] + g[1][1]) / 2.0 - n.at[1]]; (m[0] * n.way[0] + m[1] * n.way[1]) / (m[0] * m[0] + m[1] * m[1]).sqrt() }).collect();
+                    say!("      its gates off its slope by (cosines) {gates:.2?}");
+                    r.tally(if gates.iter().any(|c| *c > 0.8) { "citadel gates on their slope" } else { "CITADEL GATE OVER ITS CLIFF" }, 1);
+                    r.tally(if near < 60.0 { "citadels on their rock" } else { "CITADEL OFF ITS ROCK" }, 1);
+                }
+            }
+        }
         if *sig == signature::Signature::Twins {
             use worldgen::town::geom::{centroid, contains, dist, obb, seg_seg_dist};
             let by = |p: &[[f64; 2]], s: &([f64; 2], [f64; 2])| (0..p.len()).map(|e| seg_seg_dist(p[e], p[(e + 1) % p.len()], s.0, s.1)).fold(f64::MAX, f64::min);

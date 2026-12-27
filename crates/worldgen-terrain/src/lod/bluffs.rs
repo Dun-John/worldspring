@@ -13,6 +13,7 @@
 //! hills, sharper as the samples get finer, and nothing carved at a coarse level bites into them.
 
 use super::crags::Crag;
+use super::knolls::Knoll;
 use crate::World;
 use crate::core::hash::FastMap;
 use crate::core::noise::{Gradient, smoothstep};
@@ -239,7 +240,7 @@ impl<'a> Drawn<'a> {
 /// The bluffs settled so far, by lattice cell, and the towns' own (each a function of the
 /// generated world alone).
 #[derive(Default)]
-pub struct Settled(std::sync::Mutex<FastMap<(i32, i32), Option<Bluff>>>, std::sync::OnceLock<Vec<TownCliff>>, std::sync::OnceLock<Vec<Crag>>);
+pub struct Settled(std::sync::Mutex<FastMap<(i32, i32), Option<Bluff>>>, std::sync::OnceLock<Vec<TownCliff>>, std::sync::OnceLock<Vec<Crag>>, std::sync::OnceLock<Vec<Knoll>>);
 
 /// A copy starts empty: what is kept here is worked out again from the world as it is asked for.
 impl Clone for Settled {
@@ -253,6 +254,11 @@ impl Settled {
     pub(super) fn crags(&self, make: impl FnOnce() -> Vec<Crag>) -> &[Crag] {
         self.2.get_or_init(make)
     }
+
+    /// The citadels' rock (`knolls::all`), likewise.
+    pub(super) fn knolls(&self, make: impl FnOnce() -> Vec<Knoll>) -> &[Knoll] {
+        self.3.get_or_init(make)
+    }
 }
 
 /// The hills over a stretch of country: the bluffs, and the lone castles' rock.
@@ -260,11 +266,12 @@ impl Settled {
 pub struct Hills {
     pub bluffs: Vec<Bluff>,
     pub crags: Vec<Crag>,
+    pub knolls: Vec<Knoll>,
 }
 
 /// The bluffs (`in_rect`) and the lone castles' rock that reach into `rect`, with samples `s` ft apart.
 pub fn hills(world: &World, t0: &T0, rect: [f64; 4], s: f64) -> Hills {
-    let mut out = Hills { bluffs: in_rect(world, t0, rect, s), crags: super::crags::all(world, t0).iter().filter(|c| c.meets(rect, s)).cloned().collect() };
+    let mut out = Hills { bluffs: in_rect(world, t0, rect, s), crags: super::crags::all(world, t0).iter().filter(|c| c.meets(rect, s)).cloned().collect(), knolls: super::knolls::all(world, t0).iter().filter(|k| k.meets(rect, s)).cloned().collect() };
     out.bluffs.extend(out.crags.iter().filter_map(|c| c.bank.clone()));
     out
 }
@@ -321,7 +328,7 @@ impl Over {
 
     /// Their height over the ground at (x, y), as the finest terrain has it (ft).
     pub fn at(&self, x: f64, y: f64) -> f64 {
-        self.0.bluffs.iter().map(|b| b.height(x, y)).chain(self.0.crags.iter().map(|c| c.height(x, y))).fold(0.0, f64::max)
+        self.0.bluffs.iter().map(|b| b.height(x, y)).chain(self.0.crags.iter().map(|c| c.height(x, y))).fold(0.0, f64::max) + self.0.knolls.iter().map(|k| k.height(x, y)).sum::<f64>()
     }
 }
 
@@ -444,7 +451,7 @@ pub fn heights(hills: &Hills, origin: [f64; 2], s: f64, w: usize, is: std::ops::
         return None;
     }
     let mut out: Option<Vec<f32>> = None;
-    let mut lay = |at: [f64; 2], r: f64, h: &mut dyn FnMut(f64, f64) -> f64| {
+    let mut lay = |at: [f64; 2], r: f64, on: bool, h: &mut dyn FnMut(f64, f64) -> f64| {
         let span = |c: f64, o: f64, of: &std::ops::Range<usize>| {
             let (first, last) = (of.start as f64, of.end as f64 - 1.0);
             let (a, z) = (crate::core::floor((c - r - o) / s), crate::core::floor((c + r - o) / s) + 1.0);
@@ -457,7 +464,9 @@ pub fn heights(hills: &Hills, origin: [f64; 2], s: f64, w: usize, is: std::ops::
             for i in i0..=i1 {
                 let h = h(origin[0] + i as f64 * s, y) as f32;
                 let k = j * w + i;
-                if h > grid[k] {
+                if on {
+                    grid[k] += h;
+                } else if h > grid[k] {
                     grid[k] = h;
                 }
             }
@@ -465,12 +474,18 @@ pub fn heights(hills: &Hills, origin: [f64; 2], s: f64, w: usize, is: std::ops::
     };
     for b in &hills.bluffs {
         if let Some(mut d) = Drawn::new(b, s) {
-            lay(b.at, b.reach() + 3.0 * s, &mut |x, y| d.at(x, y));
+            lay(b.at, b.reach() + 3.0 * s, false, &mut |x, y| d.at(x, y));
         }
     }
     for c in &hills.crags {
         if let Some(mut d) = super::crags::Raised::new(c, s) {
-            lay(c.at, c.reach() + 3.0 * s, &mut |x, y| d.at(x, y));
+            lay(c.at, c.reach() + 3.0 * s, false, &mut |x, y| d.at(x, y));
+        }
+    }
+    // (On whatever hill is under them, not the higher of the two.)
+    for k in &hills.knolls {
+        if let Some(mut d) = super::knolls::Raised::new(k, s) {
+            lay(k.at, k.reach() + 3.0 * s, true, &mut |x, y| d.at(x, y));
         }
     }
     out

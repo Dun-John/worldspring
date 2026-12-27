@@ -842,7 +842,7 @@ fn castle_site(world: &World, t0: &T0, c: &crate::world::Created, center: P, rng
         None if c.castle_type.is_some() => (c.castle_type.as_deref() == Some("water")).then(|| super::moat::Plan { width: 32.0, wet: Some(true), level: None }),
         None => super::moat::roll(roll(1), roll(2), p, false).map(|m| super::moat::Plan { level: shaped_level(&ground, &block, m.width), ..m }),
     };
-    let set = super::castle::Setting { follow: false, capital: false, wall_up: false, planned: false, inner: None, hall: false, moat };
+    let set = super::castle::Setting { follow: false, capital: false, wall_up: false, planned: false, inner: None, hall: false, moat, rock: None };
     // (Buildings drawn by hand in its yard: its own stand clear of them.)
     let reach = c.reach();
     let drawn: Vec<Vec<P>> = world

@@ -659,6 +659,17 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     for (chain, closed) in &chains {
         mesh.smooth_chain(&vf, chain, *closed, &|v| gates.contains(&v) || pinned[v], wall_passes);
     }
+    // (0.68 cities) A citadel's rock: the patch its middle is in drawn in or out round its foot, for the castle.
+    let rock: Option<usize> = site.knoll.and_then(|(at, foot)| {
+        let i = (0..n_inner).filter(|&i| usable(i) && contains(&mesh.face_pts(i), at)).find(|&i| !(rhombus && i == 0) && !mesh.faces[i].iter().any(|v| gates.contains(v)))?;
+        for v in mesh.faces[i].clone() {
+            if !pinned[v] && !ring.contains(&v) {
+                let out = geom::unit(sub(mesh.pos[v], at));
+                mesh.try_move(&vf, v, add(at, mul(out, foot + 14.0)));
+            }
+        }
+        Some(i)
+    });
     // Citadel: the highest city patch with room for a castle, inside the town (a full curtain of
     // its own) or on its wall (sharing the city wall; `WALL_BIAS_FT`), not by the market square nor
     // at a gate; reshaped toward a regular polygon.
@@ -695,7 +706,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
             (site.height(sites[i]) + f.iter().map(|&v| site.height(mesh.pos[v])).sum::<f64>()) / (f.len() + 1) as f64
         };
         let candidates: Vec<usize> =
-            (0..n_inner).filter(|&i| usable(i) && (wall_side(i) || inside(i)) && !plaza_face.is_some_and(|pz| next_to(i, pz)) && !mesh.faces[i].iter().any(|v| gates.contains(v)) && roomy(i)).collect();
+            (0..n_inner).filter(|&i| usable(i) && (rock == Some(i) || wall_side(i) || inside(i)) && (rock == Some(i) || !plaza_face.is_some_and(|pz| next_to(i, pz))) && !mesh.faces[i].iter().any(|v| gates.contains(v)) && roomy(i)).collect();
         // (171: a spur, knoll or hill top: how far the patch stands over its foot, a ring
         // `SPUR_OUT_FT` beyond its corners (beyond the wall too; two in three of it dry). Where one
         // above the town stands `SPUR_MIN_FT` or more over it, its height over its foot counts
@@ -726,13 +737,13 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         let score = |k: usize| {
             let i = candidates[k];
             let raised = if spurs[k] >= SPUR_MIN_FT { SPUR_WEIGHT * spurs[k] } else { 0.0 };
-            raised + ground(i) + if inside(i) { 0.0 } else { WALL_BIAS_FT }
+            raised + ground(i) + if inside(i) { 0.0 } else { WALL_BIAS_FT } + if rock == Some(i) { 1_000.0 } else { 0.0 }
         };
         (0..candidates.len()).max_by(|&a, &b| score(a).total_cmp(&score(b)).then(candidates[b].cmp(&candidates[a]))).map(|k| candidates[k])
     } else {
         None
     };
-    if let Some(cf) = castle_face {
+    if let Some(cf) = castle_face.filter(|_| castle_face != rock) {
         mesh.equalize(&vf, cf, &|v| gates.contains(&v) || pinned[v], 0.75);
     }
 

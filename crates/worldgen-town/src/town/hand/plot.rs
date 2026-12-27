@@ -468,7 +468,7 @@ pub(super) fn castle_block(site: &Site, block: &[P], (bseed, gn): (u64, i64), or
         Some(k) => super::super::moat::roll(0.0, roll(2), 1.0, false).map(|m| super::super::moat::Plan { wet: Some(k == "wet"), ..m }),
         None => super::super::moat::roll(roll(1), roll(2), super::super::moat::odds(roll(3), false, true, big), false),
     };
-    let set = Setting { follow: false, capital: false, wall_up: false, planned: false, inner: None, hall: false, moat };
+    let set = Setting { follow: false, capital: false, wall_up: false, planned: false, inner: None, hall: false, moat, rock: None };
     // (A moat within the block: the curtain drawn in so the moat's outer bank is the block's edge.)
     let inset: Vec<P>;
     let block = match moat {
