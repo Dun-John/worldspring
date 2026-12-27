@@ -591,8 +591,11 @@ impl Refill {
                 }
                 Some(Refill { k: 0, w: index_of(&WARDS, ward), close: *close, class: 0, nb, nl, nt: thin.as_ref().map(|t| t.0.len() as u32), st: dp.stepped, fr: dp.frame.map(|u| [u[0].to_bits(), u[1].to_bits()]), bu: dp.burgage, hi: dp.high.map(|h| [h[0].to_bits(), h[1].to_bits()]), al: Some(dp.alley.to_bits()), g: pack(&g) })
             }
-            // (Kept as it was laid out: nothing to lay out again.)
-            Fill::Great { .. } => None,
+            Fill::Great { toward, dp, rng } => {
+                g.extend(words(rng));
+                g.extend([dp.min_sq, dp.grid_chaos, dp.size_chaos, dp.block_size, toward[0], toward[1]]);
+                Some(Refill { k: 5, w: 0, close: false, class: 0, nb, nl, nt: None, st: dp.stepped, fr: dp.frame.map(|u| [u[0].to_bits(), u[1].to_bits()]), bu: dp.burgage, hi: dp.high.map(|p| [p[0].to_bits(), p[1].to_bits()]), al: Some(dp.alley.to_bits()), g: pack(&g) })
+            }
             Fill::Square(kind) => {
                 let mut g: Vec<f64> = block.iter().flat_map(|p| *p).collect();
                 g.extend((40..44).map(roll));
@@ -624,7 +627,7 @@ impl Refill {
 
     /// Whether its fill lays out buildings: lots, farmland, a market square's built sides.
     pub(super) fn builds(&self) -> bool {
-        self.k < 2 || self.k == 4
+        self.k < 2 || self.k >= 4
     }
 
     /// Its block (local ft about the origin).
@@ -643,6 +646,7 @@ impl Refill {
             1 => 2,
             2 => 4,
             4 => 13,
+            5 => 8,
             _ => 1,
         };
         if g.len() != need {
@@ -664,8 +668,14 @@ impl Refill {
                 let d = &g[at + 2..at + 6];
                 rolls[..4].copy_from_slice(&g[at + 6..at + 10]);
                 rolls[6..].copy_from_slice(&g[at + 10..at + 13]);
-                let dp = District { min_sq: d[0], grid_chaos: d[1], size_chaos: d[2], block_size: d[3], alley: self.al.map_or(super::ALLEY_HALF_FT, f64::from_bits), stepped: self.st, frame: self.fr.map(|u| [f64::from_bits(u[0]), f64::from_bits(u[1])]), burgage: self.bu, high: self.hi.map(|h| [f64::from_bits(h[0]), f64::from_bits(h[1])]) };
+                let dp = District { min_sq: d[0], grid_chaos: d[1], size_chaos: d[2], block_size: d[3], alley: self.al.map_or(super::ALLEY_HALF_FT, f64::from_bits), stepped: self.st, squares: true, frame: self.fr.map(|u| [f64::from_bits(u[0]), f64::from_bits(u[1])]), burgage: self.bu, high: self.hi.map(|h| [f64::from_bits(h[0]), f64::from_bits(h[1])]) };
                 (Fill::Market { kind: nth(&PLAZAS, self.w, "square")?, dp, rng: rng() }, 0.0)
+            }
+            // (0.68 cities) A great temple's block (`Fill::Great`).
+            5 => {
+                let d = &g[at + 2..at + 8];
+                let dp = District { min_sq: d[0], grid_chaos: d[1], size_chaos: d[2], block_size: d[3], alley: self.al.map_or(super::ALLEY_HALF_FT, f64::from_bits), stepped: self.st, squares: true, frame: self.fr.map(|u| [f64::from_bits(u[0]), f64::from_bits(u[1])]), burgage: self.bu, high: self.hi.map(|h| [f64::from_bits(h[0]), f64::from_bits(h[1])]) };
+                (Fill::Great { toward: [d[4], d[5]], dp, rng: rng() }, 0.0)
             }
             3 => {
                 let kind = nth(&PARKS, self.w, "park")?;
@@ -673,7 +683,7 @@ impl Refill {
             }
             0 => {
                 let d = &g[at + 2..at + 7];
-                let dp = District { min_sq: d[0], grid_chaos: d[1], size_chaos: d[2], block_size: d[3], alley: self.al.map_or(super::ALLEY_HALF_FT, f64::from_bits), stepped: self.st, frame: self.fr.map(|u| [f64::from_bits(u[0]), f64::from_bits(u[1])]), burgage: self.bu, high: self.hi.map(|h| [f64::from_bits(h[0]), f64::from_bits(h[1])]) };
+                let dp = District { min_sq: d[0], grid_chaos: d[1], size_chaos: d[2], block_size: d[3], alley: self.al.map_or(super::ALLEY_HALF_FT, f64::from_bits), stepped: self.st, squares: true, frame: self.fr.map(|u| [f64::from_bits(u[0]), f64::from_bits(u[1])]), burgage: self.bu, high: self.hi.map(|h| [f64::from_bits(h[0]), f64::from_bits(h[1])]) };
                 let thin = self.nt.map(|_| (pts_of(&g[at + 8..]), g[at + 7]));
                 (Fill::Lots { ward: nth(&WARDS, self.w, "ward")?, dp, rng: rng(), thin, close: self.close }, d[4])
             }
@@ -687,7 +697,7 @@ impl Refill {
             return Ok((l, plots));
         }
         let roll = |k: i64| if (40..49).contains(&k) { rolls[(k - 40) as usize] } else { r65 };
-        super::fill_block(site, &block, lines, fill, &roll, super::places::Spot::default(), &mut l, &mut plots);
+        super::fill_block(site, &block, lines, fill, &roll, super::places::Spot::Patch(0), &mut l, &mut plots);
         Ok((l, plots))
     }
 }

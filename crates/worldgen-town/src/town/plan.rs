@@ -1244,7 +1244,10 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
             (0..m).any(|e| (c.labels[e] >= 0 && wet[c.labels[e] as usize] && !off[c.labels[e] as usize]) || site.near_river(lerp(c.pts[e], c.pts[(e + 1) % m], 0.5), 2.0))
         })
         .collect();
-    let quarters = quarters(s, &QuarterInput { cells: &cells, ward: &ward, n_inner, plaza, castle: castle_face, gates: &gate_pts, crossings: &crossings, edge_w: &edge_w, landing: &landing });
+    let mut quarters = quarters(s, &QuarterInput { cells: &cells, ward: &ward, n_inner, plaza, castle: castle_face, gates: &gate_pts, crossings: &crossings, edge_w: &edge_w, landing: &landing });
+    if known == Some(Signature::Foreigners) {
+        super::signature::foreign_quarter(&mut quarters, &cells, &ward, s, total);
+    }
     let mut plan = TownPlan {
         spacing,
         mesh,

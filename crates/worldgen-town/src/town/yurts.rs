@@ -55,7 +55,7 @@ const KEY: i64 = 0x7975_7274;
 
 /// A home roofed round in a steppe town: a yurt (`town::round_off`).
 pub fn is_steppe_home(l: &Layout, b: &Building) -> bool {
-    l.culture % 5 == 4 && b.func.is_none()
+    l.culture_of(b.id) % 5 == 4 && b.func.is_none()
 }
 
 /// A yurt's ring on its lot (`roof::round_footprint` about the lot's widest middle): 14-24 ft across by

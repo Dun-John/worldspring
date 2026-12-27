@@ -909,6 +909,10 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             hand_walls.extend(walls_at..l.walls.len());
         }
     }
+    // (The market first of its squares, whichever block was laid first: `arena` and others look for it there.)
+    if let Some(k) = plan.plaza.and_then(|pz| l.plazas.iter().position(|p| p.spot == places::Spot::Patch(pz as u32))) {
+        l.plazas[..=k].rotate_right(1);
+    }
     // The fields: as much farmland as the farm patches hold, taken outward by each plot's reach
     // (`fields::belt_order`), so the belt's edge frays over the open ground and short of it.
     let want: f64 = plots.iter().filter(|p| p.1 < 2).map(|p| area(&p.0).abs()).sum();

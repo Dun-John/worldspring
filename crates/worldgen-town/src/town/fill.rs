@@ -112,8 +112,9 @@ pub(super) fn fill_block(site: &Site, block: &[P], streets: Vec<(P, f64)>, fill:
             monument(block, roll, l);
             l.plazas.push(Plaza { pts: block.to_vec(), kind, spot })
         }
-        Fill::Market { kind, dp, mut rng } => match squares::market_open(block, &streets, l.tier, roll(46), roll(47)) {
+        Fill::Market { kind, mut dp, mut rng } => match squares::market_open(block, &streets, l.tier, roll(46), roll(47)) {
             Some((open, built)) => {
+                dp.squares = false;
                 let alleys = l.roads.len();
                 build_block(site, Block::Plain(block), &Front::of(block, &built), Ward::Merchant, &dp, &mut rng, l, None);
                 squares::clear_open(block, &open, first, alleys, l);
@@ -175,6 +176,8 @@ pub(super) struct District {
     /// (R6 P8) A docks ward on a sloping shore (grade over 0.09): a lot too steep for one pad
     /// (`Ground::stepped`) stands on two (`step_pads`).
     pub(super) stepped: bool,
+    /// (0.68 cities) Small squares and greens may open in its blocks (not beside a market's own).
+    pub(super) squares: bool,
     /// (161) A planned block's lattice heading (unit vector): its alleys cut square to it, its
     /// lots laid back to back in rows along it (`rows`), none left without a street.
     pub(super) frame: Option<P>,
@@ -215,6 +218,7 @@ impl District {
             block_size: 4.0 + 10.0 * r.next_f64(),
             alley: alley_half(w, seed),
             stepped: false,
+            squares: true,
             frame: None,
             burgage: false,
             high: None,
@@ -490,8 +494,7 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
         if courts {
             fronted_by.extend(stood.iter().map(|&(k, n)| (k, n, pi)));
         }
-        // (After the town's own squares: some look for its market first.)
-        if courts && obb(part).short > 110.0 && !l.plazas.is_empty() {
+        if courts && obb(part).short > 110.0 && dp.squares {
             if let Some(pts) = court_green(part, &l.buildings[first..]) {
                 l.plazas.push(Plaza { pts, kind: PlazaKind::Green, spot: places::Spot::None });
             }
@@ -500,7 +503,7 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
     if thin.is_some() {
         run.1 = Some(acc);
     }
-    if l.tier >= Tier::City && !l.plazas.is_empty() && lot_roll(block) < POCKET_SHARE {
+    if l.tier >= Tier::City && dp.squares && lot_roll(block) < POCKET_SHARE {
         pocket_square(block, ward, &parts, &fronted_by, l);
     }
 }

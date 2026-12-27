@@ -232,6 +232,8 @@ pub enum QuarterKind {
     Park,
     Sprawl,
     Regular,
+    /// (0.68 cities) A quarter of people from another culture (`signature::foreign_culture`), its roofs theirs.
+    Foreign,
 }
 
 impl QuarterKind {
@@ -246,6 +248,7 @@ impl QuarterKind {
             QuarterKind::Park => "park",
             QuarterKind::Sprawl => "sprawl",
             QuarterKind::Regular => "residential",
+            QuarterKind::Foreign => "foreign",
         }
     }
 }
@@ -381,6 +384,8 @@ pub struct Layout {
     /// name (`roof::settle_districts`), so that a conversion to a hand town, or a district put in or taken
     /// out by hand, leaves the others' roofs alone.
     pub roof_districts: Vec<(u32, u64)>,
+    /// (0.68 cities) The buildings of its foreign quarter (`QuarterKind::Foreign`), by id, in id order.
+    pub foreign: Vec<u32>,
     /// R5 towns (115): a steppe town's yurts, by building id: the lot each stands on, its trodden
     /// ground, a pen beside some (`yurts::finish`; their horses, carts and haystacks in `props`).
     pub yurts: Vec<yurts::Yurt>,
@@ -734,6 +739,11 @@ impl Layout {
     }
 
     /// A layout with nothing laid out yet.
+    /// (0.68 cities) The culture building `id` is built in: the town's, or its foreign quarter's.
+    pub fn culture_of(&self, id: u32) -> u8 {
+        if self.foreign.binary_search(&id).is_ok() { signature::foreign_culture(self.culture) } else { self.culture }
+    }
+
     /// Its roofs' culture, seed and age (`roof::look`): the age by the place's own hash, a site's
     /// older.
     pub(crate) fn set_roofs(&mut self, world: &World, t0: &T0, culture: u8) {
@@ -799,6 +809,7 @@ impl Layout {
             wings: Vec::new(),
             homes: Vec::new(),
             roof_districts: Vec::new(),
+            foreign: Vec::new(),
             culture: 0,
             planning: 0,
             pattern: 0,

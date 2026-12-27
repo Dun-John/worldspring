@@ -484,6 +484,12 @@ fn hand_town_guarantee() {
     let gen_l = town::generated_layout(&base, &t0, li);
     let hand_l = town::base_layout(&w1, &t0, li);
     same(&hand_l, &gen_l, &format!("L{li} converted"));
+    // (And the smallest city: a city's blocks open small squares, which its fills must lay again alike.)
+    let ci = (0..t0.settlements.len()).filter(|&i| t0.settlements[i].tier == Tier::City).min_by_key(|&i| (t0.settlements[i].population, i)).expect("a city");
+    let wc = ask(&base, &t0, ci, r#"{"op": "lay_out_by_hand"}"#);
+    let (city_h, city_g) = (town::base_layout(&wc, &t0, ci), town::generated_layout(&base, &t0, ci));
+    same(&city_h, &city_g, &format!("L{ci} converted"));
+    assert_eq!(city_h.plazas.len(), city_g.plazas.len(), "L{ci} converted: squares");
     let (people, tier) = hand::size(&w1, li).expect("counted");
     assert!(people > 0 && tier >= Tier::Village, "L{li}: {people} people");
 

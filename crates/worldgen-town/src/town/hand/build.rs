@@ -566,12 +566,13 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
                     if let (Some(r), Some(laid)) = (&kept.refill, laid) {
                         match laid {
                             Ok((mut lay, pl)) => {
-                                if r.k == 0 {
+                                if r.k == 0 || r.k == 5 {
                                     l.blocks.push(r.block().unwrap_or_default());
                                 }
                                 let mask = kept.fields.as_bytes();
                                 plots.extend(pl.into_iter().enumerate().filter(|(k, _)| mask.get(*k).is_none_or(|c| *c == b'1')).map(|x| x.1));
-                                lay.plazas.iter_mut().for_each(|p| p.spot = spot);
+                                // (Its own square's place; the small ones in its lots have none, as generated.)
+                                lay.plazas.iter_mut().filter(|p| p.spot != super::super::places::Spot::None).for_each(|p| p.spot = spot);
                                 lay.parks.iter_mut().for_each(|p| p.spot = spot);
                                 l.plazas.append(&mut lay.plazas);
                                 l.parks.append(&mut lay.parks);
@@ -811,6 +812,25 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
             names.extend(b.name.clone());
         }
     }
+    // Districts: the blocks of each name (in the order of their lowest block), labelled along them.
+    // (Before its homes are shaped, by their roofs: a foreign quarter's are its own.)
+    named.sort_by_key(|x| x.0);
+    let mut by_name: BTreeMap<String, Vec<Vec<P>>> = BTreeMap::new();
+    let mut names: Vec<String> = Vec::new();
+    for (_, name, ring) in named {
+        if !by_name.contains_key(&name) {
+            names.push(name.clone());
+        }
+        by_name.entry(name).or_default().push(ring);
+    }
+    for name in names {
+        let patches = by_name.remove(&name).unwrap_or_default();
+        let label = super::super::label_curve(&patches).0;
+        let kind = works.and_then(|w| w.quarters.iter().find(|q| q.0 == name)).and_then(|q| QUARTERS.iter().copied().find(|k| k.name() == q.1)).unwrap_or(QuarterKind::Regular);
+        let w = |v: Vec<P>| v.into_iter().map(|p| add(p, origin)).collect::<Vec<P>>();
+        l.quarters.push(super::super::Quarter { name, kind, patches: patches.into_iter().map(w).collect(), label: w(label) });
+    }
+    super::super::roof::settle_districts(&mut l);
     let homes: FastMap<u32, u8> = recs.blocks.values().filter_map(|b| b.kept.as_ref()).chain(&town.kept).flat_map(|k| k.homes.iter().map(|h| (h[0], h[1] as u8))).collect();
     super::super::wings::shape_homes(&mut l, Some(&homes));
     super::super::fields::assign(site, s.seed, &mut l);
@@ -877,8 +897,10 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
         l.plazas.push(super::super::Plaza { pts: pts.into_iter().map(|p| add(p, origin)).collect(), kind, spot: super::super::places::Spot::Corner(j) });
     }
     for (kind, pts) in works.map(|w| w.plazas.as_slice()).unwrap_or_default() {
-        if let Some(kind) = plaza_kind(kind) {
-            l.plazas.push(super::super::Plaza { pts: unpk(pts), kind, spot: super::super::places::Spot::None });
+        // (Not one its block's fill has laid again.)
+        let pts = unpk(pts);
+        if let Some(kind) = plaza_kind(kind).filter(|k| !l.plazas.iter().any(|p| p.kind == *k && p.pts.len() == pts.len() && p.pts.iter().zip(&pts).all(|(a, b)| dist(*a, *b) < 0.1))) {
+            l.plazas.push(super::super::Plaza { pts, kind, spot: super::super::places::Spot::None });
         }
     }
     for (meta, pts) in works.map(|w| w.parks.as_slice()).unwrap_or_default() {
@@ -897,24 +919,6 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
             .collect();
         l.port = w.port.as_deref().map(|why| PORT_WHY.iter().copied().find(|w| *w == why).unwrap_or(super::super::harbour::NO_SHORE));
     }
-    // Districts: the blocks of each name (in the order of their lowest block), labelled along them.
-    named.sort_by_key(|x| x.0);
-    let mut by_name: BTreeMap<String, Vec<Vec<P>>> = BTreeMap::new();
-    let mut names: Vec<String> = Vec::new();
-    for (_, name, ring) in named {
-        if !by_name.contains_key(&name) {
-            names.push(name.clone());
-        }
-        by_name.entry(name).or_default().push(ring);
-    }
-    for name in names {
-        let patches = by_name.remove(&name).unwrap_or_default();
-        let label = super::super::label_curve(&patches).0;
-        let kind = works.and_then(|w| w.quarters.iter().find(|q| q.0 == name)).and_then(|q| QUARTERS.iter().copied().find(|k| k.name() == q.1)).unwrap_or(QuarterKind::Regular);
-        let w = |v: Vec<P>| v.into_iter().map(|p| add(p, origin)).collect::<Vec<P>>();
-        l.quarters.push(super::super::Quarter { name, kind, patches: patches.into_iter().map(w).collect(), label: w(label) });
-    }
-    super::super::roof::settle_districts(&mut l);
     let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     for p in l.buildings.iter().flat_map(|b| b.poly.iter()).chain(l.walls.iter().flatten()).chain(l.fields.iter().flatten()).chain(l.plazas.iter().flat_map(|p| p.pts.iter())).chain(l.parks.iter().flat_map(|p| p.pts.iter())).chain(l.districts.iter().flatten()) {
         bb = [bb[0].min(p[0]), bb[1].min(p[1]), bb[2].max(p[0]), bb[3].max(p[1])];

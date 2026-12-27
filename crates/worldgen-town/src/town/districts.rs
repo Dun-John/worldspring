@@ -62,6 +62,8 @@ fn kind_by_area(plan: &TownPlan, ward: &[Option<Ward>], members: &[usize], was: 
     let k = KINDS[best];
     match was {
         Some(QuarterKind::Center) if matches!(k, QuarterKind::Regular | QuarterKind::Sprawl) => QuarterKind::Center,
+        // (A foreign quarter too.)
+        Some(QuarterKind::Foreign) if k == QuarterKind::Regular => QuarterKind::Foreign,
         _ => k,
     }
 }

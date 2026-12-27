@@ -326,3 +326,45 @@ pub(super) fn old_wall(
     out.sides = (0..n).filter(|&k| stands[k]).map(|k| (corners[k].min(corners[(k + 1) % n]), corners[k].max(corners[(k + 1) % n]))).collect();
     out
 }
+
+/// The culture of the foreigners in a town of culture `own`: one whose roofs stand out most among its own.
+pub fn foreign_culture(own: u8) -> u8 {
+    [3, 3, 0, 2, 2][own as usize % 5]
+}
+
+/// How much of a town its foreign quarter may be (share of the ground its houses stand on), and where none is, up to.
+const FOREIGN_SHARE: (f64, f64) = (0.05, 0.25);
+const FOREIGN_MOST: f64 = 0.5;
+
+/// One of a town's districts (each with its patches) a foreign quarter, named in their tongue: a plain one inside the
+/// walls, by a gate or the docks where one is, near an eighth of the town.
+pub(super) fn foreign_quarter(quarters: &mut [(super::Quarter, Vec<usize>)], cells: &[super::Labeled], ward: &[Option<super::Ward>], s: &crate::t0::settle::Settlement, total: usize) {
+    use super::Ward;
+    let homely = |p: usize| matches!(ward[p], Some(Ward::Merchant | Ward::Craft | Ward::Common | Ward::Slum));
+    let size = |ps: &[usize]| ps.iter().filter(|&&p| homely(p)).map(|&p| area(&cells[p].pts).abs()).sum::<f64>();
+    let whole = size(&(0..total).collect::<Vec<_>>()).max(1.0);
+    let docks: Vec<P> = (0..total).filter(|&p| ward[p] == Some(Ward::Docks)).map(|p| centroid(&cells[p].pts)).collect();
+    // (Failing a district of the size, a bigger one, or the sprawl outside the walls.)
+    let pick = |most: f64, sprawl: bool| (0..quarters.len())
+        .filter(|&k| matches!(quarters[k].0.kind, QuarterKind::Regular | QuarterKind::Gate | QuarterKind::Bank | QuarterKind::Bridge) || sprawl && quarters[k].0.kind == QuarterKind::Sprawl)
+        .filter_map(|k| {
+            let ps = &quarters[k].1;
+            let share = size(ps) / whole;
+            if !(FOREIGN_SHARE.0..=most).contains(&share) {
+                return None;
+            }
+            let near = ps.iter().flat_map(|&p| docks.iter().map(move |d| dist(centroid(&cells[p].pts), *d))).fold(f64::MAX, f64::min);
+            let trade = if near < 600.0 { 0.5 } else { 0.0 } + if quarters[k].0.kind == QuarterKind::Gate { 0.3 } else { 0.0 };
+            Some((trade - 4.0 * (share - 0.125).abs(), k))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+    let Some((_, k)) = pick(FOREIGN_SHARE.1, false).or_else(|| pick(FOREIGN_MOST, false)).or_else(|| pick(FOREIGN_MOST, true)) else { return };
+    let noun = quarters[0].0.name.rsplit(' ').next().filter(|n| *n != "Gate").unwrap_or("Quarter").to_string();
+    let mut namer = super::Namer::new(rng::hash2(s.seed, 0xf0e1, 1));
+    let mut name = format!("{} {noun}", namer.word(foreign_culture(s.culture) as usize, 1, 2));
+    while quarters.iter().any(|q| q.0.name == name) {
+        name = format!("{} {noun}", namer.word(foreign_culture(s.culture) as usize, 1, 2));
+    }
+    quarters[k].0.name = name;
+    quarters[k].0.kind = QuarterKind::Foreign;
+}

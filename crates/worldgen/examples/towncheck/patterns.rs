@@ -137,9 +137,87 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
             say!("      old wall {run:.0} ft standing, {gates} gate towers, town radius {:.0}, about fx {:.6} fy {:.6}", l.radius, l.center[0] / world.geom.map_w_ft, l.center[1] / world.geom.map_h_ft);
             r.tally(if run > 200.0 { "old walls laid" } else { "OLD WALL MISSING" }, 1);
         }
+        if *sig == signature::Signature::Foreigners {
+            let l = worldgen::town::layout(world, t0, k);
+            let at: Vec<[f64; 2]> = l.buildings.iter().filter(|b| l.foreign.binary_search(&b.id).is_ok()).map(|b| worldgen::town::geom::centroid(&b.poly)).collect();
+            let c = at.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] / at.len() as f64, a[1] + p[1] / at.len() as f64]);
+            let name = l.quarters.iter().find(|q| q.kind == worldgen::town::QuarterKind::Foreign).map_or("none", |q| &q.name);
+            say!("      {name}: {} of {} buildings, culture {} in {}, about fx {:.6} fy {:.6}", at.len(), l.buildings.len(), worldgen::town::signature::foreign_culture(l.culture), l.culture % 5, c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
+            r.tally(if at.is_empty() { "FOREIGN QUARTER MISSING" } else { "foreign quarters laid" }, 1);
+        }
         let near = (0..all.len()).filter(|&o| o != k && all[o] == Some(*sig)).map(|o| ((t0.settlements[o].x - s.x).powi(2) + (t0.settlements[o].y - s.y).powi(2)).sqrt() / world.geom.map_w_ft).fold(f64::MAX, f64::min);
         if near < 0.06 {
             r.tally("two alike within 6% of the map's width", 1);
         }
+    }
+}
+
+/// `towncheck signed <seed>`: each town with a signature (cities too with `-v`: their conversion takes long) laid out
+/// by hand as generated, and with its wall taken down: the first keeps every building, roof, wall and square, the
+/// second its foreign quarter and ruins but for the few lots laid anew.
+pub(crate) fn signed(world: &World, t0: &T0, r: &mut Report) {
+    use worldgen::lod::signature;
+    use worldgen::town::{self, Structure, handedit, wards};
+    let round = |p: [f64; 2]| ((p[0] * 4.0).round() as i64, (p[1] * 4.0).round() as i64);
+    for (k, sig) in signature::all(world, t0).iter().enumerate() {
+        let Some(sig) = sig else { continue };
+        let s = &t0.settlements[k];
+        if s.tier > Tier::Town && !std::env::args().any(|a| a == "-v") {
+            continue;
+        }
+        let was = town::generated_layout(world, t0, k);
+        let asked: handedit::HandRequest = serde_json::from_str(r#"{"op": "lay_out_by_hand"}"#).unwrap();
+        match handedit::change(world, t0, k, &asked) {
+            Err(e) => {
+                say!("  L{k} {}: not converted: {e}", sig.name());
+                r.tally("NOT CONVERTED", 1);
+            }
+            Ok((ch, _)) => {
+                let mut f = world.file.clone();
+                ch.apply(&mut f.edits);
+                let w = World::new(f).unwrap();
+                let now = town::base_layout(&w, t0, k);
+                let (mut roofs, mut stands, mut gone) = (0, 0, 0);
+                for b in &was.buildings {
+                    match now.building(b.id as usize) {
+                        None => gone += 1,
+                        Some(n) => {
+                            stands += (n.structure != b.structure || n.func != b.func || n.poly.len() != b.poly.len() || n.poly.iter().zip(&b.poly).any(|(p, q)| town::geom::dist(*p, *q) > 0.1)) as usize;
+                            roofs += (format!("{:?}", town::roof::look(&now, n)) != format!("{:?}", town::roof::look(&was, b))) as usize;
+                        }
+                    }
+                }
+                // (Those with no such id: standing under another, or not at all.)
+                let at: std::collections::BTreeSet<(i64, i64)> = now.buildings.iter().map(|b| round(town::geom::centroid(&b.poly))).collect();
+                let near = |c: [f64; 2]| { let (x, y) = round(c); (-1..=1).any(|i| (-1..=1).any(|j| at.contains(&(x + i, y + j)))) };
+                let lost: Vec<_> = was.buildings.iter().filter(|b| now.building(b.id as usize).is_none() && !near(town::geom::centroid(&b.poly))).collect();
+                let of: std::collections::BTreeMap<u32, usize> = lost.iter().fold(Default::default(), |mut m, b| { *m.entry(b.id).or_default() += 1; m });
+                say!("    {} buildings now, {} not standing at all; ids from {:?} to {:?}", now.buildings.len(), lost.len(), of.keys().next(), of.keys().last());
+                // (A block's houses are laid again from its fill: a fill that lays them otherwise loses the block.)
+                let recs = town::hand::HandRecords::of(&w.file.edits.streets, k);
+                if let Some(t) = &recs.town {
+                    let ground = town::hand::KeptGround::of(&w, t0, k, t);
+                    for (id, b) in &recs.blocks {
+                        if let Some(Err(e)) = b.kept.as_ref().map(|kp| town::hand::kept_on(&ground, kp)) {
+                            let rf = b.kept.as_ref().and_then(|kp| kp.refill.clone());
+                            say!("    block {id}: {e}; {:?}", rf.map(|r| (r.k, r.w, r.close, r.nb, r.nl, r.nt, r.st, r.bu, r.fr.is_some())));
+                        }
+                    }
+                }
+                let walls = was.walls.len() != now.walls.len() || was.towers.len() != now.towers.len() || was.gate_towers.len() != now.gate_towers.len();
+                let squares: Vec<_> = was.plazas.iter().filter(|p| !now.plazas.iter().any(|q| q.kind == p.kind && round(q.pts[0]) == round(p.pts[0]))).map(|p| p.kind).collect();
+                let more = now.plazas.len() as i64 - was.plazas.len() as i64;
+                let bad = more.unsigned_abs() as usize + roofs / (1 + was.buildings.len() / 1000) + stands + gone + squares.len() + walls as usize;
+                say!("  L{k} {} by hand: {} buildings, {gone} gone, {stands} changed, {roofs} roofs changed, walls differ {walls}, squares missing {squares:?}, {more} more", sig.name(), was.buildings.len());
+                r.tally(if bad == 0 { "converted as generated" } else { "CONVERTED OTHERWISE" }, 1);
+            }
+        }
+        let mut f = world.file.clone();
+        f.edits.towns.insert(wards::key(k), worldgen::world::TownEdit { at: [s.x, s.y], walls: Some(false), ..Default::default() });
+        let now = town::layout(&World::new(f).unwrap(), t0, k);
+        let fallen = |l: &town::Layout| l.buildings.iter().filter(|b| b.structure == Structure::Ruin).count();
+        say!("  L{k} {} without its wall: foreign {} -> {}, ruins {} -> {}, buildings {} -> {}", sig.name(), was.foreign.len(), now.foreign.len(), fallen(&was), fallen(&now), was.buildings.len(), now.buildings.len());
+        let kept = |a: usize, b: usize| b as f64 >= 0.9 * a as f64;
+        r.tally(if kept(was.foreign.len(), now.foreign.len()) && kept(fallen(&was), fallen(&now)) { "edited, signature kept" } else { "SIGNATURE LOST IN AN EDIT" }, 1);
     }
 }

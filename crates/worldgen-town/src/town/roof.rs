@@ -245,13 +245,16 @@ pub(super) fn settle_districts(l: &mut Layout) {
         })
         .collect();
     out.sort_unstable();
+    // (Its foreign quarter's, built in their own way: `Layout::culture_of`.)
+    let foreign: Vec<u64> = l.quarters.iter().zip(&keys).filter(|(q, _)| q.kind == super::QuarterKind::Foreign).map(|(_, &k)| k).collect();
+    l.foreign = out.iter().filter(|d| foreign.contains(&d.1)).map(|d| d.0).collect();
     l.roof_districts = out;
 }
 
 /// A building's roof: as set by hand, else as its culture, ward, function and size have it.
 pub fn look(l: &Layout, b: &Building) -> Look {
     let h = |k: i64| unit(hash3(l.roof_seed, b.id as i64, k, 0x726f_6f66));
-    let culture = l.culture % 5;
+    let culture = l.culture_of(b.id) % 5;
     let role = role(b);
     let rich = wealth(b);
     let city = l.tier as u8 >= 2;
@@ -559,7 +562,7 @@ pub enum HallRefused {
 /// village, not a site), roofed, of one piece, not a castle's; its shape not set by hand.
 fn felt_candidate(l: &Layout, b: &Building) -> Option<FeltUse> {
     let u = FeltUse::of_key(CATALOG[b.func? as usize].key)?;
-    (l.culture % 5 == 4 && !l.site && l.tier >= crate::t0::settle::Tier::Town && b.shape.is_none() && b.roof.is_none()).then_some(u)
+    (l.culture_of(b.id) % 5 == 4 && !l.site && l.tier >= crate::t0::settle::Tier::Town && b.shape.is_none() && b.roof.is_none()).then_some(u)
 }
 
 /// Why steppe building `b` of layout `l`, a hall, temple or inn, is no round felt hall (`None`

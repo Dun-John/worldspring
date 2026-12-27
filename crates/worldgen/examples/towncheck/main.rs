@@ -182,7 +182,7 @@ mod stairs;
 mod streets;
 
 fn main() {
-    const MODES: [&str; 41] = ["signatures", "streets", "arenas", "squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
+    const MODES: [&str; 42] = ["signatures", "signed", "streets", "arenas", "squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
     let args = common::args();
     let keeps = args.pos.iter().any(|a| a == "--keeps");
     let mut modes: Vec<&str> = args.pos.iter().filter_map(|a| MODES.iter().find(|m| **m == a.as_str()).copied()).collect();
@@ -269,6 +269,7 @@ fn main() {
                 "patterns" => patterns::patterns(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "wedges" => wedges::wedges(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "signatures" => patterns::signatures(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
+                "signed" => patterns::signed(&ctx.ex.world, &ctx.ex.t0, &mut r),
                 "wings" => wedges::wings(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "stairs" => stairs::stairs_check(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "castlepieces" => castle_pieces(&mut ctx, &mut r),
