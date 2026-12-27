@@ -64,6 +64,7 @@ fn kind_by_area(plan: &TownPlan, ward: &[Option<Ward>], members: &[usize], was: 
         Some(QuarterKind::Center) if matches!(k, QuarterKind::Regular | QuarterKind::Sprawl) => QuarterKind::Center,
         // (A foreign quarter too.)
         Some(QuarterKind::Foreign) if k == QuarterKind::Regular => QuarterKind::Foreign,
+        Some(QuarterKind::Twin) if k != QuarterKind::Sprawl => QuarterKind::Twin,
         _ => k,
     }
 }

@@ -236,7 +236,8 @@ pub(super) fn settle_districts(l: &mut Layout) {
             }
         }
     }
-    let keys: Vec<u64> = l.quarters.iter().map(|q| key(&q.name)).collect();
+    // (The far town of two, one family all through: `twins`.)
+    let keys: Vec<u64> = l.quarters.iter().map(|q| if q.kind == super::QuarterKind::Twin { key("twin") } else { key(&q.name) }).collect();
     let mut out: Vec<(u32, u64)> = l
         .buildings
         .iter()

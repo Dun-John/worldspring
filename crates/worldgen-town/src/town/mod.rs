@@ -24,6 +24,7 @@ mod rows;
 pub use rows::{QaRow, QaRowOut, qa_bands, qa_rows};
 pub mod mesh;
 pub mod canal;
+mod twins;
 pub mod moat;
 pub mod sites;
 pub mod lone;
@@ -236,6 +237,8 @@ pub enum QuarterKind {
     Regular,
     /// (0.68 cities) A quarter of people from another culture (`signature::foreign_culture`), its roofs theirs.
     Foreign,
+    /// (0.68 cities) A district of the far town of two (`twins`), its roofs one family with the others' there.
+    Twin,
 }
 
 impl QuarterKind {
@@ -251,6 +254,7 @@ impl QuarterKind {
             QuarterKind::Sprawl => "sprawl",
             QuarterKind::Regular => "residential",
             QuarterKind::Foreign => "foreign",
+            QuarterKind::Twin => "twin",
         }
     }
 }
@@ -1617,6 +1621,8 @@ struct TownPlan {
     fort: bool,
     /// (0.68 cities) What stands of the town's first wall, inside it.
     old_wall: signature::OldWall,
+    /// (0.68 cities) The town on the far bank, where it is two (`twins`).
+    twins: twins::Plan,
     /// (0.68 cities) Its canals, along sides that are streets no longer.
     canals: canal::Plan,
     lattice: Vec<bool>,

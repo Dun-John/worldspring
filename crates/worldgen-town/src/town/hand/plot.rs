@@ -211,8 +211,8 @@ pub fn size_of(records: &[(String, Value)]) -> usize {
 // ---------------------------------------------------------------------------------------
 // Walls, gates, bridges and squares.
 
-pub(super) const QUARTERS: [QuarterKind; 10] =
-    [QuarterKind::Center, QuarterKind::Castle, QuarterKind::Docks, QuarterKind::Bridge, QuarterKind::Gate, QuarterKind::Bank, QuarterKind::Park, QuarterKind::Sprawl, QuarterKind::Regular, QuarterKind::Foreign];
+pub(super) const QUARTERS: [QuarterKind; 11] =
+    [QuarterKind::Center, QuarterKind::Castle, QuarterKind::Docks, QuarterKind::Bridge, QuarterKind::Gate, QuarterKind::Bank, QuarterKind::Park, QuarterKind::Sprawl, QuarterKind::Regular, QuarterKind::Foreign, QuarterKind::Twin];
 
 pub(in crate::town) fn pk(pts: &[P]) -> String {
     pack(&pts.iter().flat_map(|p| [p[0], p[1]]).collect::<Vec<f64>>())

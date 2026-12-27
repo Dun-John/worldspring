@@ -90,6 +90,16 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
         l.towers.extend(towers);
         l.gate_towers.extend(gate_towers);
     }
+    // (And the walls along the river between two towns.)
+    if walled && plan.twins.is() {
+        let (pieces, towers, gate_towers) = twins::walls(site, plan, &mesh, &|i| ward[i] == Some(Ward::Castle), l.wall_style.spacing, l);
+        let half = 0.5 * l.wall_style.thickness() + 3.0;
+        old_clear.extend(pieces.iter().flat_map(|w| w.windows(2)).map(|s| (s[0], s[1], half)));
+        old_clear.extend(towers.iter().map(|&t| (t, t, 13.0)).chain(gate_towers.iter().map(|&t| (t, t, 18.0))));
+        l.walls.extend(pieces);
+        l.towers.extend(towers);
+        l.gate_towers.extend(gate_towers);
+    }
     if walled {
         l.walls.extend(wall_laid.0.iter().cloned());
         l.towers.extend(wall_laid.1.iter().copied());
@@ -233,7 +243,9 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 // On the river: blocks end at a quay 16 ft from the water.
                 let mid = lerp(c.pts[e], c.pts[(e + 1) % m], 0.5);
                 if site.near_river(mid, 2.0) {
-                    return site.nearest_river(mid).map_or(20.0, |r| r.2) + 16.0;
+                    // (Behind the wall along it, in a town of two: `twins`.)
+                    let back = if walled && plan.twins.is() && w != Ward::Castle && i < n_inner { twins::BACK_FT } else { 16.0 };
+                    return site.nearest_river(mid).map_or(20.0, |r| r.2) + back;
                 }
                 // On the sea or a lake: a 14 ft quay between the block and the water.
                 if nb >= 0 && plan.shore.contains(&(va.min(vb), va.max(vb))) {
@@ -243,7 +255,11 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                     return 7.0;
                 }
                 // The market square keeps its full cell; its neighbours step back from it.
+                // (A second one may be against the town's wall: a lane inside it, `twins`.)
                 if w == Ward::Plaza {
+                    if plan.twins.market == Some(i) && (walled || plan.walled) && !plan.inner(nb) {
+                        return 25.0;
+                    }
                     return 0.0;
                 }
                 if nb >= 0 && Some(nb as usize) == plan.plaza && plan.plaza_face.is_some() {
@@ -982,7 +998,8 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 let (mid, far) = (lerp(a, b, 0.5), 0.5 * dist(a, b) + 200.0);
                 let near: Vec<Vec<P>> = l.buildings.iter().filter(|h| dist(h.poly[0], mid) < far).map(|h| h.poly.clone()).collect();
                 let mut taken: Vec<Vec<P>> = l.plazas.iter().filter(|p| dist(p.pts[0], mid) < far + 200.0).map(|p| p.pts.clone()).collect();
-                let inside = |p: P| contains(&c.pts, p) || contains(&cells[j as usize].pts, p);
+                // (None in the river between two of a district's patches, nor on its quays.)
+                let inside = |p: P| (contains(&c.pts, p) || contains(&cells[j as usize].pts, p)) && !site.near_river(p, 30.0);
                 let u = geom::unit(sub(b, a));
                 for _ in 0..2 {
                     let all: Vec<&[P]> = near.iter().chain(&taken).map(|h| &h[..]).collect();

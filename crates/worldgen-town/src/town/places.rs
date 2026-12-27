@@ -238,19 +238,19 @@ fn made(t0: &T0, l: &Layout, fixed: &FastMap<String, String>) -> Vec<Place> {
         let mut nm = namer(tag, n as i64);
         let at = centroid(&p.pts);
         let civic = p.kind == PlazaKind::Civic;
+        // (A square for one trade is named for it.)
+        let souk = group == 3;
+        let trade: &[&str] = match p.kind {
+            PlazaKind::FishMarket => if souk { &["the Fish Souk"] } else { &["Fishmarket", "Fish Market", "the Fish Stalls"] },
+            PlazaKind::LivestockMarket => if souk { &["the Beast Souk"] } else { &["Cattle Market", "Beast Market", "Sheep Market"] },
+            PlazaKind::ClothMarket => if souk { &["the Cloth Souk"] } else { &["Cloth Hall Square", "Drapers' Square", "Clothmarket"] },
+            PlazaKind::ParadeGround => if souk { &["the Grand Court"] } else { &["the Parade", "Muster Square", "Parade Square"] },
+            _ => &[],
+        };
         let id = if rank < 2 { format!("sq:{li}:p{n}") } else { format!("sq:{li}:{n}") };
         let name = if let Some(f) = fixed.get(&id) { f.clone() } else { match rank {
             0 => {
                 let mut c: Vec<String> = Vec::new();
-                // (A square for one trade is named for it.)
-                let souk = group == 3;
-                let trade: &[&str] = match p.kind {
-                    PlazaKind::FishMarket => if souk { &["the Fish Souk"] } else { &["Fishmarket", "Fish Market", "the Fish Stalls"] },
-                    PlazaKind::LivestockMarket => if souk { &["the Beast Souk"] } else { &["Cattle Market", "Beast Market", "Sheep Market"] },
-                    PlazaKind::ClothMarket => if souk { &["the Cloth Souk"] } else { &["Cloth Hall Square", "Drapers' Square", "Clothmarket"] },
-                    PlazaKind::ParadeGround => if souk { &["the Grand Court"] } else { &["the Parade", "Muster Square", "Parade Square"] },
-                    _ => &[],
-                };
                 if !trade.is_empty() {
                     c.push(pick(trade, t).to_string());
                     c.extend(trade.iter().map(|x| x.to_string()));
@@ -270,7 +270,11 @@ fn made(t0: &T0, l: &Layout, fixed: &FastMap<String, String>) -> Vec<Place> {
                 if civic {
                     c.push(pick(&OTHER_CIVIC, t).to_string());
                 } else {
-                    let wet = !l.piers.is_empty() && l.piers.iter().any(|q| dist(centroid(q), at) < 600.0);
+                    if !trade.is_empty() {
+                        c.push(pick(trade, t).to_string());
+                    }
+                    c.extend(trade.iter().map(|x| x.to_string()));
+                    let wet = trade.is_empty() && !l.piers.is_empty() && l.piers.iter().any(|q| dist(centroid(q), at) < 600.0);
                     if wet {
                         c.push(if group == 3 { "Fish Souk".into() } else { "Fish Square".into() });
                     }

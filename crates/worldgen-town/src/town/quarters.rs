@@ -185,7 +185,7 @@ pub(super) fn quarters(s: &Settlement, q: &QuarterInput) -> Vec<(Quarter, Vec<us
             K::Park => format!("Garden {noun}"),
             K::Sprawl => format!("Outer {noun}"),
             // (Foreign: named after, `signature::foreign_quarter`.)
-            K::Regular | K::Foreign => format!("{} {noun}", namer.word(culture, 1, 2)),
+            K::Regular | K::Foreign | K::Twin => format!("{} {noun}", namer.word(culture, 1, 2)),
         };
         // Taken: another word for the same kind of place, then the way it lies from the middle.
         let others: &[&str] = match k {

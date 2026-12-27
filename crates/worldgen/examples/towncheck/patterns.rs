@@ -167,6 +167,39 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
             }
             r.tally(if l.canals.is_empty() { "NO CANALS" } else { "canals laid" }, 1);
         }
+        if *sig == signature::Signature::Twins {
+            use worldgen::town::geom::{centroid, contains, dist, obb, seg_seg_dist};
+            let by = |p: &[[f64; 2]], s: &([f64; 2], [f64; 2])| (0..p.len()).map(|e| seg_seg_dist(p[e], p[(e + 1) % p.len()], s.0, s.1)).fold(f64::MAX, f64::min);
+            let l = worldgen::town::layout(world, t0, k);
+            let far = |p: [f64; 2]| l.quarters.iter().any(|q| q.kind == worldgen::town::QuarterKind::Twin && q.patches.iter().any(|x| x.len() > 2 && contains(x, p)));
+            let markets: Vec<bool> = l.plazas.iter().filter(|p| matches!(p.spot, worldgen::town::places::Spot::Patch(_)) && p.kind.is_market()).map(|p| far(centroid(&p.pts))).collect();
+            let segs: Vec<([f64; 2], [f64; 2])> = l.walls.iter().flat_map(|w| w.windows(2)).map(|s| (s[0], s[1])).collect();
+            // (A bridge shut by a wall across its middle, up to 40 ft past its ends.)
+            let shut = l
+                .bridges
+                .iter()
+                .filter(|d| {
+                    let (o, c) = (obb(d), centroid(d));
+                    let u = (0..d.len()).map(|e| (d[e], d[(e + 1) % d.len()])).max_by(|a, b| dist(a.0, a.1).total_cmp(&dist(b.0, b.1))).map(|(a, b)| [(b[0] - a[0]) / dist(a, b), (b[1] - a[1]) / dist(a, b)]).unwrap();
+                    let n = (o.long / 2.0 + 40.0) as i64;
+                    (-n..=n).step_by(3).any(|t| { let p = [c[0] + u[0] * t as f64, c[1] + u[1] * t as f64]; segs.iter().any(|s| by(&[p], s) < 6.0) })
+                })
+                .count();
+            let on: Vec<_> = l.buildings.iter().filter(|b| b.keep.is_none() && !l.castles.iter().any(|c| dist(c.0, centroid(&b.poly)) < c.1 + 30.0) && segs.iter().any(|s| by(&b.poly, s) < 2.0)).map(|b| (b.id, b.func, centroid(&b.poly))).collect();
+            for p in l.plazas.iter().filter(|p| matches!(p.spot, worldgen::town::places::Spot::Patch(_))) {
+                let c = centroid(&p.pts);
+                let q = l.quarters.iter().find(|q| q.patches.iter().any(|x| x.len() > 2 && contains(x, c)));
+                say!("      square {:?} in {:?} by fx {:.6} fy {:.6}", p.kind, q.map(|q| (&q.name, q.kind)), c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
+            }
+            for d in &l.bridges {
+                say!("      bridge by fx {:.6} fy {:.6}", centroid(d)[0] / world.geom.map_w_ft, centroid(d)[1] / world.geom.map_h_ft);
+            }
+            say!("      markets (far?) {markets:?}, {} bridges, {shut} shut by a wall, {} buildings of which {} far, {} on a wall", l.bridges.len(), l.buildings.len(), l.buildings.iter().filter(|b| far(centroid(&b.poly))).count(), on.len());
+            for (id, f, c) in on.iter().take(4) {
+                say!("        {id} ({f:?}) by fx {:.6} fy {:.6}", c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
+            }
+            r.tally(if markets.contains(&true) && markets.contains(&false) && shut == 0 { "twin towns laid" } else { "TWIN TOWNS INCOMPLETE" }, 1);
+        }
         if *sig == signature::Signature::Foreigners {
             let l = worldgen::town::layout(world, t0, k);
             let at: Vec<[f64; 2]> = l.buildings.iter().filter(|b| l.foreign.binary_search(&b.id).is_ok()).map(|b| worldgen::town::geom::centroid(&b.poly)).collect();

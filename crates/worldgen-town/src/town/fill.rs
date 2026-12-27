@@ -56,7 +56,14 @@ impl super::TownPlan {
     /// What its main square (patch `i`) is for: now and then (roll 45) a fish market in a town on
     /// the water, a livestock market in one amid its farms, a city's cloth market or, with a castle
     /// or barracks (most often by it), its parade ground, or its civic square; else by `square_kind` (roll 44). From the plan alone.
+    /// (0.68 cities) The far market of two towns always a market, for another trade than the main one (`twins`).
     pub(super) fn main_kind(&self, i: usize, city: bool) -> PlazaKind {
+        if self.twins.market == Some(i) {
+            use PlazaKind as K;
+            let main = self.plaza.map(|pz| self.main_kind(pz, city));
+            let kinds: Vec<K> = [K::FishMarket, K::LivestockMarket, K::ClothMarket, K::Market].into_iter().filter(|&k| Some(k) != main).collect();
+            return kinds[((self.roll(i, 45) * kinds.len() as f64) as usize).min(kinds.len() - 1)];
+        }
         let ward = |f: i32| if f >= 0 { self.ward.get(f as usize).copied().flatten() } else { None };
         let arms = |w: Option<Ward>| matches!(w, Some(Ward::Castle | Ward::Military));
         let by_arms = city && self.mesh.labels[i].iter().any(|&f| arms(ward(f)));

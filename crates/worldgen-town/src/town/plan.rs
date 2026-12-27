@@ -900,8 +900,44 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     if let Some((pi, _)) = procession {
         wide[pi] = super::signature::way_width(s.tier);
     }
+    // (0.68 cities) Two towns: the far one's market, and its street to the bridge or the first main street it meets.
+    let twins = match plaza.filter(|_| known == Some(Signature::Twins)) {
+        Some(pz) => {
+            let on_main: std::collections::BTreeSet<usize> = paths.iter().flatten().copied().collect();
+            let fit = |i: usize| {
+                let f = &mesh.faces[i];
+                let size = area(&mesh.face_pts(i)).abs();
+                Some(i) != castle_face
+                    && !f.iter().any(|v| gates.contains(v) || in_river(mesh.pos[*v]))
+                    && (0.4..1.8).contains(&(size / (spacing * spacing)))
+                    && site.grade(&mesh.face_pts(i)) < 0.12
+            };
+            super::twins::plan(&mesh, pz, &usable, &is_river_edge, &fit, &|v| on_main.contains(&v), &|v| ring.contains(&v))
+        }
+        None => Default::default(),
+    };
+    if let (Some(pz), Some(m)) = (plaza, twins.market) {
+        let targets: std::collections::BTreeSet<(i64, i64)> = mesh.faces[pz].iter().map(|&v| (v as i64, 0)).collect();
+        let on: std::collections::BTreeSet<usize> = paths.iter().flatten().copied().collect();
+        let long = |p: &[usize]| p.windows(2).map(|w| dist(mesh.pos[w[0]], mesh.pos[w[1]])).sum::<f64>();
+        let way = mesh.faces[m]
+            .iter()
+            .filter_map(|&v| shortest(&adj, (v as i64, 0), &targets))
+            .map(|p| {
+                let mut p: Vec<usize> = p.iter().map(|k| k.0 as usize).collect();
+                let met = p.iter().position(|v| on.contains(v)).map_or(p.len(), |k| k + 1);
+                p.truncate(met);
+                p
+            })
+            .min_by(|a, b| long(a).total_cmp(&long(b)));
+        if let Some(way) = way.filter(|w| w.len() > 1) {
+            paths.push(way);
+            wide.push(super::MAIN_STREET_FT);
+        }
+    }
     // Curve the main streets: the patches along them bend with them.
     let mut keep_v: Vec<usize> = plaza.map(|pz| mesh.faces[pz].clone()).unwrap_or_default();
+    keep_v.extend(twins.market.iter().flat_map(|&m| mesh.faces[m].iter().copied()));
     if let Some(cf) = castle_face {
         keep_v.extend(mesh.faces[cf].iter().copied());
     }
@@ -1098,6 +1134,12 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     if let Some(pz) = plaza {
         ward[pz] = Some(Ward::Plaza);
     }
+    if let Some(m) = twins.market {
+        ward[m] = Some(Ward::Plaza);
+        if let Some(t) = neighbors(m).into_iter().find(|&j| usable(j) && twins.far[j] && ward[j].is_none() && Some(j) != castle_face) {
+            ward[t] = Some(Ward::Temple);
+        }
+    }
     let great = procession.and_then(|p| p.1);
     if let Some(g) = great {
         ward[g] = Some(Ward::Temple);
@@ -1286,6 +1328,9 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     if known == Some(Signature::Foreigners) {
         super::signature::foreign_quarter(&mut quarters, &cells, &ward, s, total);
     }
+    if twins.is() {
+        super::twins::mark(&twins, &mut quarters, &cells);
+    }
     let mut plan = TownPlan {
         spacing,
         mesh,
@@ -1326,6 +1371,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         great,
         old_wall,
         canals,
+        twins,
         fort: known == Some(Signature::BridgeFort),
         lattice,
         axis,
