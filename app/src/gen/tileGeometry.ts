@@ -582,8 +582,8 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       else if (kind === 7) rgb = [0.72, 0.69, 0.62];
       else if (kind === 8) {
         // A camp's clearing: bare earth; a lone castle's yard (1): the same worn into its grass.
-        // A town's block: its paving and yards (2), a poor or working ward's earth (3), a step darker than its streets.
-        rgb = ward === 1 ? [0.66, 0.56, 0.4] : ward === 2 ? [0.66, 0.61, 0.5] : ward === 3 ? [0.63, 0.55, 0.43] : [0.72, 0.62, 0.47];
+        // A town's block: its paving and yards (2), a poor or working ward's earth (3), a step darker than its streets; a small green's lawn (4).
+        rgb = ward === 1 ? [0.66, 0.56, 0.4] : ward === 2 ? [0.66, 0.61, 0.5] : ward === 3 ? [0.63, 0.55, 0.43] : ward === 4 ? [0.47, 0.6, 0.35] : [0.72, 0.62, 0.47];
         a = ward >= 2 ? 0.92 : 0.7;
       } else if (kind === 9) rgb = [0.86, 0.8, 0.66];
       // A park's water (a pond fanned from its middle, a stream; not outlined), gravel, parterres

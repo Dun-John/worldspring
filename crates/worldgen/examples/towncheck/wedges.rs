@@ -255,6 +255,29 @@ pub(crate) fn wings(world: &World, t0: &T0, label: &str, r: &mut Report) {
                 r.tally(&format!("districts whose main roof covers {}", match 100 * most / m.len() { 0..50 => "under half", 50..65 => "50-65%", 65..85 => "65-85%", _ => "over 85%" }), 1);
             }
         }
+        // (0.68 cities) Its districts (not the sprawl's), and in each its landmarks and its open spaces (45 ft across or more).
+        if t0.settlements[li].tier >= Tier::City {
+            use town::{PlazaKind as K, QuarterKind as Q};
+            let named: Vec<_> = l.quarters.iter().filter(|q| !matches!(q.kind, Q::Park | Q::Castle | Q::Sprawl)).collect();
+            r.tally(&format!("cities of {} districts", match named.len() { 0..5 => "under 5", 5..10 => "5-9", 10..15 => "10-14", _ => "15 or more" }), 1);
+            for q in named {
+                let within = |p: [f64; 2]| q.patches.iter().any(|x| town::geom::contains(x, p));
+                let wide = |p: &[[f64; 2]]| town::geom::obb(p).short >= 45.0;
+                let marks = l.buildings.iter().filter(|b| b.name.is_some() && within(town::geom::centroid(&b.poly))).count();
+                let open = l.plazas.iter().filter(|p| !matches!(p.kind, K::Yard | K::Bailey) && (p.kind == K::Quay || wide(&p.pts))).map(|p| &p.pts).chain(l.parks.iter().map(|p| &p.pts)).filter(|p| within(town::geom::centroid(p))).count();
+                r.tally(&format!("district with {} named places", match marks { 0 => "no", 1 => "one", 2..=3 => "2-3", _ => "4 or more" }), 1);
+                r.tally(&format!("district with {} open space", if open > 0 { "an" } else { "no" }), 1);
+                if open == 0 {
+                    let homes = l.buildings.iter().filter(|b| within(town::geom::centroid(&b.poly))).count();
+                    r.tally(&format!("  no open space: {:?}, {} buildings", q.kind, match homes { 0..60 => "under 60", 60..150 => "60-150", _ => "over 150" }), 1);
+                }
+            }
+            for p in l.plazas.iter().filter(|p| matches!(p.kind, K::Green | K::WellSquare | K::FountainSquare) && p.spot == town::places::Spot::None) {
+                let c = town::geom::centroid(&p.pts);
+                say!("    SQUARE {label} L{li} {:?} fx {:.6} fy {:.6}", p.kind, c[0] / world.geom.map_w_ft, c[1] / world.geom.map_h_ft);
+            }
+            r.tally("court greens and small squares", l.plazas.iter().filter(|p| matches!(p.kind, K::Green | K::WellSquare | K::FountainSquare) && p.spot == town::places::Spot::None).count());
+        }
         // (0.68 cities) Its landmarks against its homes: each kind's floor over the median home's.
         if t0.settlements[li].tier >= Tier::City {
             let floor = |b: &town::Building| area(town::wings::lot(&l, b.id).unwrap_or(&b.poly)).abs();

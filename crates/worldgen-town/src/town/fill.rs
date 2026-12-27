@@ -325,6 +325,17 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
     } else {
         parts.push(block.to_vec());
     }
+    let mut courts: Option<f64> = None;
+    let mut fronted_by: Vec<(usize, P, usize)> = Vec::new();
+    // (0.68 cities) A part too deep for two rows of houses and a yard between them has a lane down its middle too,
+    // its houses' backs no longer round a bare field; one in a few is left so, an open court (`HEART_KEPT`).
+    if thin.is_none() && !spans && !dp.burgage && l.tier >= Tier::Town && matches!(ward, Ward::Common | Ward::Craft | Ward::Merchant | Ward::Slum) {
+        let deep = 2.0 * crate::core::sqrt(1.3 * dp.min_sq) + HEART_FT;
+        for part in std::mem::take(&mut parts) {
+            halve_deep(part, deep, dp, fronts, l, &mut parts, 0);
+        }
+        courts = Some(deep);
+    }
     let lot_variance = (4.0 * dp.size_chaos).max(1.2);
     // (The sprawl thinning out away from the city a block between alleys at a time, nearest
     // first: each block is kept with a share that falls with its distance from the corners the
@@ -463,9 +474,21 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
         if !dp.burgage && ward != Ward::Park {
             ways_in(part, &stood, &mut l.buildings, first);
         }
+        if courts.is_some() {
+            fronted_by.extend(stood.iter().map(|&(k, n)| (k, n, pi)));
+        }
+        // (After the town's own squares: some look for its market first.)
+        if courts.is_some_and(|deep| obb(part).short > deep) && !l.plazas.is_empty() {
+            if let Some(pts) = court_green(part, &l.buildings[first..]) {
+                l.plazas.push(Plaza { pts, kind: PlazaKind::Green, spot: places::Spot::None });
+            }
+        }
     }
     if thin.is_some() {
         run.1 = Some(acc);
+    }
+    if l.tier >= Tier::City && !l.plazas.is_empty() && lot_roll(block) < POCKET_SHARE {
+        pocket_square(block, ward, &parts, &fronted_by, l);
     }
 }
 
@@ -1059,6 +1082,109 @@ fn bisect(poly: &[P], min_area: f64, variance: f64, gap: f64, frame_to: Option<(
         }
     }
     out.push(poly.to_vec());
+}
+
+/// (0.68 cities) The yard between two rows of houses at its widest (ft), and the share of the parts deeper than
+/// that, up to `HEART_MOST` across, left whole round an open court.
+const HEART_FT: f64 = 60.0;
+const HEART_KEPT: f64 = 0.25;
+const HEART_MOST: f64 = 230.0;
+
+/// The neighbours' green in the middle of an open court (`part`, its `houses` round it): a rectangle along it, 10 ft
+/// or more from every wall. None: under 45 ft across.
+fn court_green(part: &[P], houses: &[Building]) -> Option<Vec<P>> {
+    let o = obb(part);
+    let v = [-o.axis[1], o.axis[0]];
+    let ((a0, a1), (b0, b1)) = (extent(part, o.axis), extent(part, v));
+    let mid = add(mul(o.axis, 0.5 * (a0 + a1)), mul(v, 0.5 * (b0 + b1)));
+    (6..=14).map(|k| 8.0 * k as f64).find_map(|off| {
+        let (w, d) = (o.long - 2.0 * off, o.short - 2.0 * off);
+        if d < 45.0 {
+            return None;
+        }
+        let green = rect(mid, o.axis, w, d);
+        (green.iter().all(|&p| contains(part, p)) && houses.iter().all(|b| !contains(&green, b.poly[0]) && poly_gap(&b.poly, &green) >= 10.0)).then_some(green)
+    })
+}
+
+/// (0.68 cities) The share of a city's blocks with a small square on a street of theirs, its width along the street
+/// and its depth (ft), and the most houses that make way for it.
+const POCKET_SHARE: f64 = 0.4;
+const POCKET_FT: [f64; 2] = [58.0, 52.0];
+const POCKET_MOST: usize = 3;
+
+/// A small square on `block`, open to the street: where the fewest houses (`stood`: index, the way out to the street,
+/// piece of `parts`) stand in its way, which go.
+fn pocket_square(block: &[P], ward: Ward, parts: &[Vec<P>], stood: &[(usize, P, usize)], l: &mut Layout) {
+    let mut best: Option<(usize, f64, Vec<P>, Vec<usize>)> = None;
+    for &(k, n, part) in stood {
+        let (u, b) = ([-n[1], n[0]], &l.buildings[k].poly);
+        let ((_, front), (lo, hi)) = (extent(b, n), extent(b, u));
+        let sq = rect(add(mul(u, 0.5 * (lo + hi)), mul(n, front - 0.5 * POCKET_FT[1])), u, POCKET_FT[0], POCKET_FT[1]);
+        // (Its corners a little in from the street, whose line may lean.)
+        let c = centroid(&sq);
+        if !sq.iter().all(|&p| contains(&parts[part], lerp(p, c, 0.08))) {
+            continue;
+        }
+        let gone: Vec<usize> = stood.iter().filter(|q| q.2 == part && (contains(&sq, centroid(&l.buildings[q.0].poly)) || poly_gap(&l.buildings[q.0].poly, &sq) < 2.0)).map(|q| q.0).collect();
+        let t = lot_roll(b);
+        if gone.len() <= POCKET_MOST && best.as_ref().is_none_or(|q| (gone.len(), t) < (q.0, q.1)) {
+            best = Some((gone.len(), t, sq, gone));
+        }
+    }
+    let Some((_, _, pts, mut gone)) = best else { return };
+    gone.sort_unstable();
+    for k in gone.into_iter().rev() {
+        l.buildings.remove(k);
+    }
+    let t = lot_roll(block) / POCKET_SHARE;
+    let kind = match ward {
+        Ward::Merchant | Ward::Noble if t < 0.6 => PlazaKind::FountainSquare,
+        _ if t < 0.65 => PlazaKind::WellSquare,
+        _ => PlazaKind::Green,
+    };
+    l.plazas.push(Plaza { pts, kind, spot: places::Spot::None });
+}
+
+/// `part`, more than `deep` across, halved the long way by an alley, and its halves likewise; to `out`.
+fn halve_deep(part: Vec<P>, deep: f64, dp: &District, fronts: &mut Vec<Front>, l: &mut Layout, out: &mut Vec<Vec<P>>, depth: u32) {
+    let o = obb(&part);
+    if o.short <= deep || depth > 3 || (depth == 0 && o.short < HEART_MOST && lot_roll(&part) < HEART_KEPT) {
+        out.push(part);
+        return;
+    }
+    // (Square to a planned block's lattice.)
+    let along = match dp.frame {
+        Some(u) if dot(u, o.axis).abs() < std::f64::consts::FRAC_1_SQRT_2 => [-u[1], u[0]],
+        Some(u) => u,
+        None => o.axis,
+    };
+    let n = [-along[1], along[0]];
+    let (lo, hi) = extent(&part, n);
+    let c = 0.5 * (lo + hi);
+    let halves = [clean(&clip_plain(&part, n, c - dp.alley)), clean(&clip_plain(&part, mul(n, -1.0), -(c + dp.alley)))];
+    let m = part.len();
+    let hits = (0..m).filter_map(|k| {
+        let (a, b) = (part[k], part[(k + 1) % m]);
+        let (da, db) = (dot(a, n) - c, dot(b, n) - c);
+        (da * db < 0.0).then(|| lerp(a, b, da / (da - db)))
+    });
+    let mut hits: Vec<P> = hits.collect();
+    hits.sort_by(|a, b| dot(*a, along).total_cmp(&dot(*b, along)));
+    let (Some(&a), Some(&b)) = (hits.first(), hits.last()) else {
+        out.push(part);
+        return;
+    };
+    if halves.iter().any(|h| h.len() < 4 || obb(h).short < 0.3 * o.short) {
+        out.push(part);
+        return;
+    }
+    l.roads.push((vec![a, b], 3, 2.0 * dp.alley + 1.0));
+    for (h, s) in halves.into_iter().zip([-1.0, 1.0]) {
+        let at = |p: P| add(p, mul(n, s * dp.alley));
+        fronts.push(Front { n: mul(n, -s), c: -s * c - dp.alley, a: at(a), b: at(b) });
+        halve_deep(h, deep, dp, fronts, l, out, depth + 1);
+    }
 }
 
 /// `bisect`'s cut of `poly` along the line through `x` square to `nrm`, if it leaves two parts near

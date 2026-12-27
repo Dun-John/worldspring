@@ -421,7 +421,8 @@ pub struct Layout {
 
 /// (0.68 cities) The blocks of `l` near `rect` whose ground shows between the houses on the plan, each with its
 /// mark (2 paving and yards, 3 a poor or working ward's trodden earth), by the ward of the district it is in: a
-/// noble's, a temple's and a castle's keep the land's own green, as on the battlemap (`town_ground`).
+/// noble's, a temple's and a castle's keep the land's own green, as on the battlemap (`town_ground`). Over them its
+/// small greens (4), whole: their lawn reaches past the streets that stop at them.
 pub fn block_ground(l: &Layout, rect: [f64; 4]) -> impl Iterator<Item = (&Vec<P>, u32)> {
     let boxes: Vec<[f64; 4]> = l.districts.iter().map(|d| geom::bbox(d)).collect();
     let here = move |poly: &[P]| {
@@ -445,7 +446,8 @@ pub fn block_ground(l: &Layout, rect: [f64; 4]) -> impl Iterator<Item = (&Vec<P>
             None
         }
     });
-    markets.chain(blocks)
+    let greens = l.plazas.iter().filter(move |p| p.kind == PlazaKind::Green && here(&p.pts).is_some()).map(|p| (&p.pts, 4));
+    markets.chain(blocks).chain(greens)
 }
 
 /// One street piece of a flight of steps (world ft): its centreline from the bottom up, its
