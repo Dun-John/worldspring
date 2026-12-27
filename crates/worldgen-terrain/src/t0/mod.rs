@@ -107,6 +107,8 @@ pub struct T0 {
     pub(crate) islets: std::sync::OnceLock<Vec<islets::Islet>>,
     /// The local bluffs, settled as tiles ask for them (`lod::bluffs`).
     pub(crate) bluffs: crate::lod::bluffs::Settled,
+    /// Its cities' signatures (`lod::signature`), worked out on first use.
+    pub(crate) signatures: std::sync::OnceLock<Vec<Option<crate::lod::signature::Signature>>>,
     /// (Roadmap 6 R5) Each stretch's index in `roads.roads` by its `rd:` id's number
     /// (`lod::roads::road_keys`), worked out on first use (`gone_roads`).
     road_index: std::sync::OnceLock<crate::core::hash::FastMap<u32, u32>>,
@@ -784,7 +786,7 @@ impl T0 {
             let next = mips.last().unwrap().downsample();
             mips.push(next);
         }
-        let mut t0 = T0 { height, water, coast, biome, cell_ft, landform: Grid::from_vec(0, 0, Vec::new()), relief: Default::default(), rivers: RiverNet::default(), roads, settlements: Vec::new(), pois: Vec::new(), base_pois: 0, created: Vec::new(), sketched: Vec::new(), made: Vec::new(), lanes: Vec::new(), sea_lanes: Vec::new(), ferries: Vec::new(), craters: Vec::new(), biome_seed, mips, ground_cache: Default::default(), islets: Default::default(), bluffs: Default::default(), road_index: Default::default(), extra: None };
+        let mut t0 = T0 { height, water, coast, biome, cell_ft, landform: Grid::from_vec(0, 0, Vec::new()), relief: Default::default(), rivers: RiverNet::default(), roads, settlements: Vec::new(), pois: Vec::new(), base_pois: 0, created: Vec::new(), sketched: Vec::new(), made: Vec::new(), lanes: Vec::new(), sea_lanes: Vec::new(), ferries: Vec::new(), craters: Vec::new(), biome_seed, mips, ground_cache: Default::default(), islets: Default::default(), bluffs: Default::default(), signatures: Default::default(), road_index: Default::default(), extra: None };
         // Water surfaces follow the ground the terrain is built on along each curve
         // (generated and loaded alike). That ground's lattice is the coarsest spacing
         // (2.5 · 2^n ft) at least a T0 cell.

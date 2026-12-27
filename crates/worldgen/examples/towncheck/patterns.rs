@@ -92,3 +92,26 @@ pub(crate) fn patterns(world: &World, t0: &T0, label: &str, r: &mut Report) {
         r.tally(&format!("eye corner < 70 ({p})"), eye);
     }
 }
+
+/// (0.68 cities) What each city is known for (`lod::signature`): how many of each, how near two alike stand, and any
+/// city with none.
+pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
+    use worldgen::lod::signature;
+    let all = signature::all(world, t0);
+    for (k, sig) in all.iter().enumerate() {
+        let s = &t0.settlements[k];
+        let Some(sig) = sig else {
+            if s.tier >= Tier::City {
+                r.tally("CITY WITH NO SIGNATURE", 1);
+            }
+            continue;
+        };
+        let land = signature::land(world, t0, k);
+        say!("    {label} L{k} {:?} {} pop {}: river {:.0} at {:.1} r, span {:.0}, over {:.0}, cliff {}, {:?}", s.tier, sig.name(), s.population, land.river, land.river_off, land.span, land.over, land.cliff, s.reason);
+        r.tally(&format!("{} {}", if s.tier >= Tier::City { "city" } else { "town" }, sig.name()), 1);
+        let near = (0..all.len()).filter(|&o| o != k && all[o] == Some(*sig)).map(|o| ((t0.settlements[o].x - s.x).powi(2) + (t0.settlements[o].y - s.y).powi(2)).sqrt() / world.geom.map_w_ft).fold(f64::MAX, f64::min);
+        if near < 0.06 {
+            r.tally("two alike within 6% of the map's width", 1);
+        }
+    }
+}

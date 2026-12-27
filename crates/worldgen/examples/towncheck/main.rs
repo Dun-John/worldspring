@@ -182,7 +182,7 @@ mod stairs;
 mod streets;
 
 fn main() {
-    const MODES: [&str; 40] = ["streets", "arenas", "squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
+    const MODES: [&str; 41] = ["signatures", "streets", "arenas", "squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
     let args = common::args();
     let keeps = args.pos.iter().any(|a| a == "--keeps");
     let mut modes: Vec<&str> = args.pos.iter().filter_map(|a| MODES.iter().find(|m| **m == a.as_str()).copied()).collect();
@@ -199,7 +199,7 @@ fn main() {
     }
     QUIET.store(modes.contains(&"hash"), Ordering::Relaxed);
     let worlds: Vec<String> = args.pos.iter().filter(|a| common::is_world(a)).cloned().collect();
-    let worlds = if worlds.is_empty() && (modes == ["yurts"] || modes == ["slums"] || modes == ["fills"] || modes == ["rows"] || modes == ["hand"] || modes == ["steppe"] || modes == ["horseparks"] || modes == ["harbours"] || modes == ["planning"] || modes == ["patterns"] || modes == ["wedges"] || modes == ["wings"] || modes == ["stairs"]) {
+    let worlds = if worlds.is_empty() && (modes == ["yurts"] || modes == ["slums"] || modes == ["fills"] || modes == ["rows"] || modes == ["hand"] || modes == ["steppe"] || modes == ["horseparks"] || modes == ["harbours"] || modes == ["planning"] || modes == ["patterns"] || modes == ["wedges"] || modes == ["wings"] || modes == ["signatures"] || modes == ["stairs"]) {
         (1..=8).map(|s| s.to_string()).collect()
     } else if worlds.is_empty() {
         vec!["1".into(), "2".into(), "3".into()]
@@ -268,6 +268,7 @@ fn main() {
                 "planning" => planning::planning(&mut ctx, &label, &mut r),
                 "patterns" => patterns::patterns(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "wedges" => wedges::wedges(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
+                "signatures" => patterns::signatures(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "wings" => wedges::wings(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "stairs" => stairs::stairs_check(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "castlepieces" => castle_pieces(&mut ctx, &mut r),
