@@ -36,7 +36,9 @@ const RAIL = 0xa9834f;
 const WELL = 0x120d0a;
 /** The grid's alpha over the steps: a little under the floor's own (0.35, but each line stroked by both its
  * squares: 0.58 as seen); down a well a pale one, black being lost there. */
-const [GRID, GRID_WELL] = [0.46, 0.17];
+const [GRID, GRID_WELL] = [0.58, 0.24];
+/** The pale edge either side of the grid's lines over the steps: it tells them from the risers' own lines. */
+const GRID_EDGE = 0.3;
 /** The straight stairs' arrow (`InteriorLayer.drawStairs`): its cream and its width. */
 const ARROW = 0xf2e6c8;
 const ARROW_W = 0.09;
@@ -201,7 +203,7 @@ function arcArrow(g: Graphics, c: Circle, r: number, a0: number, a1: number) {
 }
 
 /** The 5-ft grid's lines where they cross the band from angle a to b, over what covers the floor's own. */
-function gridOver(g: Graphics, c: Circle, a: number, b: number, color: number, alpha: number) {
+function gridOver(g: Graphics, c: Circle, a: number, b: number, color: number, alpha: number, width = 0.04) {
   const [r0, r1] = [c.r - WIDE, c.r];
   const turn = Math.PI * 2;
   let any = false;
@@ -231,7 +233,7 @@ function gridOver(g: Graphics, c: Circle, a: number, b: number, color: number, a
       }
     }
   }
-  if (any) g.stroke({ width: 0.04, color, alpha });
+  if (any) g.stroke({ width, color, alpha });
 }
 
 /** What colour a run's steps are: its floor's own stone or boards. */
@@ -282,10 +284,10 @@ function treads(g: Graphics, c: Circle, f: Flight, light: Sq, tone: (t: number) 
     }
     g.fill({ color, alpha });
   };
-  strips((s) => -0.035 - 0.09 * Math.max(0, s), 0x000000, 0.17);
-  strips((s) => 0.03 + 0.025 * Math.max(0, -s), NOSE, 0.3 * dim);
+  strips((s) => -0.035 - 0.09 * Math.max(0, s), 0x000000, 0.13);
+  strips((s) => 0.03 + 0.025 * Math.max(0, -s), NOSE, 0.22 * dim);
   for (const t of risers) g.moveTo(...at(c, r0, t)).lineTo(...at(c, r1, t));
-  g.stroke({ width: 0.02, color: 0x000000, alpha: 0.3 });
+  g.stroke({ width: 0.02, color: 0x000000, alpha: 0.16 });
 }
 
 /** The shade a wall or a floor's edge throws across the band from angle a to b, from its circle at radius `r`
@@ -386,7 +388,8 @@ export function drawWinders(g: Graphics, it: Interior, li: number) {
       treads(g, c, f, light, (t) => shade(steps, 0.84 + 0.28 * t), 1);
       // (The wall's shade on the steps, and the 5-ft grid over them, as the floor's own is covered.)
       edgeShade(g, c, light, r1, -1, t0, t1, 0.1, 0.34, 0.16);
-      gridOver(g, c, t0, t1, 0x000000, GRID);
+      gridOver(g, c, t0, t1, NOSE, GRID_EDGE, 0.12);
+      gridOver(g, c, t0, t1, 0x000000, GRID, 0.05);
       // (The flight's edge, as bold across its foot and its top as along the open side: the floor starts there.)
       g.moveTo(...at(c, r1, t0)).lineTo(...at(c, r0, t0));
       arc(g, c, r0, t0, t1);
