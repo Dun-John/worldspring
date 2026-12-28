@@ -108,7 +108,7 @@ export function flushNow(ctl: PlayController) {
 export function resetSession(ctl: PlayController) {
   const was = structuredClone(ctl.state);
   ctl.dispatch({ t: 'reset' });
-  ctl.onUndoable('Session reset', () => {
+  ctl.onUndoable('Session cleared', () => {
     if (ctl.role !== 'dm' || !ctl.worldHash) return;
     const names = JSON.stringify(ctl.state.roomNames ?? null) !== JSON.stringify(was.roomNames ?? null);
     ctl.replaceTable(structuredClone(was));

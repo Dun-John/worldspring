@@ -383,7 +383,7 @@
                   <label class="ws-slider"><span>Tolerance</span><output>{Math.round(tracer.params[k].threshold * 100)}%</output><input type="range" min="0" max="1" step="0.01" bind:value={tracer.params[k].threshold} /></label>
                   <label class="ws-slider"><span>Smoothing</span><output>{Math.round(tracer.params[k].smooth * 100)}%</output><input type="range" min="0" max="1" step="0.01" bind:value={tracer.params[k].smooth} /></label>
                   <label class="ws-slider"><span>Minimum size</span><output>{tracer.params[k].minSize}</output><input type="range" min="0" max="1" step="0.005" value={sizeToSlider(tracer.params[k].minSize)} oninput={(e) => (tracer.params[k].minSize = sliderToSize(e.currentTarget.valueAsNumber))} /></label>
-                  <button class="ws-btn" onclick={() => tracer.reset(k)}>Reset these</button>
+                  <button class="ws-btn" onclick={() => tracer.reset(k)} title="Puts these sliders back to their starting values">Defaults</button>
                 </div>
               </details>
             {/each}

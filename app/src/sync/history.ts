@@ -41,7 +41,7 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
     switch (change.tool) {
       case 'rename_feature':
       case 'rename':
-        return change.name === '' ? 'name reset' : `renamed to “${String(change.name ?? nameOf(id))}”`;
+        return change.name === '' ? 'name as generated again' : `renamed to “${String(change.name ?? nameOf(id))}”`;
       case 'create_feature':
         return `created ${String(change.kind ?? 'site')} “${String(change.name ?? nameOf(id))}”`;
       case 'create_settlement':
@@ -120,7 +120,7 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
         return n === 1 && !change.clears ? 'deleted an object' : 'deleted objects';
       }
       case 'restore_objects':
-        return 'brought objects back';
+        return 'restored objects';
       case 'remove_buildings': {
         const ids = Array.isArray(change.removed) ? (change.removed as string[]) : [];
         const n = Number(change.count ?? ids.length);
@@ -136,7 +136,7 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
         const n = Array.isArray(change.ids) ? change.ids.length : 1;
         const also = Number(change.also ?? 0) ? ` (and ${Number(change.also) === 1 ? 'the street leading to its town' : `${Number(change.also)} streets leading to towns`})` : '';
         if (change.forget) return n === 1 ? 'forgot a road that was deleted' : `forgot ${n} roads that were deleted`;
-        if (change.restore) return n === 1 ? 'brought a road back' : `brought ${n} roads back`;
+        if (change.restore) return n === 1 ? 'restored a road' : `restored ${n} roads`;
         return (n === 1 ? 'deleted a road' : `deleted ${n} roads`) + also;
       }
       case 'place_fence': {
@@ -151,7 +151,7 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
         const n = Array.isArray(change.ids) ? change.ids.length : Number(change.count ?? 1);
         const gaps = Array.isArray(change.gaps) ? change.gaps.length : Number(change.gaps ?? 0);
         if (change.forget) return 'forgot fences that were changed';
-        if (change.restore) return n === 1 ? 'brought a fence back' : `brought ${n} fences back`;
+        if (change.restore) return n === 1 ? 'a fence as generated again' : `${n} fences as generated again`;
         if (gaps && !n) return gaps === 1 ? 'cut a gap in the fences' : `cut ${gaps} gaps in the fences`;
         return (n === 1 ? 'deleted a fence' : `deleted ${n} fences`) + (gaps ? ' and cut a gap' : '');
       }
@@ -229,7 +229,8 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
         }
       }
       case 'shape_ground': {
-        const how: Record<string, string> = { raise: 'raised', lower: 'lowered', smooth: 'smoothed', restore: 'put back' };
+        const how: Record<string, string> = { raise: 'raised', lower: 'lowered', smooth: 'smoothed' };
+        if (change.mode === 'restore') return 'the ground as generated again';
         return `${how[String(change.mode)] ?? 'shaped'} the ground`;
       }
       case 'set_plateau':

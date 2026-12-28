@@ -112,17 +112,17 @@
 {/if}
 {#if T.streetBackAsk}
   <Choice
-    title="Back to the generated streets?"
+    title="Streets as generated?"
     icon="reset"
     buttons={[
       { label: 'Cancel', value: 'no', kind: 'quiet' },
-      { label: 'Back to generated', value: 'yes', kind: 'danger' },
+      { label: 'As generated', value: 'yes', kind: 'danger' },
     ]}
     onChoose={(v) => ((T.streetBackAsk = false), v === 'yes' && void T.streetChange({ op: 'back_to_generated' }, 'back'))}
   >
     <p>
       {T.townName ?? 'The town'} is laid out again as it was before it was laid out by hand: every street, block and junction drawn or moved since goes
-      (with the ward editor’s changes from before, if any). Undo brings them back.
+      (with the ward editor’s changes from before, if any). Undo returns them.
     </p>
   </Choice>
 {/if}

@@ -549,7 +549,7 @@ export class GroundTool implements PointerTool {
     }
     if (Object.keys(ground).length + grows > MAX_BLOCKS) {
       this.cancel();
-      return this.host.hint('This world has as much brushed ground as it can hold: smooth or put back some first');
+      return this.host.hint('This world has as much brushed ground as it can hold: smooth some, or brush it with As generated, first');
     }
     if (!Object.keys(out).length) return this.unpreviewIfIdle();
     this.host.commit(out, {}, { tool: 'shape_ground', mode: brush, count: Object.keys(out).length });

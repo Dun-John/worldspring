@@ -211,7 +211,7 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
     ['Q', 'raise', 'Raise'],
     ['W', 'lower', 'Lower'],
     ['E', 'smooth', 'Smooth'],
-    ['R', 'restore', 'Put back (Restore)'],
+    ['R', 'restore', 'As generated (puts the ground back)'],
     ['L', 'plateau', 'Plateau (drag a loop)'],
     ['H', 'hill', 'Hill (drag out its footprint)'],
     ['V', 'select', 'Choose a plateau'],

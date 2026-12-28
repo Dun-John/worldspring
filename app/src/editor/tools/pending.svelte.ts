@@ -433,7 +433,7 @@ export function pendingTools(host: PendingHost) {
     const out = await host.view.gen.fenceChange({ ids: row.ids, op: 'restore' });
     if (!out) return host.toast('The map could not answer: try again');
     if ('error' in out) return host.toast(sentence(out.error));
-    if (!out.done.length) return host.toast(`Not brought back: ${[...new Set(out.refused.map((r) => r.why))].join('; ')}`);
+    if (!out.done.length) return host.toast(`Not put back: ${[...new Set(out.refused.map((r) => r.why))].join('; ')}`);
     host.applyEdits(withFence($state.snapshot(host.edits) as Edits, out), { tool: 'remove_fences', restore: true, ids: row.ids }, 'user');
   }
 

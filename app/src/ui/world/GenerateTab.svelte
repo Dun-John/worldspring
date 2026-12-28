@@ -171,7 +171,7 @@
       <summary>
         <span class="ws-grow">{g.label}</span>
         {#if n}<span class="count">{n} changed</span>
-          <button class="ws-icon-btn small" title="Back to the defaults" aria-label="Reset {g.label}" onclick={(e) => (e.preventDefault(), reset(g))}><Icon name="reset" size={14} /></button>{/if}
+          <button class="ws-icon-btn small" title="Defaults: puts these back to their starting values" aria-label="{g.label}: defaults" onclick={(e) => (e.preventDefault(), reset(g))}><Icon name="reset" size={14} /></button>{/if}
       </summary>
       <div class="ws-group-body">
         {#each g.sliders as [key, label, min, max, step, fmt] (key)}
@@ -231,7 +231,7 @@
     <summary>
       <span class="ws-grow">Biome mix</span>
       {#if biomesChanged}<span class="count">{biomesChanged} changed</span>
-        <button class="ws-icon-btn small" title="Back to the defaults" aria-label="Reset the biome mix" onclick={(e) => (e.preventDefault(), (draft.p.biome_weights = {}))}><Icon name="reset" size={14} /></button>{/if}
+        <button class="ws-icon-btn small" title="Defaults: puts these back to their starting values" aria-label="Biome mix: defaults" onclick={(e) => (e.preventDefault(), (draft.p.biome_weights = {}))}><Icon name="reset" size={14} /></button>{/if}
     </summary>
     <div class="ws-group-body">
       <div class="ws-hint">How common each biome is.{paintedBiomes ? ' Areas painted in the sketch keep theirs.' : ''}</div>
@@ -247,7 +247,7 @@
   {@render group(ADVANCED)}
 
   <div class="foot">
-    <button class="ws-btn quiet" onclick={() => (draft.p = { ...DEFAULT_PARAMS, biome_weights: {} })} title="Every setting back to its default">Defaults</button>
+    <button class="ws-btn quiet" onclick={() => (draft.p = { ...DEFAULT_PARAMS, biome_weights: {} })} title="Puts every setting back to its starting value">Defaults</button>
     <button class="ws-btn primary ws-grow" onclick={onGenerate} disabled={busy} title={seconds ? `Takes about ${seconds} s` : undefined}>{sketching ? 'Generate from sketch' : 'Generate world'}</button>
   </div>
 </div>

@@ -404,7 +404,7 @@
     {/if}
     <button class="ws-icon-btn" onclick={() => designer.undo()} disabled={!now.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
     <button class="ws-icon-btn" onclick={() => designer.redo()} disabled={!now.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo"><Icon name="redo" /></button>
-    {#if saved && !peek}<button class="ws-btn quiet" class:danger={sure === 'reset'} onclick={() => twice('reset', onReset)} title={building ? 'Deletes the design: the inside as generated' : 'Deletes the design: the site as generated'}>{sure === 'reset' ? 'Delete the design?' : 'As generated'}</button>{/if}
+    {#if saved && !peek}<button class="ws-btn quiet" class:danger={sure === 'reset'} onclick={() => twice('reset', onReset)} title={building ? 'Deletes the design and puts back the inside the generator made' : 'Deletes the design and puts back the site the generator made'}>{sure === 'reset' ? 'Delete the design?' : 'As generated'}</button>{/if}
     <span class="ws-grow"></span>
     <button class="ws-btn primary" onclick={onSave} disabled={!now.dirty || blocking > 0} title={saveWhy}>{blocking ? `Save (${blocking} to fix)` : 'Save'}</button>
   </div>

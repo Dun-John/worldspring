@@ -26,7 +26,7 @@
     {#each islets as i (i.id)}
       <div class="ws-row">
         <button class="ws-chip ws-grow" onclick={() => onGoIslet(i.x, i.y)} title="Fly there">{i.river ? 'River' : 'Coast'} islet, {Math.round(i.r)} ft{i.tower ? ', watchtower' : ''}{i.removed ? ' (deleted)' : ''}</button>
-        <button class="ws-chip" onclick={() => onIslet(i.id, !i.removed)}>{i.removed ? 'Bring back' : 'Delete'}</button>
+        <button class="ws-chip" onclick={() => onIslet(i.id, !i.removed)} title={i.removed ? 'Puts the islet back where it was' : undefined}>{i.removed ? 'Restore' : 'Delete'}</button>
       </div>
     {/each}
   </details>

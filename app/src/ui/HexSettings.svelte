@@ -74,7 +74,7 @@
     </label>
   </div>
   <span class="ws-muted">Numbers show once hexes are big enough on screen. The grid is saved with the world; changing it keeps the hexes explored in play by number.</span>
-  <button class="ws-btn quiet" disabled={!hexes.set} onclick={() => onHexGrid(null)}>Back to the default grid</button>
+  <button class="ws-btn quiet" disabled={!hexes.set} onclick={() => onHexGrid(null)} title="Puts the size, look and offset back to their starting values">Defaults</button>
 {/snippet}
 
 {#if fold}

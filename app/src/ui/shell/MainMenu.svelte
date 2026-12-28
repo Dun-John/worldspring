@@ -58,12 +58,12 @@
         <div class="confirm" role="alertdialog">
           <span>Clear every token, shape, fog and explored hex?</span>
           <div class="btns">
-            <button class="ws-btn danger" onclick={() => act(onResetSession)}>Reset</button>
+            <button class="ws-btn danger" onclick={() => act(onResetSession)}>Clear</button>
             <button class="ws-btn" onclick={() => (confirmReset = false)}>Cancel</button>
           </div>
         </div>
       {:else}
-        <button role="menuitem" class="danger" onclick={() => (confirmReset = true)} title="Clear every token, shape, fog and explored hex for this world"><Icon name="rotate-cw" /> Reset the session…</button>
+        <button role="menuitem" class="danger" onclick={() => (confirmReset = true)} title="Clear every token, shape, fog and explored hex for this world"><Icon name="rotate-cw" /> Clear the session…</button>
       {/if}
     {/if}
     {#if online.config}

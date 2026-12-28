@@ -67,7 +67,7 @@
     <div class="ws-muted">This tab sets the whole town. To change one part of it on the map, <button class="ws-link" onclick={onStreets}>open Streets</button>.</div>
     {#if streets}
       <div class="ws-muted">Laid out by hand: {plural(streets.streets.length, 'street')}, {plural(streets.blocks.length, 'block')}</div>
-      <button class="ws-btn" disabled={town.busy} onclick={onBack} title="Its streets as generated again"><Icon name="reset" size={16} /> Back to generated</button>
+      <button class="ws-btn" disabled={town.busy} onclick={onBack} title="Puts back the streets the generator made (asks first)"><Icon name="reset" size={16} /> As generated</button>
     {:else}
       <div class="ws-muted">Or lay it out by hand: draw, split and move every street yourself.</div>
       <button class="ws-btn" disabled={town.busy} onclick={onLayOut} title="Its streets as they are now, to change by hand"><Icon name="road" size={16} /> Lay out by hand</button>
@@ -77,13 +77,13 @@
 {#if plan?.set_aside.length}<div class="aside">Set aside since the world changed: {plan.set_aside.join('; ')}.</div>{/if}
 {#if plan?.edited}
   <details class="ws-group">
-    <summary>Reset changes</summary>
+    <summary>As generated</summary>
     <div class="ws-group-body">
-      <div class="ws-muted">Puts these back as generated (Undo brings your changes back).</div>
+      <div class="ws-muted">Each puts back what the generator made. Undo returns your changes.</div>
       {#each resets as r (r.key)}
         <div class="reset">
           <span class="ws-grow"><b>{r.label}</b><span class="ws-muted">{r.what}</span></span>
-          <button class="ws-btn" disabled={town.busy} aria-label="Reset {r.label.toLowerCase()}" onclick={() => onChange({ reset: r.key }, r.done)}><Icon name="reset" size={16} /> Reset</button>
+          <button class="ws-btn" disabled={town.busy} aria-label="{r.label} as generated" onclick={() => onChange({ reset: r.key }, r.done)}><Icon name="reset" size={16} /> As generated</button>
         </div>
       {/each}
     </div>

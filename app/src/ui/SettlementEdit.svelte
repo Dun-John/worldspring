@@ -312,7 +312,7 @@
     <div class="ws-field">
       <div class="row">
         <span class="ws-grow" id="planned-label">How planned the streets are</span>
-        {#if planning.set}<button class="ws-btn quiet" disabled={busy} title="Back to how it was generated" onclick={() => void change('planning', 'auto', { planning: 'auto' }, 'Will plan its streets as they were generated.')}><Icon name="reset" size={14} /> As generated</button>{/if}
+        {#if planning.set}<button class="ws-btn quiet" disabled={busy} title="Puts back how planned the generator made them" onclick={() => void change('planning', 'auto', { planning: 'auto' }, 'Will plan its streets as they were generated.')}><Icon name="reset" size={14} /> As generated</button>{/if}
       </div>
       <input
         type="range"

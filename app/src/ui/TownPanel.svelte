@@ -459,7 +459,7 @@
           </label>
           {#if corner.square_generated !== undefined}
             <div class="row">
-              <button class="ws-btn" disabled={busy} onclick={() => onChange({ squares: [{ corner: corner.corner, kind: 'auto' }] }, 'square')}><Icon name="reset" size={16} /> As generated</button>
+              <button class="ws-btn" disabled={busy} onclick={() => onChange({ squares: [{ corner: corner.corner, kind: 'auto' }] }, 'square')} title="Puts back what the generator made where these streets meet"><Icon name="reset" size={16} /> As generated</button>
             </div>
           {/if}
         {:else if !onWall}

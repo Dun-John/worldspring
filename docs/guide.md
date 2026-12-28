@@ -59,8 +59,9 @@ their own.
 
 To make something new, pick a group (Settlements, Buildings, Roads & water, Land or Inside) and then a tool in it,
 or press the tool's key. What you change most is in view, and the finer options are under More options. You can
-undo every change, and the Gazetteer lists the roads and fences you deleted under Deleted & set aside, so you can bring
-them back.
+undo every change, and the Gazetteer lists the roads and fences you deleted under Deleted & set aside, where Restore puts
+a road back and As generated a town's fences. Everywhere, As generated puts back what the generator made, Restore
+brings back something deleted, and Defaults sets a tool's or a setting's starting values.
 
 | Group › tool | What it does |
 |---|---|
@@ -70,7 +71,7 @@ them back.
 | Settlements › Join or leave (`Shift+J`) | Anything you build within 300 ft of a town joins it, with its people, style and shops. This tool picks what belongs to a town and what doesn't. Outskirts you take out become a place of their own. |
 | Buildings | Draw a building (`B`) as a rectangle, a polygon or a round tower. One building (`Q`) sets one down facing the nearest street. Row of houses (`E`) lines a street, and can lay a road along it. Fill an area (`L`) with buildings, lots or open ground. Castle & walls (`K`, `W`) raises a castle anywhere. |
 | Roads & water | Roads (`V`): a road over water gets a bridge. Crossing (`X`) puts a bridge, ford or ferry across a river from bank to bank. Water (`I`) paints or outlines lakes, ponds, moats and inlets, and Lava (`Shift+I`) lava rivers and pits that glow and scorch the ground. Docks & islets (`H`) brushes a quay along the shore, or lays piers and breakwaters. |
-| Land › Ground (`M`) | Shapes a battlemap's ground. Raise, lower, smooth or restore it with a brush, draw a plateau, a cliff or a pit (for a castle on a cliff) and change its level later, or raise a hill up to 300 ft, which shows on the map if it's big. Buildings, streets and walls stand on the ground, and a city street that climbs steeply turns to steps. |
+| Land › Ground (`M`) | Shapes a battlemap's ground. Raise, lower or smooth it with a brush, or put it back As generated, draw a plateau, a cliff or a pit (for a castle on a cliff) and change its level later, or raise a hill up to 300 ft, which shows on the map if it's big. Buildings, streets and walls stand on the ground, and a city street that climbs steeply turns to steps. |
 | Land › Fences & hedges (`F`) | Draws hedgerows, clipped hedges, stone walls, rails, wattle, pickets, iron railings, stockades and high walls, and puts gates in them. It also erases a stretch of any fence, including generated ones. |
 | Land › Props (`C`) | Places objects on a battlemap one at a time, to turn, pick up and move again, or brushes them on and erases them. You can upload your own pictures to use as objects. Props here go outdoors, and the ghost turns red where a roof would hide one. Furniture, props and traps inside a building or underground go in Inside › Rooms. |
 | Inside › Rooms (`D`) | Designs a building, dungeon, cave or mine room by room: walls, doors, stairs, storeys, cellars, and furniture and props placed as on the battlemap. The kinds of room are listed in groups. While something breaks a rule, the problems are counted and listed over Save: click one to go to it. Stairs & passages (`J`) joins a square below ground to another level or another place. In a city's sewers, Rooms shows the Sewer pocket card for the section under the view: what lies in the rock between the tunnels (kind, hidden door, a deep site below with its floors and theme), Reroll, Go to pocket and Open deep site; Select (`A`) on a pocket's rooms offers Edit pocket. |

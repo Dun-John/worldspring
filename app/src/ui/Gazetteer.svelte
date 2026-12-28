@@ -373,7 +373,7 @@
     <button class="name" class:renamed={id in renames} onclick={() => edit(id, generated)} title="Rename">{renames[id] ?? shown}</button>
     {#if id in renames}
       <span class="muted was" title="The generated name">{shown}</span>
-      <button class="icon" onclick={() => onRename(id, '')} title="Back to “{shown}”" aria-label="Reset the name"><Icon name="reset" size={13} /></button>
+      <button class="icon" onclick={() => onRename(id, '')} title="As generated: puts back “{shown}”" aria-label="Name as generated"><Icon name="reset" size={13} /></button>
     {/if}
     {#if hiddenSet.has(noteKey(id))}<span class="mark" title="Hidden on both maps and in search"><Icon name="eye-off" size={13} /></span>{/if}
   {/if}
@@ -531,7 +531,7 @@
       />
     </label>
     {#if id in renames}
-      <div class="was-line"><span class="ws-muted">Generated: {generated}</span><button class="ws-btn quiet" onclick={() => onRename(id, '')}><Icon name="reset" size={14} /> Back to it</button></div>
+      <div class="was-line"><span class="ws-muted">Was {generated}</span><button class="ws-btn quiet" onclick={() => onRename(id, '')} title="Puts back the name the generator gave it"><Icon name="reset" size={14} /> As generated</button></div>
     {/if}
     {#if featureById.has(id)}
       <label class="ws-switchrow">
@@ -607,7 +607,7 @@
                 {#each removed as r (r.id)}
                   <li class="row">
                     <span class="ws-grow what" title={r.what}><b>{r.name}</b> <span class="muted">{r.what}</span></span>
-                    <button class="ws-btn quiet" onclick={() => onRestoreRemoved(r.id)} title="Put it back where it was, with what was set aside when it was deleted"><Icon name="reset" size={14} /> Restore</button>
+                    <button class="ws-btn quiet" onclick={() => onRestoreRemoved(r.id)} title="Puts it back where it was, with what was set aside when it was deleted"><Icon name="reset" size={14} /> Restore</button>
                   </li>
                 {/each}
               </ul>
@@ -621,7 +621,7 @@
                   <li class="row">
                     <span class="ws-grow what" title={words}><b>{r.name ?? (r.found ? r.what : 'A road')}</b> <span class="muted">{words}</span></span>
                     {#if r.found}
-                      <button class="ws-btn quiet" onclick={() => onBringBack(r.id)} title="Put the road back where it was"><Icon name="reset" size={14} /> Bring back</button>
+                      <button class="ws-btn quiet" onclick={() => onBringBack(r.id)} title="Puts the road back where it was"><Icon name="reset" size={14} /> Restore</button>
                     {:else}
                       <button class="ws-btn quiet" onclick={() => onBringBack(r.id)} title="Take it off this list: the road it was on has changed"><Icon name="trash" size={14} /> Forget</button>
                     {/if}
@@ -639,7 +639,7 @@
                   <li class="row">
                     <span class="ws-grow what"><b>Fences changed in {c.name ?? 'a town'}</b> <span class="muted">{c.ids.length}{c.found ? '' : ' · no longer found'}</span></span>
                     {#if c.found}
-                      <button class="ws-btn quiet" onclick={() => onBringBackFences(c.town)} title="Put every changed fence and hedge of this town back as it was"><Icon name="reset" size={14} /> Bring back</button>
+                      <button class="ws-btn quiet" onclick={() => onBringBackFences(c.town)} title="Puts back every fence and hedge of this town that you changed or deleted"><Icon name="reset" size={14} /> As generated</button>
                     {:else}
                       <button class="ws-btn quiet" onclick={() => onBringBackFences(c.town)} title="Take it off this list: the town has changed"><Icon name="trash" size={14} /> Forget</button>
                     {/if}
