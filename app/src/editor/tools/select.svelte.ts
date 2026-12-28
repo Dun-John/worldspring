@@ -1,5 +1,6 @@
-// Edit › Build › Select: click what is on the map to see it listed (the top one open, with
-// Delete where a delete exists and Change opening the tool that made it), or drag a box (Shift:
+// Edit › Build › Select: click what is on the map. A town, place, district or building opens its own
+// card, as a click outside Edit does; anything else is listed here (the top one open, with Delete
+// where a delete exists and Change opening the tool that made it). Or drag a box (Shift:
 // a lasso) to list what is inside, counted by kind, and delete all that can be. Each delete is
 // one undo step (`withoutThings` puts the existing deletes together). App keeps `syncTool()`.
 import type { BuildingEdit, Created, Edits, Thing } from '../../gen/protocol';
@@ -21,13 +22,19 @@ export interface SelectApp {
   /** The settlements and places a thing can join (by layout index; `place`: a place made by pushing buildings out). */
   townChoices(): TownChoice[];
   /** Open an Edit tool; Change opened one (its Done goes
-   * back to Select); `t`'s town opened in Streets with `t` chosen, or in Town wall; whether `t` is a
-   * town whose streets can be edited; `t`'s info card. */
+   * back to Select); `t`'s town opened in Streets with `t` chosen; `t`'s info card. */
   openTool?(key: import('../../ui/shell/editTools').ToolKey): boolean;
   changedFrom?(): void;
-  openTown?(t: Thing, tool: 'streets' | 'townwall'): void;
-  hasStreets?(t: Thing): boolean;
+  openTown?(t: Thing): void;
   info?(t: Thing): void;
+  /** Whether `t` has a card `info` can show (only what has none of its own opened by the click). */
+  hasInfo?(t: Thing): boolean;
+  /** `t`'s own card opened (false: it has none to show); shut; whether it is the one open. */
+  openCard(t: Thing): Promise<boolean>;
+  closeCard(): void;
+  cardOn(t: Thing): boolean;
+  /** The town or place whose label is at `p`, or (`far`: too far out to pick single things) that is there. */
+  placeAt(p: Pt, far: boolean): Promise<Thing | null>;
   /** A sewer pocket's card (Rooms, with the view on it). */
   editPocket?(t: Thing): void;
 }
@@ -51,6 +58,8 @@ const OFFER_FT = 800;
 /** A click asks `pick` this far round it (screen px), but never over `MAX_PICK_FT`. */
 const PICK_PX = 8;
 const MAX_PICK_FT = 60;
+/** Kinds with a card of their own (the place card): opened by a click, so not repeated in Select's. */
+const CARDS = new Set<Thing['kind']>(['settlement', 'site', 'district', 'building', 'drawn_building', 'castle', 'wall']);
 /** The widest area asked over (ft from its middle to its corners). */
 const MAX_AREA_FT = 6000;
 
@@ -60,7 +69,9 @@ export function selectTools(host: SelectApp) {
   /** The one open in the card (a click's list). */
   let open = $state(0);
   /** Where the click was, and how far round it was asked. */
-  let at = $state<{ p: Pt; r: number } | null>(null);
+  let at = $state<{ p: Pt; r: number; far: boolean; mark: Thing | null } | null>(null);
+  /** A thing whose own card could not be shown (`keyOf`): Select's shows it. */
+  let plain = $state<string | null>(null);
   /** The area dragged. */
   let area = $state<Pt[] | null>(null);
   /** A drag draws a lasso (else a box). */
@@ -120,21 +131,43 @@ export function selectTools(host: SelectApp) {
     return [{ kind: 'pocket', id: info.id, name: info.name ?? null, town: null, removable: false, bbox: b }];
   }
 
+  /** Whether `t` is shown in its own card, not Select's. (Join or leave a town lists all in its own.) */
+  const carded = (t: Thing) => purpose === 'all' && CARDS.has(t.kind) && keyOf(t) !== plain;
+
+  /** The open thing's own card shown, or (it has none) the last one shut. */
+  async function showCard() {
+    if (purpose !== 'all') return;
+    const t = area ? undefined : shown[open];
+    if (!t || !carded(t)) return host.closeCard();
+    if (await host.openCard(t)) return;
+    if (area || shown[open] !== t) return;
+    plain = keyOf(t);
+    host.closeCard();
+  }
+
+  /** `found` with the place whose label was clicked first. */
+  const withMark = (found: Thing[], mark: Thing | null) => (mark ? [found.find((t) => t.id === mark.id) ?? mark, ...found.filter((t) => t.id !== mark.id)] : found);
+
   async function click(p: Pt) {
     const r = PICK_PX * ftPerPx();
-    if (r > MAX_PICK_FT) return host.toast('Zoom in to select');
+    const far = r > MAX_PICK_FT;
     const s = ++seq;
+    const mark = purpose === 'all' ? await host.placeAt(p, far) : null;
+    if (s !== seq) return;
+    if (far && !mark) return void host.toast('Zoom in to select');
     // (Down in a city's sewers, a click on a pocket's rooms names it first: Edit pocket opens its card.)
-    const pocket = await pocketAt(p);
-    const found = [...pocket, ...underFirst(unique(await host.view.gen.pick(p[0], p[1], r)), p, r)];
+    const pocket = far ? [] : await pocketAt(p);
+    const found = withMark(far ? [] : [...pocket, ...underFirst(unique(await host.view.gen.pick(p[0], p[1], r)), p, r)], mark);
     if (s !== seq) return;
     notice = '';
     choosing = null;
+    plain = null;
     area = null;
-    at = { p, r };
+    at = { p, r, far, mark };
     things = found;
     open = 0;
     loadReach(found);
+    void showCard();
   }
 
   async function drag(poly: Pt[]) {
@@ -150,19 +183,24 @@ export function selectTools(host: SelectApp) {
     things = found;
     open = 0;
     loadReach(found);
+    void showCard();
   }
 
   /** The edits changed (here, by undo, by an agent): what is listed is asked for again. */
   function refresh() {
     if (!armed) return;
     if (at) {
-      const { p, r } = at;
+      const { p, r, far, mark } = at;
       const key = shown[open] ? keyOf(shown[open]) : null;
       const s = ++seq;
-      void host.view.gen.pick(p[0], p[1], r).then((found) => {
+      void (far ? Promise.resolve([]) : host.view.gen.pick(p[0], p[1], r)).then((found) => {
         if (s !== seq) return;
-        things = underFirst(unique(found), p, r);
-        open = Math.max(0, shown.findIndex((t) => keyOf(t) === key));
+        // (A place clicked by its label stays while its card does.)
+        things = withMark(underFirst(unique(found), p, r), mark && host.cardOn(mark) ? mark : null);
+        const k = shown.findIndex((t) => keyOf(t) === key);
+        // (The one open is gone, and what lay under it has a card of its own that is not open: nothing is chosen.)
+        if (k < 0 && shown[0] && carded(shown[0])) return void clear();
+        open = Math.max(0, k);
         loadReach(things);
       });
     } else if (area) {
@@ -184,11 +222,19 @@ export function selectTools(host: SelectApp) {
     reachSeq++;
     reach = {};
     things = [];
+    plain = null;
     at = null;
     area = null;
     open = 0;
     notice = '';
     choosing = null;
+    return had;
+  }
+
+  /** Escape: nothing chosen any more, its card shut with it. */
+  function escape(): boolean {
+    const had = clear();
+    if (had && purpose === 'all') host.closeCard();
     return had;
   }
 
@@ -268,6 +314,12 @@ export function selectTools(host: SelectApp) {
       open = Math.min(open, Math.max(0, shown.length - 1));
       notice = refusedAll.length ? `Not deleted (${refusedAll.length}): ${refusedAll.map((r) => r.why).filter((w, i, a) => a.indexOf(w) === i).join('; ')}` : '';
       if (notice) host.toast(notice);
+      // (A click's thing deleted: its card goes, and what lay under it is not chosen in its place
+      // unless this card can show it.)
+      if (!area && purpose === 'all') {
+        host.closeCard();
+        if (shown[open] && carded(shown[open])) clear();
+      }
     } finally {
       busy = false;
     }
@@ -284,7 +336,7 @@ export function selectTools(host: SelectApp) {
           return void host.changedFrom?.();
         case 'district':
         case 'street':
-          return void host.openTown?.(t, 'streets');
+          return void host.openTown?.(t);
         case 'settlement':
         case 'site':
           if (!host.openTool('places')) return;
@@ -492,6 +544,7 @@ export function selectTools(host: SelectApp) {
       return purpose;
     },
     set purpose(v) {
+      if (v !== purpose) clear();
       purpose = v;
     },
     disarm() {
@@ -506,7 +559,9 @@ export function selectTools(host: SelectApp) {
     },
     set open(v) {
       open = v;
+      void showCard();
     },
+    carded,
     get area() {
       return area;
     },
@@ -524,11 +579,14 @@ export function selectTools(host: SelectApp) {
     },
     refresh,
     clear,
+    escape,
     remove,
     /** The thing open in a click's card taken away (false: none, or it can't be). */
     removeOpen(): boolean {
       const t = !area && armed ? shown[open] : undefined;
       if (!t?.removable || !t.id) return false;
+      // (Only what is in sight: its own card may be shut, or on another place.)
+      if (carded(t) && !host.cardOn(t)) return false;
       void remove([t]);
       return true;
     },
@@ -541,7 +599,7 @@ export function selectTools(host: SelectApp) {
     removeKind: (kind: Thing['kind']) => void remove(shown.filter((t) => t.kind === kind)),
     /** The card's extra links (Select's Info and Change). */
     get links() {
-      return { info: host.info, openTown: host.openTown, hasStreets: host.hasStreets, editPocket: host.editPocket };
+      return { info: host.info, hasInfo: host.hasInfo, editPocket: host.editPocket };
     },
     townName: (t: Thing) => (t.town && t.town !== t.id ? host.nameOf(t.town) : null),
   };

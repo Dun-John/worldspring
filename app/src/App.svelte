@@ -1641,20 +1641,27 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     openTool('select');
   }
 
-  /** Select's card on a town, district or street: the town chosen and opened in Streets
-   * (with the district or street chosen there once its plan is read) or in Town wall. */
-  function openTown(t: Thing, tool: 'streets' | 'townwall') {
+  /** A district or street's town chosen and opened in Streets, with it chosen there once the
+   * town's plan is read. */
+  function openTown(t: Pick<Thing, 'kind' | 'id' | 'town' | 'bbox'>) {
     const id = t.kind === 'settlement' ? t.id : t.town;
     const f = id ? overlay?.features.find((g) => g.id === id) : undefined;
     if (!f) return void toast('Its town is not on the map');
     const m = t.id ? /^(?:d|ts|tr):(\d+):/.exec(t.id) : null;
     const li = m ? Number(m[1]) : layoutIndexOf(f.id);
     void choose({ kind: 'feature', feature: f }, false);
-    if (!openTool(tool)) return;
+    shell.card = false;
+    if (!openTool('streets')) return;
     if (t.kind !== 'settlement') {
       const [x0, y0, x1, y1] = t.bbox;
       T.focusOn(li, [(x0 + x1) / 2, (y0 + y1) / 2], t.kind === 'district' ? (t.id ?? undefined) : undefined);
     }
+  }
+
+  /** Whether a district's town can be opened in Streets, for the district's card. */
+  function districtStreets(li: number) {
+    const f = layoutFeature(li);
+    return f && T.streetsCard(f)?.ok ? { ok: true, why: 'Change it on the map, in Edit › Streets' } : null;
   }
 
   /** What a town's card shows on Layout and Districts, and does with it. */
@@ -1698,15 +1705,47 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     else if (shell.short) go(null);
   }
 
-  /** Select's Info: the card a click outside Edit gives for `t`. */
-  async function thingInfo(t: Thing) {
+  /** The card a click outside Edit gives for `t`, opened (false: it has none). */
+  async function thingCard(t: Thing): Promise<boolean> {
+    const seq = ++selectSeq;
     const f = t.id ? overlay?.features.find((g) => g.id === t.id) : undefined;
-    if (f) return void choose({ kind: 'feature', feature: f }, false);
-    const [x0, y0, x1, y1] = t.bbox;
-    const hit = await view.gen.query((x0 + x1) / 2, (y0 + y1) / 2);
-    if (hit?.kind === 'building') selection = { kind: 'building', hit };
-    else if (hit?.kind === 'district') selection = { kind: 'district', hit };
-    else toast('Nothing more to show on it');
+    let s: Selection | null = null;
+    if (f) {
+      const hit = await drawnHit(f.id);
+      s = hit ? { kind: 'building', hit } : { kind: 'feature', feature: f };
+    } else if (t.id) {
+      const [x0, y0, x1, y1] = t.bbox;
+      const p = (/^[bd]:/.test(t.id) && (await view.gen.place(t.id))) || { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+      const hit = await view.gen.query(p.x, p.y);
+      if (hit && hit.kind !== 'settlement' && hit.id === t.id) s = hit.kind === 'building' ? { kind: 'building', hit } : { kind: 'district', hit };
+    }
+    // (Something else chosen meanwhile wins.)
+    if (seq !== selectSeq) return true;
+    if (!s) return false;
+    selection = s;
+    if (shell.phone) shell.card = true;
+    return true;
+  }
+
+  /** The card's X: its place let go, in Select too. */
+  function closeCard() {
+    selection = null;
+    if (Sel.tool && Sel.purpose === 'all') Sel.clear();
+  }
+
+  /** The card's Edit from Select: the building tool opened first, and its Done goes back to Select. */
+  function editFromSelect<T extends object>(actions: T): T {
+    const edit = (actions as { onEdit?: () => void }).onEdit;
+    if (!edit || !Sel.tool) return actions;
+    return {
+      ...actions,
+      onEdit: () => {
+        shell.card = false;
+        B.setBuildMode('building');
+        edit();
+        backToSelect = true;
+      },
+    };
   }
 
   /** Ask before work would be dropped (or a world remade); `proceed` carries on once it is dealt
@@ -1901,12 +1940,24 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     go,
     openTool: (k: ToolKey) => openTool(k),
     changedFrom: () => (backToSelect = true),
-    openTown: (t: Thing, tool: 'streets' | 'townwall') => openTown(t, tool),
-    hasStreets: (t: Thing) => {
-      const f = t.kind === 'settlement' && t.id ? overlay?.features.find((g) => g.id === t.id) : undefined;
-      return !!f && !!T.streetsCard(f)?.ok;
+    openTown,
+    info: (t: Thing) => void thingCard(t),
+    hasInfo: (t: Thing) => !!t.id && !!overlay?.features.some((f) => f.id === t.id),
+    openCard: thingCard,
+    closeCard: () => (selectSeq++, (selection = null)),
+    cardOn: (t: Thing) => !!t.id && samePlace(selectedId ?? undefined, t.id),
+    placeAt: async (p, far) => {
+      if (view.interior) return null;
+      let f = view.labels?.hit(...view.cam.worldToScreen(p[0], p[1])) ?? null;
+      if (f && !SETTLEMENT_KINDS.includes(f.kind) && layoutIndexOf(f.id) < 0) f = null;
+      if (!f && far && overlay) {
+        const hit = await view.gen.query(p[0], p[1]);
+        if (hit?.kind === 'settlement') f = settlementAt(overlay, hit.x, hit.y);
+      }
+      if (!f) return null;
+      const h = f.extent_ft / 2;
+      return { kind: SETTLEMENT_KINDS.includes(f.kind) ? 'settlement' : 'site', id: f.id, name: renames[f.id] ?? f.name, town: null, removable: f.id.startsWith('c:'), bbox: [f.x - h, f.y - h, f.x + h, f.y + h] };
     },
-    info: (t: Thing) => void thingInfo(t),
     editPocket: (t: Thing) => {
       const b = t.bbox;
       view.flyTo({ cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, zoom: view.cam.zoom });
@@ -3042,7 +3093,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       () => (playOn ? play.escape() : false),
       () => !!S.placer()?.escape(),
       () => !!G.groundArmed?.escape(),
-      () => (Sel.tool ? Sel.clear() : false),
+      () => (Sel.tool ? Sel.escape() : false),
       ...B.escapes,
       () => !!T.townTool?.reset(),
       () => !!T.streetTool?.reset(),
@@ -3250,7 +3301,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       title="Place"
       icon="pin"
       bare
-      onClose={() => (selection = null)}
+      onClose={closeCard}
     >
       {#snippet children(peek)}
         {#if selection}{@render placeCard(selection, true, peek)}{/if}
@@ -3705,7 +3756,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       {plotsHere}
       onOpen={openNotebook}
       onAdd={addHere}
-      {...sel.kind === 'feature' && sel.feature.id.startsWith('c:')
+      {...editFromSelect(sel.kind === 'feature' && sel.feature.id.startsWith('c:')
         ? P.createdActions(sel.feature.id)
         : sel.kind === 'building' && drawnBuilding(sel.hit.id)
           ? P.createdActions(sel.hit.id)
@@ -3713,7 +3764,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
             ? B.generatedActions(sel.hit)
             : sel.kind === 'feature' && SETTLEMENT_KINDS.includes(sel.feature.kind)
               ? { hidden: placeHidden.includes(sel.feature.id), onHide: (hide: boolean) => N.setHidden(sel.feature.id, hide) }
-              : {}}
+              : {})}
       onUnsettle={sel.kind === 'feature' ? P.unsettleAction(sel.feature.id) : undefined}
       settle={sel.kind === 'feature' ? Q.settleCard(sel.feature) : null}
       tab={sel.kind === 'feature' ? T.cardTab(sel.feature.id) : undefined}
@@ -3727,10 +3778,14 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       knownFor={sel.kind === 'feature' ? Q.knownFor(sel.feature.id) : null}
       roof={sel.kind === 'district' ? (edits.roofs?.[sel.hit.id] ?? null) : null}
       onRoof={sel.kind === 'district' ? (m) => Q.setRoofs(sel.hit.id, m) : undefined}
-      streets={sel.kind === 'feature' ? T.streetsCard(sel.feature) : undefined}
-      onStreets={sel.kind === 'feature' ? () => T.openStreets(sel.feature) : undefined}
+      streets={sel.kind === 'feature' ? T.streetsCard(sel.feature) : sel.kind === 'district' ? districtStreets(sel.hit.settlement) : undefined}
+      onStreets={sel.kind === 'feature'
+        ? () => T.openStreets(sel.feature)
+        : sel.kind === 'district'
+          ? () => openTown({ kind: 'district', id: sel.hit.id, town: layoutFeature(sel.hit.settlement)?.id ?? null, bbox: [sel.hit.x, sel.hit.y, sel.hit.x, sel.hit.y] })
+          : undefined}
       onFly={() => selection && flyToSelection(selection)}
-      onClose={() => (selection = null)}
+      onClose={closeCard}
       onEnter={async () => {
         if (selection?.kind !== 'building') return false;
         view.lastWay = { at: [selection.hit.x, selection.hit.y], kind: 'enter', t: performance.now() };
