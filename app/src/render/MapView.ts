@@ -814,7 +814,7 @@ export class MapView {
       const stale = (f: Feature) => (f.kind === 'village' || f.kind === 'town') && pops.has(f.id) && !f.detail?.includes(`pop. ${pops.get(f.id)!.toLocaleString('en-US')}`);
       if (this.overlay?.features.some(stale)) {
         const created = new Map((this.edits.created ?? []).map((c) => [c.id, c]));
-        this.overlay = { ...this.overlay, features: this.overlay.features.map((f) => (stale(f) && created.has(f.id) ? createdFeature(created.get(f.id)!, pops.get(f.id)) : f)) };
+        this.overlay = { ...this.overlay, features: this.overlay.features.map((f) => (stale(f) && created.has(f.id) ? { ...createdFeature(created.get(f.id)!, pops.get(f.id)), name: f.name } : f)) };
         this.onOverlay(this.overlay);
       }
       this.towns = [...this.towns.filter((t) => !t.made), ...list.filter((m) => m.tier === 'town').map((m) => ({ x: m.x, y: m.y, r: 12 * Math.sqrt(m.population), index: m.layout, made: true }))];
@@ -1547,7 +1547,13 @@ export class MapView {
     const nr = next.renames ?? {};
     const renamed = d.renamedInside;
     const roadNames = d.roadNames;
-    for (const [id, name] of d.relabel) this.labels?.rename(id, name);
+    for (const [id, name] of d.relabel) {
+      this.labels?.rename(id, name);
+      // (A made one's feature may be another object than its label's: its people came in since.)
+      const c = id.startsWith('c:') ? after.find((x) => x.id === id) : undefined;
+      const f = c && this.overlay?.features.find((x) => x.id === id);
+      if (f) f.name = name ?? c.name;
+    }
     this.renames = nr;
     InteriorLayer.names = nr;
     // Plateaus someone named: their names at their middles.
