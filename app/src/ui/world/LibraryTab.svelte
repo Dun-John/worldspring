@@ -4,10 +4,11 @@
   // browser and opening a world file, those in the account with their games (host one, delete it),
   // and, folded away, backing the whole library up and restoring it.
   import { onMount, tick, untrack } from 'svelte';
-  import type { WorldFile } from '../../gen/protocol';
+  import type { Edits, WorldFile } from '../../gen/protocol';
   import { unbundleAssets } from '../../world/assets';
   import { changeList } from '../../world/changes';
-  import { deleteWorld, isBackup, listWorlds, saveWorld, type Backup, type SavedWorld } from '../../world/library';
+  import { deleteWorld, isBackup, listWorlds, renameWorld, saveWorld, type Backup, type SavedWorld } from '../../world/library';
+  import { diffEdits } from '../../sync/ops';
   import { download, editsKey, sameWorld, validate } from '../../world/world';
   import { deleteRoom, online, probeOnline, spaceError, type RoomInfo } from '../../online/online.svelte';
   import { forget, refreshRooms, rooms, sessionLost } from '../../online/rooms.svelte';
@@ -15,6 +16,7 @@
   import { deleteServerWorld, linked, openFromServer, refreshServerWorlds, renameServerWorld, server } from '../../online/worlds.svelte';
   import Icon from '../Icon.svelte';
   import SaveStatus from '../SaveStatus.svelte';
+  import { dropMenu, reveal, revealFold } from '../reveal';
   import { remember, remembered, shell } from '../shell/layout.svelte';
 
   /** Largest world file read (the heaviest test world is about 6 MB, plus its pictures). */
@@ -30,8 +32,8 @@
     unexported: number;
     /** Live sync keeps this world's changes on disk too. */
     keeps: boolean;
-    /** Open a world (saved, or from a file). */
-    onOpen: (w: WorldFile, from: 'file' | 'library') => void;
+    /** Open a world (saved, or from a file), its name said once it is open. */
+    onOpen: (w: WorldFile, from: 'file' | 'library', name: string) => void;
     /** Download this world's file. */
     onDownload: () => void;
     /** Copy a link that opens this world anywhere. */
@@ -50,8 +52,10 @@
     hostBusy: boolean;
     /** Leave the game this tab hosts (before it is deleted). */
     onStopHosting: () => void;
+    /** Say something in a notice over the map. */
+    onSay: (text: string) => void;
   }
-  let { world, busy, unexported, keeps, onOpen, onDownload, onCopyLink, onBackup, onRestore, onStartOver, hosting, onHost, hostBusy, onStopHosting }: Props = $props();
+  let { world, busy, unexported, keeps, onOpen, onDownload, onCopyLink, onBackup, onRestore, onStartOver, hosting, onHost, hostBusy, onStopHosting, onSay }: Props = $props();
 
   // (Reassigned whole, never changed in place: plain objects, so a world opened from here can go
   // to the generators and into storage as it is.)
@@ -162,7 +166,10 @@
       undefined,
       true,
     );
-  const openServer = (id: string) => serverDo(async () => void (await openFromServer(id)));
+  const openServer = (id: string, name: string) =>
+    serverDo(async () => {
+      if (await openFromServer(id)) onSay(`Opened “${name}”`);
+    });
   const rename = () =>
     serverDo(async () => {
       const r = renaming;
@@ -194,6 +201,21 @@
         await refreshRooms();
       }
     }, 'That game is no longer in your account.');
+  /** A copy in this browser being given another name. */
+  let renamingCopy = $state<{ id: string; name: string } | null>(null);
+  let copyNote = $state('');
+  async function renameCopy() {
+    const r = renamingCopy;
+    renamingCopy = null;
+    copyNote = '';
+    if (!r?.name.trim()) return;
+    try {
+      await renameWorld(r.id, r.name.trim());
+      saved = await listWorlds();
+    } catch {
+      copyNote = 'It could not be renamed. Try again.';
+    }
+  }
   /** Open a game's world and host it. */
   function host(id: string) {
     menu = null;
@@ -216,7 +238,8 @@
   }
 
   // The ⋯ menus: the first row takes the focus, the arrows move it, Escape shuts the menu.
-  const focusFirst = (el: HTMLElement) => (el.querySelector<HTMLElement>('[role=menuitem]:not(:disabled)') ?? el).focus();
+  const focusFirst = (el: HTMLElement) => (el.querySelector<HTMLElement>('[role=menuitem]:not(:disabled)') ?? el).focus({ preventScroll: true });
+  const shutMenus = () => (menu = confirmDelete = null);
   function toggleMenu(id: string) {
     menu = menu === id ? null : id;
     confirmDelete = null;
@@ -224,7 +247,7 @@
   /** Shut the menu a key or click came from, the focus back on its button. */
   function shutMenu(e: Event) {
     (e.currentTarget as HTMLElement).closest('.more')?.querySelector('button')?.focus();
-    menu = confirmDelete = null;
+    shutMenus();
   }
   function menuKey(e: KeyboardEvent) {
     if (e.key === 'Escape') {
@@ -249,6 +272,10 @@
   const sketchOf = (f: WorldFile) => (f.sketch?.strokes?.length ? JSON.stringify(f.sketch) : '');
   const savedSketches = $derived(new Map(saved.map((w) => [w.id, sketchOf(w.file)])));
   const sketchShown = $derived(sketchOf(world));
+  /** A world's changes without the places kept only for the numbers after them (`keepPlaces`). */
+  const live = (e: Edits = {}): Edits => (e.created?.some((c) => c.removed) ? { ...e, created: e.created.filter((c) => !c.removed) } : e);
+  /** The copy that is the world open now, as it is now: its settings, its sketch and every change. */
+  const isOpen = (w: SavedWorld) => sameWorld(w.file, world) && savedSketches.get(w.id) === sketchShown && !diffEdits(live(w.file.edits), live(world.edits)).length;
   /** What starting over would clear, counted. */
   const changes = $derived(changeList(world.edits));
 
@@ -286,7 +313,7 @@
       const w = validate(json);
       // Pictures it carries (NPC portraits) are kept in this browser first.
       await unbundleAssets(json.assets);
-      onOpen(w, 'file');
+      onOpen(w, 'file', file.name.replace(/\.json$/i, ''));
     } catch (err) {
       importError = String((err as Error).message ?? err);
     }
@@ -347,14 +374,14 @@
       <div class="more" bind:this={thisMenu} onfocusout={menuOut}>
         <button class="ws-icon-btn" onclick={() => toggleMenu(THIS)} aria-label="More for this world" title="More" aria-haspopup="menu" aria-expanded={menu === THIS}><Icon name="more" /></button>
         {#if menu === THIS}
-          <div class="menu ws-panel" role="menu" tabindex="-1" aria-label="More for this world" onkeydown={menuKey} use:focusFirst>
+          <div class="menu ws-panel" role="menu" tabindex="-1" aria-label="More for this world" onkeydown={menuKey} use:dropMenu={shutMenus} use:focusFirst>
             <button class="ws-btn quiet" role="menuitem" onclick={() => ((menu = null), (startingOver = true))} disabled={busy || !changes.length}><Icon name="reset" size={16} /> {changes.length ? 'Start over…' : 'Start over (no changes yet)'}</button>
           </div>
         {/if}
       </div>
     </div>
     {#if startingOver}
-      <div class="confirm" role="group" aria-label="Start over">
+      <div class="confirm" role="group" aria-label="Start over" use:reveal>
         <div>
           <strong>Start over with seed {world.seed}?</strong> Every change made to this world goes: {changes.join(', ')}.
           The world itself (seed, settings, sketch) stays. Save it to a file first to keep a copy.
@@ -372,8 +399,8 @@
     {/if}
     <SaveStatus />
     <div class="ws-muted">{changes.length ? `Your changes: ${changes.join(', ')}.` : 'No changes yet.'}</div>
-    {#if unexported > 0 && !keeps && !account.here}
-      <div class="unexported">{unexported} {unexported === 1 ? 'change' : 'changes'} since you last saved this world to a file.</div>
+    {#if changes.length && unexported > 0 && !keeps && !account.here}
+      <div class="unexported">Not all of them are in a file yet.</div>
     {/if}
     {#if saving === 'browser' || saving === 'account'}
       <label class="ws-field">
@@ -391,7 +418,7 @@
         <button class="ws-btn grow" onclick={onCopyLink} title="A link that opens this world in any browser, with your changes while they are few"><Icon name="link" size={16} /> Copy link</button>
       </div>
       {#if saving === 'where'}
-        <div class="where" id="lib-where" role="group" aria-label="Where to save it">
+        <div class="where" id="lib-where" role="group" aria-label="Where to save it" use:reveal>
           <button class="ws-btn" onclick={() => saveTo('browser')}><Icon name="monitor" size={16} /><span>This browser<small>A named copy as it is now, listed below</small></span></button>
           <button class="ws-btn" onclick={() => saveTo('file')}><Icon name="download" size={16} /><span>A file<small>Downloaded with your changes and pictures</small></span></button>
           {#if online.user}
@@ -409,26 +436,34 @@
     <div class="ws-label">Saved in this browser</div>
     <ul class="list">
       {#each saved as w (w.id)}
-        {@const open = sameWorld(w.file, world) && savedSketches.get(w.id) === sketchShown}
+        {@const open = isOpen(w)}
         <li class:open>
-          <button class="item" onclick={() => onOpen(w.file, 'library')} disabled={busy} title="Open {w.name}">
-            <span class="name">{w.name}</span>
-            <span class="ws-muted">{open ? 'open now' : date(w.savedAt)}</span>
-          </button>
-          <div class="more" onfocusout={menuOut}>
-            <button class="ws-icon-btn" onclick={() => toggleMenu(w.id)} aria-label="More for {w.name}" aria-haspopup="menu" aria-expanded={menu === w.id}><Icon name="more" /></button>
-            {#if menu === w.id}
-              <div class="menu ws-panel" role="menu" tabindex="-1" aria-label="More for {w.name}" onkeydown={menuKey} use:focusFirst>
-                <button class="ws-btn quiet" role="menuitem" onclick={(e) => (shutMenu(e), download(w.file, w.name))}><Icon name="download" size={16} /> Download</button>
-                {@render del(w.id, 'Delete', 'Delete for good?', () => remove(w.id))}
-              </div>
-            {/if}
-          </div>
+          {#if renamingCopy?.id === w.id}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input class="ws-input grow" bind:value={renamingCopy.name} autofocus aria-label="New name" onkeydown={(e) => (e.key === 'Enter' ? void renameCopy() : e.key === 'Escape' && (e.stopPropagation(), (renamingCopy = null)))} />
+            <button class="ws-btn primary" onclick={renameCopy}>Rename</button>
+          {:else}
+            <button class="item" onclick={() => onOpen(w.file, 'library', w.name)} disabled={busy} title="Open {w.name}">
+              <span class="name">{w.name}</span>
+              <span class="ws-muted">{open ? 'open now' : date(w.savedAt)}</span>
+            </button>
+            <div class="more" onfocusout={menuOut}>
+              <button class="ws-icon-btn" onclick={() => toggleMenu(w.id)} aria-label="More for {w.name}" aria-haspopup="menu" aria-expanded={menu === w.id}><Icon name="more" /></button>
+              {#if menu === w.id}
+                <div class="menu ws-panel" role="menu" tabindex="-1" aria-label="More for {w.name}" onkeydown={menuKey} use:dropMenu={shutMenus} use:focusFirst>
+                  <button class="ws-btn quiet" role="menuitem" onclick={(e) => (shutMenu(e), download(w.file, w.name))}><Icon name="download" size={16} /> Download</button>
+                  <button class="ws-btn quiet" role="menuitem" onclick={() => ((menu = null), (renamingCopy = { id: w.id, name: w.name }))}><Icon name="pencil" size={16} /> Rename</button>
+                  {@render del(w.id, 'Delete', 'Delete for good?', () => remove(w.id))}
+                </div>
+              {/if}
+            </div>
+          {/if}
         </li>
       {:else}
         <li class="ws-muted empty">No saved copies yet. Save this world to come back to it as it is now.</li>
       {/each}
     </ul>
+    {#if copyNote}<div class="error" role="alert">{copyNote}</div>{/if}
     <button class="ws-btn block" onclick={() => fileInput?.click()} disabled={busy}><Icon name="folder" size={16} /> Open a file…</button>
     <input bind:this={fileInput} type="file" accept=".json,application/json" hidden onchange={importFile} />
     {#if importError}<div class="error" role="alert">{importError}</div>{/if}
@@ -446,7 +481,7 @@
               <input class="ws-input grow" bind:value={renaming.name} autofocus aria-label="New name" onkeydown={(e) => (e.key === 'Enter' ? rename() : e.key === 'Escape' && (renaming = null))} />
               <button class="ws-btn primary" onclick={rename}>Rename</button>
             {:else}
-              <button class="item" onclick={() => openServer(w.id)} disabled={busy || serverBusy} title="Open {w.name}">
+              <button class="item" onclick={() => openServer(w.id, w.name)} disabled={busy || serverBusy} title="Open {w.name}">
                 <span class="name">{w.name}</span>
                 <span class="ws-muted">{here?.id === w.id ? 'open now' : date(w.updated * (w.updated < 1e12 ? 1000 : 1))}</span>
               </button>
@@ -461,7 +496,7 @@
               <div class="more" onfocusout={menuOut}>
                 <button class="ws-icon-btn" onclick={() => toggleMenu(w.id)} aria-label="More for {w.name}" aria-haspopup="menu" aria-expanded={menu === w.id}><Icon name="more" /></button>
                 {#if menu === w.id}
-                  <div class="menu ws-panel" role="menu" tabindex="-1" aria-label="More for {w.name}" onkeydown={menuKey} use:focusFirst>
+                  <div class="menu ws-panel" role="menu" tabindex="-1" aria-label="More for {w.name}" onkeydown={menuKey} use:dropMenu={shutMenus} use:focusFirst>
                     <button class="ws-btn quiet" role="menuitem" onclick={() => ((menu = null), (renaming = { id: w.id, name: w.name }))}><Icon name="pencil" size={16} /> Rename</button>
                     {@render del(w.id, 'Delete', 'Delete for good?', () => removeServer(w.id))}
                     {#if game}{@render del(gameKey(game.id), 'Delete its game', 'Delete the game for good?', () => removeGame(game.id), hostBusy, serverBusy || hostBusy)}{/if}
@@ -514,7 +549,8 @@
   {/if}
 
   <details class="ws-group" open={remembered('lib.backup', false)} ontoggle={(e) => remember('lib.backup', e.currentTarget.open)}>
-    <summary>Back up and restore</summary>
+    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+    <summary onclick={revealFold}>Back up and restore</summary>
     <div class="ws-group-body">
       <div class="ws-muted">This browser keeps every world you open, with its changes, play and pictures, saved as you go: clearing its site data loses what is only here. A backup keeps them all in one file.</div>
       <div class="ws-row">

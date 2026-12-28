@@ -169,6 +169,12 @@ export async function saveWorld(name: string, file: WorldFile): Promise<void> {
   await tx('readwrite', (s) => s.put({ id, name, file, savedAt: Date.now() } satisfies SavedWorld));
 }
 
+/** Give a saved world another name (its place in the list, by when it was saved, stays). */
+export async function renameWorld(id: string, name: string): Promise<void> {
+  const w = await tx<SavedWorld | undefined>('readonly', (s) => s.get(id) as IDBRequest<SavedWorld | undefined>);
+  if (w) await tx('readwrite', (s) => s.put({ ...w, name }));
+}
+
 export async function deleteWorld(id: string): Promise<void> {
   await tx('readwrite', (s) => s.delete(id));
 }

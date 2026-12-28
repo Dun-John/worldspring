@@ -25,7 +25,7 @@ How to get around a world, change it, play on it and keep it. In the app, `?` li
   side. Its needle points north; once turned, the compass (or `Shift+N`) puts the map back as it lies. The players' window has
   the same control in its corner, turning that window only.
 - Search (top left, or `/`) finds towns, buildings, people and your notes by name.
-- ☰ (top left) opens the menu, where you can start a new world or download this one (saved worlds and files are in World › Library); its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes (`Shift+L`: the dashed shipping routes between ports, shown at every overland zoom, busier routes a little bolder), the overland hex grid (`Shift+H`) and the weather, one switch each. The sliders button on the Hex grid and Weather rows opens their settings, in Play too: the hexes' size, tops, line, colour, numbers and offset; the weather set by hand or random to fit the place, and how heavy it is.
+- ☰ (top left) opens the menu, where you can start a new world, open or save worlds (which goes to World › Library) or download this one; its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes (`Shift+L`: the dashed shipping routes between ports, shown at every overland zoom, busier routes a little bolder), the overland hex grid (`Shift+H`) and the weather, one switch each. The sliders button on the Hex grid and Weather rows opens their settings, in Play too: the hexes' size, tops, line, colour, numbers and offset; the weather set by hand or random to fit the place, and how heavy it is.
 - `Ctrl+Z` undoes your last change and `Ctrl+Shift+Z` redoes it.
 
 The app has four sections, top right, or keys `1` to `4`:
@@ -34,7 +34,7 @@ The app has four sections, top right, or keys `1` to `4`:
 |---|---|
 | World (`1`) | Settings makes a world from a seed, a size and a climate (and says whether one of its cities grows round a great tree); tectonic plates, erosion and latitudes are under Advanced. Sketch draws the continent you want, and the generator follows it. Library saves, opens, backs up and shares your worlds. |
 | Edit (`2`) | Changes the world. See [Editing](#editing). |
-| Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. An NPC's page asks for a name, an attitude, a place and notes; status, goals, looks, manner and tags are under More about them. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see (its With notes tab lists them). What you deleted, and what was set aside, is folded at the foot of the list. |
+| Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. An NPC's page asks for a name, an attitude, a place and notes; status, goals, looks, manner and tags are under More about them. What you type is saved when you leave the field, the page or the panel. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see (its With notes tab lists them). What you deleted, and what was set aside, is folded at the foot of the list. |
 | Play (`4`) | Runs a session. See [Playing](#playing). |
 
 ## Editing
@@ -55,7 +55,7 @@ the tab. While you play, the card shows the facts and notes, with the rest folde
 A district's card picks the roof most of its houses have: thatch, slate, clay tile and so on. Its landmarks keep
 their own.
 
-To make something new, pick a group (Settlements, Buildings, Roads & water, Land or Rooms) and then a tool in it,
+To make something new, pick a group (Settlements, Buildings, Roads & water, Land or Inside) and then a tool in it,
 or press the tool's key. What you change most is in view, and the finer options are under More options. You can
 undo every change, and the Gazetteer lists the roads and fences you removed under Deleted & set aside, so you can bring
 them back.
@@ -70,8 +70,8 @@ them back.
 | Roads & water | Roads (`V`): a road over water gets a bridge. Crossing (`X`) puts a bridge, ford or ferry across a river from bank to bank. Water (`I`) paints or outlines lakes, ponds, moats and inlets, and Lava (`Shift+I`) lava rivers and pits that glow and scorch the ground. Docks & islets (`H`) brushes a quay along the shore, or lays piers and breakwaters. |
 | Land › Ground (`M`) | Shapes a battlemap's ground. Raise, lower, smooth or restore it with a brush, draw a plateau, a cliff or a pit (for a castle on a cliff) and change its level later, or raise a hill up to 300 ft, which shows on the map if it's big. Buildings, streets and walls stand on the ground, and a city street that climbs steeply turns to steps. |
 | Land › Fences & hedges (`F`) | Draws hedgerows, clipped hedges, stone walls, rails, wattle, pickets, iron railings, stockades and high walls, and puts gates in them. It also erases a stretch of any fence, including generated ones. |
-| Land › Props (`C`) | Places objects on a battlemap one at a time, to turn, pick up and move again, or brushes them on and erases them. You can upload your own pictures to use as objects. Props here go outdoors, and the ghost turns red where a roof would hide one. Furniture, props and traps inside a building or underground go in Rooms. |
-| Rooms (`D`) | Designs a building, dungeon, cave or mine room by room: walls, doors, stairs, storeys, cellars, and furniture and props placed as on the battlemap. While something breaks a rule, a list of problems shows what: click one to go to it. Stairs & passages (`J`) joins a square below ground to another level or another place. In a city's sewers, Rooms shows the Sewer pocket card for the section under the view: what lies in the rock between the tunnels (kind, hidden door, a deep site below with its floors and theme), Reroll, Go to pocket and Open deep site; Select (`A`) on a pocket's rooms offers Edit pocket. |
+| Land › Props (`C`) | Places objects on a battlemap one at a time, to turn, pick up and move again, or brushes them on and erases them. You can upload your own pictures to use as objects. Props here go outdoors, and the ghost turns red where a roof would hide one. Furniture, props and traps inside a building or underground go in Inside › Rooms. |
+| Inside › Rooms (`D`) | Designs a building, dungeon, cave or mine room by room: walls, doors, stairs, storeys, cellars, and furniture and props placed as on the battlemap. The kinds of room are listed in groups. While something breaks a rule, the problems are counted and listed over Save: click one to go to it. Stairs & passages (`J`) joins a square below ground to another level or another place. In a city's sewers, Rooms shows the Sewer pocket card for the section under the view: what lies in the rock between the tunnels (kind, hidden door, a deep site below with its floors and theme), Reroll, Go to pocket and Open deep site; Select (`A`) on a pocket's rooms offers Edit pocket. |
 
 Sketch (World › Sketch) works at the scale of the continent, and generating from it remakes the world to fit.
 You can draw coastlines, land and sea, mountain ranges, massifs, rivers, lakes, biomes, volcanoes, towns and
@@ -118,9 +118,11 @@ the app's light or dark look.
 If you don't sign in, everything you make (worlds, edits, notes, pictures) stays in this browser on this device.
 Clearing the site's data in your browser settings deletes it, so download the worlds you care about.
 
-- World › Library says where the world you have open is kept. Save… asks where else to put it: a named copy in this
+- World › Library says where the world you have open is kept (the ⓘ button says what that means). Save… asks where else to put it: a named copy in this
   browser, a file with all its changes and pictures, or your account. Open a file… brings a file back, here or on
   another device. The app reminds you to save a world to a file once you've changed a lot in it.
+- Click a saved world to open it; the ⋯ beside it renames, downloads or deletes it. The one marked open now is the
+  world on the map exactly as it was saved: change something and the mark goes.
 - Back up and restore, at the foot of the Library, holds Back up all, which saves every world this browser keeps as
   one file, and Restore…, which brings them all back.
 - To undo every change you made to a world, use Start over… in the ⋯ menu beside This world. It asks you to type a

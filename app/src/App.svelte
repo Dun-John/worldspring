@@ -205,6 +205,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   // else as set here (Layers › Weather). The readout follows what is shown.
   const weatherDriver = new WeatherDriver((x, y) => view.gen.climate(x, y), () => view.worldSeed);
   weatherStore.onRoll = () => weatherDriver.roll();
+  // (Asked for every frame, inside and underground too, where it isn't drawn: the readout and the
+  // players' windows keep up with what is set there.)
   view.weatherAt = (cx, cy) => {
     const w = playOn ? play.weatherNow(cx, cy, weatherDriver) : weatherDriver.tick(weatherStore.settings, cx, cy);
     const was = weatherStore.shown;
@@ -823,6 +825,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     const key = editsKey(world);
     const u = noteChanges(key, count);
     unexportedCount = u.n;
+    // (Started over, or all of it undone: nothing to keep.)
+    if (!changeList(world.edits).length) return;
     if (sync.keeps || benchRunning || savesToAccount() || reminded.has(key) || (u.n < REMIND_CHANGES && Date.now() - u.since < REMIND_AFTER_MS)) return;
     reminded.add(key);
     toast('Your changes to this world are kept only in this browser: download the world file to keep a copy', undefined, { sticky: true, action: { label: 'Download', run: () => void downloadWorld() } });
@@ -1094,7 +1098,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
    * mapd remade it (an agent's sketch change): mapd's copy of its edits, which followed their
    * places there as they do here, is the one kept; `exact`: the world shown with the sketch and
    * edits given, the account's copy merged here: made anew round them, the edits not moved). */
-  type GenerateOptions = { keepSketch?: boolean; from?: Source | null; confirmed?: boolean; quiet?: boolean; gone?: Gone[]; upgrade?: Upgrade | null; remade?: boolean; exact?: boolean };
+  type GenerateOptions = { keepSketch?: boolean; from?: Source | null; confirmed?: boolean; quiet?: boolean; gone?: Gone[]; upgrade?: Upgrade | null; remade?: boolean; exact?: boolean; name?: string };
 
   /**
    * Generate `w`. `keepSketch`: with the sketch being drawn (or else the world's), stretched
@@ -1130,7 +1134,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     // (Generated from sketch mode, the sketch carried: the trace picture stays with it; see below.)
     const fromSketch = sketchOn && keepSketch;
     if (sketchOn) leaveSketch();
-    shell.tabs.world = 'generate';
+    // (Opened from the Library, it stays there.)
+    if (shell.tabs.world !== 'library') shell.tabs.world = 'generate';
     // (The world being left keeps its last changes.)
     if (savePending()) flushSave();
     busy = true;
@@ -1265,14 +1270,14 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     if (replaced) {
       // One step, so Undo brings back the changes this browser had; not when the sketch was
       // redrawn: those name places by the other sketch's numbers.
-      const label = changeList(kept).length ? `Opened the changes the ${from === 'link' ? 'link' : from === 'library' ? 'saved world' : 'file'} brought` : 'Opened the world without changes';
+      const label = o.name ? `Opened “${o.name}”${changeList(kept).length ? ' with its changes' : ', without changes'}` : changeList(kept).length ? `Opened the changes the ${from === 'link' ? 'link' : from === 'library' ? 'saved world' : 'file'} brought` : 'Opened the world without changes';
       if (redrawn) toast(label);
       else {
         const step: Step = { label, author: 'user', ops: diffEdits(mine, kept), inverse: diffEdits(kept, mine) };
         undoHistory.push(step);
         toast(label, () => undo(step));
       }
-    }
+    } else if (o.name) toast(`Opened “${o.name}”`);
     if (redrawn) changed();
     const m = moved as Followed | null;
     if (m) {
@@ -1752,10 +1757,17 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     shell.tabs.world = 'generate';
   }
 
+  /** World › Library, opened up. */
+  function showLibrary() {
+    go('world', 'library');
+    shell.collapsed = false;
+    if (shell.phone && shell.snap === 'peek') shell.snap = 'half';
+  }
+
   /** Open a world (saved or from a file); new sketch strokes are asked about first. */
-  function openWorld(w: WorldFile, from: Source) {
-    if (sketchDirty()) return ask('sketch', () => void generate(w, { from }), false);
-    void generate(w, { from });
+  function openWorld(w: WorldFile, from: Source, name?: string) {
+    if (sketchDirty()) return ask('sketch', () => void generate(w, { from, name }), false);
+    void generate(w, { from, name });
   }
 
   // The room server's worlds (World › Library, hosting) read and open this tab's world through these.
@@ -3183,11 +3195,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     working={busy ? (progress !== null ? `${status} ${Math.round(progress * 100)}%` : status) : null}
     menuOpen={shell.menu === 'main'}
     onMenu={() => (shell.menu = shell.menu === 'main' ? null : 'main')}
-    onLibrary={() => {
-      go('world', 'library');
-      shell.collapsed = false;
-      if (shell.phone && shell.snap === 'peek') shell.snap = 'half';
-    }}
+    onLibrary={showLibrary}
   >
     {#snippet search()}
       {#if overlay}
@@ -3220,6 +3228,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       <MainMenu
         {world}
         onNewWorld={() => go('world', 'generate')}
+        onWorlds={showLibrary}
         onDownload={() => void downloadWorld()}
         onResetSession={playOn ? () => play.resetSession() : null}
         onClose={() => (shell.menu = null)}
@@ -3322,7 +3331,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
               </div>
             {/if}
           {:else}
-            <LibraryTab {world} {busy} unexported={unexportedCount} keeps={syncKeeps} onOpen={openWorld} onDownload={() => void downloadWorld()} onCopyLink={() => void copyLink()} onBackup={backupLibrary} onRestore={restoreLibrary} onStartOver={D.startOver} hosting={hostingRoom} onHost={(id) => void hostRoom(id)} {hostBusy} onStopHosting={() => play.leaveRoom()} />
+            <LibraryTab {world} {busy} unexported={unexportedCount} keeps={syncKeeps} onOpen={openWorld} onDownload={() => void downloadWorld()} onCopyLink={() => void copyLink()} onBackup={backupLibrary} onRestore={restoreLibrary} onStartOver={D.startOver} hosting={hostingRoom} onHost={(id) => void hostRoom(id)} {hostBusy} onStopHosting={() => play.leaveRoom()} onSay={(t) => void toast(t)} />
           {/if}
         {/if}
       {/snippet}

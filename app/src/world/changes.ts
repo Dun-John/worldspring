@@ -36,6 +36,12 @@ export function changeList(e: Edits | undefined): string[] {
       [n(e.waters), 'water drawn', 'waters drawn'],
       [n(e.wharves), 'quay, pier or breakwater', 'quays, piers and breakwaters'],
       [n(e.paths), 'road drawn', 'roads drawn'],
+      [new Set(Object.keys(e.streets ?? {}).map((k) => k.split('/')[0])).size, 'town’s streets laid by hand', 'towns’ streets laid by hand'],
+      [n(e.members), 'town’s members set', 'towns’ members set'],
+      [e.removed_roads?.length ?? 0, 'road taken away', 'roads taken away'],
+      [n(e.fences) + n(e.fence_gaps), 'fence drawn or cut', 'fences drawn or cut'],
+      [n(e.links), 'stair or passage', 'stairs and passages'],
+      [n(e.pockets), 'sewer pocket changed', 'sewer pockets changed'],
       [n(e.hexes), 'hex grid set up', 'hex grids set up'],
     ] as [number, string, string][]
   )

@@ -2,7 +2,8 @@
   // Where the open world's changes are kept (saveStatus.svelte.ts): the line in World › Library
   // (its Save button is the Library's own; this one only tries a failed save again), one row with
   // its button (`row`, Play's Online menu), or, `compact`, a small chip on the map that opens the
-  // Library. The tooltip says what is kept where.
+  // Library. The tooltip says what is kept where; in the Library the ⓘ
+  // button unfolds it (touch has no tooltips).
   import { account, retrySave, saveToAccount, saveWords } from '../online/saveStatus.svelte';
   import { online } from '../online/online.svelte';
   import Icon from './Icon.svelte';
@@ -26,6 +27,8 @@
   });
   const words = $derived(saveWords(account.kind, now));
   let note = $state('');
+  /** The tip is unfolded (the Library's line). */
+  let told = $state(false);
   let working = $state(false);
 
   async function act() {
@@ -64,11 +67,12 @@
   <div class="save-status" class:bad={account.kind === 'failed'}>
     <div class="ws-row">
       <span class="what" title={words.tip}><Icon name={words.icon} size={16} /><span>{words.text}</span></span>
+      <button class="ws-icon-btn" onclick={() => (told = !told)} aria-expanded={told} aria-label="What is kept where" title={words.tip}><Icon name="info" size={16} /></button>
       {#if words.action === 'retry'}
         <button class="ws-btn" onclick={act} disabled={working}>{words.actionLabel}</button>
       {/if}
     </div>
-    <div class="ws-muted tip">{words.tip}</div>
+    {#if told}<div class="ws-muted tip" role="note">{words.tip}</div>{/if}
   </div>
 {/if}
 

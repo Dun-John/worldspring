@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The ☰ menu: a new world, downloading this one (the rest is in World › Library), resetting a play session (while one is on), the account (on a site that serves rooms), the
+  // The ☰ menu: a new world, the saved ones (World › Library), downloading this one, resetting a play session (while one is on), the account (on a site that serves rooms), the
   // keyboard shortcuts, the tool hints, the Discord and
   // the look and the performance stats. Everything else lives in the sections.
   import { onMount } from 'svelte';
@@ -12,13 +12,15 @@
   interface Props {
     world: WorldFile;
     onNewWorld: () => void;
+    /** World › Library: saving this world, and opening another. */
+    onWorlds: () => void;
     /** Download this world's file. */
     onDownload: () => void;
     /** Clear the play session's tokens, shapes, fog and explored hexes (null: no session on). */
     onResetSession: (() => void) | null;
     onClose: () => void;
   }
-  let { world, onNewWorld, onDownload, onResetSession, onClose }: Props = $props();
+  let { world, onNewWorld, onWorlds, onDownload, onResetSession, onClose }: Props = $props();
   /** Reset the session asks once more before it clears. */
   let confirmReset = $state(false);
 
@@ -49,6 +51,7 @@
   </div>
     <div class="blk">This world</div>
     <button role="menuitem" onclick={() => act(onNewWorld)}><Icon name="globe" /> New world<span class="sub">seed and settings</span></button>
+    <button role="menuitem" onclick={() => act(onWorlds)}><Icon name="folder" /> Open or save worlds…</button>
     <button role="menuitem" onclick={() => act(onDownload)}><Icon name="download" /> Download this world</button>
     {#if onResetSession}
       {#if confirmReset}
