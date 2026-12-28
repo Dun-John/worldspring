@@ -2,6 +2,7 @@
 // GPU-ready texture arrays, sort the objects and tessellate the pitched roofs into one
 // vertex-coloured mesh, so the main thread only creates GPU objects (no parsing, no
 // Graphics tessellation in a frame).
+import { groundCut, type GroundCut } from './groundCut';
 import { PX, roofMesh, SAND } from './roofMesh';
 export { PX, ROOF_INK } from './roofMesh';
 import { BLOCKS, DIFFICULT, OPAQUE } from '../play/vision';
@@ -163,6 +164,8 @@ export interface PreparedChunk {
   objs: Float32Array;
   /** Drop shadows of every roof, then the pitched roofs. */
   roofMesh: ColorMesh | null;
+  /** The ground without what those roofs hide (`groundCut`); null: all of it. */
+  groundCut: GroundCut | null;
   /** Flat battlemented roofs (few; drawn as Graphics over the mesh). */
   battlements: Roof[];
   /** The outlines (px) of the arenas' sands on it: open ground, the grid over them. */
@@ -418,6 +421,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     objs[j * 6 + 5] = dv.getFloat32(o + 16, true);
   });
 
+  const roofed = roofs.length ? roofMesh(roofs, SQ * PX) : null;
   return {
     flags: arenaFlags(tacticalFlags(data, surface, raised, objs, kinds, sprites), shapes),
     nObj,
@@ -432,7 +436,8 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     surface: surface.slice(),
     raised,
     objs,
-    roofMesh: roofs.length ? roofMesh(roofs, SQ * PX) : null,
+    roofMesh: roofed,
+    groundCut: groundCut(roofs, roofed, SQ * PX),
     battlements: roofs.filter((r) => r.battlements),
     sands: roofs.flatMap((r) => r.parts.filter((p) => p.kind === SAND && !r.battlements).map((p) => p.pts)),
     shapes,
@@ -618,5 +623,6 @@ export function chunkTransfer(c: PreparedChunk): Transferable[] {
   if (c.raised) t.push(c.raised.buffer);
   if (c.lava) t.push(c.lava.buffer);
   if (c.roofMesh) t.push(c.roofMesh.pos.buffer, c.roofMesh.color.buffer, c.roofMesh.roof.buffer, c.roofMesh.index.buffer);
+  if (c.groundCut) t.push(c.groundCut.pos.buffer, c.groundCut.index.buffer);
   return t;
 }

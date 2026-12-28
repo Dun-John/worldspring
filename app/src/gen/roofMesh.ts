@@ -40,7 +40,7 @@ function clipHalf(pts: number[], ox: number, oy: number, nx: number, ny: number)
 
 /** Chunk pixels per foot. */
 /** The roof pattern code of soot round a smithy's chimney (`colormesh.frag`; materials are 0-11). */
-const SOOT = 12;
+export const SOOT = 12;
 
 /** Triangles with a per-vertex straight-alpha colour; roof faces carry their material's pattern
  * (`colormesh.frag`), everything else (lines, outlines, shadows) is plain. */
@@ -1001,7 +1001,7 @@ function arenaRing(g: MeshBuilder, o: number[], s: number[], deck: number, stone
 
 /** A palace round its court: the ranges along its sides, each between a side of its footprint and
  * the court's side by it (null for any other roof). */
-function courtRanges(roof: Roof): number[][] | null {
+export function courtRanges(roof: Roof): number[][] | null {
   const court = roof.parts.find((p) => p.kind === COURT);
   if (!court || roof.pts.length !== 8 || court.pts.length !== 8) return null;
   const [o, c] = [roof.pts, court.pts];

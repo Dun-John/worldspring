@@ -81,6 +81,8 @@ interface ChunkView {
   shown: { data: Uint16Array; dirty: boolean } | null;
   /** The roof mesh's vertex buffers (a mesh does not free its geometry). */
   roofGeometry: Geometry | null;
+  /** The ground's geometry with what the roofs hide left out (null: whole). */
+  groundGeometry: Geometry | null;
   roofMesh: Mesh<Geometry, Shader> | null;
   /** Battlemented and leaded roofs (keeps, castle ranges, towers' flats): hidden with the roof mesh. */
   battleRoofs: Graphics;
@@ -985,6 +987,9 @@ export class BattlemapLayer {
       const show = inView.has(c.id);
       for (const p of c.parts) p.visible = show;
       if (!show) continue;
+      // (Whole with the roofs off, and in a building's turned view, where a roof's own seams can open a pixel.)
+      const cut = this.roofsOn && !cam.turn ? (c.groundGeometry ?? this.quad) : this.quad;
+      if (c.ground.geometry !== cut) c.ground.geometry = cut;
       c.lastUsed = now;
       const [sx, sy] = cam.worldToScreen(c.x * ts, c.y * ts);
       // (The objects' layers, low and tall, and the walls and roofs turn opaque early in the fade, so
@@ -1091,8 +1096,15 @@ export class BattlemapLayer {
       // (Drawn lava near: its shore and scorched rock are drawn from `uLavaF`.)
       uLava: { value: c.lava ? 1 : 0, type: 'f32' },
     });
-    const ground = new Mesh({
-      geometry: this.quad,
+    // (Not under the roofs, which hide it: `groundCut`.)
+    const groundGeometry = c.groundCut
+      ? new Geometry({
+          attributes: { aPosition: { buffer: c.groundCut.pos, format: 'float32x2' }, aUV: { buffer: c.groundCut.pos, format: 'float32x2' } },
+          indexBuffer: c.groundCut.index,
+        })
+      : null;
+    const ground: Mesh<Geometry, Shader> = new Mesh({
+      geometry: groundGeometry ?? this.quad,
       shader: new Shader({ glProgram: c.lava || crater[2] > 0 ? lavaGroundProgram : this.groundProgram, resources: { uData: dataSrc, uHeights: hSrc, uLavaF: lavaSrc, uNoise: noiseSource(), chunk: uniforms, stairs: nStairs ? new UniformGroup({ uStairs: { value: stairs, type: 'vec4<f32>', size: STAIR_AXES * 2 } }) : noStairs(), battleFrame: this.frame, tables: groundTables } }),
     });
     ground.scale.set(SQ * PX);
@@ -1456,6 +1468,7 @@ export class BattlemapLayer {
       base,
       shown: null,
       roofGeometry,
+      groundGeometry,
       roofMesh,
       battleRoofs: battleG,
       arena: arenaGs,
@@ -1521,6 +1534,7 @@ export class BattlemapLayer {
     for (const p of c.parts) p.destroy({ children: true });
     for (const t of c.textures) t.destroy(true);
     c.roofGeometry?.destroy();
+    c.groundGeometry?.destroy();
   }
 }
 
