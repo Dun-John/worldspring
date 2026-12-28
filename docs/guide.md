@@ -41,7 +41,7 @@ The app has four sections, top right, or keys `1` to `4`:
 
 Edit starts on Select (`A`). Click anything on the map to see what it is, or drag a box around many things
 (hold Shift for a lasso). A town, place, district or building opens its own card, the one a click outside Edit
-shows: Edit changes it, and the ⋯ menu moves or deletes it. Roads, streets, lanes, paths, fences and water, generated
+shows: Edit changes it, and the ⋯ menu moves or deletes what can be moved or deleted. Roads, streets, lanes, paths, fences and water, generated
 or your own, are changed and deleted in Select's panel, as is everything in the box. Where several things lie under
 the click, the panel lists them to choose from. `Delete` deletes the one chosen and `Esc` lets it go.
 

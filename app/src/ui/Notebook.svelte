@@ -197,6 +197,11 @@
     void playing;
     untrack(typed.flush);
   });
+  // (On leaving the page, before the app stores what is not stored yet on the same event.)
+  $effect(() => {
+    window.addEventListener('pagehide', typed.flush, true);
+    return () => window.removeEventListener('pagehide', typed.flush, true);
+  });
   // (Once the panel is gone: what changes the world must not run while it is being taken down.)
   onDestroy(() => queueMicrotask(typed.flush));
 
@@ -249,6 +254,7 @@
 </script>
 
 <svelte:document onvisibilitychange={() => document.hidden && typed.flush()} />
+
 
 {#snippet line(value: string, save: (v: string) => void, more: { label?: string; placeholder?: string; title?: boolean } = {})}
   {@const on = typed.field(save)}

@@ -1705,6 +1705,15 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     else if (shell.short) go(null);
   }
 
+  /** The building or district `id` at its place `p`. A building can stand where a district is named:
+   * then the district is told by its place alone (its kind not known: a plain district). */
+  async function hitOf(id: string, p: { x: number; y: number; name?: string | null }, size_ft = 1500) {
+    const hit = await view.gen.query(p.x, p.y);
+    if (hit && hit.kind !== 'settlement' && hit.id === id) return hit;
+    if (!id.startsWith('d:')) return null;
+    return { kind: 'district' as const, id, settlement: Number(id.split(':')[1]), name: p.name ?? '', district_kind: 'residential', x: p.x, y: p.y, size_ft };
+  }
+
   /** The card a click outside Edit gives for `t`, opened (false: it has none). */
   async function thingCard(t: Thing): Promise<boolean> {
     const seq = ++selectSeq;
@@ -1716,8 +1725,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     } else if (t.id) {
       const [x0, y0, x1, y1] = t.bbox;
       const p = (/^[bd]:/.test(t.id) && (await view.gen.place(t.id))) || { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
-      const hit = await view.gen.query(p.x, p.y);
-      if (hit && hit.kind !== 'settlement' && hit.id === t.id) s = hit.kind === 'building' ? { kind: 'building', hit } : { kind: 'district', hit };
+      const hit = await hitOf(t.id, { name: t.name, ...p }, Math.max(x1 - x0, y1 - y0));
+      if (hit) s = hit.kind === 'building' ? { kind: 'building', hit } : { kind: 'district', hit };
     }
     // (Something else chosen meanwhile wins.)
     if (seq !== selectSeq) return true;
@@ -2556,8 +2565,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     }
     if (/^[bd]:/.test(id)) {
       const p = await view.gen.place(id);
-      const hit = p ? await view.gen.query(p.x, p.y) : null;
-      if (hit && (hit.kind === 'building' || hit.kind === 'district') && hit.id === id) {
+      const hit = p ? await hitOf(id, p) : null;
+      if (hit) {
         if (view.interior) view.exitBuilding();
         return select(hit.kind === 'building' ? { kind: 'building', hit } : { kind: 'district', hit });
       }
