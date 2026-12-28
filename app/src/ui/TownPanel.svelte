@@ -3,13 +3,14 @@
   // over the map; a corner dragged, or the brushes, move them (applied on release); a patch
   // picked can be given another ward, lot size, joined to a neighbour's district or put in another (or a new one by name) or laid out
   // again, a temple's kept as a close round it, a park's laid out as a formal garden or a common; a
-  // corner where streets meet picked can be given a square; the town's walls put up or taken down.
-  // Each change is one step to undo.
+  // corner where streets meet picked can be given a square, one on the wall a gate or a tower.
+  // Each change is one step to undo. The town's own settings (walls on or off, its districts, laying
+  // it out by hand, resets) are on its card (`TownLayout`, `TownDistricts`), a click away.
   //
   // A town laid out by hand (`streets`) shows its street graph instead: Choose (streets, junctions,
   // blocks, areas, walls; junctions dragged), Draw a street, an area painted open or paved, a wall
   // line, the same brushes on its junctions, what is picked (`StreetCards`), the problems the
-  // streets have, and Back to generated. Either way a plan can be laid under it to trace (`TownTrace`).
+  // streets have. Either way a plan can be laid under it to trace (`TownTrace`).
   import { LOT_SIZES, PARK_KINDS, SQUARE_KINDS, TOWN_WARDS, type LotSize, type ParkKind, type SquareKind, type TownCorner, type TownPatch, type TownPlan, type TownRequest, type TownWallsRequest, type TownWard } from '../gen/protocol';
   import type { OpenKind, StreetClass, StreetPlan, StreetRequest } from '../gen/protocol';
   import StreetCards from './StreetCards.svelte';
@@ -17,7 +18,6 @@
   import { SQUARE_COLOURS, WARD_COLOURS, type TownMode } from '../editor/town';
   import { HAND_BRUSH_FT, isDrawMode, type StreetPick } from '../editor/streets';
   import Icon from './Icon.svelte';
-  import MoreFold from './shell/MoreFold.svelte';
   import type { IconName } from './icons';
 
   interface Props {
@@ -48,13 +48,13 @@
     /** "Change town" is waiting for a click on the map. */
     picking?: boolean;
     onChangeTown: () => void;
-    /** District names by id (renames) and the ids whose labels are hidden. */
+    /** Open the town's card on its layout settings. */
+    onSettings: () => void;
+    /** District names by id (renames). */
     names?: Record<string, string>;
-    hiddenIds?: string[];
-    onRename?: (id: string, name: string) => void;
-    onHide?: (id: string, hide: boolean) => void;
-    /** Pick a patch (to show where a district lies). */
-    onPatch?: (patch: number) => void;
+    /** A new district was asked for on the card: the patch picked is asked its name. */
+    newDistrict?: boolean;
+    onNewDistrict?: (on: boolean) => void;
     /** The town's street graph, when it is laid out by hand (then `plan` is null). */
     streets?: StreetPlan | null;
     streetPick?: StreetPick | null;
@@ -65,31 +65,28 @@
     streetOpen?: OpenKind;
     wallSpacing?: number | null;
     wallName?: string;
-    onLayOut?: () => void;
-    onBack?: () => void;
     onStreet?: (req: StreetRequest, what: string) => void;
     onStreets?: (reqs: StreetRequest[], what: string) => void;
     /** End what is being drawn (`closed`: a wall closed round). */
     onStreetFinish?: (closed?: boolean) => void;
     onStreetBack?: () => void;
     onStreetPick?: (p: StreetPick | null) => void;
-    /** which tool the panel is, Streets (no walls) or Town wall (the walls and their
-     * corners only); unset, all of it. */
-    part?: 'streets' | 'walls' | null;
+    /** Which tool the panel is: Streets (no walls), or Town wall (the walls and their corners only). */
+    part: 'streets' | 'walls';
   }
 
-  let { plan, name, note, mode, size = $bindable(), selected, corner, merging, busy, near, wallWhy = '', peek = false, onMode, onChange, onMerge, onZoomIn, picking = false, onChangeTown, names = {}, hiddenIds = [], onRename, onHide, onPatch, streets = null, streetPick = null, streetDrawn = 0, streetClass = $bindable('street'), streetOpen = $bindable('lawn'), wallSpacing = $bindable(null), wallName = $bindable(''), onLayOut, onBack, onStreet, onStreets, onStreetFinish, onStreetBack, onStreetPick, part = null }: Props = $props();
+  let { plan, name, note, mode, size = $bindable(), selected, corner, merging, busy, near, wallWhy = '', peek = false, onMode, onChange, onMerge, onZoomIn, picking = false, onChangeTown, onSettings, names = {}, newDistrict = false, onNewDistrict, streets = null, streetPick = null, streetDrawn = 0, streetClass = $bindable('street'), streetOpen = $bindable('lawn'), wallSpacing = $bindable(null), wallName = $bindable(''), onStreet, onStreets, onStreetFinish, onStreetBack, onStreetPick, part }: Props = $props();
   const walls_ = $derived(part !== 'streets');
   const streets_ = $derived(part !== 'walls');
 
-  const MODES: { key: TownMode; label: string; was?: string; icon: IconName; kbd: string; hint: string }[] = [
+  const MODES: { key: TownMode; label: string; icon: IconName; kbd: string; hint: string }[] = [
     { key: 'select', label: 'Choose', icon: 'pointer', kbd: 'V', hint: 'Click a patch to set its ward, a ringed corner for a square where streets meet; drag a corner to move it.' },
-    { key: 'displace', label: 'Push', was: 'Displace', icon: 'move', kbd: 'Q', hint: 'Drag: the corners in the ring go with you, those in its middle all the way.' },
-    { key: 'liquify', label: 'Smudge', was: 'Liquify', icon: 'liquify', kbd: 'L', hint: 'Drag: the corners under the ring are smudged along.' },
-    { key: 'bloat', label: 'Grow', was: 'Bloat', icon: 'bloat', kbd: 'O', hint: 'Press and drag: the patches round where you pressed swell, the further you drag the more.' },
-    { key: 'pinch', label: 'Shrink', was: 'Pinch', icon: 'pinch', kbd: 'I', hint: 'Press and drag: the patches round where you pressed shrink, the further you drag the more.' },
-    { key: 'relax', label: 'Soften', was: 'Relax', icon: 'relax', kbd: 'R', hint: 'Scrub over the town: each corner eases toward the middle of its neighbours.' },
-    { key: 'equalize', label: 'Even out', was: 'Equalize', icon: 'polygon', kbd: 'E', hint: 'Click or drag over patches: each is made more regular.' },
+    { key: 'displace', label: 'Push', icon: 'move', kbd: 'Q', hint: 'Drag: the corners in the ring go with you, those in its middle all the way.' },
+    { key: 'liquify', label: 'Smudge', icon: 'liquify', kbd: 'L', hint: 'Drag: the corners under the ring are smudged along.' },
+    { key: 'bloat', label: 'Grow', icon: 'bloat', kbd: 'O', hint: 'Press and drag: the patches round where you pressed swell, the further you drag the more.' },
+    { key: 'pinch', label: 'Shrink', icon: 'pinch', kbd: 'I', hint: 'Press and drag: the patches round where you pressed shrink, the further you drag the more.' },
+    { key: 'relax', label: 'Soften', icon: 'relax', kbd: 'R', hint: 'Scrub over the town: each corner eases toward the middle of its neighbours.' },
+    { key: 'equalize', label: 'Even out', icon: 'polygon', kbd: 'E', hint: 'Click or drag over patches: each is made more regular.' },
   ];
 
   const WARD_LABEL: Record<TownWard, string> = {
@@ -180,21 +177,10 @@
   const reshape = MODES.slice(1);
   const reshaping = $derived(reshape.find((m) => m.key === mode));
   let reshapeOpen = $state(false);
-  let resetOpen = $state(false);
-  // (As the generator built them, when the plan says: gate towers apart.)
-  const gateCount = $derived(plan?.walls.gates ?? plan?.corners.filter((c) => c.gate).length ?? 0);
-  const towerCount = $derived(plan ? (plan.walls.towers ?? plan.corners.filter((c) => c.wall && !c.tower_removed).length + (plan.walls.by_hand?.towers_added.length ?? 0)) : 0);
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : one.endsWith('ch') ? 'es' : 's'}`;
-  let renaming = $state<string | null>(null);
-  let renameTo = $state('');
-  const districtName = (d: { id: string; name: string }) => names[d.id] ?? d.name;
-  function saveRename() {
-    if (renaming !== null) onRename?.(renaming, renameTo.trim().slice(0, 80));
-    renaming = null;
-  }
   const hint = $derived(
     part === 'walls' && !hand && mode === 'select'
-      ? 'Click a ringed corner on the wall to add or take away a gate or a tower there.'
+      ? plan?.walls.built ? 'Click a ringed corner on the wall to add or take away a gate or a tower there.' : ''
       : ((hand ? HAND_HINT[mode] : undefined) ?? MODES.find((m) => m.key === mode)?.hint ?? ''),
   );
   const brush = $derived(mode !== 'select' && mode !== 'equalize' && !isDrawMode(mode));
@@ -214,20 +200,24 @@
       el.value = selected.district?.id ?? '';
       return;
     }
-    naming = false;
+    stopNaming();
     set([{ patch: selected.patch, district: v === '@auto' ? 'auto' : v }], 'district');
   }
   function makeDistrict() {
     const n = newName.trim().slice(0, 80);
     if (!n || !selected) return;
     set([{ patch: selected.patch, district: n }], 'district');
-    naming = false;
+    stopNaming();
     newName = '';
   }
-  // (A different patch picked: the name box closes.)
-  $effect(() => {
-    selected?.patch;
+  function stopNaming() {
     naming = false;
+    onNewDistrict?.(false);
+  }
+  // (A different patch picked: the name box closes, or opens when a new district was asked for.)
+  $effect(() => {
+    void selected?.patch;
+    naming = newDistrict && districtable;
   });
   const generatedSquare = $derived(corner ? (corner.square_generated ?? corner.square ?? 'none') : 'none');
 </script>
@@ -236,6 +226,7 @@
   {#if !peek}
     <div class="head">
       <span class="ws-grow">{#if name}<b>{name}</b>{:else}<span class="ws-muted">No town in view</span>{/if}{#if plan?.edited}<span class="ws-muted"> · laid out by hand</span>{/if}</span>
+      {#if name}<button class="ws-btn quiet" onclick={onSettings} title="Its walls, districts, street pattern and culture"><Icon name="sliders" size={16} /> Settings</button>{/if}
       <button class="ws-btn quiet" class:on={picking} aria-pressed={picking} onclick={onChangeTown} title="Then click a town on the map">{picking ? 'Click a town…' : 'Change town'}</button>
     </div>
   {/if}
@@ -253,7 +244,7 @@
     </div>
     {#if drawOpen && hand}
       <div class="menu ws-panel" role="menu" aria-label="Draw">
-        {#each DRAWS.filter((d) => (part === 'walls' ? d.key === 'wall' : part === 'streets' ? d.key !== 'wall' : true)) as m (m.key)}
+        {#each DRAWS.filter((d) => (d.key === 'wall') === walls_) as m (m.key)}
           <button class="ws-btn quiet" class:on={mode === m.key} role="menuitem" onclick={() => ((drawOpen = false), onMode(m.key))}><Icon name={m.icon} size={16} /><span class="ws-grow">{m.label}</span><kbd>{m.kbd}</kbd></button>
         {/each}
       </div>
@@ -261,7 +252,7 @@
     {#if reshapeOpen}
       <div class="menu ws-panel" role="menu" aria-label="Reshape">
         {#each reshape as m (m.key)}
-          <button class="ws-btn quiet" class:on={mode === m.key} role="menuitem" onclick={() => ((reshapeOpen = false), onMode(m.key))} title={m.was ? `Was ${m.was}` : undefined}><Icon name={m.icon} size={16} /><span class="ws-grow">{m.label}</span><kbd>{m.kbd}</kbd></button>
+          <button class="ws-btn quiet" class:on={mode === m.key} role="menuitem" onclick={() => ((reshapeOpen = false), onMode(m.key))}><Icon name={m.icon} size={16} /><span class="ws-grow">{m.label}</span><kbd>{m.kbd}</kbd></button>
         {/each}
       </div>
     {/if}
@@ -329,20 +320,10 @@
     </section>
     {/if}
     <StreetCards {streets} pick={streetPick} {busy} {names} onStreet={(r, w) => onStreet?.(r, w)} onStreets={(rs, w) => onStreets?.(rs, w)} onPick={(p) => onStreetPick?.(p)} />
-    {#snippet handMore()}
-    <TownTrace />
-    <div class="more">
-      <button class="ws-btn quiet" disabled={busy} onclick={onBack} title="Its streets as generated again"><Icon name="reset" size={16} /> Back to generated</button>
-    </div>
-    {/snippet}
-    {#if !part}
-      {@render handMore()}
-    {:else if part === 'streets'}
-      <MoreFold tool="streets">{@render handMore()}</MoreFold>
-    {/if}
+    {#if streets_}<TownTrace />{/if}
   {/if}
   {#if !peek && plan}
-    {#if brush || mode === 'equalize' || !selected}
+    {#if hint && (brush || mode === 'equalize' || !selected)}
       <div class="ws-hint">{hint}{mode === 'select' ? '' : ' Applied when you let go.'}</div>
     {/if}
     {#if brush}
@@ -351,49 +332,18 @@
         <input type="range" min="0.25" max="4" step="0.05" bind:value={size} />
       </label>
     {/if}
-    {#if walls_}
-    <section class="card" aria-label="Walls">
-      <label class="ws-switchrow">
-        <span class="ws-grow"><b>Walls</b><span class="ws-muted"> · {plan.walls.generated ? 'it was built with walls' : 'it was built without'}</span></span>
-        <input type="checkbox" class="ws-switch" checked={plan.walls.built} disabled={busy} onchange={(e) => onChange({ walls: (e.currentTarget as HTMLInputElement).checked }, 'walls')} />
-      </label>
-      {#if plan.walls.built}
-        <div>{plural(gateCount, 'gate')}, {plural(towerCount, 'tower')}</div>
-        <div class="ws-hint">Choose, then click a ringed corner on the wall to add or take away a gate or a tower.</div>
-      {/if}
-    </section>
+    {#if walls_ && !plan.walls.built}
+      <div class="zoom">
+        <span class="ws-grow">It has no walls.</span>
+        <button class="ws-btn" disabled={busy} onclick={() => onChange({ walls: true }, 'walls')}><Icon name="wall" size={16} /> Build walls</button>
+      </div>
     {/if}
-    {#snippet districts()}
-    {#if plan.districts?.length}
-      <section class="card" aria-label="Districts">
-        <div class="title"><span class="ws-grow"><b>Districts</b></span></div>
-        <div class="dists">
-        {#each districtList as d (d.id)}
-          <div class="dist">
-            {#if renaming === d.id}
-              <input class="ws-input ws-grow" type="text" maxlength="80" bind:value={renameTo} aria-label="District name" onkeydown={(e) => (e.key === 'Enter' ? saveRename() : e.key === 'Escape' && (renaming = null))} />
-              <button class="ws-btn" onclick={saveRename}>Save</button>
-            {:else}
-              <button class="ws-btn quiet ws-grow name" class:dim={hiddenIds.includes(d.id)} title="Pick its first patch" onclick={() => d.patches[0] !== undefined && onPatch?.(d.patches[0])}>{districtName(d) || 'Unnamed'}<span class="ws-muted"> · {d.kind}, {plural(d.patches.length, 'patch')}</span></button>
-              <button class="ws-icon-btn" aria-label="Rename {districtName(d)}" title="Rename" onclick={() => ((renaming = d.id), (renameTo = districtName(d)))}><Icon name="pencil" size={16} /></button>
-              <button class="ws-icon-btn" aria-label={hiddenIds.includes(d.id) ? 'Show on the map' : 'Hide from the map'} title={hiddenIds.includes(d.id) ? 'Show its name on the map' : 'Hide its name from the map'} onclick={() => onHide?.(d.id, !hiddenIds.includes(d.id))}><Icon name={hiddenIds.includes(d.id) ? 'eye-off' : 'eye'} size={16} /></button>
-            {/if}
-          </div>
-        {/each}
-        </div>
-        <div class="row">
-          <button class="ws-btn" disabled={busy || !districtable} title={districtable ? 'A district of its own, taking the picked patch' : selected ? 'Open country is in no district: give it a ward built on first' : 'Pick a patch first'} onclick={() => (naming = true)}><Icon name="plus" size={16} /> New district</button>
-        </div>
-        {#if naming && selected}
-          <div class="row">
-            <input class="ws-input ws-grow" type="text" minlength="1" maxlength="80" placeholder="Name (an existing name joins it)" bind:value={newName} disabled={busy} onkeydown={(e) => e.key === 'Enter' && makeDistrict()} />
-            <button class="ws-btn" disabled={busy || !newName.trim()} onclick={makeDistrict}>Make</button>
-            <button class="ws-btn" disabled={busy} onclick={() => (naming = false)}>Cancel</button>
-          </div>
-        {/if}
-      </section>
+    {#if newDistrict && streets_ && !naming}
+      <div class="zoom" role="status">
+        <span class="ws-grow">{selected ? 'Open country is in no district: click a part of the town, or give this one a ward that is built on.' : 'Click the part of the town the new district takes.'}</span>
+        <button class="ws-btn quiet" onclick={stopNaming}>Cancel</button>
+      </div>
     {/if}
-    {/snippet}
     {#if selected && streets_}
       <section class="card" aria-label="Patch">
         <div class="title">
@@ -423,7 +373,7 @@
               <div class="row">
                 <input class="ws-input ws-grow" type="text" minlength="1" maxlength="80" placeholder="Name (an existing name joins it)" bind:value={newName} disabled={busy} onkeydown={(e) => e.key === 'Enter' && makeDistrict()} />
                 <button class="ws-btn" disabled={busy || !newName.trim()} onclick={makeDistrict}>Make</button>
-                <button class="ws-btn" disabled={busy} onclick={() => (naming = false)}>Cancel</button>
+                <button class="ws-btn" disabled={busy} onclick={stopNaming}>Cancel</button>
               </div>
             {/if}
           </div>
@@ -528,48 +478,7 @@
         {/if}
       </section>
     {/if}
-    {#if part}
-      {#if plan.set_aside.length}
-        <div class="aside">Set aside since the world changed: {plan.set_aside.join('; ')}.</div>
-      {/if}
-    {/if}
-    {#snippet planMore()}
-    <section class="card" aria-label="Lay out by hand">
-      <div class="row">
-        <span class="ws-grow"><b>Streets by hand</b><span class="ws-muted"> · draw, split, join and move its streets one by one; its blocks follow them</span></span>
-        <button class="ws-btn" disabled={busy} onclick={onLayOut} title="Its streets as they are now, to change by hand"><Icon name="road" size={16} /> Lay out by hand</button>
-      </div>
-    </section>
-    {#if !part}
-      {#if plan.set_aside.length}
-        <div class="aside">Set aside since the world changed: {plan.set_aside.join('; ')}.</div>
-      {/if}
-    {/if}
-    {#if plan.edited}
-      <div class="more">
-        <button class="ws-btn quiet" aria-haspopup="menu" aria-expanded={resetOpen} onclick={() => (resetOpen = !resetOpen)}><Icon name="more" size={16} /> Reset</button>
-        {#if resetOpen}
-          <div class="menu ws-panel up" role="menu" aria-label="Reset">
-            <button class="ws-btn quiet" role="menuitem" disabled={busy} onclick={() => ((resetOpen = false), onChange({ reset: 'corners' }, 'corners'))}>Corners as generated</button>
-            <button class="ws-btn quiet" role="menuitem" disabled={busy} onclick={() => ((resetOpen = false), onChange({ reset: 'patches' }, 'wards'))}>Wards as generated</button>
-            {#if plan.corners.some((c) => c.square_generated !== undefined)}
-              <button class="ws-btn quiet" role="menuitem" disabled={busy} onclick={() => ((resetOpen = false), onChange({ reset: 'squares' }, 'squares'))}>Squares as generated</button>
-            {/if}
-            <button class="ws-btn quiet" role="menuitem" disabled={busy} onclick={() => ((resetOpen = false), onChange({ reset: 'all' }, 'all'))}><Icon name="reset" size={16} /> All as generated</button>
-          </div>
-        {/if}
-      </div>
-    {/if}
-    <TownTrace />
-    {/snippet}
-    {#if !part}
-      {@render planMore()}
-    {:else if part === 'streets'}
-      <MoreFold tool="streets">
-        {@render districts()}
-        {@render planMore()}
-      </MoreFold>
-    {/if}
+    {#if streets_}<TownTrace />{/if}
   {/if}
 </div>
 
@@ -586,6 +495,10 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .head {
+    flex-wrap: wrap;
+    gap: 2px 4px;
   }
   .zoom {
     display: flex;
@@ -617,12 +530,7 @@
   .row .on {
     outline: 2px solid var(--ink);
   }
-  .aside {
-    color: var(--warn);
-    font-size: 12px;
-  }
-  .tools,
-  .more {
+  .tools {
     position: relative;
   }
   .menu {
@@ -638,10 +546,6 @@
     background: var(--paper-solid);
     box-shadow: var(--shadow-lg);
   }
-  .menu.up {
-    top: auto;
-    bottom: calc(100% + 2px);
-  }
   .menu .ws-btn {
     justify-content: flex-start;
     text-align: left;
@@ -652,25 +556,6 @@
   }
   .menu .on {
     outline: 2px solid var(--ink);
-  }
-  .dists {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    max-height: 190px;
-    overflow-y: auto;
-  }
-  .dist {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .dist .name {
-    justify-content: flex-start;
-    text-align: left;
-  }
-  .dist .dim {
-    opacity: 0.55;
   }
   .problems {
     display: flex;

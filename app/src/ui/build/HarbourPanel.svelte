@@ -36,7 +36,7 @@
   const wharfRange = $derived(harbour.kind === 'islet' ? null : harbour.kind === 'quay' ? SHORE_WIDTH : WHARF_WIDTH[harbour.kind]);
 </script>
 
-{#snippet changing()}Picked the <b>{harbourPicked}</b>{/snippet}
+{#snippet changing()}Changing the <b>{harbourPicked}</b>{/snippet}
 
 <ToolPanel title="Harbour" {near} {peek} zoomText="put one down" {onZoomIn} changing={harbourPicked ? changing : undefined} onRemove={onHarbourRemove} {onDone}>
   <div class="ws-seg" role="radiogroup" aria-label="Harbour">

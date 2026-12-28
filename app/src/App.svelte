@@ -1652,6 +1652,46 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     }
   }
 
+  /** What a town's card shows on Layout and Districts, and does with it. */
+  function townCard(f: Feature) {
+    const town = T.planCard(f);
+    return {
+      layout: {
+        town,
+        onChange: (req: TownRequest, what: string) => void T.townChange(req, what),
+        onWalls: () => T.openStreets(f, 'walls'),
+        onLayOut: () => void T.layOutByHand(f),
+        onBack: () => (T.streetBackAsk = true),
+      },
+      districts: {
+        town,
+        names: renames,
+        hiddenIds: edits.hidden ?? [],
+        onRename: rename,
+        onHide: N.setHidden,
+        // (With Streets open its first patch is picked there, to change; else its own card shows.)
+        onShow: (id: string, patch?: number) => {
+          if (!townOn || T.townPart !== 'streets' || patch === undefined) return void showPlace(id);
+          T.townPatch = patch;
+          T.townCorner = null;
+          shell.card = false;
+        },
+        onBlock: (b: number) => T.pickBlock(f, b),
+        onNew: () => T.askDistrict(f),
+      },
+    };
+  }
+
+  /** Streets' Settings: its town's card on Layout (the panel put away where they don't fit together). */
+  function townSettings() {
+    const f = layoutFeature(T.townIndex);
+    if (!f) return;
+    T.setCardTab(f.id, 'layout');
+    void choose({ kind: 'feature', feature: f }, false);
+    if (shell.phone) [shell.card, shell.snap] = [true, 'half'];
+    else if (shell.short) go(null);
+  }
+
   /** Select's Info: the card a click outside Edit gives for `t`. */
   async function thingInfo(t: Thing) {
     const f = t.id ? overlay?.features.find((g) => g.id === t.id) : undefined;
@@ -2998,6 +3038,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       () => (sketchOn && underlay.adjust ? ((underlay.adjust = false), true) : false),
       () => (townOn && townUnderlay.adjust ? ((townUnderlay.adjust = false), true) : false),
       () => (T.townMerging ? ((T.townMerging = false), true) : false),
+      () => (T.newDistrict ? ((T.newDistrict = false), true) : false),
       () => (townOn && (T.townPatch !== null || T.townCorner !== null) ? ((T.townPatch = null), (T.townCorner = null), true) : false),
       () => (P.placeArmed ? (P.disarmPlace(), true) : false),
       () => (pickTool ? ((pickTool = null), syncTool(), true) : false),
@@ -3383,8 +3424,6 @@ import { pocketTools } from './editor/tools/pockets.svelte';
             bind:wallSpacing={T.wallSpacing}
             bind:wallName={T.wallName}
             onStreets={(reqs, what) => void T.streetChanges(reqs, what)}
-            onLayOut={() => void T.streetChange({ op: 'lay_out_by_hand' }, 'lay out')}
-            onBack={() => (T.streetBackAsk = true)}
             onStreet={(req, what) => void T.streetChange(req, what)}
             onStreetFinish={(closed) => T.streetTool?.finish(closed)}
             onStreetBack={() => T.streetTool?.back()}
@@ -3395,10 +3434,9 @@ import { pocketTools } from './editor/tools/pockets.svelte';
             picking={T.townPicking}
             onChangeTown={() => (T.townPicking = !T.townPicking)}
             names={renames}
-            hiddenIds={edits.hidden ?? []}
-            onRename={rename}
-            onHide={N.setHidden}
-            onPatch={(p) => ((T.townPatch = p), (T.townCorner = null))}
+            newDistrict={T.newDistrict}
+            onNewDistrict={(on) => (T.newDistrict = on)}
+            onSettings={townSettings}
             part={T.townPart}
           />{/if}
         {:else if groundOn}
@@ -3660,6 +3698,10 @@ import { pocketTools } from './editor/tools/pockets.svelte';
               : {}}
       onUnsettle={sel.kind === 'feature' ? P.unsettleAction(sel.feature.id) : undefined}
       settle={sel.kind === 'feature' ? Q.settleCard(sel.feature) : null}
+      tab={sel.kind === 'feature' ? T.cardTab(sel.feature.id) : undefined}
+      onTab={(t) => sel.kind === 'feature' && T.setCardTab(sel.feature.id, t)}
+      town={sel.kind === 'feature' && T.streetsCard(sel.feature)?.ok ? townCard(sel.feature) : null}
+      wantPlan={T.wantPlan}
       knownFor={sel.kind === 'feature' ? Q.knownFor(sel.feature.id) : null}
       roof={sel.kind === 'district' ? (edits.roofs?.[sel.hit.id] ?? null) : null}
       onRoof={sel.kind === 'district' ? (m) => Q.setRoofs(sel.hit.id, m) : undefined}

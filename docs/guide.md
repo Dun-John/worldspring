@@ -43,9 +43,11 @@ Edit starts on Select (`A`). Click anything on the map to see what it is, or dra
 (hold Shift for a lasso). The card that opens deletes or changes what you picked: buildings, roads, streets,
 lanes, paths and fences, generated or your own, one at a time or everything in the box.
 
-A town's card also sets its culture, how planned its streets are, its street pattern and what it is known for: a
+A town's card has all its settings, on tabs. Overview sets its culture, economy, size and what it is known for: a
 canal city, a terraced one, a citadel over the lower town, a ruined quarter, a stepped quarry, a great tree and so on.
-It lists only what the town's land allows. The town is laid out anew when you change one of these, and no other town changes.
+It lists only what the town's land allows. Layout sets how planned its streets are, their pattern and the walls, and
+lays the streets out by hand. Districts lists its districts to show, rename or hide. Notes keeps what you write, with
+the people, plots and places there. The town is laid out anew when you change one of these, and no other town changes.
 
 A district's card picks the roof most of its houses have: thatch, slate, clay tile and so on. Its landmarks keep
 their own.
@@ -57,8 +59,8 @@ the Gazetteer lists the roads and fences you removed so you can bring them back.
 | Group › tool | What it does |
 |---|---|
 | Settlements › Places (`S`) | Adds a village, town, city or metropolis, and the world is remade around it. Take back, Undo or Remove on its card takes it away again, and Notes keeps what you made on it. Also adds your own ruins, dungeons, crypts, catacombs, caves, mines, towers, camps and roadside inns, with their size, depth and theme. |
-| Settlements › Streets (`U`) | Re-plans the town in view. Pick its street pattern (grid, rings, radial, linear, castrum or cul-de-sac), drag its ward corners, or move them with brushes (Push, Smudge, Grow, Shrink, Soften, Even out). You can give a ward another use, change, merge or reroll its lots, or clear a ward and build your own. Lay out by hand makes the town's streets yours to draw, join, widen or delete, with each block filled with houses, lots of your choosing or open ground, and a street lined with houses. |
-| Settlements › Town wall (`Shift+U`) | Puts the walls up or takes them down. Click a corner on the wall for a gate or a tower. |
+| Settlements › Streets (`U`) | Re-plans the town in view. Drag its ward corners, or move them with brushes (Push, Smudge, Grow, Shrink, Soften, Even out). You can give a ward another use, change, merge or reroll its lots, or clear a ward and build your own. Lay out by hand, on the town's card, makes the town's streets yours to draw, join, widen or delete, with each block filled with houses, lots of your choosing or open ground, and a street lined with houses. |
+| Settlements › Town wall (`Shift+U`) | Changes the town's wall (the town's card puts it up or takes it down). Click a corner on the wall for a gate or a tower. |
 | Settlements › Join or leave (`Shift+J`) | Anything you build within 300 ft of a town joins it, with its people, style and shops. This tool picks what belongs to a town and what doesn't. Outskirts you take out become a place of their own. |
 | Buildings | Draw a building (`B`) as a rectangle, a polygon or a round tower. One building (`Q`) sets one down facing the nearest street. Row of houses (`E`) lines a street, and can lay a road along it. Fill an area (`L`) with buildings, lots or open ground. Castle & walls (`K`, `W`) raises a castle anywhere. |
 | Roads & water | Roads (`V`): a road over water gets a bridge. Crossing (`X`) puts a bridge, ford or ferry across a river from bank to bank. Water (`I`) paints or outlines lakes, ponds, moats and inlets, and Lava (`Shift+I`) lava rivers and pits that glow and scorch the ground. Docks & islets (`H`) brushes a quay along the shore, or lays piers and breakwaters. |

@@ -32,6 +32,9 @@ export interface StreetsHost {
   flyToSize(x: number, y: number, size: number): void;
 }
 
+/** The parts of a settlement's card. */
+export type CardTab = 'overview' | 'layout' | 'districts' | 'notes';
+
 export function streetTools(host: StreetsHost) {
   // Edit › Streets: the town in view laid out anew by hand (the ward editor, `editor/town.ts`).
   let townTool = $state.raw<TownTool | null>(null);
@@ -95,6 +98,18 @@ export function streetTools(host: StreetsHost) {
   };
   /** "Back to generated" waiting for its answer. */
   let streetBackAsk = $state(false);
+  /** How many cards show what needs the town's plan (Layout, Districts), Streets open or not. */
+  let planWanted = $state(0);
+  const planOn = $derived(host.townOn || planWanted > 0);
+  /** Read the selected town's plan while it is shown; call what comes back when it no longer is. */
+  function wantPlan(): () => void {
+    untrack(() => planWanted++);
+    return () => untrack(() => planWanted--);
+  }
+  /** The tab a settlement's card is on, kept for the last one it was changed on. */
+  let cardTabOn = $state.raw<{ id: string; tab: CardTab } | null>(null);
+  /** New district was asked for on the card: the patch picked next takes its name. */
+  let newDistrict = $state(false);
   /** Whether the town in view is laid out by hand. */
   const townHand = $derived(townIndex >= 0 && !!host.edits.streets?.[String(townIndex)]);
   /** The edits' streets as last seen, and how often they have changed (the plan is read again). */
@@ -102,6 +117,7 @@ export function streetTools(host: StreetsHost) {
   let streetsEpoch = 0;
   /** What the plan shown was read for: the town and its edit. */
   let townRead = '';
+  let townReadWorld: unknown = null;
   let townAsked = 0;
   const townSelected = $derived(townPlan?.patches.find((p) => p.patch === townPatch) ?? null);
   const townCornerPicked = $derived(townPlan?.corners.find((c) => c.corner === townCorner) ?? null);
@@ -180,22 +196,54 @@ export function streetTools(host: StreetsHost) {
     townRead = '';
   }
 
-  /** A settlement card's Streets button: null (not a settlement), or whether its layout can be edited. */
+  /** A settlement card's Edit streets button: null (not a settlement), or whether its layout can be edited. */
   function streetsCard(f: Feature): { ok: boolean; why: string } | null {
     const li = host.layoutIndexOf(f.id);
     if (li < 0 || !(li < host.settlements.length || (li >= host.firstCreated && (f.kind === 'village' || f.kind === 'town')))) return null;
-    if (!host.view.hasTown(li)) return { ok: false, why: 'Villages grow along their roads' };
+    if (!host.view.hasTown(li)) return { ok: false, why: 'Villages grow along their roads, so there are no streets to edit' };
     return { ok: true, why: 'Lay out its streets, walls and wards' };
   }
 
-  function openStreets(f: Feature) {
-    void host.choose({ kind: 'feature', feature: f }, true);
+  /** Streets (or Town wall) opened on `f`, the map taken there unless it is open already. */
+  function openStreets(f: Feature, part: 'streets' | 'walls' = 'streets') {
+    if (!host.townOn || townIndex !== host.layoutIndexOf(f.id)) void host.choose({ kind: 'feature', feature: f }, true);
     host.go('edit', 'town');
+    if (!host.townOn) return;
+    townPart = part;
+    shell.card = false;
+  }
+
+  /** The card's New district: Streets opened, where the patch picked is asked its name. */
+  function askDistrict(f: Feature) {
+    openStreets(f);
+    newDistrict = host.townOn;
+    // (On a phone the sheet is brought up, to show what to do and then the name.)
+    if (shell.phone && shell.snap === 'peek') shell.snap = 'half';
+  }
+
+  /** The town laid out by hand, from its card: its streets as they are, then Streets opened on them. */
+  async function layOutByHand(f: Feature) {
+    if (await streetChange({ op: 'lay_out_by_hand' }, 'lay out')) openStreets(f);
+  }
+
+  /** A hand town's block picked in Streets (its district asked for on the card). */
+  function pickBlock(f: Feature, id: number) {
+    openStreets(f);
+    if (host.townOn) streetPick = { kind: 'block', id };
+  }
+
+  /** What a town's card shows of its plan (Layout and Districts): the plan once read, else why not. */
+  function planCard(f: Feature) {
+    const li = host.layoutIndexOf(f.id);
+    const plan = townPlan?.layout === li ? townPlan : null;
+    const streets = streetPlan?.layout === li ? streetPlan : null;
+    return { plan, streets, note: plan || streets ? '' : townIndex === li && townNote ? townNote : 'Reading the town’s plan…', busy: townBusy };
   }
 
   function disarmTown() {
     townTool = null;
     streetTool = null;
+    newDistrict = false;
     streetPick = null;
     streetDrawn = 0;
     townMerging = false;
@@ -216,14 +264,15 @@ export function streetTools(host: StreetsHost) {
   });
 
   // The town edited, while the tab is open: the selected settlement's, else the one at the middle of the
-  // map as seen (above a phone's sheet, not under it).
+  // map as seen (above a phone's sheet, not under it). With only its card open: the selected one.
   $effect(() => {
     const c = host.hud?.center;
     void host.overlay;
     const s = host.selection;
     const top = shell.sheetTop;
-    if (!host.townOn || !c || townBusy) return;
+    if (!planOn || !c || townBusy) return;
     let i = selectedTown(s);
+    if (i < 0 && !host.townOn) return;
     if (i < 0) {
       const dy = shell.phone && Number.isFinite(top) ? ((top - window.innerHeight) / 2) * (host.hud?.ftPerPx ?? 0) : 0;
       i = host.view.townAt(c.x, c.y + dy);
@@ -238,10 +287,10 @@ export function streetTools(host: StreetsHost) {
     }
   });
 
-  // Its plan, read again when the town or its edit changes (here, by undo, from elsewhere) or
+  // Its plan (Streets open, or its card's Layout or Districts), read again when the town or its edit changes (here, by undo, from elsewhere) or
   // the world is made again.
   $effect(() => {
-    if (!host.townOn || !townTool || !host.overlay) return;
+    if (!planOn || (host.townOn && !townTool) || !host.overlay) return;
     const i = townIndex;
     if (host.edits.streets !== streetsSeen) {
       streetsSeen = host.edits.streets;
@@ -251,6 +300,12 @@ export function streetTools(host: StreetsHost) {
     const key = `${i}|${edit}|${host.view.geom?.world_hash ?? host.world.seed}|${host.overlay.features.length}`;
     if (key === townRead) return;
     townRead = key;
+    // (Another world's plan is never shown as this one's while this one's is read.)
+    const w = host.view.geom?.world_hash ?? host.world.seed;
+    if (w !== townReadWorld) {
+      townReadWorld = w;
+      untrack(() => ((townPlan = null), setStreetPlan(null)));
+    }
     void untrack(() => readTownPlan(i));
   });
 
@@ -471,7 +526,7 @@ export function streetTools(host: StreetsHost) {
   }
 
   function townZoomIn() {
-    const f = host.settlements[townIndex];
+    const f = host.layoutFeature(townIndex);
     if (f) host.flyToSize(f.x, f.y, townSpan());
   }
 
@@ -549,6 +604,15 @@ export function streetTools(host: StreetsHost) {
     armTown,
     streetsCard,
     openStreets,
+    askDistrict,
+    layOutByHand,
+    pickBlock,
+    planCard,
+    wantPlan,
+    cardTab: (id: string): CardTab => (cardTabOn?.id === id ? cardTabOn.tab : 'overview'),
+    setCardTab: (id: string, tab: CardTab) => (cardTabOn = { id, tab }),
+    get newDistrict() { return newDistrict; },
+    set newDistrict(v) { newDistrict = v; },
     disarmTown,
     get townPicking() { return townPicking; },
     set townPicking(v) { townPicking = v; },

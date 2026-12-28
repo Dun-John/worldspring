@@ -67,14 +67,14 @@
 <div class="ws-field">
   Roof shape
   <div class="tints" role="radiogroup" aria-label="Roof shape">
-    <button class="ws-chip" class:on={settings.rshape === ''} role="radio" aria-checked={settings.rshape === ''} onclick={() => (settings.rshape = '')} title="Picked for it">Picked</button>
+    <button class="ws-chip" class:on={settings.rshape === ''} role="radio" aria-checked={settings.rshape === ''} onclick={() => (settings.rshape = '')} title="Picked for it">Auto</button>
     {#each ROOF_SHAPES as r (r)}<button class="ws-chip" class:on={settings.rshape === r} role="radio" aria-checked={settings.rshape === r} onclick={() => (settings.rshape = r)}>{label(r)}</button>{/each}
   </div>
 </div>
 <div class="ws-field">
   Roof material
   <div class="tints" role="radiogroup" aria-label="Roof material">
-    <button class="ws-chip" class:on={settings.material === ''} role="radio" aria-checked={settings.material === ''} onclick={() => ((settings.material = ''), (settings.shade = ''))} title="Picked for it">Picked</button>
+    <button class="ws-chip" class:on={settings.material === ''} role="radio" aria-checked={settings.material === ''} onclick={() => ((settings.material = ''), (settings.shade = ''))} title="Picked for it">Auto</button>
     {#each ROOF_MATERIALS as m, i (m)}
       <button class="swatch" class:on={settings.material === m} role="radio" aria-checked={settings.material === m} style:background={hex(ROOF_MATERIAL_RGB[i])} onclick={() => ((settings.material = m), (settings.shade = ''))} title={label(m)} aria-label={label(m)}></button>
     {/each}
@@ -83,7 +83,7 @@
 <div class="ws-field">
   Roof colour
   <div class="tints" role="radiogroup" aria-label="Roof colour">
-    <button class="ws-chip" class:on={settings.shade === ''} role="radio" aria-checked={settings.shade === ''} onclick={() => (settings.shade = '')} title="Picked for it">Picked</button>
+    <button class="ws-chip" class:on={settings.shade === ''} role="radio" aria-checked={settings.shade === ''} onclick={() => (settings.shade = '')} title="Picked for it">Auto</button>
     {#if settings.material}
       {#each ROOF_SHADES[ROOF_MATERIALS.indexOf(settings.material)] as c, k (k)}
         <button class="swatch" class:on={settings.shade === k} role="radio" aria-checked={settings.shade === k} style:background={hex(c)} onclick={() => (settings.shade = k)} title={k === 2 ? 'Usual' : `Variant ${k + 1}`} aria-label={k === 2 ? 'Usual colour' : `Variant ${k + 1}`}></button>

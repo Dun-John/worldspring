@@ -254,7 +254,7 @@
         <div class="ws-field">
           Keep
           <div class="ws-seg" role="radiogroup" aria-label="Keep">
-            {#each [['', 'Rolled'], ['square', 'Square'], ['round', 'Round']] as [k, label] (k)}
+            {#each [['', 'Auto'], ['square', 'Square'], ['round', 'Round']] as [k, label] (k)}
               {@const on = (f.keep_shape ?? '') === k}
               <button class:on aria-pressed={on} disabled={busy} onclick={() => !on && setFill({ ...f, keep_shape: (k || undefined) as 'square' | 'round' | undefined })}>{label}</button>
             {/each}

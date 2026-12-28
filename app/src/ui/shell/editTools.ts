@@ -61,8 +61,8 @@ export const GROUPS: { key: GroupKey; label: string; icon: IconName }[] = [
 export const EDIT_TOOLS: EditToolDef[] = [
   { key: 'select', group: null, label: 'Select', short: 'Select', icon: 'pointer', kbd: 'A', tab: 'build', mode: 'select', purpose: 'all', hint: 'Click anything to see what it is; drag a box, or Shift-drag a lasso, for many.' },
   { key: 'places', group: 'settlements', label: 'Places', short: 'Places', icon: 'pin', kbd: 'S', tab: 'sites', hint: 'Click the map to add a town, ruin, dungeon, cave, mine, tower, camp or inn.' },
-  { key: 'streets', group: 'settlements', label: 'Streets', short: 'Streets', icon: 'wards', kbd: 'U', tab: 'town', part: 'streets', hint: 'Re-plan the town in view: move its corners, set each area’s ward and lots.' },
-  { key: 'townwall', group: 'settlements', label: 'Town wall', short: 'Town wall', icon: 'tower', kbd: 'Shift+U', tab: 'town', part: 'walls', hint: 'Walls on or off; click a ringed corner on the wall for a gate or a tower.' },
+  { key: 'streets', group: 'settlements', label: 'Streets', short: 'Streets', icon: 'wards', kbd: 'U', tab: 'town', part: 'streets', hint: 'Draw on the town in view: move its corners, set each part’s ward and lots.' },
+  { key: 'townwall', group: 'settlements', label: 'Town wall', short: 'Town wall', icon: 'tower', kbd: 'Shift+U', tab: 'town', part: 'walls', hint: 'Click a ringed corner on the wall to add or take away a gate or a tower.' },
   { key: 'members', group: 'settlements', label: 'Join or leave a town', short: 'Join or leave', icon: 'link', kbd: 'Shift+J', tab: 'build', mode: 'select', purpose: 'members', hint: 'Click or box what should be part of a town, or taken out of one.' },
   { key: 'draw', group: 'buildings', label: 'Draw a building', short: 'Draw', icon: 'polygon', kbd: 'B', tab: 'build', mode: 'building', hint: 'Drag a rectangle, click a polygon’s corners, or drag out a round tower.' },
   { key: 'single', group: 'buildings', label: 'Single building', short: 'One building', icon: 'stamp', kbd: 'Q', tab: 'build', mode: 'stamp', hint: 'Click to set one down, facing the nearest street.' },

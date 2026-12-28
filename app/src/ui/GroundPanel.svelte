@@ -80,7 +80,7 @@
 <div class="ground">
   <div class="ws-seg modes" role="radiogroup" aria-label="Tool">
     {#each MODES as m (m.key)}
-      <button class:on={settings.mode === m.key} aria-pressed={settings.mode === m.key} onclick={() => (settings.mode = m.key)} title="{m.label}{m.key === 'restore' ? ' (was Restore)' : ''} ({m.kbd})"><Icon name={m.icon} size={16} />{m.label}</button>
+      <button class:on={settings.mode === m.key} aria-pressed={settings.mode === m.key} onclick={() => (settings.mode = m.key)} title="{m.label} ({m.kbd})"><Icon name={m.icon} size={16} />{m.label}</button>
     {/each}
   </div>
   {#if inside}

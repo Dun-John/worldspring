@@ -72,7 +72,7 @@ export class LinkTool implements PointerTool {
     if (!layer) return false;
     const sq = this.squareAt(x, y);
     if (!sq) {
-      this.host.chip(x, y, linkable(layer) ? 'Pick a floor square' : 'Ways across go below ground: a site, the sewers or a cellar');
+      this.host.chip(x, y, linkable(layer) ? 'Pick a floor square' : 'Stairs and passages go below ground: a site, the sewers or a cellar');
       return true;
     }
     const end: LinkEnd = { level: `l:${sq.layer.interior.id}:${sq.layer.currentLevel}`, x: sq.i, y: sq.j };

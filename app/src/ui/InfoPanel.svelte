@@ -1,12 +1,17 @@
 <script lang="ts">
-  import { kbd } from './shell/layout.svelte';
   // Info panel for the selected feature or building; the name renames in place. Notes are
-  // edited here; the NPCs and plot points at the place open in the notebook.
+  // edited here; the NPCs and plot points at the place open in the notebook. A settlement's card
+  // holds all its settings, on tabs: Overview, Layout and Districts (a town with streets; its plan
+  // is read while one of these shows) and Notes. What is drawn on the map is Edit's.
+  import { kbd } from './shell/layout.svelte';
   import { ROOF_MATERIALS, ROOF_MATERIAL_RGB, type Npc, type Plot, type RoofMaterial } from '../gen/protocol';
-  import { hitName, kindIcon, kindLabel, type Selection } from './gazetteer';
+  import { SETTLEMENT_KINDS, hitName, kindIcon, kindLabel, type Selection } from './gazetteer';
   import Icon from './Icon.svelte';
   import SettlementEdit from './SettlementEdit.svelte';
+  import TownLayout from './TownLayout.svelte';
+  import TownDistricts from './TownDistricts.svelte';
   import NoteEditor from './NoteEditor.svelte';
+  import type { CardTab } from '../editor/tools/streets.svelte';
   import type { ComponentProps } from 'svelte';
 
   type Note = { text: string; tags?: string[]; at?: [number, number] };
@@ -66,9 +71,16 @@
     onRestore?: () => void;
     /** A settlement added from Edit › Places: take it away again (the world is remade without it). */
     onUnsettle?: () => void;
-    /** A settlement: its Settlement block (culture; tier, living, name and move for one added by
-     * hand). */
-    settle?: ComponentProps<typeof SettlementEdit> | null;
+    /** A settlement: its settings (culture, size, economy…), and what the card's menu does with it
+     * (move it, show its pin in the sketch). */
+    settle?: (Omit<ComponentProps<typeof SettlementEdit>, 'part'> & { onMove?: () => void; onSketch?: () => void }) | null;
+    /** The tab a settlement's card is on. */
+    tab?: CardTab;
+    onTab?: (tab: CardTab) => void;
+    /** A town with streets: its plan and what Layout and Districts do with it. */
+    town?: { layout: ComponentProps<typeof TownLayout>; districts: ComponentProps<typeof TownDistricts> } | null;
+    /** Read the town's plan while it is shown; returns what stops it. */
+    wantPlan?: () => () => void;
     /** What a town or city is known for ("Canal city"). */
     knownFor?: string | null;
     /** In a phone's sheet (which has its own frame and close). */
@@ -80,7 +92,7 @@
     /** Folded down (`peek`): a Details button that opens it up (Play folds the card so the table shows). */
     onMore?: () => void;
   }
-  let { roof = null, onRoof, knownFor = null, selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, docked = false, peek = false, play = false, onMore }: Props = $props();
+  let { roof = null, onRoof, knownFor = null, selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, tab = 'overview', onTab, town = null, wantPlan, docked = false, peek = false, play = false, onMore }: Props = $props();
   // (Playing shows the place, not its making: no Streets, Edit or Settlement block.)
   const streets = $derived(play ? null : streetsIn);
   const onStreets = $derived(play ? undefined : onStreetsIn);
@@ -89,14 +101,14 @@
   const settle = $derived(play ? null : settleIn);
   let cannot = $state(false);
   let confirmDelete = $state(false);
-  /** The ⋯ menu (hide, delete). */
+  /** The ⋯ menu (move, hide, delete…). */
   let more = $state(false);
   /** Places here: the first few, unless all were asked for. */
   const FEW = 8;
   let allPlaces = $state(false);
   $effect(() => {
     void id;
-    allPlaces = false;
+    allPlaces = more = confirmDelete = editing = false;
   });
 
   async function enter() {
@@ -117,6 +129,65 @@
         ? `district${selection.hit.district_kind === 'residential' ? '' : ` · ${selection.hit.district_kind}`}`
         : `${selection.hit.function.toLowerCase()}${selection.hit.category ? ` · ${selection.hit.category}` : ''}`,
   );
+  /** A settlement's size and people, from its description ("river town city, pop. 9,310, capital"). */
+  const settlement = $derived.by(() => {
+    if (selection.kind !== 'feature' || !SETTLEMENT_KINDS.includes(selection.feature.kind)) return null;
+    const f = selection.feature;
+    const lives = (f.detail ?? '').split(', pop.')[0].replace(/\s*\b(village|town|city|metropolis)( \(.*\))?$/, '').trim();
+    return { size: `${f.detail?.endsWith(', capital') ? 'Capital · ' : ''}${f.kind}`, people: /pop\. ([\d,]+)/.exec(f.detail ?? '')?.[1] ?? null, lives };
+  });
+
+  // A settlement's tabs: those it has something on.
+  const tabs = $derived<{ key: CardTab; label: string }[]>(
+    settle
+      ? [
+          { key: 'overview' as const, label: 'Overview' },
+          ...(streets?.ok || settle.planning ? [{ key: 'layout' as const, label: 'Layout' }] : []),
+          ...(streets?.ok ? [{ key: 'districts' as const, label: 'Districts' }] : []),
+          { key: 'notes' as const, label: 'Notes' },
+        ]
+      : [],
+  );
+  const shown = $derived<CardTab>(tabs.some((t) => t.key === tab) ? tab : 'overview');
+  const noted = $derived((note?.text ? 1 : 0) + npcsHere.length + plotsHere.length);
+  // (The town's plan is read only while a tab that needs it shows.)
+  const planShown = $derived(!!settle && !!streets?.ok && !peek && (shown === 'layout' || shown === 'districts'));
+  $effect(() => {
+    if (planShown) return wantPlan?.();
+  });
+  let strip = $state<HTMLElement>();
+  function tabKey(e: KeyboardEvent) {
+    const i = tabs.findIndex((t) => t.key === shown);
+    const to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    const k = (to + tabs.length) % tabs.length;
+    onTab?.(tabs[k].key);
+    strip?.querySelectorAll<HTMLElement>('[role=tab]')[k]?.focus();
+  }
+
+  const hasMenu = $derived(!!(settle?.onMove || settle?.onSketch || onHide || onDelete || onRestore || onRemove || onUnsettle));
+  let menuButton = $state<HTMLButtonElement>();
+  /** The menu opened: its first row takes the focus. */
+  const focusFirst = (el: HTMLElement) => el.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+  function menuKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      more = false;
+      menuButton?.focus();
+      return;
+    }
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=menuitem]')];
+    rows[(rows.indexOf(document.activeElement as HTMLElement) + step + rows.length) % rows.length]?.focus();
+  }
+  /** Focus gone elsewhere (or a click outside): the menu shuts. */
+  function menuOut(e: FocusEvent) {
+    if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) more = confirmDelete = false;
+  }
+
   const mi = (ft: number) => (ft / 5280).toFixed(1);
 
   /** Where a building is: its site (unless it is the building, drawn by hand), its district,
@@ -155,56 +226,61 @@
 
 {#snippet link(r: Ref)}<button class="link" onclick={() => onShow(r.id)} title="Show it on the map">{r.name}</button>{/snippet}
 
-<aside class="info" class:docked aria-label="Selected place">
+<aside class="info" class:docked class:peek aria-label="Selected place">
   <div class="head">
     {#if editing}
       <!-- svelte-ignore a11y_autofocus -->
       <input class="ws-input rename" bind:value={draft} onkeydown={key} onblur={commit} autofocus aria-label="New name" />
     {:else}
-      <button class="name" title="Rename" onclick={startEdit}>{name}<span class="pen"><Icon name="pencil" size={13} /><span class="word">Rename</span></span></button>
+      <button class="name" title="Rename" aria-label="{name}: rename" onclick={startEdit}>{name}<span class="pen"><Icon name="pencil" size={14} /></span></button>
+    {/if}
+    {#if hasMenu}
+      <div class="more-wrap" onfocusout={menuOut}>
+        <button bind:this={menuButton} class="ws-icon-btn" onclick={() => ((more = !more), (confirmDelete = false))} aria-label="More" title="More" aria-haspopup="menu" aria-expanded={more}><Icon name="more" /></button>
+        {#if more}
+          <div class="menu ws-panel" role="menu" tabindex="-1" aria-label="More for {name}" onkeydown={menuKey} use:focusFirst>
+            {#if settle?.onMove}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), settle.onMove?.())} title={settle.made ? 'Click the map where it goes: it keeps its name, notes, NPCs and plots; the changes made inside it are set aside' : 'Click the map where its pin goes: it waits for a remake'}><Icon name="move" size={16} /> Move</button>{/if}
+            {#if settle?.onSketch}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), settle.onSketch?.())} title="Open World › Sketch at its pin"><Icon name="sketch" size={16} /> Show in Sketch</button>{/if}
+            {#if onHide}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onHide(!hidden))} title={hidden ? 'Show its label and list it in search again' : 'Hide its label and leave it out of search'}><Icon name={hidden ? 'eye' : 'eye-off'} size={16} /> {hidden ? 'Show on the map' : 'Hide from the map'}</button>{/if}
+            {#if onRestore}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onRestore())} title="Undo every change made to it: what it is, storeys, roof, footprint"><Icon name="reset" size={16} /> As generated</button>{/if}
+            {#if onRemove}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onRemove())} title="Take it away, leaving open ground to build on (Undo brings it back)"><Icon name="trash" size={16} /> Remove</button>{/if}
+            {#if onDelete}<button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} role="menuitem" onclick={() => (confirmDelete ? ((more = confirmDelete = false), onDelete()) : (confirmDelete = true))} title={settle ? 'Take it off the map (Notes › Gazetteer › Set aside restores it)' : 'Remove this site from the world'}><Icon name="trash" size={16} /> {confirmDelete ? (settle ? 'Delete it?' : 'Delete for good?') : 'Delete'}</button>{/if}
+            {#if onUnsettle}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onUnsettle())} title="Make the world again without it (a remake). What was made on it is set aside in Notes"><Icon name="trash" size={16} /> Delete</button>{/if}
+          </div>
+        {/if}
+      </div>
     {/if}
     {#if !docked}<button class="ws-icon-btn" onclick={onClose} aria-label="Close" title={`Close${kbd(' (Esc)')}`}><Icon name="x" /></button>{/if}
   </div>
-  <div class="kind">{kind}</div>
+  {#if settlement}
+    <div class="kind">{settlement.size}{#if settlement.people}<span class="people">{settlement.people} people</span>{/if}</div>
+  {:else}
+    <div class="kind">{kind}</div>
+  {/if}
 
   <div class="actions">
     <button class="ws-btn" onclick={onFly}><Icon name="target" size={16} /> Go to</button>
     {#if selection.kind === 'building'}<button class="ws-btn" onclick={enter}><Icon name="enter" size={16} /> Enter</button>{/if}
     {#if onGoIn && selection.kind === 'feature'}<button class="ws-btn" onclick={onGoIn}><Icon name="enter" size={16} /> Enter</button>{/if}
     {#if peek && onMore}<button class="ws-btn" onclick={onMore} title="What it is, who is here and your notes"><Icon name="chevron-down" size={16} /> Details</button>{/if}
-    {#if streets && onStreets}<button class="ws-btn" onclick={onStreets} disabled={!streets.ok} title={streets.why}><Icon name="wards" size={16} /> Streets</button>{#if !streets.ok}<span class="muted why">{streets.why}</span>{/if}{/if}
+    {#if streets?.ok && onStreets}<button class="ws-btn" onclick={onStreets} title={streets.why}><Icon name="wards" size={16} /> Edit streets</button>{/if}
     {#if onDown}<button class="ws-btn" onclick={onDown} title="Into the site underground"><Icon name="stairs" size={16} /> Go down</button>{/if}
     {#if onEdit}<button class="ws-btn" onclick={onEdit} title="Change what it is, its storeys and roof, or draw it again"><Icon name="pencil" size={16} /> Edit</button>{/if}
-    {#if settle}
-      <button class="ws-btn" onclick={startEdit} title="Change its name"><Icon name="pencil" size={16} /> Rename</button>
-      {#if onHide}<button class="ws-btn" onclick={() => onHide(!hidden)} title={hidden ? 'Show its label and list it in search again' : 'Hide its label and leave it out of search'}><Icon name={hidden ? 'eye' : 'eye-off'} size={16} /> {hidden ? 'Show' : 'Hide'}</button>{/if}
-      {#if onDelete}<button class="ws-btn" class:danger={confirmDelete} onclick={() => (confirmDelete ? onDelete() : (confirmDelete = true))} onblur={() => (confirmDelete = false)} title="Take it off the map (Notes › Gazetteer › Deleted & set aside restores it)"><Icon name="trash" size={16} /> {confirmDelete ? 'Delete it?' : 'Delete'}</button>{/if}
-      {#if onUnsettle}<button class="ws-btn" onclick={onUnsettle} title="Make the world again without it (a remake). What was made on it is set aside in Notes"><Icon name="trash" size={16} /> Delete</button>{/if}
-    {:else}
-      <div class="more-wrap">
-        <button class="ws-icon-btn" onclick={() => ((more = !more), (confirmDelete = false))} aria-label="More" aria-expanded={more}><Icon name="more" /></button>
-        {#if more}
-          <div class="menu ws-panel" role="menu">
-            <button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), startEdit())} title="Change its name"><Icon name="pencil" size={16} /> Rename</button>
-            {#if onHide}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onHide(!hidden))} title={hidden ? 'Show its label and list it in search again' : 'Hide its label and leave it out of search'}><Icon name={hidden ? 'eye' : 'eye-off'} size={16} /> {hidden ? 'Show on the map' : 'Hide from the map'}</button>{/if}
-            {#if onDelete}<button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} role="menuitem" onclick={() => (confirmDelete ? onDelete() : (confirmDelete = true))} title={settle ? 'Take it off the map (Notes › Gazetteer › Set aside restores it)' : 'Remove this site from the world'}><Icon name="trash" size={16} /> {confirmDelete ? (settle ? 'Delete it?' : 'Delete for good?') : 'Delete'}</button>{/if}
-            {#if onRestore}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onRestore())} title="Undo every change made to it: what it is, storeys, roof, footprint"><Icon name="reset" size={16} /> As generated</button>{/if}
-            {#if onRemove}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onRemove())} title="Take it away, leaving open ground to build on (Undo brings it back)"><Icon name="trash" size={16} /> Remove</button>{/if}
-            {#if onUnsettle}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onUnsettle())} title="Make the world again without it (a remake). What was made on it is set aside in Notes"><Icon name="trash" size={16} /> Delete</button>{/if}
-          </div>
-        {/if}
-      </div>
-    {/if}
   </div>
   {#if cannot && selection.kind === 'building'}<div class="muted">There is no way in (open ground or ruins).</div>{/if}
 
-  {#if !peek}
+  {#snippet factLines()}
     <div class="facts">
       {#if selection.kind === 'feature'}
         {@const f = selection.feature}
         {#if parent}<div>in {@render link(parent)}</div>{/if}
-        {#if knownFor}<div>{knownFor}</div>{/if}
-        {#if f.detail}<div>{f.detail}</div>{/if}
+        {#if settlement}
+          <!-- (Its settings say these where they show.) -->
+          {#if !settle && settlement.lives}<div class="first">{settlement.lives}</div>{/if}
+          {#if !settle && knownFor}<div>{knownFor}</div>{/if}
+        {:else if f.detail}<div>{f.detail}</div>{/if}
+        {#if settle?.made}<div class="muted">Added by hand</div>{/if}
+        {#if settle && streets && !streets.ok}<div class="muted">{streets.why}</div>{/if}
         {#if f.elev_ft !== undefined}<div>Elevation {Math.round(f.elev_ft).toLocaleString()} ft</div>{/if}
         <div class="muted">{mi(f.x)} mi E, {mi(f.y)} mi S</div>
       {:else if selection.kind === 'district'}
@@ -220,19 +296,8 @@
         <div class="muted">{mi(b.x)} mi E, {mi(b.y)} mi S</div>
       {/if}
     </div>
-    {#if settle}<SettlementEdit {...settle} />{/if}
-    {#if selection.kind === 'district' && onRoof}
-      <div class="ws-field">
-        Most roofs
-        <div class="roofs" role="radiogroup" aria-label="Most roofs">
-          <button class="ws-chip" class:on={!roof} role="radio" aria-checked={!roof} onclick={() => onRoof(null)} title="As its people and wealth have it">Auto</button>
-          {#each ROOF_MATERIALS as m, i (m)}
-            {@const name = m.replace(/_/g, ' ')}
-            <button class="swatch" class:on={roof === m} role="radio" aria-checked={roof === m} style:background={`#${ROOF_MATERIAL_RGB[i].toString(16).padStart(6, '0')}`} onclick={() => onRoof(m)} title={name} aria-label={name}></button>
-          {/each}
-        </div>
-      </div>
-    {/if}
+  {/snippet}
+  {#snippet placeList()}
     {#if placesHere.length}
       <div class="here">
         <div class="sub">
@@ -245,6 +310,8 @@
         {#if !allPlaces && placesHere.length > FEW}<button class="item more" onclick={() => (allPlaces = true)}>{placesHere.length - FEW} more…</button>{/if}
       </div>
     {/if}
+  {/snippet}
+  {#snippet noteAndPeople()}
     <div class="note">
       <NoteEditor {note} onSave={saveNote} />
     </div>
@@ -262,6 +329,42 @@
       {/each}
       {#if !npcsHere.length && !plotsHere.length}<div class="muted">None yet.</div>{/if}
     </div>
+  {/snippet}
+
+  {#if !peek && settle}
+    <div class="ws-strip" role="tablist" aria-label="About {name}" tabindex="-1" bind:this={strip} onkeydown={tabKey}>
+      {#each tabs as t (t.key)}
+        <button role="tab" id="place-tab-{t.key}" aria-selected={shown === t.key} aria-controls="place-tabpanel" tabindex={shown === t.key ? 0 : -1} onclick={() => onTab?.(t.key)}>
+          <span>{t.label}{#if t.key === 'notes' && noted}<span class="badge" title="Notes, people and plots here"> {noted}</span>{/if}</span>
+        </button>
+      {/each}
+    </div>
+    <div class="panel" role="tabpanel" id="place-tabpanel" aria-labelledby="place-tab-{shown}">
+      {#key id}<SettlementEdit {...settle} part={shown === 'overview' || shown === 'layout' ? shown : null} />{/key}
+      {#if shown === 'overview'}{@render factLines()}
+      {:else if shown === 'layout'}{#if town}<TownLayout {...town.layout} />{/if}
+      {:else if shown === 'districts'}{#if town}{#key id}<TownDistricts {...town.districts} />{/key}{/if}
+      {:else}
+        {@render noteAndPeople()}
+        {@render placeList()}
+      {/if}
+    </div>
+  {:else if !peek}
+    {@render factLines()}
+    {#if selection.kind === 'district' && onRoof}
+      <div class="ws-field">
+        Most roofs
+        <div class="roofs" role="radiogroup" aria-label="Most roofs">
+          <button class="ws-chip" class:on={!roof} role="radio" aria-checked={!roof} onclick={() => onRoof(null)} title="As its people and wealth have it">Auto</button>
+          {#each ROOF_MATERIALS as m, i (m)}
+            {@const name = m.replace(/_/g, ' ')}
+            <button class="swatch" class:on={roof === m} role="radio" aria-checked={roof === m} style:background={`#${ROOF_MATERIAL_RGB[i].toString(16).padStart(6, '0')}`} onclick={() => onRoof(m)} title={name} aria-label={name}></button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+    {@render placeList()}
+    {@render noteAndPeople()}
   {/if}
 </aside>
 
@@ -304,6 +407,10 @@
     flex-direction: column;
     gap: 6px;
   }
+  /* (Folded down it is short: its menu hangs out below it.) */
+  .info.peek {
+    overflow: visible;
+  }
   .info.docked {
     position: static;
     width: auto;
@@ -315,6 +422,7 @@
     box-shadow: none;
   }
   .head {
+    position: relative;
     display: flex;
     align-items: flex-start;
     gap: 6px;
@@ -329,23 +437,17 @@
   }
   .pen {
     display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 12px;
-    font-weight: normal;
     margin-left: 6px;
     color: var(--ink-3);
-    opacity: 0;
-    vertical-align: 1px;
+    vertical-align: -1px;
   }
-  .name:hover .pen,
-  .name:focus-visible .pen {
-    opacity: 1;
+  .name:hover .pen {
+    color: var(--ink);
   }
-  @media (hover: none) {
-    .pen {
-      opacity: 0.7;
-    }
+  .name:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 1px;
+    border-radius: var(--radius-sm);
   }
   .rename {
     flex: 1;
@@ -354,17 +456,34 @@
   }
   .kind {
     margin-top: -4px;
-    font-style: italic;
     color: var(--ink-2);
-    text-transform: capitalize;
   }
-  /* (The menu hangs from the row's right edge, inside the card, however many buttons come first.) */
+  .kind::first-letter,
+  .first::first-letter {
+    text-transform: uppercase;
+  }
+  .people::before {
+    content: ' · ';
+  }
   .actions {
-    position: relative;
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
   }
+  .more-wrap {
+    display: flex;
+  }
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 4px;
+  }
+  .panel > .note:first-child {
+    padding-top: 0;
+    border-top: none;
+  }
+  /* (The menu hangs from the head's right edge, inside the card.) */
   .menu {
     position: absolute;
     right: 0;

@@ -183,7 +183,7 @@
     {#each tools as t (t.key)}
       <button class="ws-icon-btn" aria-pressed={settings.mode === t.key} title="{t.label} ({t.kbd})" aria-label={t.label} onclick={() => (settings = { ...settings, mode: t.key })}><Icon name={t.icon} /></button>
     {/each}
-    {#if onLinks}<button class="ws-icon-btn" aria-pressed="false" title="Ways across (J): stairs, ladders, passages to another level or place below ground" aria-label="Ways across" onclick={onLinks}><Icon name="link" /></button>{/if}
+    {#if onLinks}<button class="ws-icon-btn" aria-pressed="false" title="Stairs & passages (J): stairs, ladders, passages to another level or place below ground" aria-label="Stairs & passages" onclick={onLinks}><Icon name="link" /></button>{/if}
   </div>
   {#if settings.mode === 'prop' && (held || settings.prop)}
     <InHand

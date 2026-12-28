@@ -38,7 +38,7 @@
 <div class="links">
   <div class="ws-row">
     {#if onRooms}<button class="ws-btn quiet" onclick={onRooms} title="Back to the rooms (J)"><Icon name="room" size={16} /> Rooms</button>{/if}
-    <b class="grow">Ways across</b>
+    <b class="grow">Stairs &amp; passages</b>
   </div>
   <div class="ws-seg tight" role="radiogroup" aria-label="Way">
     {#each LINK_WAYS as w (w)}

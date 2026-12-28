@@ -240,7 +240,7 @@
         {/if}
       </div>
     {/if}
-    {#if !shown.length && !uploadShown}<div class="ws-hint empty">{needle ? 'Nothing by that name.' : filter === YOURS ? 'No pictures yet: upload them in Edit › Objects.' : 'Nothing here.'}</div>{/if}
+    {#if !shown.length && !uploadShown}<div class="ws-hint empty">{needle ? 'Nothing by that name.' : filter === YOURS ? 'No pictures yet: upload them in Edit › Props.' : 'Nothing here.'}</div>{/if}
   </div>
 
 </div>

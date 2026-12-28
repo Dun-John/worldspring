@@ -184,12 +184,12 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
   );
   const town: [string, TownMode, string][] = [
     ['V', 'select', 'Choose a patch, drag a corner'],
-    ['Q', 'displace', 'Push (Displace)'],
-    ['L', 'liquify', 'Smudge (Liquify)'],
-    ['O', 'bloat', 'Grow (Bloat)'],
-    ['I', 'pinch', 'Shrink (Pinch)'],
-    ['R', 'relax', 'Soften (Relax)'],
-    ['E', 'equalize', 'Even out (Equalize)'],
+    ['Q', 'displace', 'Push'],
+    ['L', 'liquify', 'Smudge'],
+    ['O', 'bloat', 'Grow'],
+    ['I', 'pinch', 'Shrink'],
+    ['R', 'relax', 'Soften'],
+    ['E', 'equalize', 'Even out'],
   ];
   // (Town wall has no brushes, nor a hand town's streets and areas; Streets no wall drawing.)
   const walls = () => k.editTool() === 'townwall';

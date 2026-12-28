@@ -169,7 +169,7 @@
 
 {#if form && !peek}
   <div class="scatter">
-    <button class="ws-btn quiet back" onclick={closeForm}><Icon name="chevron-left" size={16} /> Objects</button>
+    <button class="ws-btn quiet back" onclick={closeForm}><Icon name="chevron-left" size={16} /> Props</button>
     <div class="formhead">
       {#if form.preview}<img src={form.preview} alt="" />{/if}
       <div>

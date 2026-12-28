@@ -62,7 +62,7 @@
     {#each info.problems as p, i (i)}<div class="problem">! {p.charAt(0).toUpperCase() + p.slice(1)}</div>{/each}
     <div class="ws-row wrap">
       {#if info.source === 'edited'}<button class="ws-btn quiet" onclick={() => pk.clear()} title="Back to what the generator made here">As generated</button>{/if}
-      {#if onLinks}<button class="ws-btn quiet" onclick={onLinks} title="Stairs, ladders and passages to another level or place below ground">Ways across</button>{/if}
+      {#if onLinks}<button class="ws-btn quiet" onclick={onLinks} title="Stairs, ladders and passages to another level or place below ground">Stairs &amp; passages</button>{/if}
     </div>
   {/if}
 </section>
