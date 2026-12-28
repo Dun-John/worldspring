@@ -613,6 +613,11 @@ export function drawnWindows(sp: ShapedPlan, lv: InteriorLevel): DrawnWindow[] {
     const n = normalOut(T, dir);
     const poly = sp.polys[room];
     const depth = Math.max(WALL_HALF, (poly?.length ? depthTo(poly, at, n, mid, dir) : null) ?? WALL_HALF);
+    // (A round wall tower's: an arrow slit through its ring, `drawSlits`.)
+    if (sp.disc) {
+      out.push({ at, tangent: T, room });
+      continue;
+    }
     // (Thick enough for an embrasure: from the inner face to the outer one, half a square or more.)
     if (depth + WALL_HALF < 0.5) {
       out.push({ at: within(at, T, 0.3, 0.09, sp.parts), tangent: T, room });
@@ -799,9 +804,36 @@ export function shapedWalls(sp: ShapedPlan, lv: InteriorLevel, doors: DrawnDoor[
   return { kept, paint };
 }
 
-/** Floor through a thick wall (a door's threshold, a window's embrasure), with inked sides. */
-export function drawOpening(g: Graphics, quad: Pt[], fill: number, ink: number) {
-  g.poly(flat(quad)).fill(fill);
+/** The arc round `c` from `a` to `b` (both as far from it; the short way), as points. */
+export function arcBetween(c: Pt, a: Pt, b: Pt): Pt[] {
+  const r = Math.hypot(a[0] - c[0], a[1] - c[1]);
+  const [t0, t1] = [Math.atan2(a[1] - c[1], a[0] - c[0]), Math.atan2(b[1] - c[1], b[0] - c[0])];
+  const turn = Math.atan2(Math.sin(t1 - t0), Math.cos(t1 - t0));
+  const n = Math.max(2, Math.ceil(Math.abs(turn) / 0.06));
+  return Array.from({ length: n + 1 }, (_, k): Pt => [c[0] + Math.cos(t0 + (turn * k) / n) * r, c[1] + Math.sin(t0 + (turn * k) / n) * r]);
+}
+
+/** A round wall tower's arrow slits: each a dark cut through its ring, narrow at the outer face and a little
+ * wider at the inner one, between pale dressed stones. */
+export function drawSlits(g: Graphics, slits: DrawnWindow[], disc: NonNullable<ShapedPlan['disc']>, stone: number, dark: number) {
+  if (!slits.length) return;
+  const { c, r0, r } = disc;
+  for (const [more, color] of [[0.055, stone], [0, dark]]) {
+    for (const { at } of slits) {
+      const l = Math.hypot(at[0] - c[0], at[1] - c[1]);
+      const [ux, uy] = [(at[0] - c[0]) / l, (at[1] - c[1]) / l];
+      const p = (d: number, w: number): Pt => [c[0] + ux * d - uy * w, c[1] + uy * d + ux * w];
+      const [near, far] = [r0 - 0.09, r];
+      g.poly(flat([p(near, -0.13 - more), p(near, 0.13 + more), p(far, 0.045 + more), p(far, -0.045 - more)]));
+    }
+    g.fill(color);
+  }
+}
+
+/** Floor through a thick wall (a door's threshold, a window's embrasure), with inked sides; `round` a
+ * round wall tower's middle, its ends then along the ring's faces. */
+export function drawOpening(g: Graphics, quad: Pt[], fill: number, ink: number, round?: Pt) {
+  g.poly(flat(round ? [...arcBetween(round, quad[0], quad[1]), ...arcBetween(round, quad[2], quad[3])] : quad)).fill(fill);
   g.moveTo(quad[1][0], quad[1][1]).lineTo(quad[2][0], quad[2][1]).moveTo(quad[3][0], quad[3][1]).lineTo(quad[0][0], quad[0][1]).stroke({ width: WALL_OUT * 1.5, color: ink, cap: 'butt' });
 }
 

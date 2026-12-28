@@ -188,8 +188,7 @@ export function floorColor(kind: string, z: number, natural = false, raise = 0):
     return 0x9d978c;
   return 0xa87a4f;
 }
-/** Whether a floor colour (`floorColor`) is a stone floor's. */
-export const isStoneFloor = (c: number) => c === 0x9d978c || c === 0x8f8a80 || c === 0xa8a296 || c === 0x958f83;
+const STONE = (c: number) => c === 0x9d978c || c === 0x8f8a80 || c === 0xa8a296 || c === 0x958f83;
 /** A court's lawn (`floorColor`). */
 const LAWN = 0x7f9a56;
 /** A roof terrace's plaster (`floorColor`): no joints. */
@@ -205,7 +204,7 @@ const PLAIN = new Set([LAWN, PLASTER, FELT_FLOOR, SAND, MUDBRICK, BANK]);
 /** A floor square's pattern in its colour: planks along x on wood, flagstone joints on stone, none on a lawn. */
 export function floorPattern(i: number, j: number, c: number): [Pt, Pt][] {
   if (PLAIN.has(c)) return [];
-  if (!isStoneFloor(c)) return [1, 2, 3].map((k): [Pt, Pt] => [[i, j + k / 4], [i + 1, j + k / 4]]);
+  if (!STONE(c)) return [1, 2, 3].map((k): [Pt, Pt] => [[i, j + k / 4], [i + 1, j + k / 4]]);
   const odd = ((j % 2) + 2) % 2;
   return [
     [[i, j + 0.5], [i + 1, j + 0.5]],

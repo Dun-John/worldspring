@@ -899,7 +899,7 @@ export function spiralStair(g: Graphics, f: InteriorItem, rnd: () => number) {
       crossed = true;
     }
   }
-  if (crossed) g.stroke({ width: 0.04, color: 0x000000, alpha: 0.32 });
+  if (crossed) g.stroke({ width: 0.04, color: 0x000000, alpha: 0.46 });
   // The handrail round the outer edge, from the top tread down to the lowest.
   const end = a0 + n * step;
   const rail = arc(a0, end, (rout + r) / 2, 40);
