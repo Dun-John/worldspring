@@ -145,6 +145,22 @@
   const npc = $derived(tab === 'npcs' && current ? npcs[current] : undefined);
   const plot = $derived(tab === 'plots' && current ? plots[current] : undefined);
 
+  /** What is written in the NPC's folded fields. */
+  const filled = $derived(npc ? ([['status', npc.status], ['goals', npc.goals], ['appearance', npc.appearance], ['mannerisms', npc.mannerisms], ['tags', npc.tags.length]] as const).filter(([, v]) => v).map(([k]) => k) : []);
+  const anyFilled = $derived(filled.length > 0);
+  // Those fields are folded until one is filled in (here or by an agent). Emptied again they stay
+  // open while the entry does, and a fold shut by hand stays shut and says what it holds.
+  let restOpen = $state(false);
+  let restOf: string | null = null;
+  let hadAny = false;
+  $effect.pre(() => {
+    const id = npc ? current : null;
+    // (Only on turning filled: any other change to the entry leaves the fold as it was put.)
+    if (id !== restOf) [restOf, restOpen] = [id, anyFilled];
+    else if (anyFilled && !hadAny) restOpen = true;
+    hadAny = anyFilled;
+  });
+
   function setNpc(patch: Partial<Npc>, tool = 'update_npc') {
     if (!current || !npc) return;
     const next = { ...$state.snapshot(npc), ...patch } as Npc;
@@ -231,14 +247,12 @@
       </label>
       <div class="ws-grow col">
         <input class="ws-input title" value={npc.name} onchange={(e) => setNpc({ name: val(e).trim() || npc.name })} aria-label="Name" />
-        <div class="ws-row">
-          <select class="ws-input stance" value={npc.attitude.stance} onchange={(e) => setNpc({ attitude: { ...npc.attitude, stance: val(e) as Stance } })} aria-label="Attitude toward the players" style:color={STANCE_COLOR[npc.attitude.stance]}>
-            {#each STANCES as s (s)}<option value={s}>{s}</option>{/each}
-          </select>
-          <input class="ws-input ws-grow" placeholder="Status (alive, missing…)" value={npc.status ?? ''} onchange={(e) => setNpc({ status: val(e).trim() || undefined })} aria-label="Status" />
-        </div>
+        <select class="ws-input stance" value={npc.attitude.stance} onchange={(e) => setNpc({ attitude: { ...npc.attitude, stance: val(e) as Stance } })} aria-label="Attitude toward the players" style:color={STANCE_COLOR[npc.attitude.stance]}>
+          {#each STANCES as s (s)}<option value={s}>{s}</option>{/each}
+        </select>
       </div>
     </div>
+    <label class="ws-field">Attitude toward the players<textarea class="ws-input grow-text" rows="2" value={npc.attitude.text} onchange={(e) => setNpc({ attitude: { ...npc.attitude, text: val(e) } })} placeholder="Why they feel that way; what would change it"></textarea></label>
     <section>
       <div class="ws-label">Where</div>
       <div class="where">{#if npc.location}{placeName(npc.location.id)}{npc.location.level !== undefined ? ` · ${levelName(npc.location.id, npc.location.level) ?? `level ${npc.location.level + 1}`}` : ''}{npc.location.x !== undefined ? ' · placed' : ''}{:else}<span class="ws-muted">Not placed yet</span>{/if}</div>
@@ -248,12 +262,17 @@
         {#if npc.location}<button class="ws-btn quiet" onclick={unplace}>Clear</button>{/if}
       </div>
     </section>
-    <label class="ws-field">Attitude toward the players<textarea class="ws-input grow-text" rows="2" value={npc.attitude.text} onchange={(e) => setNpc({ attitude: { ...npc.attitude, text: val(e) } })} placeholder="Why they feel that way; what would change it"></textarea></label>
-    <label class="ws-field">Goals<textarea class="ws-input grow-text" rows="2" value={npc.goals} onchange={(e) => setNpc({ goals: val(e) })}></textarea></label>
-    <label class="ws-field">Appearance<textarea class="ws-input grow-text" rows="2" value={npc.appearance} onchange={(e) => setNpc({ appearance: val(e) })}></textarea></label>
-    <label class="ws-field">Mannerisms<textarea class="ws-input grow-text" rows="2" value={npc.mannerisms} onchange={(e) => setNpc({ mannerisms: val(e) })}></textarea></label>
     <label class="ws-field">Notes (only you see these)<textarea class="ws-input grow-text" rows="3" value={npc.notes} onchange={(e) => setNpc({ notes: val(e) })}></textarea></label>
-    <label class="ws-field">Tags<input class="ws-input" value={npc.tags.join(', ')} onchange={(e) => setNpc({ tags: tagList(val(e)) })} placeholder="comma, separated" /></label>
+    <details class="ws-group" bind:open={restOpen}>
+      <summary>More about them{#if !restOpen && filled.length}<span class="ws-muted rest">{filled.join(', ')}</span>{/if}</summary>
+      <div class="ws-group-body">
+        <label class="ws-field">Status<input class="ws-input" placeholder="Alive, missing…" value={npc.status ?? ''} onchange={(e) => setNpc({ status: val(e).trim() || undefined })} /></label>
+        <label class="ws-field">Goals<textarea class="ws-input grow-text" rows="2" value={npc.goals} onchange={(e) => setNpc({ goals: val(e) })}></textarea></label>
+        <label class="ws-field">Appearance<textarea class="ws-input grow-text" rows="2" value={npc.appearance} onchange={(e) => setNpc({ appearance: val(e) })}></textarea></label>
+        <label class="ws-field">Mannerisms<textarea class="ws-input grow-text" rows="2" value={npc.mannerisms} onchange={(e) => setNpc({ mannerisms: val(e) })}></textarea></label>
+        <label class="ws-field">Tags<input class="ws-input" value={npc.tags.join(', ')} onchange={(e) => setNpc({ tags: tagList(val(e)) })} placeholder="comma, separated" /></label>
+      </div>
+    </details>
     <section>
       <div class="ws-label">Plots</div>
       {#each npcPlots as [k, p] (k)}
@@ -549,6 +568,12 @@
   .status.resolved {
     background: var(--btn);
     color: var(--ink-3);
+  }
+  .rest {
+    font-weight: normal;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .where {
     font-weight: bold;
