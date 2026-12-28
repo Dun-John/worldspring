@@ -65,7 +65,7 @@
     <div class="ws-row">
       <span class="what" title={words.tip}><Icon name={words.icon} size={16} /><span>{words.text}</span></span>
       {#if words.action === 'retry'}
-        <button class="ws-btn" onclick={act}>Try again</button>
+        <button class="ws-btn" onclick={act} disabled={working}>{words.actionLabel}</button>
       {/if}
     </div>
     <div class="ws-muted tip">{words.tip}</div>

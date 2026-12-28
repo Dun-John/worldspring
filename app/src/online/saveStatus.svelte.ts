@@ -117,7 +117,7 @@ export function saveWords(kind: SaveKind, now = Date.now()): SaveWords {
     case 'room':
       return { icon: 'pawn', short: 'Kept by game', text: 'Kept by the game you’re hosting', tip: `The game you are hosting saves this world to your account as it plays. ${BROWSER}`, action: null, actionLabel: '' };
     case 'failed':
-      return { icon: 'cloud-alert', short: 'Not saved', text: account.error, tip: `${account.detail} Your changes are still saved in this browser.`, action: 'retry', actionLabel: account.held ? 'Save' : 'Retry' };
+      return { icon: 'cloud-alert', short: 'Not saved', text: account.error, tip: `${account.detail} Your changes are still saved in this browser.`, action: 'retry', actionLabel: 'Try again' };
   }
 }
 
@@ -216,7 +216,7 @@ async function save(): Promise<void> {
         return hold(
           l.id,
           'A game is keeping this world',
-          'A game you’re hosting (in another tab or on another device) plays this world and saves it to your account as it goes, so changes made here wait. Once the game is over, Save puts them in, merged with the game’s.',
+          'A game you’re hosting (in another tab or on another device) plays this world and saves it to your account as it goes, so changes made here wait. Once the game is over, choose Try again to put them in, merged with the game’s.',
         );
       }
       if (s === 413) {

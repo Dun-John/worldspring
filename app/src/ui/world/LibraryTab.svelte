@@ -648,6 +648,7 @@
     padding: 0 8px;
   }
   .more {
+    position: relative;
     flex: none;
     display: flex;
   }
