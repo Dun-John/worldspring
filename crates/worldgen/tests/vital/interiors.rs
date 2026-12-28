@@ -20,13 +20,16 @@ fn interiors_guarantee() {
     if let Some(p) = t0.pois.iter().position(|p| p.kind == worldgen::t0::settle::PoiKind::Tower) {
         picks.push(t0.settlements.len() + p);
     }
-    // (0.68: and a town in the dry lands, its flat roofs walked on.)
-    picks.extend((0..t0.settlements.len()).filter(|&i| t0.settlements[i].tier == Tier::Town && town::layout(&world, &t0, i).culture % 5 == 3).take(1));
+    // (0.68: and a town in the dry lands, its flat roofs walked on: seed 2's, seed 1 has none.)
+    let dry = World::from_json(&world_json(2)).unwrap();
+    let dry_t0 = made_t0(&dry);
+    let mut picks: Vec<(&World, &worldgen::t0::T0, usize)> = picks.into_iter().map(|si| (&world, &t0, si)).collect();
+    picks.extend((0..dry_t0.settlements.len()).filter(|&i| dry_t0.settlements[i].tier == Tier::Town && town::layout(&dry, &dry_t0, i).culture % 5 == 3).take(1).map(|i| (&dry, &dry_t0, i)));
     let mut barns = 0;
     let (mut terraces, mut heads) = (0, 0);
     let (mut checked, mut worst_ms, mut drinking, mut towers, mut cells, mut thrones_looked) = (0, 0.0f64, 0, 0, 0, 0);
-    for si in picks {
-        let l = town::layout(&world, &t0, si);
+    for (world, t0, si) in picks {
+        let l = town::layout(world, t0, si);
         // Buildings, then wall and gate towers.
         // (By id: the lots a palace took in leave theirs unused.)
         let ids: Vec<String> = l

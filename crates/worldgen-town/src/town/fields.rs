@@ -142,7 +142,8 @@ const SAND_MARGIN: f64 = 8.0;
 const SAND_STEP: f64 = 10.0;
 
 /// What the battlemap draws at `w` (world ft): 0 the land's own ground, 1
-/// sand by the sea or a lake (a beach, a shore's biome) or their water, 2 a hot desert's sand.
+/// sand by the sea or a lake (a beach, a shore's biome) or their water, or snow that never melts
+/// (nothing is sown there either), 2 a hot desert's sand.
 fn sand_kind(site: &Site, sea: f64, w: P) -> u8 {
     let t0 = site.t0;
     let (level, mask) = t0.sample_lake(w[0], w[1]);
@@ -162,7 +163,7 @@ fn sand_kind(site: &Site, sea: f64, w: P) -> u8 {
         }
     }
     match Biome::from_u8(t0.sample_biome(w[0], w[1], t0.biome_warp(w[0], w[1]))[0]) {
-        Biome::Ocean | Biome::Lake => 1,
+        Biome::Ocean | Biome::Lake | Biome::Ice => 1,
         Biome::HotDesert => 2,
         _ => 0,
     }
@@ -198,7 +199,7 @@ fn sand_samples(site: &Site, sea: f64, poly: &[P]) -> Option<Vec<(P, bool, u8)>>
     for q in &probes {
         let b = biome(q);
         desert |= b == Biome::HotDesert;
-        near |= matches!(b, Biome::Ocean | Biome::Lake | Biome::HotDesert) || {
+        near |= matches!(b, Biome::Ocean | Biome::Lake | Biome::Ice | Biome::HotDesert) || {
             let (level, mask) = t0.sample_lake(q[0], q[1]);
             level > crate::t0::hydro::DRY && {
                 let h = site.height(sub(*q, site.center));

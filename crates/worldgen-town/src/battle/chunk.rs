@@ -102,7 +102,15 @@ pub struct Chunk {
     /// centre (empty: no such lava within the field's reach). The ground draws the lava's shore,
     /// its crust plates' clearance and its scorched rock's edge from it, smooth across chunks.
     pub lava_field: Vec<u8>,
+    /// The natural ground of the squares round the chunk, `RIM` deep, so a boundary between two grounds is
+    /// drawn alike on both sides of the chunk's edge: a byte per square of the (`SQ` + 2 `RIM`)² grid but the
+    /// chunk's own, in rows (`RIM_NONE`: not known, or not natural: the chunk's nearest square stands in).
+    /// Empty where it is all as the chunk's own edge, as in most chunks.
+    pub rim: Vec<u8>,
 }
+
+pub const RIM: usize = 2;
+pub const RIM_NONE: u8 = 255;
 
 /// `Chunk::field` on a water square: a swamp's pool or channel (drawn murky), not a lake's or river's.
 pub const SWAMP_WATER: u8 = 1;
@@ -393,5 +401,7 @@ pub fn pack(world: &World, c: &Chunk) -> Vec<u8> {
         out.extend_from_slice(&i.height_ft.to_le_bytes());
         out.extend_from_slice(&sp.asset.as_bytes()[..sp.asset.len().min(255)]);
     }
+    // The ground round the chunk (`Chunk::rim`): its bytes, or nothing.
+    out.extend_from_slice(&c.rim);
     out
 }

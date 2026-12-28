@@ -168,7 +168,9 @@ fn road_removal() {
         assert!(crossing(&base_chunks[0]), "{rd}: no bridge or ford at {at:?}");
         assert!(!crossing(&chunks[0]), "{rd}: its bridge or ford stays");
     }
-    // The town's street and its deck.
+    // The town's street and its deck. (Clear of the paving along the fronts of the streets beside it,
+    // `town_ground::REACH_FT`.)
+    const FRONT: f64 = 22.0;
     {
         let c = &chunks[1];
         let dc = geom::centroid(&deck);
@@ -182,7 +184,7 @@ fn road_removal() {
                     under += 1;
                     assert_ne!(c.urban[k], URBAN_DECK, "the deck under the removed street stays at {p:?}");
                 }
-                if line_d(p, &street.0) <= 0.5 * street.2 - 2.5 && others.iter().all(|r| line_d(p, &r.0) > 0.5 * r.2 + 5.0) && !in_other_deck {
+                if line_d(p, &street.0) <= 0.5 * street.2 - 2.5 && others.iter().all(|r| line_d(p, &r.0) > 0.5 * r.2 + FRONT) && !in_other_deck {
                     on += 1;
                     was += matches!(base_chunks[1].urban[k], URBAN_STREET | URBAN_DECK) as usize;
                     assert!(!matches!(c.urban[k], URBAN_STREET | URBAN_DECK), "the removed street is still drawn at {p:?}");

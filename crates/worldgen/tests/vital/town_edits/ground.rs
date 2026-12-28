@@ -390,7 +390,10 @@ pub(in super::super) fn ground_edits(base: &World) {
             let p = centre(&k, k2 % SQ, k2 / SQ);
             ground::islet_for("h:isle", [p[0] + 45.0, p[1]], 18.0, 6.0, &ex.t0).is_ok()
         };
-        (rows.len() >= 3 && (!front || rows.iter().any(|&k2| meets_at(centre(&k, k2 % SQ, k2 / SQ)))) && rows.iter().any(|&k2| isle(k2))).then_some((k, rows))
+        // (And a shore with 50 ft clear of buildings behind it, for the inlet below.)
+        let built = |q: usize| c.building[q] != 0 || matches!(c.urban[q], worldgen::battlemap::URBAN_WALL | worldgen::battlemap::URBAN_TOWER | worldgen::battlemap::URBAN_DECK);
+        let room = (10..SQ - 10).filter_map(|j| (40..SQ - 30).map(|i| j * SQ + i).find(|&q| !wet(&c, q) && (1..=16).all(|d| wet(&c, q + d)))).any(|q| (q - 10..=q).all(|q| !built(q)));
+        (room && rows.len() >= 3 && (!front || rows.iter().any(|&k2| meets_at(centre(&k, k2 % SQ, k2 / SQ)))) && rows.iter().any(|&k2| isle(k2))).then_some((k, rows))
     };
     let chunks: Vec<TileKey> = settlements.iter().map(|s| TileKey::surface(lvl, (s.x / size) as u32, (s.y / size) as u32)).collect();
     // (The chunks the fronts stand in, then the settlements'.)

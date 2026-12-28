@@ -40,9 +40,9 @@ pub struct Islands {
     pub mainland: u32,
 }
 
-/// Ground no one settles: ice, bare mountain, hot desert, lava, salt flats and ash fields.
+/// Ground no one settles: bare mountain, hot desert, lava, salt flats and ash fields.
 pub fn barren(b: Biome) -> bool {
-    matches!(b, Biome::Ice | Biome::Alpine | Biome::HotDesert | Biome::Volcanic | Biome::SaltFlat | Biome::Ashland)
+    matches!(b, Biome::Alpine | Biome::HotDesert | Biome::Volcanic | Biome::SaltFlat | Biome::Ashland)
 }
 
 /// Label the land masses (8 neighbours, as the economy labels the seas), numbered by their

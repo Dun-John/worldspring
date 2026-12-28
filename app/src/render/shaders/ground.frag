@@ -6,7 +6,7 @@
 // Gameplay tiers stay per-square in the data.
 //
 // uData:    u8 (surface, edge bits, tier & 255, building; on a field its furrows) per square (texelFetch); edge bit 32
-//           marks a park's pond or stream and the ground by it.
+//           marks a park's pond or stream and the ground by it. (With uRim, that many squares round the chunk too.)
 // uHeights: f16 (h - uBase, water - uBase) per square center, with a one-square halo ring
 //           (130 × 130), so gradients at chunk edges use the neighbours' real heights.
 
@@ -32,6 +32,8 @@ uniform float uGravel;
 uniform vec3 uStone;
 // Whether the chunk has paving (else its soft edges are skipped).
 uniform float uPaved;
+// How many squares round the chunk uData holds too (`Chunk::rim`; 0: the chunk's own edge stands in).
+uniform int uRim;
 // Whether drawn lava lies near the chunk (`uLavaF` holds its field; else it is a blank, not sampled).
 uniform float uLava;
 uniform highp sampler2D uLavaF;
@@ -220,7 +222,7 @@ float fbm3(vec2 p) {
 }
 
 vec4 dataAt(ivec2 s) {
-    vec4 d = texelFetch(uData, clamp(s, ivec2(0), ivec2(int(N) - 1)), 0) * 255.0;
+    vec4 d = texelFetch(uData, clamp(s + uRim, ivec2(0), ivec2(int(N) - 1 + 2 * uRim)), 0) * 255.0;
     // (A field's crop, `town::fields::Crop`, lies above its surface: moved above its furrows.)
     int r = int(d.r + 0.5);
     d.r = float(r & 31);

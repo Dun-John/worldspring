@@ -155,6 +155,9 @@ export interface PreparedChunk {
   base: number;
   /** Ground data texture (surface, edges, tier, building id) and heights texture (half floats). */
   data: Uint8Array;
+  /** `data` with the ground of the squares round the chunk (`RIM` deep, `battle::Chunk::rim`), for the
+   * ground's texture; null where the chunk's own edge stands in for it. */
+  rimmed: Uint8Array | null;
   hdata: Uint16Array;
   heights: Float32Array;
   tier: Int16Array;
@@ -246,6 +249,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
   let field: Uint8Array | null = null;
   let crop: Uint8Array | null = null;
   let lava: Uint8Array | null = null;
+  let rim: Uint8Array | null = null;
   {
     let o = objOffset + nObj * 20 + 2 * nh + n * 2;
     const count = dv.getUint32(o, true);
@@ -337,6 +341,8 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
       o += 12 + len;
       sprites.push({ asset, cover, radius, height_ft, blocks_move: !!(flags & 1), blocks_sight: !!(flags & 2), difficult: !!(flags & 4) });
     }
+    // The ground round the chunk (`battle::Chunk::rim`), if it is sent.
+    if (buf.byteLength - o === WS * WS - n) rim = new Uint8Array(buf, o, WS * WS - n);
   }
   // Dry squares beside water take its level, held just under their own ground: the shore then runs smoothly
   // between the squares' middles, not round their sides.
@@ -377,7 +383,8 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
   }
   const data = new Uint8Array(n * 4);
   const shown = groundUnder(surface, raised);
-  const paveEdge = pavingEdges(shown);
+  const wide = rim ? widened(shown, rim) : null;
+  const paveEdge = pavingEdges(shown, wide);
   // A swamp's own water and the open natural ground round it (`battle::SWAMP_WATER` in the field
   // byte, which the generator sets from its halo, so both sides of a chunk edge agree; never a
   // river's or lake's water: those meet it along a line), so the murky tint reaches the shore the
@@ -399,6 +406,20 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     // (never a building's) its furrows (v63 countryside, `town::fields::square_byte`).
     // (A swamp's water and its shore: 255, see `swamp`.)
     data[k * 4 + 3] = building[k] ? 1 + ((building[k] - 1) % 254) : field && surface[k] === FIELD ? field[k] : swamp[k];
+  }
+
+  // (The squares round the chunk: as its own nearest, but for their ground.)
+  let rimmed: Uint8Array | null = null;
+  if (wide) {
+    rimmed = new Uint8Array(WS * WS * 4);
+    const own = (v: number) => Math.min(SQ - 1, Math.max(0, v - RIM));
+    for (let y = 0, q = 0; y < WS; y++) {
+      for (let x = 0; x < WS; x++, q++) {
+        const k = own(y) * SQ + own(x);
+        for (let c = 0; c < 4; c++) rimmed[q * 4 + c] = data[k * 4 + c];
+        if (wide[q] !== shown[k]) rimmed[q * 4] = wide[q];
+      }
+    }
   }
 
   // Objects: short things first, then by y (canopies overlap downward).
@@ -430,6 +451,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     stone,
     base,
     data,
+    rimmed,
     hdata,
     heights: heights.slice(),
     tier: tier.slice(),
@@ -457,13 +479,32 @@ export function builtSquare(data: Uint8Array, surface: Uint8Array, k: number): b
 /** Surface 18: a field (v63 countryside: its squares' 4th data byte is its furrows, not a building). */
 export const FIELD = 18;
 
+/** How deep the ground round a chunk is known (`battle::RIM`), and the side of the grid with it. */
+export const RIM = 2;
+export const WS = SQ + 2 * RIM;
+
+/** The drawn surfaces with those round the chunk (`battle::Chunk::rim`, 255: the chunk's nearest square's), `WS`². */
+function widened(shown: Uint8Array, rim: Uint8Array): Uint8Array {
+  const out = new Uint8Array(WS * WS);
+  const own = (v: number) => Math.min(SQ - 1, Math.max(0, v - RIM));
+  let r = 0;
+  for (let y = 0, q = 0; y < WS; y++) {
+    for (let x = 0; x < WS; x++, q++) {
+      const inside = x >= RIM && y >= RIM && x < SQ + RIM && y < SQ + RIM;
+      const s = inside ? 255 : rim[r++];
+      out[q] = s === 255 ? shown[own(y) * SQ + own(x)] : s;
+    }
+  }
+  return out;
+}
+
 /** 128 for each square with both paving (cobbles 14, dressed stone 19) and natural ground (0-9, 13,
  * 18), or a field (18) and other natural ground (v63 countryside: the field's crisp edge), or two natural grounds, among the
- * 3 x 3 round it (clamped at the chunk's sides, as `ground.frag`'s `dataAt`), else 0.
+ * 3 x 3 round it (from `wide` past the chunk's sides, else clamped there, as `ground.frag`'s `dataAt`), else 0.
  * Every lookup `ground.frag`'s soft paving edge depends on lies within a square of the pixel's own,
  * so off these squares that block changes nothing and the shader skips it (it is a good part of
  * the ground's GPU time in towns). */
-function pavingEdges(shown: Uint8Array): Uint8Array {
+function pavingEdges(shown: Uint8Array, wide: Uint8Array | null): Uint8Array {
   const out = new Uint8Array(SQ * SQ);
   for (let y = 0; y < SQ; y++) {
     for (let x = 0; x < SQ; x++) {
@@ -476,7 +517,7 @@ function pavingEdges(shown: Uint8Array): Uint8Array {
       for (let dy = -1; dy <= 1; dy++) {
         const yy = Math.min(SQ - 1, Math.max(0, y + dy));
         for (let dx = -1; dx <= 1; dx++) {
-          const s = shown[yy * SQ + Math.min(SQ - 1, Math.max(0, x + dx))];
+          const s = wide ? wide[(y + dy + RIM) * WS + x + dx + RIM] : shown[yy * SQ + Math.min(SQ - 1, Math.max(0, x + dx))];
           if (s === 14 || s === 19) paved = true;
           else if (s <= 9 || s === 13 || s === 18) natural = true;
           if (s === 18) field = true;
@@ -621,6 +662,7 @@ function arenaFlags(f: Uint8Array, shapes: PreparedChunk['shapes']): Uint8Array 
 export function chunkTransfer(c: PreparedChunk): Transferable[] {
   const t: Transferable[] = [c.flags.buffer, c.data.buffer, c.hdata.buffer, c.heights.buffer, c.tier.buffer, c.surface.buffer, c.objs.buffer];
   if (c.raised) t.push(c.raised.buffer);
+  if (c.rimmed) t.push(c.rimmed.buffer);
   if (c.lava) t.push(c.lava.buffer);
   if (c.roofMesh) t.push(c.roofMesh.pos.buffer, c.roofMesh.color.buffer, c.roofMesh.roof.buffer, c.roofMesh.index.buffer);
   if (c.groundCut) t.push(c.groundCut.pos.buffer, c.groundCut.index.buffer);

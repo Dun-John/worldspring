@@ -307,6 +307,8 @@ pub(crate) fn market_gap(d: f64, cell: f64) -> f64 {
     smoothstep(MARKET_MI.0 * 5280.0 / cell, MARKET_MI.1 * 5280.0 / cell, d)
 }
 
+/// How well a biome feeds who lives there, 0-1. (The snow lands' is what their seas, herds and furs are worth: every
+/// world with a cold end has a few towns there, the user, 2026-12-28.)
 pub(crate) fn fertility(b: Biome) -> f64 {
     match b {
         Biome::Grassland => 1.0,
@@ -319,8 +321,9 @@ pub(crate) fn fertility(b: Biome) -> f64 {
         Biome::Swamp => 0.2,
         Biome::ColdDesert => 0.5,
         Biome::HotDesert => 0.12,
-        Biome::Tundra => 0.55,
+        Biome::Tundra => 0.9,
         Biome::Alpine => 0.3,
+        Biome::Ice => 0.9,
         Biome::Blight => 0.12,
         Biome::Ashland => 0.1,
         _ => 0.0,
@@ -706,7 +709,7 @@ pub(crate) fn kind_of(reason: Reason, tier: Tier, b: Biome, above: f64, ore: f64
         SettleKind::Oasis
     } else if matches!(b, Biome::TemperateForest | Biome::TemperateRainforest | Biome::Taiga | Biome::Jungle) {
         SettleKind::Lumber
-    } else if matches!(b, Biome::Steppe | Biome::Savanna | Biome::Tundra) {
+    } else if matches!(b, Biome::Steppe | Biome::Savanna | Biome::Tundra | Biome::Ice) {
         SettleKind::Herding
     } else if on_river {
         SettleKind::Fishing

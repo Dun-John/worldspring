@@ -533,11 +533,11 @@ impl Namer {
         let w = self.word(c, 2, 3);
         let short = self.word(c, 1, 2);
         let adj = self.adj(c);
-        // Words for land the culture may not know by its name: a taiga, a jungle or a glacier
+        // Words for land the culture may not know by its name: a taiga or a jungle
         // far from where the word belongs.
         let pines = if c == 0 { "Taiga" } else { ["Pinewood", "Pines", "Firwood"][self.rng.below(3) as usize] };
         let jungle = if matches!(c, 2 | 3) { ["Jungle", "Wilds", "Tangle"][self.rng.below(3) as usize] } else { ["Wilds", "Greenwood", "Thickets"][self.rng.below(3) as usize] };
-        let ice = if matches!(c, 0 | 4) { "Glacier" } else { ["Icefield", "Snowfield"][self.rng.below(2) as usize] };
+        let ice = ["Icefield", "Snowfield", "Snows"][self.rng.below(3) as usize];
         let plains = match c {
             0 => ["Heath", "Moors", "Plains"][self.rng.below(3) as usize],
             1 => ["Downs", "Vale", "Lea", "Plains"][self.rng.below(4) as usize],

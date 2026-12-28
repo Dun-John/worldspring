@@ -319,6 +319,9 @@ fn sketch_relief_and_lakes() {
             river_cell[c as usize] = true;
         }
     }
+    // (As far as the sea, where a bay takes it before its end: it says so.)
+    let bay = extra.overlay.conflicts.iter().find(|c| c.stroke == 4 && c.message.contains("reaches the sea before its end")).map_or(f64::MAX, |c| c.x / MI);
+    assert!(bay > 420.0, "the river drawn through the lake ends in the sea at {bay:.0} mi, hardly out of the lake");
     let (mut on, mut all, mut last) = (0, 0, usize::MAX);
     for seg in river.windows(2) {
         for t in 0..=200 {
@@ -326,7 +329,7 @@ fn sketch_relief_and_lakes() {
             let (x, y) = (seg[0].0 + (seg[1].0 - seg[0].0) * f, seg[0].1 + (seg[1].1 - seg[0].1) * f);
             let (i, j) = (((x * MI / cell).round() as usize).min(w - 1), ((y * MI / cell).round() as usize).min(h - 1));
             let k = j * w + i;
-            if k == last || !land(k) || hydro.lake_of[k] != no_lake || inside(&lake, x, y) {
+            if k == last || x > bay || !land(k) || hydro.lake_of[k] != no_lake || inside(&lake, x, y) {
                 continue;
             }
             last = k;

@@ -1,6 +1,6 @@
 import { Graphics } from 'pixi.js';
 import { boughs, lit, whorl } from './plants';
-import { INK, blob, shade } from './common';
+import { INK, blob, oval, shade } from './common';
 import { stone } from './stones';
 import { OUT } from '../pen';
 
@@ -44,22 +44,60 @@ function crystals(g: Graphics, r: number, rnd: () => number, n: number, tones: r
   }
 }
 
-/** Snowdrift: an irregular, lumpy mound that fades into the ground at its edge (a faint ground-toned rim, a
- * light cool line), off-white with a cool grey-blue shade on the SE, a lighter tier toward the light and
- * soft wind-swept ridge lines. */
+/** A shape with no edge: drawn `n` times from `from` down to `to` of its size about (cx, cy), each faint, so it
+ * thickens inward from nothing. */
+function soft(g: Graphics, pts: number[], cx: number, cy: number, from: number, to: number, color: number, alpha: number, n = 9) {
+  for (let i = 0; i < n; i++) g.poly(scaled(pts, from + ((to - from) * i) / (n - 1), cx, cy)).fill({ color, alpha });
+}
+
+/** The wind over the snow, one way in every look (drifts are drawn unturned): a little north of east. */
+const WIND = -0.24;
+
+/** One wind-laid ridge of snow centred on (cx, cy), `L` half long and `W` half wide: a blunt head into the wind and
+ * a long tail, bright along its crest, its lee (SE) side in soft cool shade; no outline, so it lies in the snow. */
+function ridge(g: Graphics, cx: number, cy: number, L: number, W: number, bend: number, rnd: () => number) {
+  const c = Math.cos(WIND);
+  const s = Math.sin(WIND);
+  const at = (u: number, w: number) => [cx + u * c - w * s, cy + u * s + w * c];
+  const N = 14;
+  const wob = [rnd() * 6, rnd() * 6];
+  const half = (t: number) => W * Math.sin(Math.PI * Math.pow(t, 0.62)) * (1 + 0.16 * Math.sin(t * 9 + wob[0]) + 0.08 * Math.sin(t * 17 + wob[1]));
+  const mid = (t: number) => bend * W * (4 * t * (1 - t) - 0.6) + 0.1 * W * Math.sin(t * 7 + wob[1]);
+  // The band between shares `a` and `b` of the half width (-1 the windward edge, 1 the lee's).
+  const band = (a: number, b: number, t0 = 0, t1 = 1) => {
+    const up: number[] = [];
+    const down: number[][] = [];
+    for (let i = 0; i <= N; i++) {
+      const t = t0 + ((t1 - t0) * i) / N;
+      const u = L * (2 * t - 1);
+      up.push(...at(u, mid(t) + a * half(t)));
+      down.push(at(u, mid(t) + b * half(t)));
+    }
+    for (const p of down.reverse()) up.push(...p);
+    return up;
+  };
+  // The shade past the lee side, then the body, both out of nothing.
+  const [sx, sy] = at(0, W * 0.3);
+  soft(g, band(-0.2, 1.25), sx, sy, 1, 0.72, 0x8c9cb6, 0.055);
+  soft(g, band(-0.95, 0.62), cx, cy, 1, 0.66, 0xeef2f7, 0.13);
+  // The lee slope under the crest, and the crest's light.
+  g.poly(band(0.02, 0.5, 0.07, 0.86)).fill({ color: 0xa9b7cc, alpha: 0.3 });
+  g.poly(band(0.02, 0.3, 0.1, 0.72)).fill({ color: 0x9cacc4, alpha: 0.28 });
+  g.poly(band(-0.34, 0.03, 0.08, 0.8)).fill({ color: 0xffffff, alpha: 0.48 });
+}
+
+/** Snowdrift: a ridge or two of snow laid by the wind, soft at every edge. */
 export function snowdrift(g: Graphics, r: number, rnd: () => number, v: number) {
-  const pts = blob(0, 0, r * 0.82, 16, 0.3, rnd);
-  fade(g, scaled(pts, 1.1), 0x7c7a6c, 0.4);
-  g.poly(pts).fill(0xc2cad4).stroke({ width: 1.2, color: 0x96a0b0, alpha: 0.55, join: 'round' });
-  g.poly(scaled(pts, 0.8, 0, 0, -r * 0.07, -r * 0.07)).fill(0xd8dde2);
-  g.poly(scaled(blob(0, 0, r * 0.9, 11, 0.3, rnd), 0.5, 0, 0, -r * 0.16, -r * 0.16)).fill({ color: 0xe6e8ea, alpha: 0.9 });
-  const a = rnd() * Math.PI * 2 + v;
-  for (let i = 0; i < 2; i++) {
-    const d = r * (0.3 + 0.24 * i);
-    const b = a + (rnd() - 0.5) * 0.6;
-    g.moveTo(Math.cos(b - 0.7) * d, Math.sin(b - 0.7) * d).quadraticCurveTo(Math.cos(b) * d * 1.15, Math.sin(b) * d * 1.15, Math.cos(b + 0.7) * d, Math.sin(b + 0.7) * d);
+  const look = v % 4;
+  if (look === 0) ridge(g, 0, 0, r * 0.98, r * 0.4, 0.3, rnd);
+  else if (look === 1) {
+    ridge(g, r * 0.18, -r * 0.3, r * 0.72, r * 0.26, -0.2, rnd);
+    ridge(g, -r * 0.08, r * 0.22, r * 0.88, r * 0.34, 0.25, rnd);
+  } else if (look === 2) ridge(g, 0, r * 0.05, r * 0.94, r * 0.46, 0.75, rnd);
+  else {
+    ridge(g, -r * 0.24, -r * 0.24, r * 0.7, r * 0.3, 0.35, rnd);
+    ridge(g, r * 0.36, r * 0.2, r * 0.56, r * 0.22, 0, rnd);
   }
-  g.stroke({ width: 1.3, color: 0xa4aebe, alpha: 0.6, cap: 'round' });
 }
 
 /** One faceted ice pinnacle from above: an irregular outline round a short ridge, each side a flat facet
@@ -218,30 +256,51 @@ export function bog(g: Graphics, r: number, rnd: () => number, v: number) {
   }
 }
 
-/** Quicksand: a sandy patch fading into the ground, darker wet sand in the middle drawn into a swirl,
- * ripples and a few bubbles. */
+/** Quicksand: a wet hollow in the ground it lies in, with no edge of its own: sodden sand (looks 0, 1) or mud (2, 3)
+ * darkening inward, slack rings broken where the ground has settled, a wet sheen on the lit side and a few bubbles. */
 export function quicksand(g: Graphics, r: number, rnd: () => number, v: number) {
-  const edge = blob(0, 0, r * 0.95, 14, 0.15, rnd);
-  fade(g, edge, 0xc8a464, 0.35);
-  const wet = scaled(blob(0, 0, r * 0.95, 12, 0.18, rnd), 0.72);
-  g.poly(wet).fill(0xa8824c).stroke({ width: 1.5, color: 0x7a5a32, join: 'round' });
-  g.poly(scaled(wet, 0.7, 0, 0, r * 0.04, r * 0.04)).fill(0x94703e);
-  // The swirl: a spiral drawn in to the middle.
-  const turn = v % 2 ? 1 : -1;
-  g.moveTo(r * 0.6, 0);
-  for (let i = 1; i <= 40; i++) {
-    const t = i / 40;
-    const a = turn * t * Math.PI * 4;
-    const d = r * 0.6 * (1 - t);
-    g.lineTo(Math.cos(a) * d, Math.sin(a) * d);
+  const mud = v % 4 >= 2;
+  const [wet, deep, ring, sheen] = mud ? [0x4e4a30, 0x35331f, 0x1e1d10, 0xb4b48e] : [0xa89058, 0x877040, 0x665229, 0xf4e4b4];
+  const stretch = 0.78 + 0.12 * rnd();
+  const tilt = rnd() * Math.PI;
+  const turn = (pts: number[]) => {
+    const out: number[] = [];
+    for (let i = 0; i < pts.length; i += 2) {
+      const [x, y] = [pts[i], pts[i + 1] * stretch];
+      out.push(x * Math.cos(tilt) - y * Math.sin(tilt), x * Math.sin(tilt) + y * Math.cos(tilt));
+    }
+    return out;
+  };
+  // (A smooth wandering outline: two slow waves round a circle.)
+  const [p1, p2] = [rnd() * 6, rnd() * 6];
+  const rim = (k: number, a0 = 0, a1 = Math.PI * 2, n = 36) => {
+    const pts: number[] = [];
+    for (let i = 0; i <= n; i++) {
+      const a = a0 + ((a1 - a0) * i) / n;
+      const d = r * k * (0.9 + 0.07 * Math.sin(2 * a + p1) + 0.05 * Math.sin(3 * a + p2));
+      pts.push(Math.cos(a) * d, Math.sin(a) * d);
+    }
+    return turn(pts);
+  };
+  soft(g, rim(1.04), 0, 0, 1, 0.62, wet, mud ? 0.17 : 0.12, 11);
+  soft(g, rim(0.62), r * 0.03, r * 0.03, 1, 0.45, deep, 0.1, 8);
+  for (const k of [0.72, 0.52, 0.33]) {
+    let a = rnd() * 6;
+    for (let i = 0; i < 2; i++) {
+      const len = 1.3 + 1.1 * rnd();
+      const line = rim(k, a, a + len, 12);
+      g.moveTo(line[0], line[1]);
+      for (let q = 2; q < line.length; q += 2) g.lineTo(line[q], line[q + 1]);
+      a += len + 0.7 + 0.5 * rnd();
+    }
+    g.stroke({ width: 1.4, color: ring, alpha: mud ? 0.6 : 0.5, cap: 'round', join: 'round' });
   }
-  g.stroke({ width: 1.5, color: 0x6e4e2a, alpha: 0.7, cap: 'round' });
-  for (let i = 0; i < 4; i++) {
+  soft(g, oval(-r * 0.22, -r * 0.26, r * 0.3, r * 0.1, -0.6), -r * 0.22, -r * 0.26, 1, 0.4, sheen, 0.07, 6);
+  for (let i = 0; i < 3; i++) {
     const a = rnd() * Math.PI * 2;
-    const d = r * 0.4 * Math.sqrt(rnd());
-    g.circle(Math.cos(a) * d, Math.sin(a) * d, r * 0.025).stroke({ width: 1, color: 0xd8b878, alpha: 0.9 });
+    const d = r * 0.32 * Math.sqrt(rnd());
+    g.circle(Math.cos(a) * d, Math.sin(a) * d, r * (0.02 + 0.015 * rnd())).stroke({ width: 1, color: sheen, alpha: 0.75 });
   }
-  g.poly(scaled(edge, 0.5, 0, 0, -r * 0.35, -r * 0.35)).fill({ color: 0xecd29a, alpha: 0.35 });
 }
 
 /** Thin ice: only the fracture, over whatever ice is already there — a punched-through spot, jagged

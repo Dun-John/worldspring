@@ -8,7 +8,7 @@ pub(super) fn profile(b: Biome) -> &'static [(Kind, f64, bool)] {
     match b {
         Biome::TemperateForest => &[(TreeDeciduous, 8.4, false), (Birch, 0.6, false), (Bush, 2.15, false), (TallGrass, 0.85, false), (FallenLog, 0.4, false), (Stump, 0.4, false), (Boulder, 0.3, false), (Flowers, 0.3, false), (Mushrooms, 0.3, false), (Brambles, 0.25, false)],
         Biome::TemperateRainforest => &[(TreeDeciduous, 9.6, false), (TreeConifer, 1.2, false), (TreeFern, 1.2, false), (Thicket, 0.8, false), (TallGrass, 0.7, false), (FallenLog, 0.8, false), (Mushrooms, 0.6, false), (Boulder, 0.4, false)],
-        Biome::Taiga => &[(TreeConifer, 5.2, false), (Fir, 3.4, false), (Birch, 0.4, false), (Boulder, 0.6, false), (FallenLog, 0.5, false), (Bush, 0.7, false), (TallGrass, 0.3, false), (Snowdrift, 0.3, false)],
+        Biome::Taiga => &[(TreeConifer, 5.2, false), (Fir, 3.4, false), (Birch, 0.4, false), (Boulder, 0.6, false), (FallenLog, 0.5, false), (Bush, 0.7, false), (TallGrass, 0.3, false)],
         Biome::Jungle => &[(TreeJungle, 8.0, false), (TreePalm, 2.0, false), (Thicket, 3.6, false), (TreeFern, 0.4, false), (Bush, 5.0, false), (Flowers, 0.6, false), (Quicksand, 0.08, false)],
         Biome::Grassland => &[(TallGrass, 2.6, false), (Bush, 0.9, false), (TreeDeciduous, 0.35, false), (Boulder, 0.3, false), (Flowers, 0.8, false), (Brambles, 0.15, false), (FallenLog, 0.1, false), (RockPile, 0.1, false)],
         Biome::Steppe => &[(TallGrass, 2.0, false), (Boulder, 0.4, false), (Bush, 0.5, false), (RockSmall, 1.0, false), (Bones, 0.1, false)],
@@ -17,7 +17,7 @@ pub(super) fn profile(b: Biome) -> &'static [(Kind, f64, bool)] {
         Biome::ColdDesert => &[(Boulder, 0.8, false), (RockSmall, 1.6, false), (TallGrass, 0.55, false), (RockPile, 0.4, false), (Bush, 0.4, false)],
         Biome::Tundra => &[(Boulder, 0.6, false), (RockSmall, 0.5, false), (TallGrass, 0.5, false), (Snowdrift, 0.6, false), (Bush, 0.3, false), (ThinIce, 0.03, false)],
         Biome::Alpine => &[(Boulder, 1.6, false), (RockPile, 1.0, false), (RockSmall, 1.5, false), (TallGrass, 0.5, false), (TreeConifer, 0.25, false), (Fir, 0.15, false), (Scree, 0.3, false)],
-        Biome::Ice => &[(Snowdrift, 2.0, false), (IceSpire, 0.3, false), (Boulder, 0.2, false), (ThinIce, 0.08, false)],
+        Biome::Ice => &[(Snowdrift, 1.2, false), (IceSpire, 0.3, false), (Boulder, 0.2, false), (ThinIce, 0.08, false)],
         Biome::Swamp => &[(TreeWillow, 2.5, false), (TreeDead, 1.5, false), (Reeds, 5.0, true), (Mushrooms, 0.4, false), (Bush, 0.4, false), (TallGrass, 0.6, false)],
         Biome::Volcanic => &[(BasaltPillar, 0.5, false), (Boulder, 1.0, false), (Obsidian, 0.4, false), (SteamVent, 0.15, false), (LavaPool, 0.06, false), (RockSmall, 1.5, false)],
         Biome::SaltFlat => &[(RockSmall, 0.3, false), (Bones, 0.08, false)],
@@ -82,11 +82,61 @@ pub(super) fn atmosphere_for(b: Biome, h: u64) -> Atmosphere {
     }
 }
 
-/// Whether tundra square `k` of the chunk at (`ox`, `oy`) lies in a snow patch
-/// (`t0::biome::tundra_snow` at the square's centre; only battlemaps show the snow).
-pub(super) fn tundra_snowy(world: &World, ox: f64, oy: f64, k: usize) -> bool {
-    let (x, y) = (ox + ((k % SQ) as f64 + 0.5) * SQUARE_FT, oy + ((k / SQ) as f64 + 0.5) * SQUARE_FT);
-    crate::t0::biome::tundra_snow(world.file.seed, x, y) >= crate::t0::biome::TUNDRA_SNOW_AT
+/// The ground round the chunk (`Chunk::rim`): each square's natural surface as its own chunk lays it
+/// (`biome`, its slope and water from the tile's halo samples), where no road, street or building
+/// (`taken`, by halo square) is near and the chunk's own nearest square is natural ground too.
+pub(super) fn rim(world: &World, t0: &T0, tile: &TerrainOut, c: &Chunk, (ox, oy): (f64, f64), sea: f64, taken: impl Fn(usize) -> bool) -> Vec<u8> {
+    let natural = |s: Surface| s as u8 <= Surface::Dirt as u8 || matches!(s, Surface::Ice | Surface::TundraGrass);
+    let (r, sq) = (RIM as i64, SQ as i64);
+    let mut out = Vec::with_capacity((SQ + 2 * RIM) * (SQ + 2 * RIM) - SQ * SQ);
+    let mut differs = false;
+    for j in -r..sq + r {
+        for i in -r..sq + r {
+            if (0..sq).contains(&i) && (0..sq).contains(&j) {
+                continue;
+            }
+            let own = c.surface[j.clamp(0, sq - 1) as usize * SQ + i.clamp(0, sq - 1) as usize];
+            let h = (j.clamp(-1, sq) + 1) as usize * HS + (i.clamp(-1, sq) + 1) as usize;
+            if !natural(own) || taken(h) {
+                out.push(RIM_NONE);
+                continue;
+            }
+            let (x, y) = (ox + (i as f64 + 0.5) * SQUARE_FT, oy + (j as f64 + 0.5) * SQUARE_FT);
+            let p = ((2 * j + 1 + HALO as i64) as usize) * PADDED + (2 * i + 1 + HALO as i64) as usize;
+            let level = t0.sample_water(x, y).max(tile.river_water[p]) as f64;
+            let depth = level - tile.padded[p] as f64;
+            if depth > 0.0 {
+                out.push(RIM_NONE);
+                continue;
+            }
+            let (gx, gy) = ((tile.padded[p + 1] - tile.padded[p - 1]) as f64 / 5.0, (tile.padded[p + PADDED] - tile.padded[p - PADDED]) as f64 / 5.0);
+            let slope = crate::core::sqrt(gx * gx + gy * gy);
+            let s = if beach(depth, level, sea, slope) {
+                Surface::Sand
+            } else {
+                let b = Biome::from_u8(t0.sample_biome(x, y, t0.biome_warp(x, y))[0]);
+                match surface_for(b, slope) {
+                    Surface::ForestFloor if b == Biome::Taiga && snow_at(world, x, y, true) => Surface::Snow,
+                    Surface::TundraGrass if snow_at(world, x, y, false) => Surface::Snow,
+                    s => s,
+                }
+            };
+            differs |= s != own;
+            out.push(s as u8);
+        }
+    }
+    if differs { out } else { Vec::new() }
+}
+
+/// Whether square `k` of the chunk at (`ox`, `oy`), on tundra or a taiga's floor (`taiga`), lies in a snow
+/// patch (`t0::biome::{tundra_snow, taiga_snow}` at the square's centre; only battlemaps show the snow).
+pub(super) fn snow_patch(world: &World, ox: f64, oy: f64, k: usize, taiga: bool) -> bool {
+    snow_at(world, ox + ((k % SQ) as f64 + 0.5) * SQUARE_FT, oy + ((k / SQ) as f64 + 0.5) * SQUARE_FT, taiga)
+}
+
+fn snow_at(world: &World, x: f64, y: f64, taiga: bool) -> bool {
+    use crate::t0::biome::{taiga_snow, tundra_snow, TUNDRA_SNOW_AT};
+    if taiga { taiga_snow(world.file.seed, x, y) } else { tundra_snow(world.file.seed, x, y) >= TUNDRA_SNOW_AT }
 }
 
 pub(super) fn surface_for(b: Biome, slope: f64) -> Surface {

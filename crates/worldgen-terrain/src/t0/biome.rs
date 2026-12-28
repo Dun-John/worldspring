@@ -14,16 +14,19 @@ pub use crate::model::biome::{Biome, ALL};
 const NICHES: [(Biome, f64, f64, f64, f64); 11] = [
     (Biome::Tundra, -7.0, 300.0, 5.0, 400.0),
     (Biome::Taiga, 0.5, 600.0, 4.5, 450.0),
-    (Biome::TemperateForest, 10.0, 1100.0, 5.0, 450.0),
+    (Biome::TemperateForest, 11.0, 1050.0, 6.5, 550.0),
     (Biome::TemperateRainforest, 10.0, 2400.0, 5.0, 700.0),
-    (Biome::Grassland, 13.0, 580.0, 7.0, 220.0),
+    (Biome::Grassland, 13.0, 500.0, 6.0, 170.0),
     (Biome::Steppe, 8.0, 330.0, 7.0, 140.0),
     (Biome::ColdDesert, 6.0, 130.0, 7.0, 120.0),
-    (Biome::HotDesert, 22.0, 120.0, 6.0, 140.0),
-    (Biome::Savanna, 24.0, 900.0, 4.0, 400.0),
+    (Biome::HotDesert, 23.0, 100.0, 5.0, 120.0),
+    (Biome::Savanna, 25.0, 800.0, 3.5, 330.0),
     (Biome::Jungle, 26.0, 2300.0, 4.0, 800.0),
-    (Biome::Grassland, 20.0, 650.0, 4.0, 200.0),
+    (Biome::Grassland, 20.0, 560.0, 4.0, 160.0),
 ];
+
+/// Lowland this cold (mean °C) lies under snow the year round (`Biome::Ice`); high ground is alpine till it is colder.
+const SNOW_C: f64 = -4.0;
 
 pub struct Volcanic {
     /// (cell x, cell y, radius in cells) of active volcanoes.
@@ -112,7 +115,7 @@ pub fn classify(world: &World, w: usize, h: usize, cell_ft: f64, height: &[f64],
         // Terrain overrides.
         let above = height[k] - sea;
         let slope = local_slope(w, h, height, i, j, cell_ft);
-        let override_to = if t < -10.0 + 2.0 * edge && p.biome_weight("ice") > 0.0 {
+        let override_to = if t < if above > 5_500.0 { -10.0 } else { SNOW_C } + 2.0 * edge && p.biome_weight("ice") > 0.0 {
             Some(Biome::Ice)
         } else if t < 3.0 + 2.0 * edge && above > 5_500.0 && p.biome_weight("alpine") > 0.0 {
             Some(Biome::Alpine)
@@ -172,6 +175,17 @@ pub fn tundra_snow(seed: u32, x: f64, y: f64) -> f64 {
 
 /// `tundra_snow` at or over this: snow.
 pub const TUNDRA_SNOW_AT: f64 = 0.5;
+
+/// Whether snow lies on a taiga's floor at (x, y) ft: as `tundra_snow`, but small patches (most under 50 ft
+/// across) on about 6% of it (the user, 2026-12-28: "similar to tundra but much less").
+pub fn taiga_snow(seed: u32, x: f64, y: f64) -> bool {
+    let (mut rx, mut ry) = (0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y);
+    let s = |k: u32| snow_hash(seed.wrapping_add(k.wrapping_mul(0x632b_e5ab)));
+    let (wx, wy) = (snow_noise(rx / 40.0, ry / 40.0, s(8)), snow_noise(rx / 40.0, ry / 40.0, s(9)));
+    rx += 12.0 * (wx - 0.5);
+    ry += 12.0 * (wy - 0.5);
+    0.3 * snow_noise(rx / 115.0, ry / 115.0, s(10)) + 0.45 * snow_noise(rx / 42.0, ry / 42.0, s(11)) + 0.25 * snow_noise(rx / 18.0, ry / 18.0, s(12)) >= 0.7
+}
 
 /// lowbias32 (Chris Wellons): a 32-bit mix.
 fn snow_hash(mut h: u32) -> u32 {

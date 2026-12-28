@@ -18,7 +18,7 @@ import {
   type Renderer,
 } from 'pixi.js';
 import { plainName } from './plainNames';
-import { builtinKind, builtSquare, fromHalf, HS, kindRules, LS, prepareChunk, SPRITE_KIND, SQ, toHalf, type ChunkSprite, type PreparedChunk, type Shape } from '../gen/battlePrep';
+import { builtinKind, builtSquare, fromHalf, HS, kindRules, LS, prepareChunk, RIM, SPRITE_KIND, SQ, toHalf, WS, type ChunkSprite, type PreparedChunk, type Shape } from '../gen/battlePrep';
 import type { KindInfo } from '../gen/client';
 import type { Geom, Placed, Rect, SpriteMeta, WantTile } from '../gen/protocol';
 import { dmOnlyHazard, UNKNOWN, type TacticalGrid } from '../play/vision';
@@ -1048,7 +1048,7 @@ export class BattlemapLayer {
     this.atlas ??= sharedAtlas(this.renderer, this.catalog);
     const atlas = this.atlas;
     const { data, hdata, base, atmosphere, nObj } = c;
-    const dataSrc = new BufferImageSource({ resource: data, width: SQ, height: SQ, format: 'rgba8unorm', alphaMode: 'no-premultiply-alpha', scaleMode: 'nearest' });
+    const dataSrc = new BufferImageSource({ resource: c.rimmed ?? data, width: c.rimmed ? WS : SQ, height: c.rimmed ? WS : SQ, format: 'rgba8unorm', alphaMode: 'no-premultiply-alpha', scaleMode: 'nearest' });
     const hSrc = new BufferImageSource({ resource: hdata, width: HS, height: HS, format: 'rgba16float', alphaMode: 'no-premultiply-alpha', scaleMode: 'linear', addressMode: 'clamp-to-edge' });
     const textures = [new Texture({ source: dataSrc }), new Texture({ source: hSrc })];
     // (Roadmap 7, 199) Drawn lava's field, bilinear (a shared blank where no lava lies near).
@@ -1092,6 +1092,7 @@ export class BattlemapLayer {
       uGravel: { value: c.surface.includes(20) || parkEdge(c.raised) ? 1 : 0, type: 'f32' },
       uStone: { value: stoneTone(c.stone), type: 'vec3<f32>' },
       // (Paving here, or a field: their edges with the ground drawn soft, a field's crisp.)
+      uRim: { value: c.rimmed ? RIM : 0, type: 'i32' },
       uPaved: { value: c.surface.includes(14) || c.surface.includes(18) ? 1 : 0, type: 'f32' },
       // (Drawn lava near: its shore and scorched rock are drawn from `uLavaF`.)
       uLava: { value: c.lava ? 1 : 0, type: 'f32' },
@@ -1730,7 +1731,7 @@ export const POST_SHADOW = new Map([
   ['lamp post', [1.3, 0.18]],
 ]);
 /** Props that draw their own shadow into their picture, so get no drop shadow. */
-export const OWN_SHADOW = new Set(['market cross', 'water wheel', 'kurgan', 'rowboat', 'fishing boat', 'dock crane', 'net rack']);
+export const OWN_SHADOW = new Set(['snowdrift', 'market cross', 'water wheel', 'kurgan', 'rowboat', 'fishing boat', 'dock crane', 'net rack']);
 /** Things lying flat on the ground (marks, beds of low plants, water): no drop shadow, however tall the
  * catalog says they stand. */
 export const GROUND_MARK = new Set(['pond', 'wildflowers', 'mushroom ring', 'old bones', 'bedroll', 'flowerbed']);

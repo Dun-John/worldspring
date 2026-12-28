@@ -84,9 +84,9 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                     }
                 } else if kind == Kind::Cactus && b == Biome::HotDesert {
                     1.0 + 0.45 * jit
-                } else if kind == Kind::Snowdrift && b == Biome::Taiga {
-                    // A forest's drifts: small patches left in the shade, not the open snowfields'.
-                    0.55 + 0.25 * jit
+                } else if kind == Kind::Snowdrift {
+                    // Long ridges laid by the wind, 10 to 24 ft.
+                    1.0 + 1.4 * jit * jit
                 } else if kind == Kind::TallGrass && matches!(b, Biome::TemperateForest | Biome::TemperateRainforest) {
                     // The forest floor's fern clumps, a little fuller than the plains' tufts.
                     0.95 + 0.45 * jit
@@ -111,8 +111,10 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                         continue;
                     }
                 }
-                // Tundra: no bushes on its snow patches, no drifts on its grass.
-                if b == Biome::Tundra && matches!((c.surface[k], kind), (Surface::Snow, Kind::Bush) | (Surface::TundraGrass, Kind::Snowdrift)) {
+                // Drifts lie on snow alone; no bushes on the snow patches of tundra and taiga.
+                if (kind == Kind::Snowdrift && c.surface[k] != Surface::Snow)
+                    || (kind == Kind::Bush && c.surface[k] == Surface::Snow && matches!(b, Biome::Tundra | Biome::Taiga))
+                {
                     continue;
                 }
                 if c.urban[k] != 0 {
@@ -137,8 +139,8 @@ pub(super) fn place_objects(c: &mut Chunk, biome: &[Biome], slope: &[f64], road_
                 let r = info(kind as u16).radius as f64;
                 // (A tree's drawn crown reaches 1.28 x its footprint at its scale, so trees and boulders
                 // keep that, and one more square off a croft or field.)
-                let (crown, farm_gap) = if tall { (1.28 * r * scale, 1.0) } else { (1.1 * r, 0.0) };
-                let reach = crate::core::ceil((r * 1.25).max(if tall { crown + farm_gap } else { 0.0 })) as i64;
+                let (crown, farm_gap) = if tall { (1.28 * r * scale, 1.0) } else { (1.1 * r * if kind == Kind::Snowdrift { scale } else { 1.0 }, 0.0) };
+                let reach = crate::core::ceil((r * 1.25).max(crown + farm_gap)) as i64;
                 let (ox, oy) = (px - gsx as f64, py - gsy as f64);
                 let blocked = (-reach..=reach).any(|dy| {
                     (-reach..=reach).any(|dx| {

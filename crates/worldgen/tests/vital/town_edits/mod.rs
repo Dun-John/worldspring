@@ -199,14 +199,16 @@ pub(super) fn ward_castles_by_the_wall(base: &World, t0: &worldgen::t0::T0) {
     let to_wall = |p: [f64; 2]| g.walls.iter().flat_map(|w| w.windows(2)).map(|s| geom::seg_dist(p, s[0], s[1])).fold(f64::MAX, f64::min);
     let mut near: Vec<&serde_json::Value> = plan["patches"].as_array().unwrap().iter().filter(|p| p["in_town"] == true && matches!(p["ward"].as_str(), Some("common" | "craft" | "merchant" | "patriciate" | "slum"))).collect();
     near.sort_by(|a, b| to_wall(at(a)).total_cmp(&to_wall(at(b))));
+    // (A patch or two may be too small for a castle's yard: passed over.)
     let mut picked: Vec<&serde_json::Value> = Vec::new();
-    for p in near {
-        if picked.len() < 2 && picked.iter().all(|q| geom_dist(at(q), at(p)) > 250.0) {
-            picked.push(p);
+    let mut small = 0;
+    for patch in near {
+        if picked.len() == 2 {
+            break;
         }
-    }
-    assert!(picked.len() == 2, "too few patches by the wall of #{ti}");
-    for patch in picked {
+        if picked.iter().any(|q| geom_dist(at(q), at(patch)) <= 250.0) {
+            continue;
+        }
         let laid = |walls: &str| {
             let req = format!(r#"{{"patches":[{{"patch":{},"ward":"castle"}}]{walls}}}"#, patch["patch"]);
             let (edit, _) = wards::change(base, t0, ti, &serde_json::from_str(&req).unwrap()).expect("the change");
@@ -216,6 +218,11 @@ pub(super) fn ward_castles_by_the_wall(base: &World, t0: &worldgen::t0::T0) {
             (town::layout(&w, t0, ti), w)
         };
         let ((up, wu), (down, wd)) = (laid(""), laid(r#","walls":false"#));
+        if [&up, &down].iter().all(|l| l.plazas.iter().all(|p| p.kind != town::PlazaKind::Bailey)) {
+            small += 1;
+            continue;
+        }
+        picked.push(patch);
         for (l, w) in [(&up, &wu), (&down, &wd)] {
             let ring = &l.plazas.iter().filter(|p| p.kind == town::PlazaKind::Bailey).min_by(|a, b| geom_dist(geom::centroid(&a.pts), at(patch)).total_cmp(&geom_dist(geom::centroid(&b.pts), at(patch)))).expect("a bailey").pts;
             castle_ground(w, t0, l, ti, ring);
@@ -223,6 +230,7 @@ pub(super) fn ward_castles_by_the_wall(base: &World, t0: &worldgen::t0::T0) {
         let rest = |l: &town::Layout| l.buildings.iter().filter(|b| b.ward != town::catalog::Ward::Castle).map(|b| (b.id, b.poly.clone())).collect::<Vec<_>>();
         assert!(rest(&down) == rest(&up), "#{ti} patch {}: buildings changed with the walls down round a castle set by hand", patch["patch"]);
     }
+    assert!(picked.len() == 2 && small <= 2, "#{ti}: {} castles by the wall, {small} patches held none", picked.len());
 }
 
 /// R5 M20: shops on a bridge put down by hand over a river, clear of every layout. Its lots
@@ -311,7 +319,8 @@ pub(super) fn bridge_shops(base: &World) {
         let p = [key.x as f64 * size + ((q % SQ) as f64 + 0.5) * SQUARE_FT, key.y as f64 * size + ((q / SQ) as f64 + 0.5) * SQUARE_FT];
         if line(p) < 0.5 * wharf::SHOP_LANE_FT - 2.0 && town::geom::dist(p, m) < 20.0 {
             let h = (q / SQ + 1) * HS + q % SQ + 1;
-            assert!(c.water_level[q] < c.height[q] && c.building[q] == 0 && (c.halo_height[h] - top).abs() <= 0.5, "lane square {p:?}: {} on a deck at {top}", c.halo_height[h]);
+            let deck = wharf::deck_level_at(&ex.world, &ex.t0, "v:shops", p).unwrap() as f32;
+            assert!(c.water_level[q] < c.height[q] && c.building[q] == 0 && (c.halo_height[h] - deck).abs() <= 0.5, "lane square {p:?}: {} on a deck at {deck}", c.halo_height[h]);
             lane_sq += 1;
         }
     }

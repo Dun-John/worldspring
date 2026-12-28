@@ -397,6 +397,9 @@ fn labels(inp: &Inputs, mountain: &[bool]) -> (Vec<Label>, Vec<Conflict>) {
     (out, notes)
 }
 
+/// The cultures' homelands: (x, y, culture) at six points on land, each by its climate (0 north, 1 west, 2 south, 3 dry,
+/// 4 steppe: `town::culture::NAMES`; 5 a dryish place with none of its own, whose towns are built for their own land:
+/// `culture_at`). The steppe's is the rarest culture, then the dry lands' (the user, 2026-12-28).
 fn culture_seeds(inp: &Inputs) -> Vec<(f64, f64, usize)> {
     let mut rng = Pcg32::new(inp.world.stream("t0.cultures"), 5);
     let land: Vec<usize> = (0..inp.w * inp.h).filter(|&k| inp.land[k]).collect();
@@ -407,13 +410,15 @@ fn culture_seeds(inp: &Inputs) -> Vec<(f64, f64, usize)> {
         .map(|_| {
             let k = land[rng.below(land.len() as u32) as usize];
             let (t, p) = (inp.clim.temp[k], inp.clim.precip[k]);
-            let c = if t < 2.0 {
+            let c = if t < 4.0 {
                 0
-            } else if t > 15.0 && p < 400.0 {
+            } else if t > 14.0 && p < 620.0 {
                 3
-            } else if p < 650.0 {
+            } else if p < 450.0 {
                 4
-            } else if t > 20.0 {
+            } else if p < 650.0 {
+                5
+            } else if t > 18.0 {
                 2
             } else {
                 1
@@ -423,8 +428,32 @@ fn culture_seeds(inp: &Inputs) -> Vec<(f64, f64, usize)> {
         .collect()
 }
 
+/// The dry lands' culture keeps to land with less rain than this a year (mm), and the steppe's.
+const DRY_MM: f32 = 750.0;
+const STEPPE_MM: f32 = 500.0;
+
 impl Builder<'_> {
+    /// The culture at grid point (`cx`, `cy`): its nearest homeland's, where the place's own climate suits it; else that of
+    /// the place's own warmth (no northern town on warm land, no steppe one in green country).
     fn culture_at(&self, cx: f64, cy: f64) -> usize {
+        let c = self.homeland(cx, cy);
+        let inp = self.inp;
+        let k = (cy.round().max(0.0) as usize).min(inp.h - 1) * inp.w + (cx.round().max(0.0) as usize).min(inp.w - 1);
+        let (t, p) = (inp.clim.temp[k], inp.clim.precip[k]);
+        match c {
+            0 if t < 9.0 => 0,
+            1 if t >= 5.0 => 1,
+            2 => 2,
+            3 if p < DRY_MM => 3,
+            4 if p < STEPPE_MM => 4,
+            _ if t > 17.0 => 2,
+            _ if t < 5.0 => 0,
+            _ => 1,
+        }
+    }
+
+    /// The culture of the homeland nearest grid point (`cx`, `cy`).
+    fn homeland(&self, cx: f64, cy: f64) -> usize {
         self.cultures
             .iter()
             .min_by(|a, b| {

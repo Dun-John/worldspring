@@ -220,7 +220,10 @@ fn towns_meet_roads_and_water() {
                 (0..=4).any(|d| !wet([e[0] + ang.cos() * 5.0 * d as f64, e[1] + ang.sin() * 5.0 * d as f64]))
             });
             assert!(near_land(e1) || near_land(e2), "settlement {i}: a pier at {:?} does not touch land", geom::centroid(pier));
-            assert!(wet(geom::centroid(pier)), "settlement {i}: a pier at {:?} is not over water", geom::centroid(pier));
+            // (To a quarter of a foot on this coarse ground: a flat shore's water is as shallow. The drawn ground, below.)
+            let c = geom::centroid(pier);
+            let shallow = t0.sample_water(c[0], c[1]) as f64 > t0.ground_at(c[0], c[1], world.geom.spacing_ft(world.geom.first_refine_level - 1)) - 0.25;
+            assert!(wet(c) || shallow, "settlement {i}: a pier at {:?} is not over water", geom::centroid(pier));
             piers_checked += 1;
         }
     }

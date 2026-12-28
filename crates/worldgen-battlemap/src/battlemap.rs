@@ -2066,7 +2066,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     let halo_at = [ox - SQUARE_FT, oy - SQUARE_FT];
     let mut street_d = if lane_segs.is_empty() { Vec::new() } else { band_depth(lane_segs.iter().copied(), town_ground::REACH_FT, halo_at) };
     if !street_d.is_empty() && ward_h.iter().any(|&w| w != 0) {
-        town_ground::lay(seed, &ward_h, &mut urb_h, &mut street_d, |h| bld_h[h] == 0 && road_h[h] == 0 && hw[h] <= hh[h] && !ent_h[h], |h| center(h % HS, h / HS));
+        // (An islet drawn by hand in a town's water stays rock.)
+        let rock = |h: usize| matches!(look_h.get(h), Some(crate::ground::Look::Rock { .. }));
+        town_ground::lay(seed, &ward_h, &mut urb_h, &mut street_d, |h| bld_h[h] == 0 && road_h[h] == 0 && hw[h] <= hh[h] && !ent_h[h] && !rock(h), |h| center(h % HS, h / HS));
     }
     let road: Vec<u8> = (0..n).map(|k| road_h[(k / SQ + 1) * HS + k % SQ + 1]).collect();
     let interior = |grid: &[f32]| -> Vec<f32> { (0..n).map(|k| grid[(k / SQ + 1) * HS + k % SQ + 1]).collect() };
@@ -2154,6 +2156,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         field: Vec::new(),
         crop: Vec::new(),
         lava_field: Vec::new(),
+        rim: Vec::new(),
     };
     retier(&mut chunk, sea);
 
@@ -2184,12 +2187,13 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             Surface::Sand
         } else {
             match surface_for(biome[k], slope[k]) {
-                // Tundra: patches of snow among its grass.
-                Surface::TundraGrass if tundra_snowy(world, ox, oy, k) => Surface::Snow,
+                // Tundra: patches of snow among its grass; a taiga: a few small ones on its floor.
+                Surface::ForestFloor if biome[k] == Biome::Taiga && snow_patch(world, ox, oy, k, true) => Surface::Snow,
+                Surface::TundraGrass if snow_patch(world, ox, oy, k, false) => Surface::Snow,
                 Surface::Sand if town && matches!(biome[k], Biome::Ocean | Biome::Lake) => match town_ix[(k / SQ + 1) * HS + k % SQ + 1] {
                     0 => Surface::Dirt,
                     ix => match surface_for(town_land[ix as usize - 1], slope[k]) {
-                        Surface::TundraGrass if tundra_snowy(world, ox, oy, k) => Surface::Snow,
+                        Surface::TundraGrass if snow_patch(world, ox, oy, k, false) => Surface::Snow,
                         s => s,
                     },
                 },
@@ -2940,6 +2944,13 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             burnt(x, y) < limit && RING.iter().all(|&(dx, dy)| burnt(x + r * dx, y + r * dy) < limit)
         });
     }
+    // Quicksand is drawn as the ground it lies in: wet sand (looks 0, 1) on sand, mud (2, 3) elsewhere.
+    for o in chunk.objects.iter_mut().filter(|o| o.kind == Kind::Quicksand) {
+        let at = |v: f32| (v.max(0.0) as usize).min(SQ - 1);
+        let sand = matches!(chunk.surface[at(o.y) * SQ + at(o.x)], Surface::Sand | Surface::Salt);
+        o.variant = (o.variant & 1) | if sand { 0 } else { 2 };
+    }
+    chunk.rim = rim(world, t0, tile, &chunk, (ox, oy), sea, |h| chunk.road_halo[h] != 0 || urb_h[h] != 0 || bld_h[h] != 0 || in_town[h]);
     chunk
 }
 

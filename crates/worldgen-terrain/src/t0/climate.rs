@@ -113,7 +113,7 @@ pub fn build(world: &World, w: usize, h: usize, cell_ft: f64, height: &[f64], la
 /// Precipitation multiplier by |latitude|: wet ITCZ, dry subtropical highs, wet westerlies.
 fn belt_factor(alat: f64) -> f64 {
     let g = |c: f64, s: f64| libm::exp(-((alat - c) / s) * ((alat - c) / s));
-    1.0 + 0.9 * g(0.0, 9.0) - 0.55 * g(27.0, 9.0) + 0.25 * g(55.0, 10.0)
+    1.0 + 0.9 * g(0.0, 9.0) - 0.35 * g(27.0, 9.0) + 0.25 * g(55.0, 10.0)
 }
 
 /// Box blur `2r + 1` cells across over land cells only (ocean neither contributes nor
