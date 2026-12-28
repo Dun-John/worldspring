@@ -47,7 +47,23 @@
 
 {#snippet changing()}Changing the <b>{crossEditing}</b>{/snippet}
 
-<ToolPanel title="Crossing" {near} {peek} zoomText="put one down" {onZoomIn} changing={crossEditing ? changing : undefined} onRemove={onCrossRemove} {onDone}>
+{#snippet shops()}
+  <label class="switch"><span class="ws-grow">Shops on the deck</span><input type="checkbox" class="ws-switch" checked={cross.shops} onchange={(e) => shopsOn(e.currentTarget.checked)} /></label>
+  {#if cross.shops}
+    <label class="ws-slider">
+      <span>Deepest shops</span><output>{cross.shopDepth} ft</output>
+      <input type="range" min={SHOP_DEPTH_RANGE[0]} max={SHOP_DEPTH_RANGE[1]} step="1" value={cross.shopDepth} oninput={(e) => shopDepth(Number(e.currentTarget.value))} />
+    </label>
+    <label class="ws-slider">
+      <span>Lane between</span><output>{cross.shopLane} ft</output>
+      <input type="range" min={SHOP_LANE_RANGE[0]} max={SHOP_LANE_RANGE[1]} step="1" value={cross.shopLane} oninput={(e) => shopLane(Number(e.currentTarget.value))} />
+    </label>
+    <label class="switch"><span class="ws-grow">Vary the shops</span><input type="checkbox" class="ws-switch" checked={cross.shopVary} onchange={(e) => (cross = { ...cross, shopVary: e.currentTarget.checked })} /></label>
+    <div class="ws-hint">A row of shops down each side, the lane between them as wide as the bridge leaves. Varied, each shop has its own frontage, depth and storeys, with an open landing now and then. One undo takes the bridge and its shops away; changing the bridge lays them out again.</div>
+  {/if}
+{/snippet}
+
+<ToolPanel title="Crossing" {near} {peek} zoomText="put one down" {onZoomIn} more={cross.kind === 'bridge' ? shops : undefined} changing={crossEditing ? changing : undefined} onRemove={onCrossRemove} {onDone}>
   <div class="ws-seg" role="radiogroup" aria-label="Crossing">
     {#each KINDS as k (k.key)}
       <button
@@ -70,7 +86,7 @@
       {crossEditing ? 'Click both banks again to move it. ' : 'Click one bank, then the other; click one put down earlier to change it. '}{kindLook}
     </div>
   {/snippet}
-  {#snippet more()}
+  {#snippet main()}
     <div class="ws-field">
       Width (ft)
       <div class="stepper">
@@ -79,21 +95,8 @@
         <button class="ws-icon-btn" onclick={() => (cross.width = Math.min(widthMax, cross.width + 1))} disabled={cross.width >= widthMax} aria-label="Wider"><Icon name="plus" size={16} /></button>
       </div>
     </div>
-    {#if cross.kind === 'bridge'}
-      <label class="switch"><span class="ws-grow">Shops on the deck</span><input type="checkbox" class="ws-switch" checked={cross.shops} onchange={(e) => shopsOn(e.currentTarget.checked)} /></label>
-      {#if cross.shops}
-        <label class="ws-slider">
-          <span>Deepest shops</span><output>{cross.shopDepth} ft</output>
-          <input type="range" min={SHOP_DEPTH_RANGE[0]} max={SHOP_DEPTH_RANGE[1]} step="1" value={cross.shopDepth} oninput={(e) => shopDepth(Number(e.currentTarget.value))} />
-        </label>
-        <label class="ws-slider">
-          <span>Lane between</span><output>{cross.shopLane} ft</output>
-          <input type="range" min={SHOP_LANE_RANGE[0]} max={SHOP_LANE_RANGE[1]} step="1" value={cross.shopLane} oninput={(e) => shopLane(Number(e.currentTarget.value))} />
-        </label>
-        <label class="switch"><span class="ws-grow">Vary the shops</span><input type="checkbox" class="ws-switch" checked={cross.shopVary} onchange={(e) => (cross = { ...cross, shopVary: e.currentTarget.checked })} /></label>
-        <div class="ws-hint">A row of shops down each side, the lane between them as wide as the bridge leaves. Varied, each shop has its own frontage, depth and storeys, with an open landing now and then. One undo takes the bridge and its shops away; changing the bridge lays them out again.</div>
-      {/if}
-    {/if}
+  {/snippet}
+  {#snippet finish()}
     {#if crossEditing}<button class="ws-btn primary block" onclick={onCrossSave}>Save changes</button>{/if}
   {/snippet}
 </ToolPanel>

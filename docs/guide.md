@@ -53,7 +53,8 @@ A district's card picks the roof most of its houses have: thatch, slate, clay ti
 their own.
 
 To make something new, pick a group (Settlements, Buildings, Roads & water, Land or Rooms) and then a tool in it,
-or press the tool's key. Each tool keeps its finer options under More options. You can undo every change, and
+or press the tool's key. What you change most is in view, and the finer
+options are under More options. You can undo every change, and
 the Gazetteer lists the roads and fences you removed so you can bring them back.
 
 | Group › tool | What it does |

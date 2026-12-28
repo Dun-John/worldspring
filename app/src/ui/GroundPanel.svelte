@@ -94,24 +94,24 @@
   {#if !peek}
     <div class="ws-hint">{hint}</div>
     {#if brush}
+      <label class="ws-slider">
+        <span>Radius</span><output>{settings.radius} ft</output>
+        <input type="range" min="5" max="60" step="2.5" bind:value={settings.radius} />
+      </label>
+      {#if settings.mode === 'raise' || settings.mode === 'lower'}
+        <label class="ws-slider">
+          <span>Height</span><output>{settings.height} ft{settings.height === 5 ? ' · a tier' : ''}</output>
+          <input type="range" min="1" max="20" step="1" bind:value={settings.height} />
+        </label>
+      {:else}
+        <label class="ws-slider">
+          <span>Strength</span><output>{Math.round(settings.strength * 100)}%</output>
+          <input type="range" min="0.1" max="1" step="0.05" bind:value={settings.strength} />
+        </label>
+      {/if}
       <details class="ws-group" open={foldOpen('ground')} ontoggle={(e) => setFold('ground', e.currentTarget.open)}>
         <summary>More options</summary>
         <div class="ws-group-body">
-          <label class="ws-slider">
-            <span>Radius</span><output>{settings.radius} ft</output>
-            <input type="range" min="5" max="60" step="2.5" bind:value={settings.radius} />
-          </label>
-          {#if settings.mode === 'raise' || settings.mode === 'lower'}
-            <label class="ws-slider">
-              <span>Height</span><output>{settings.height} ft{settings.height === 5 ? ' · a tier' : ''}</output>
-              <input type="range" min="1" max="20" step="1" bind:value={settings.height} />
-            </label>
-          {:else}
-            <label class="ws-slider">
-              <span>Strength</span><output>{Math.round(settings.strength * 100)}%</output>
-              <input type="range" min="0.1" max="1" step="0.05" bind:value={settings.strength} />
-            </label>
-          {/if}
           <label class="ws-slider">
             <span>Hardness</span><output>{settings.hardness < 0.25 ? 'soft' : settings.hardness > 0.75 ? 'hard' : 'medium'}</output>
             <input type="range" min="0" max="1" step="0.05" bind:value={settings.hardness} />
@@ -119,13 +119,13 @@
         </div>
       </details>
     {:else if settings.mode === 'plateau'}
+      <label class="ws-slider">
+        <span>{settings.offset < 0 ? 'Dug below the ground' : 'Above the ground'}</span><output>{signed(settings.offset)}</output>
+        <input type="range" min="-40" max="40" step="1" bind:value={settings.offset} />
+      </label>
       <details class="ws-group" open={foldOpen('ground')} ontoggle={(e) => setFold('ground', e.currentTarget.open)}>
         <summary>More options</summary>
         <div class="ws-group-body">
-          <label class="ws-slider">
-            <span>{settings.offset < 0 ? 'Dug below the ground' : 'Above the ground'}</span><output>{signed(settings.offset)}</output>
-            <input type="range" min="-40" max="40" step="1" bind:value={settings.offset} />
-          </label>
           <label class="ws-slider">
             <span>Edge</span><output>{edgeLabel(settings.edge)}</output>
             <input type="range" min="0" max="60" step="5" bind:value={settings.edge} />
