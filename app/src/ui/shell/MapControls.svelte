@@ -107,71 +107,73 @@
   <div class="layers-wrap">
     {#if layers}
       <div class="scrim" role="presentation" onclick={() => (shell.menu = null)}></div>
-      <div class="pop ws-panel" role="dialog" aria-label="Layers" bind:this={pop}>
-        {#if page}
-          <div class="page-head">
-            <button class="ws-btn quiet back" data-back onclick={() => turnTo(null)}><Icon name="chevron-left" size={16} /> Layers</button>
-            <b>{page === 'hex' ? 'Hex grid' : 'Weather'}</b>
-          </div>
-          <div class="page">
-            {#if page === 'hex'}
-              <HexSettings {hexes} {onHexGrid} fold={false} />
-              {#if playing}<button class="ws-link" onclick={() => ((shell.playMenu = 'grid'), (shell.menu = null))}>What the players see</button>{/if}
-            {:else}
-              {#if weather.live}<span class="ws-muted">The players see this weather too.</span>{/if}
-              <WeatherControls settings={weather.settings} onChange={weather.set} onRoll={() => weatherStore.onRoll()} shown={weatherStore.shown} climate={weatherStore.climate} />
-            {/if}
-          </div>
-        {:else}
-          <label class="row">
-            <Icon name="grid" />
-            <span class="text">Battlemap grid<span class="ws-muted">{battlemap ? 'The 5-ft squares' : 'Zoom in to see it'}</span></span>
-            <kbd class="ws-kbd">G</kbd>
-            <input type="checkbox" class="ws-switch" checked={grid} onchange={(e) => onGrid(e.currentTarget.checked)} />
-          </label>
-          <label class="row">
-            <Icon name="tree" />
-            <span class="text">Tree canopy<span class="ws-muted">Off: trunks only, to see under the trees</span></span>
-            <kbd class="ws-kbd">Shift+C</kbd>
-            <input type="checkbox" class="ws-switch" checked={canopy} onchange={(e) => onCanopy(e.currentTarget.checked)} />
-          </label>
-          <label class="row">
-            <Icon name="pin" />
-            <span class="text">Place names<span class="ws-muted">Inns, shops, temples in town</span></span>
-            <kbd class="ws-kbd">P</kbd>
-            <input type="checkbox" class="ws-switch" checked={places} onchange={(e) => onPlaces(e.currentTarget.checked)} />
-          </label>
-          {#if roomNotes}
+      <div class="place">
+        <div class="pop ws-panel" role="dialog" aria-label="Layers" bind:this={pop}>
+          {#if page}
+            <div class="page-head">
+              <button class="ws-btn quiet back" data-back onclick={() => turnTo(null)}><Icon name="chevron-left" size={16} /> Layers</button>
+              <b>{page === 'hex' ? 'Hex grid' : 'Weather'}</b>
+            </div>
+            <div class="page">
+              {#if page === 'hex'}
+                <HexSettings {hexes} {onHexGrid} fold={false} />
+                {#if playing}<button class="ws-link" onclick={() => ((shell.playMenu = 'grid'), (shell.menu = null))}>What the players see</button>{/if}
+              {:else}
+                {#if weather.live}<span class="ws-muted">The players see this weather too.</span>{/if}
+                <WeatherControls settings={weather.settings} onChange={weather.set} onRoll={() => weatherStore.onRoll()} shown={weatherStore.shown} climate={weatherStore.climate} />
+              {/if}
+            </div>
+          {:else}
             <label class="row">
-              <Icon name="note" />
-              <span class="text">Room notes<span class="ws-muted">Notes at points inside, only you see them</span></span>
-              <input type="checkbox" class="ws-switch" checked={roomNotes.on} onchange={(e) => roomNotes.set(e.currentTarget.checked)} />
+              <Icon name="grid" />
+              <span class="text">Battlemap grid<span class="ws-muted">{battlemap ? 'The 5-ft squares' : 'Zoom in to see it'}</span></span>
+              <kbd class="ws-kbd">G</kbd>
+              <input type="checkbox" class="ws-switch" checked={grid} onchange={(e) => onGrid(e.currentTarget.checked)} />
             </label>
+            <label class="row">
+              <Icon name="tree" />
+              <span class="text">Tree canopy<span class="ws-muted">Off: trunks only, to see under the trees</span></span>
+              <kbd class="ws-kbd">Shift+C</kbd>
+              <input type="checkbox" class="ws-switch" checked={canopy} onchange={(e) => onCanopy(e.currentTarget.checked)} />
+            </label>
+            <label class="row">
+              <Icon name="pin" />
+              <span class="text">Place names<span class="ws-muted">Inns, shops, temples in town</span></span>
+              <kbd class="ws-kbd">P</kbd>
+              <input type="checkbox" class="ws-switch" checked={places} onchange={(e) => onPlaces(e.currentTarget.checked)} />
+            </label>
+            {#if roomNotes}
+              <label class="row">
+                <Icon name="note" />
+                <span class="text">Room notes<span class="ws-muted">Notes at points inside, only you see them</span></span>
+                <input type="checkbox" class="ws-switch" checked={roomNotes.on} onchange={(e) => roomNotes.set(e.currentTarget.checked)} />
+              </label>
+            {/if}
+            <label class="row">
+              <Icon name="ferry" />
+              <span class="text">Sea lanes<span class="ws-muted">Shipping between ports</span></span>
+              <kbd class="ws-kbd">Shift+L</kbd>
+              <input type="checkbox" class="ws-switch" checked={seaLanes} onchange={(e) => onSeaLanes(e.currentTarget.checked)} />
+            </label>
+            <div class="row">
+              <label class="main" for="layer-hex">
+                <Icon name="hex" />
+                <span class="text">Hex grid<span class="ws-muted">{hexes.grid.size_mi} mi hexes, for overland travel</span></span>
+                <kbd class="ws-kbd">Shift+H</kbd>
+              </label>
+              {@render settings('hex', 'Hex grid settings')}
+              <input id="layer-hex" type="checkbox" class="ws-switch" checked={hexes.on} onchange={(e) => onHexes(e.currentTarget.checked)} />
+            </div>
+            <div class="row">
+              <label class="main" for="layer-weather">
+                <Icon name="cloud" />
+                <span class="text">Weather<span class="ws-muted">{mode === 'off' ? 'Clear skies' : mode === 'manual' ? 'Set by hand' : 'Random, to fit the place'}{weather.live ? ' · the players see it too' : ''}</span></span>
+              </label>
+              {@render settings('weather', 'Weather settings')}
+              <input id="layer-weather" type="checkbox" class="ws-switch" checked={mode !== 'off'} onchange={(e) => weatherOn(e.currentTarget.checked)} />
+            </div>
           {/if}
-          <label class="row">
-            <Icon name="ferry" />
-            <span class="text">Sea lanes<span class="ws-muted">Shipping between ports</span></span>
-            <kbd class="ws-kbd">Shift+L</kbd>
-            <input type="checkbox" class="ws-switch" checked={seaLanes} onchange={(e) => onSeaLanes(e.currentTarget.checked)} />
-          </label>
-          <div class="row">
-            <label class="main" for="layer-hex">
-              <Icon name="hex" />
-              <span class="text">Hex grid<span class="ws-muted">{hexes.grid.size_mi} mi hexes, for overland travel</span></span>
-              <kbd class="ws-kbd">Shift+H</kbd>
-            </label>
-            {@render settings('hex', 'Hex grid settings')}
-            <input id="layer-hex" type="checkbox" class="ws-switch" checked={hexes.on} onchange={(e) => onHexes(e.currentTarget.checked)} />
-          </div>
-          <div class="row">
-            <label class="main" for="layer-weather">
-              <Icon name="cloud" />
-              <span class="text">Weather<span class="ws-muted">{mode === 'off' ? 'Clear skies' : mode === 'manual' ? 'Set by hand' : 'Random, to fit the place'}{weather.live ? ' · the players see it too' : ''}</span></span>
-            </label>
-            {@render settings('weather', 'Weather settings')}
-            <input id="layer-weather" type="checkbox" class="ws-switch" checked={mode !== 'off'} onchange={(e) => weatherOn(e.currentTarget.checked)} />
-          </div>
-        {/if}
+        </div>
       </div>
     {/if}
     <button class="ctl" class:on={layers} onclick={() => (shell.menu = layers ? null : 'layers')} aria-label="Layers" aria-expanded={layers} title="Layers: grid, tree canopy, place names, sea lanes, hexes, weather"><Icon name="layers" /></button>
@@ -266,7 +268,18 @@
     max-height: calc(100dvh - 130px);
     overflow-y: auto;
   }
+  /* (Where it goes on a phone; elsewhere the popup hangs beside its button.) */
+  .place {
+    display: contents;
+  }
+  /* (The way back stays in view while a long page scrolls.) */
   .page-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-top: -6px;
+    padding-top: 6px;
+    background: var(--paper-solid);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -325,9 +338,36 @@
     width: 44px;
     height: 44px;
   }
-  .phone .pop {
-    right: calc(100% + 8px);
+  /* Phones: over an open sheet, from under the top bar to the tab bar. The popup ends by its button
+     while it fits above the sheet, and runs down over the sheet as far as it needs when it doesn't
+     (the spacer after it, as tall as the sheet, gives way first). */
+  .controls.phone:has(.pop) {
+    z-index: var(--z-chip);
+  }
+  .phone .place {
+    position: fixed;
+    z-index: 1;
+    top: calc(var(--top-h, 60px) + 12px);
+    right: 60px;
+    bottom: calc(var(--tabbar-h, 0px) + 10px);
     width: min(270px, calc(100vw - 80px));
-    max-height: calc(100dvh - var(--tabbar-h, 0px) - var(--sheet-h, 0px) - 150px);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+  .phone .place::after {
+    content: '';
+    flex: 0 100000 var(--sheet-h, 0px);
+  }
+  .phone .pop {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    flex: 0 1 auto;
+    width: auto;
+    min-height: 0;
+    max-height: none;
+    pointer-events: auto;
   }
 </style>

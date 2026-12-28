@@ -2181,7 +2181,8 @@ export class MapView {
     if (this.geom) {
       const out = !this.interior && !this.sewers && !this.captureSize;
       const battle = out ? Math.min(1, Math.max(0, this.battle?.stats.alpha ?? 0)) : 0;
-      this.weather.update(dt, out ? this.weatherAt(this.cam.cx, this.cam.cy) : null, this.cam, this.cam.width, this.cam.height, battle);
+      const w = this.captureSize ? null : this.weatherAt(this.cam.cx, this.cam.cy);
+      this.weather.update(dt, out ? w : null, this.cam, this.cam.width, this.cam.height, battle);
       // (The battlemap's atmosphere is the weather's: embers, fireflies, falling leaves, snow and the
       // rest drawn on the ground, the same over every chunk.)
       if (this.battle) this.battle.weatherAtmo = out ? this.weather.ground : { kind: 0, strength: 0 };
