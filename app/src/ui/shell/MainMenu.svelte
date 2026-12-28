@@ -1,11 +1,10 @@
 <script lang="ts">
-  // The ☰ menu: the world, its library and files, resetting a play session (while one is on), the account (on a site that serves rooms), the
+  // The ☰ menu: a new world, downloading this one (the rest is in World › Library), resetting a play session (while one is on), the account (on a site that serves rooms), the
   // keyboard shortcuts, the tool hints, the Discord and
   // the look and the performance stats. Everything else lives in the sections.
   import { onMount } from 'svelte';
   import type { WorldFile } from '../../gen/protocol';
   import { online, probeOnline } from '../../online/online.svelte';
-  import { download } from '../../world/world';
   import Icon from '../Icon.svelte';
   import { theme, type ThemePref } from '../theme.svelte';
   import { shell } from './layout.svelte';
@@ -13,12 +12,13 @@
   interface Props {
     world: WorldFile;
     onNewWorld: () => void;
-    onLibrary: () => void;
+    /** Download this world's file. */
+    onDownload: () => void;
     /** Clear the play session's tokens, shapes, fog and explored hexes (null: no session on). */
     onResetSession: (() => void) | null;
     onClose: () => void;
   }
-  let { world, onNewWorld, onLibrary, onResetSession, onClose }: Props = $props();
+  let { world, onNewWorld, onDownload, onResetSession, onClose }: Props = $props();
   /** Reset the session asks once more before it clears. */
   let confirmReset = $state(false);
 
@@ -49,8 +49,7 @@
   </div>
     <div class="blk">This world</div>
     <button role="menuitem" onclick={() => act(onNewWorld)}><Icon name="globe" /> New world<span class="sub">seed and settings</span></button>
-    <button role="menuitem" onclick={() => act(onLibrary)}><Icon name="folder" /> Library<span class="sub">saved worlds, open a file</span></button>
-    <button role="menuitem" onclick={() => act(() => download(world, `world-${world.seed}`))}><Icon name="download" /> Download this world</button>
+    <button role="menuitem" onclick={() => act(onDownload)}><Icon name="download" /> Download this world</button>
     {#if onResetSession}
       {#if confirmReset}
         <div class="confirm" role="alertdialog">
