@@ -33,6 +33,7 @@ export const DEFAULT_PARAMS: WorldParams = {
   biome_weights: {},
   generated_roads: true,
   legacy_relief: false,
+  great_trees: true,
 };
 
 /** Biomes whose weight can be tuned (names match `t0::biome::Biome::name`). */
@@ -165,7 +166,7 @@ function hash64(text: string): string {
 
 /** Parameters added after worlds were first keyed: part of the key only when changed, so every
  * older world keeps its key (and its edits). */
-const LATER_PARAMS = new Set(['procedural_mountains', 'generated_roads', 'legacy_relief']);
+const LATER_PARAMS = new Set(['procedural_mountains', 'generated_roads', 'legacy_relief', 'great_trees']);
 
 /** A key for a world's seed and parameters. */
 export function worldKey(w: WorldFile): string {

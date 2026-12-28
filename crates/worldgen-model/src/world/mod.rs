@@ -66,6 +66,10 @@ pub struct WorldParams {
     /// Left out of the file when on, so older worlds keep their hash.
     #[serde(skip_serializing_if = "is_true")]
     pub generated_roads: bool,
+    /// Off: no city has a great tree (`lod::great_tree`), for a world with nothing fantastical in
+    /// it. Left out of the file when on, so older worlds keep their hash.
+    #[serde(skip_serializing_if = "is_true")]
+    pub great_trees: bool,
     /// Battlemaps' micro-relief as before v67 (one stamped knoll or hollow per cell) instead of
     /// the continuous relief field. Left out of the file when off, so older worlds keep their hash.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -95,6 +99,7 @@ impl Default for WorldParams {
             poi_density: 1.0,
             biome_weights: BTreeMap::new(),
             generated_roads: true,
+            great_trees: true,
             legacy_relief: false,
         }
     }

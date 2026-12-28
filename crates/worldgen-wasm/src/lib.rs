@@ -429,6 +429,11 @@ impl Ctx {
         })
     }
 
+    /// The great trees cities are known for (`lod::great_tree::json`).
+    pub fn great_trees_json(&self) -> String {
+        self.with_t0("[]", |t0| worldgen::lod::great_tree::json(&self.world, t0).to_string())
+    }
+
     /// The world's generated islets (`t0::islets`): `[{id, x, y, r, river, level, tower: {id, x, y} | null}]`.
     pub fn islets_json(&self) -> String {
         self.with_t0("[]", |t0| {

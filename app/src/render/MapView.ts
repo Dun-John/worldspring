@@ -17,6 +17,7 @@ import { Labels } from './Labels';
 import { BridgeMarks } from './BridgeMarks';
 import { TownStandins } from './TownStandins';
 import { FallMarks } from './FallMarks';
+import { GreatTrees } from './GreatTrees';
 import { ferryFade, SeaLanes, seaLaneProgram } from './SeaLanes';
 import { Waters } from './Waters';
 import { HexLayer, hexPrograms, type CrawlMode } from './HexLayer';
@@ -314,6 +315,7 @@ export class MapView {
   /** The world's waterfalls (`GenClient.falls`, asked for once a world is in) and their map marks. */
   private falls: GenFall[] = [];
   private fallMarks: FallMarks | null = null;
+  private greatTrees: GreatTrees | null = null;
   private secretCaves: boolean | null = null;
   private caveShown: ((site: string) => boolean) | null = null;
   private placesRect: [number, number, number, number] | null = null;
@@ -531,6 +533,7 @@ export class MapView {
   setCanopy(on: boolean) {
     this.canopyOn = on;
     this.battle?.setCanopy(on);
+    if (this.greatTrees) this.greatTrees.canopy = on;
   }
 
   /** Where interiors go in the stage: above the map and battlemap, under tokens and labels. */
@@ -1356,6 +1359,7 @@ export class MapView {
     this.standins?.destroy();
     this.standins = null;
     this.fallMarks?.destroy();
+    this.greatTrees?.destroy();
     this.madeTracks?.destroy();
     this.drawnRoads?.destroy();
     this.exitBuilding();
@@ -1390,6 +1394,11 @@ export class MapView {
       this.falls = list ?? [];
       this.fallMarks?.set(this.falls);
       this.battle?.setFalls(this.falls);
+    }, () => {});
+    this.greatTrees = new GreatTrees(this.app.renderer);
+    this.greatTrees.canopy = this.canopyOn;
+    void this.gen.greatTrees().then((list) => {
+      if (geom === this.geom) this.greatTrees?.set(list ?? []);
     }, () => {});
     this.hexLayer = new HexLayer();
     this.hexGrid = hexGrid(adjusted ?? world.edits);
@@ -1427,6 +1436,7 @@ export class MapView {
     this.app.stage.addChild(this.lanes.container);
     this.app.stage.addChild(this.ferryLanes.container);
     this.app.stage.addChild(battle.container);
+    this.app.stage.addChild(this.greatTrees.container);
     this.app.stage.addChild(this.hexLayer.container);
     this.app.stage.addChild(this.townTraceSprite.container);
     this.app.stage.addChild(this.playUnder);
@@ -2075,6 +2085,7 @@ export class MapView {
         this.standins.update(this.cam, now, this.towns, (r, t) => tiles.siteReady(r, t), tiles.container.visible && !this.interior);
       }
       this.fallMarks?.update(this.cam, this.tiles.container.visible && !this.interior, this.battle?.stats.alpha ?? 0);
+      this.greatTrees?.update(this.cam, surface);
       // (The three finest levels draw it in the terrain too: the layer over it gives each kind its
       // look there; gone as the battlemap comes in over it.)
       this.waterLayer.update(this.cam, this.tiles.container.visible && !this.interior ? 1 - Math.min(1, Math.max(0, this.battle?.stats.alpha ?? 0)) : 0, level > this.geom!.max_level - 2.5);
@@ -2268,6 +2279,8 @@ export class MapView {
       const [x, y] = this.cam.screenToWorld(this.cursor.sx, this.cursor.sy);
       const inside = this.interiorAt(x, y)?.inspect(x, y) ?? null;
       const square = inside ?? (this.battle && this.battle.stats.alpha > 0.5 ? this.battle.inspect(x, y) : null);
+      const wood = !inside && square && !square.object ? this.greatTrees?.at(x, y) : null;
+      if (square && wood) square.surface = wood === 'trunk' ? 'great tree' : "great tree's root";
       cursor = { x, y, elev: this.tiles.heightAt(x, y), square };
     }
     this.onHud({

@@ -33,7 +33,7 @@ pub(super) fn apply(world: &World, t0: &T0, l: &mut Layout) {
 /// homes have fallen in: inside the walls, or in the sprawl where nothing inside will do.
 fn ruin_quarter(world: &World, l: &mut Layout) {
     let want = (RUINED_SHARE * l.buildings.len() as f64).clamp(RUINED_HOMES.0, RUINED_HOMES.1);
-    let fallen = run_of(l, want, false).or_else(|| run_of(l, want, true)).unwrap_or_default();
+    let fallen = [Ruined::Quarter, Ruined::Sprawl, Ruined::Anywhere].into_iter().find_map(|w| run_of(l, want, w)).unwrap_or_default();
     for k in fallen {
         let b = &mut l.buildings[k];
         if rng::unit(rng::hash2(world.stream("signature.ruins"), l.index as i64, b.id as i64)) < FALLEN {
@@ -44,9 +44,18 @@ fn ruin_quarter(world: &World, l: &mut Layout) {
     }
 }
 
-/// The homes (by place in `l.buildings`) of such a run, about `want` of them; `sprawl`: outside the walls.
-fn run_of(l: &Layout, want: f64, sprawl: bool) -> Option<Vec<usize>> {
-    let fit = |k: QuarterKind| (k == QuarterKind::Sprawl) == sprawl && !matches!(k, QuarterKind::Center | QuarterKind::Castle | QuarterKind::Docks | QuarterKind::Park);
+/// Where a town's ruined quarter may lie: a quarter inside the walls, the sprawl outside them, or any of its streets off
+/// the market (a small town's, all one quarter).
+#[derive(Clone, Copy, PartialEq)]
+enum Ruined {
+    Quarter,
+    Sprawl,
+    Anywhere,
+}
+
+/// The homes (by place in `l.buildings`) of such a run, about `want` of them.
+fn run_of(l: &Layout, want: f64, place: Ruined) -> Option<Vec<usize>> {
+    let fit = |k: QuarterKind| (place == Ruined::Anywhere || ((k == QuarterKind::Sprawl) == (place == Ruined::Sprawl) && k != QuarterKind::Center)) && !matches!(k, QuarterKind::Castle | QuarterKind::Docks | QuarterKind::Park);
     // Each block's middle, homes and trades.
     let mut blocks: Vec<(P, Vec<usize>, usize)> = Vec::new();
     for p in l.quarters.iter().filter(|q| fit(q.kind)).flat_map(|q| &q.patches).filter(|p| p.len() > 2) {

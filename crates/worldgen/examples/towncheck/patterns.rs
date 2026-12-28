@@ -188,6 +188,26 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
                 }
             }
         }
+        if *sig == signature::Signature::GreatTree {
+            use worldgen::lod::great_tree::{REACH_FT, TRUNK_FT, all};
+            use worldgen::town::geom::{centroid, dist};
+            let l = worldgen::town::layout(world, t0, k);
+            match all(world, t0).iter().find(|t| t.town == k) {
+                None => r.tally("NO GREAT TREE", 1),
+                Some(t) => {
+                    let on = |p: &Vec<[f64; 2]>| (0..p.len()).any(|e| (0..8).any(|j| t.inside(worldgen::town::geom::lerp(p[e], p[(e + 1) % p.len()], j as f64 / 8.0), 0.0) > 0.0));
+                    let bad = l.buildings.iter().filter(|b| on(&b.poly)).count();
+                    let under = l.buildings.iter().filter(|b| dist(centroid(&b.poly), t.at) < REACH_FT).count();
+                    for b in l.buildings.iter().filter(|b| on(&b.poly)) {
+                        say!("        on it: {:?} {:?} {:?} id {}, {} parts, {:.0} ft from the trunk's middle", b.func, b.ward, b.structure, b.id, b.parts.len(), dist(centroid(&b.poly), t.at));
+                    }
+                    let lanes = l.roads.iter().filter(|x| x.0.iter().any(|p| dist(*p, t.at) < REACH_FT) && x.0.iter().all(|p| dist(*p, t.at) < REACH_FT + 60.0)).count();
+                    let walls = l.walls.iter().flatten().filter(|p| dist(**p, t.at) < TRUNK_FT + 20.0).count();
+                    say!("      great tree fx {:.6} fy {:.6}, {:.0} ft from the middle, {under} houses under it, {bad} on its roots, {lanes} lanes, {walls} wall points on its trunk", t.at[0] / world.geom.map_w_ft, t.at[1] / world.geom.map_h_ft, dist(t.at, l.center));
+                    r.tally(if bad > 0 || walls > 0 { "SOMETHING ON A GREAT TREE" } else if under < 12 { "GREAT TREE WITH FEW HOUSES" } else { "great trees grown" }, 1);
+                }
+            }
+        }
         if *sig == signature::Signature::Terraces {
             let l = worldgen::town::layout(world, t0, k);
             match worldgen::lod::shelves::of_town(world, t0, k) {

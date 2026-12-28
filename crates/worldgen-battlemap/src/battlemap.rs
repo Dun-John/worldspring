@@ -116,6 +116,9 @@ const GARDEN_WALL_FT: f32 = 4.0;
 const PIER_FT: f32 = 8.0;
 /// (Roadmap 6 R6) A high wall's height (ft).
 const HIGH_WALL_FT: f32 = 8.0;
+/// How tall a great tree's trunk stands where its boughs spread (ft).
+const TREE_FT: f32 = 60.0;
+
 /// How tall a field barn stands (ft; `town::farmyard`).
 const BARN_FT: f32 = 14.0;
 /// Eave height per storey (ft): a building's squares stand this much per floor above its pad.
@@ -1989,6 +1992,36 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
         }
     }
+    // (0.68 cities) A city's great tree (`lod::great_tree`): its trunk raised as a wall is, its thick roots cover and
+    // hard going (`root_h`: 1 a root, 2 one to take cover behind), nothing set on either.
+    let mut root_h: Vec<u8> = Vec::new();
+    {
+        use crate::lod::great_tree::{REACH_FT, TRUNK_FT};
+        for t in crate::lod::great_tree::all(world, t0) {
+            let b = (t.at[0] - REACH_FT, t.at[1] - REACH_FT, t.at[0] + REACH_FT, t.at[1] + REACH_FT);
+            let (i0, j0, i1, j1) = range(b);
+            if !overlaps(b) || i1 < 0.0 || j1 < 0.0 {
+                continue;
+            }
+            root_h.resize(HS * HS, 0);
+            for j in j0..=j1 as usize {
+                for i in i0..=i1 as usize {
+                    let (h, p) = (j * HS + i, center(i, j));
+                    if bld_h[h] != 0 || hw[h] > hh[h] {
+                        continue;
+                    }
+                    if crate::town::geom::dist(p, t.at) < TRUNK_FT + 1.0 {
+                        urb_h[h] = URBAN_WALL;
+                        hh[h] = ground_h[h] + TREE_FT;
+                        lift[h] = hh[h] - ground_h[h];
+                    } else if t.inside(p, 0.0) > -1.0 {
+                        root_h[h] = if t.inside(p, 3.0) > -1.0 { 2 } else { 1 };
+                    }
+                }
+            }
+        }
+    }
+    let on_root = |k: usize| root_h.get((k / SQ + 1) * HS + k % SQ + 1).copied().unwrap_or(0);
     // (0.68 cities) A town's ground between its streets and its houses, and how far inside a street's band
     // each square lies (`town_ground`).
     let halo_at = [ox - SQUARE_FT, oy - SQUARE_FT];
@@ -2516,6 +2549,16 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     if !sand_h.is_empty() {
         chunk.objects.retain(|o| !sand_h[((o.y.max(0.0) as usize).min(SQ - 1) + 1) * HS + (o.x.max(0.0) as usize).min(SQ - 1) + 1]);
     }
+    // (Nor on a great tree's roots or against its trunk, whose bark is drawn over it.)
+    if !root_h.is_empty() {
+        for t in crate::lod::great_tree::all(world, t0) {
+            chunk.objects.retain(|o| {
+                let reach = 0.8 * (info(o.kind as u16).radius * o.scale) as f64 * SQUARE_FT;
+                let p = [ox + o.x as f64 * SQUARE_FT, oy + o.y as f64 * SQUARE_FT];
+                crate::town::geom::dist(p, t.at) > 1.2 * crate::lod::great_tree::TRUNK_FT + reach && t.inside(p, 0.0) < -reach
+            });
+        }
+    }
     let keep_off: Vec<bool> = (0..n)
         .map(|k| {
             let (x, y) = ((k % SQ) as i64, (k / SQ) as i64);
@@ -2528,6 +2571,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 || features.iter().any(|f| crate::town::geom::dist(p, f.0) < f.1 + 4.0)
                 || churchyard.get(k).is_some_and(|&y| y)
                 || court_h[(y as usize + 1) * HS + x as usize + 1]
+                || on_root(k) != 0
                 || chunk.urban[k] == URBAN_PATH
                 || chunk.surface[k] == Surface::Stairs
                 || bastion_tops.iter().any(|q| crate::town::geom::contains(q, p))
@@ -2618,6 +2662,12 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             if green_h[(k / SQ + 1) * HS + k % SQ + 1] != 0 && chunk.urban[k] == URBAN_PLAZA {
                 chunk.yard[k] |= 16;
             }
+        }
+    }
+    if !root_h.is_empty() {
+        chunk.yard.resize(n, 0);
+        for k in (0..n).filter(|&k| on_root(k) == 2) {
+            chunk.yard[k] |= 8;
         }
     }
     // (Not behind a waterfall's sheet.)
@@ -2782,6 +2832,9 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     soft_relief::flag(&mut chunk.edges, &soft, &crag_h, &crag_m);
     for (e, &m) in chunk.edges.iter_mut().zip(&cliffs) {
         *e |= m & !cliff::DRAWN;
+    }
+    for k in (0..n).filter(|&k| on_root(k) != 0) {
+        chunk.edges[k] |= 16;
     }
     for k in 0..n {
         let h = (k / SQ + 1) * HS + k % SQ + 1;

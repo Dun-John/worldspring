@@ -32,7 +32,7 @@ The app has four sections, top right, or keys `1` to `4`:
 
 | Section | What it's for |
 |---|---|
-| World (`1`) | Settings makes a world from a seed, a size and a climate. Sketch draws the continent you want, and the generator follows it. Library saves, opens, backs up and shares your worlds. |
+| World (`1`) | Settings makes a world from a seed, a size and a climate (and says whether one of its cities grows round a great tree). Sketch draws the continent you want, and the generator follows it. Library saves, opens, backs up and shares your worlds. |
 | Edit (`2`) | Changes the world. See [Editing](#editing). |
 | Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see. |
 | Play (`4`) | Runs a session. See [Playing](#playing). |

@@ -315,9 +315,9 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
         k += 1;
         keep[k - 1]
     });
-    // (0.68 cities) A citadel's rock (`lod::knolls`): one patch round it to just past its foot,
+    // (0.68 cities) A citadel's rock (`lod::knolls`), a great tree: one patch round it to just past its foot,
     // between six others.
-    if let Some((at, foot)) = site.knoll {
+    if let Some((at, foot)) = site.set_apart() {
         let toward = libm::atan2(-at[1], -at[0]);
         let round: Vec<P> = (0..6).map(|k| toward + k as f64 * std::f64::consts::FRAC_PI_3).map(|t| add(at, mul([libm::cos(t), libm::sin(t)], 2.0 * (foot + 16.0)))).collect();
         let square: Vec<P> = seeds.iter().take(if rhombus { 5 } else { 0 }).map(|x| x.0).collect();
@@ -331,7 +331,7 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
     }
     // Inner (city) seeds first.
     // (A citadel's neighbours all of them: the wall goes round them, not round its rock.)
-    let by_rock = |p: P| site.knoll.is_some_and(|(at, foot)| dist(p, at) < 2.0 * (foot + 16.0) + 1.0);
+    let by_rock = |p: P| site.set_apart().is_some_and(|(at, foot)| dist(p, at) < 2.0 * (foot + 16.0) + 1.0);
     let (inner_seeds, outer_seeds): (Vec<_>, Vec<_>) = seeds.into_iter().partition(|(p, _, _)| len(*p) < edge(*p) || by_rock(*p));
     let n_inner = inner_seeds.len();
     let seeds: Vec<(P, bool, bool)> = inner_seeds.into_iter().chain(outer_seeds).collect();

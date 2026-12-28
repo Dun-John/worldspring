@@ -31,9 +31,11 @@ pub enum Signature {
     Ruins,
     /// A quarter of foreigners, built their way.
     Foreigners,
+    /// A quarter under a tree as big as a castle (`great_tree`): one a world at most.
+    GreatTree,
 }
 
-pub const ALL: [Signature; 9] = [
+pub const ALL: [Signature; 10] = [
     Signature::Canals,
     Signature::Terraces,
     Signature::BridgeFort,
@@ -43,10 +45,11 @@ pub const ALL: [Signature; 9] = [
     Signature::Procession,
     Signature::Ruins,
     Signature::Foreigners,
+    Signature::GreatTree,
 ];
 
 /// Their names, in `ALL`'s order: as an edit keeps them.
-pub const NAMES: [&str; 9] = ["canals", "terraces", "bridge_fort", "twins", "old_wall", "citadel", "procession", "ruins", "foreigners"];
+pub const NAMES: [&str; 10] = ["canals", "terraces", "bridge_fort", "twins", "old_wall", "citadel", "procession", "ruins", "foreigners", "great_tree"];
 
 impl Signature {
     pub fn name(self) -> &'static str {
@@ -61,7 +64,7 @@ impl Signature {
         match self {
             Signature::Foreigners => format!("{} of two peoples", if tier >= Tier::City { "City" } else { "Town" }),
             Signature::Twins => format!("Twin {place}"),
-            _ => format!("{} {place}", ["Canal", "Terraced", "Bridge", "Twin", "Old-wall", "Citadel", "Temple", "Half-ruined", ""][self as usize]),
+            _ => format!("{} {place}", ["Canal", "Terraced", "Bridge", "Twin", "Old-wall", "Citadel", "Temple", "Half-ruined", "", "Great-tree"][self as usize]),
         }
     }
 }
@@ -182,6 +185,7 @@ pub fn suits(world: &World, t0: &T0, k: usize, land: &Land, sig: Signature) -> O
         Signature::Procession => Some(if s.capital { 0.75 } else { 0.4 }),
         Signature::Ruins => Some(0.4),
         Signature::Foreigners => (city || trade).then_some(if trade || s.coastal { 0.7 } else { 0.3 }),
+        Signature::GreatTree => (city && world.params().great_trees).then(|| super::great_tree::suits(world, t0, k)).flatten(),
     }
 }
 
@@ -194,7 +198,16 @@ pub fn all<'a>(world: &World, t0: &'a T0) -> &'a [Option<Signature>] {
         order.sort_by(|&a, &b| t0.settlements[b].population.cmp(&t0.settlements[a].population).then(a.cmp(&b)));
         let half = NEAR_SPAN * world.geom.map_w_ft;
         let mut taken: Vec<(usize, Signature)> = Vec::new();
+        // (The great tree first, in the one city it grows best in: a wonder is one of its kind.)
+        let grown = order.iter().filter_map(|&k| suits(world, t0, k, &land(world, t0, k), Signature::GreatTree).map(|v| (v + LUCK * roll(k, 1 + Signature::GreatTree as i64), k)));
+        if let Some((_, k)) = grown.max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1))) {
+            out[k] = Some(Signature::GreatTree);
+            taken.push((k, Signature::GreatTree));
+        }
         for k in order {
+            if out[k].is_some() {
+                continue;
+            }
             let (s, ground) = (&t0.settlements[k], land(world, t0, k));
             let cost = |sig: Signature| {
                 taken
@@ -209,6 +222,7 @@ pub fn all<'a>(world: &World, t0: &'a T0) -> &'a [Option<Signature>] {
             };
             let best = ALL
                 .into_iter()
+                .filter(|sig| *sig != Signature::GreatTree)
                 .filter_map(|sig| suits(world, t0, k, &ground, sig).map(|v| (v + LUCK * roll(k, 1 + sig as i64) - cost(sig), sig)))
                 .max_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, sig)) = best {

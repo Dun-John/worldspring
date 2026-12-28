@@ -50,6 +50,8 @@ const jobs = [
   { family: 'plaza', n: 1, query: '&panels=plaza' },
   { family: 'plaza', n: 2, query: '&panels=plaza&set=2' },
   { family: 'plaza', n: 3, query: '&panels=plaza&set=3' },
+  // The great tree in a piece of town, with its crown and without.
+  ...[0, 1].map((w) => ({ family: 'wonders', n: w + 1, query: `&items=wonders&wonder=${w}` })),
   // Biome finds batch 2a (proposed): a biome or two a sheet, then on the grounds they would lie on.
   ...['0', '1,2', '3', '4'].map((b, i) => ({ family: 'finds2a', n: i + 1, query: `&items=finds2a&biomes=${b}${b === '3' ? '&sq=36' : ''}` })),
   { family: 'finds2a', n: 5, query: '&items=finds2a&finds=913,917,918,922&sq=96' },

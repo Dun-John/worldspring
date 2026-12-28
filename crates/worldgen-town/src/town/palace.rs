@@ -219,6 +219,12 @@ pub(super) fn clear_ground(site: &Site, l: &Layout, p: &Building, u: P, ccw: boo
             corners[c] && corners[c + 1] && corners[c + N + 1] && corners[c + N + 2] && contains(block, centroid(&cell(i, j)))
         })
         .collect();
+    // (None on a great tree's roots or round its trunk.)
+    if site.tree.is_some() {
+        for k in 0..N * N {
+            free[k] = free[k] && !super::great_tree::near(site, sub(centroid(&cell(k % N, k / N)), off), 4.0);
+        }
+    }
     // (The squares of the box of `pts` on the lattice, `pad` squares more all round.)
     let span = |pts: &[P], pad: f64| {
         let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
@@ -773,7 +779,8 @@ pub(super) fn merge(site: &Site, l: &mut Layout, off: P, capital: bool, tier: cr
         // (The streets and alleys near it: nothing it takes in may reach across one.)
         let c0 = centroid(&p.poly);
         let lanes: Vec<(P, P, f64)> = l.roads.iter().flat_map(|(pts, _, w)| pts.windows(2).map(move |s| (s[0], s[1], *w))).filter(|&(a, b, _)| super::geom::seg_dist(c0, a, b) < 400.0).collect();
-        let clear = |h: &[P]| lanes.iter().all(|&(a, b, w)| poly_seg_dist(h, a, b) >= 0.5 * w - 1.0);
+        // (Nor over a great tree's roots.)
+        let clear = |h: &[P]| lanes.iter().all(|&(a, b, w)| poly_seg_dist(h, a, b) >= 0.5 * w - 1.0) && !super::great_tree::under(site, &local(h));
         // (A side's middle within 8 ft of a street's edge.)
         let fronts = |r: &[P]| {
             (0..r.len()).any(|k| {

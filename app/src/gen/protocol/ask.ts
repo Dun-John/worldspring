@@ -60,6 +60,8 @@ export type Ask =
   | { op: 'islets' }
   /** The world's waterfalls (`Ctx.falls_json`). */
   | { op: 'falls' }
+  /** The great trees cities are known for (`Ctx.great_trees_json`). */
+  | { op: 'greatTrees' }
   /** A hand islet round a point (`wharf::islet_at`). */
   | { op: 'islet'; key: string; x: number; y: number; radius: number; rise: number }
   /** Whether a wharf can be put down, with its lighthouse (`wharf::root_problem`). */

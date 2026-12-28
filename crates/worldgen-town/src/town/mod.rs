@@ -32,6 +32,7 @@ pub mod palace;
 pub mod arena;
 pub mod roof;
 pub mod signature;
+mod great_tree;
 pub mod squares;
 pub mod stairs;
 pub mod temple;
@@ -878,6 +879,8 @@ pub(crate) struct Site<'a> {
     cliff: Option<Cliff>,
     /// (0.68 cities) The rock its citadel stands on (`lod::knolls`): its middle (local) and out to its foot (ft).
     knoll: Option<(P, f64)>,
+    /// (0.68 cities) The great tree in it (`lod::great_tree`), its place and roots in world ft.
+    tree: Option<&'a crate::lod::great_tree::GreatTree>,
     /// The way down that rock's gentle side.
     knoll_way: P,
     /// The shelves it is built up on, terraced (`lod::shelves`).
@@ -977,11 +980,17 @@ impl<'a> Site<'a> {
         let knoll = crate::lod::knolls::all(world, t0).iter().find(|k| dist([t0.settlements[k.town].x, t0.settlements[k.town].y], center) < 1.0).map(|k| (sub(k.at, center), k.top + k.foot()));
         let knoll_way = crate::lod::knolls::all(world, t0).iter().find(|k| dist([t0.settlements[k.town].x, t0.settlements[k.town].y], center) < 1.0).map_or([0.0, 0.0], |k| k.way);
         let shelves = crate::lod::shelves::all(world, t0).iter().find(|k| dist(k.at, center) < 1.0);
-        Site { knoll, knoll_way, shelves, t0, center, plan, lakeside, river, river_grid, river_max_hw, roads: std::cell::OnceCell::new(), reach: layout_reach, sea, over: crate::lod::bluffs::Over::rect(world, t0, [center[0] - e, center[1] - e, center[0] + e, center[1] + e]), cliff }
+        let tree = crate::lod::great_tree::all(world, t0).iter().find(|k| dist([t0.settlements[k.town].x, t0.settlements[k.town].y], center) < 1.0);
+        Site { knoll, tree, knoll_way, shelves, t0, center, plan, lakeside, river, river_grid, river_max_hw, roads: std::cell::OnceCell::new(), reach: layout_reach, sea, over: crate::lod::bluffs::Over::rect(world, t0, [center[0] - e, center[1] - e, center[0] + e, center[1] + e]), cliff }
     }
 }
 
 impl Site<'_> {
+    /// What has a patch to itself: its middle (local) and out to its edge (ft): a citadel's rock, or a great tree's
+    /// roots.
+    fn set_apart(&self) -> Option<(P, f64)> {
+        self.knoll.or_else(|| self.tree.map(|t| (sub(t.at, self.center), crate::lod::great_tree::REACH_FT)))
+    }
     /// How far `p` is uphill of the middle of the nearest bank between a terraced town's shelves (ft).
     fn bank_at(&self, p: P) -> Option<f64> {
         let w = self.world(p);
@@ -1459,7 +1468,7 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
         temple::reach_streets(&mut l, None);
         temple::shape_all(&mut l, None);
         belfry::raise_all(&mut l, None);
-        wings::shape_all(&mut l, None);
+        wings::shape_all(&mut l, None, site.tree);
     }
     if let Some(e) = edit {
         let generated = generated_layout(world, t0, index);
@@ -1472,7 +1481,7 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
         temple::reach_streets(&mut l, Some(&generated));
         temple::shape_all(&mut l, Some(&generated));
         belfry::raise_all(&mut l, Some(&generated));
-        wings::shape_all(&mut l, Some((world, &generated)));
+        wings::shape_all(&mut l, Some((world, &generated)), site.tree);
     }
     wings::shape_homes(&mut l, None);
     round_off(&mut l, Some(&site));

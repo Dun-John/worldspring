@@ -229,6 +229,19 @@ export interface GenIslet {
   tower: { id: string; x: number; y: number } | null;
 }
 
+/** A great tree (`Ctx.great_trees_json`, `lod::great_tree`), ft: its middle at (x, y), its roots' lines from there out with
+ * their half widths, how far they reach, its trunk's radius and its crown's. */
+export interface GreatTree {
+  town: number;
+  x: number;
+  y: number;
+  reach: number;
+  trunk: number;
+  crown: number;
+  seed: number;
+  roots: { line: [number, number][]; half: number[] }[];
+}
+
 /** A waterfall (`Ctx.falls_json`, `lod::rivers::Fall`), ft: the lip at (x, y), the water running
  * over it along `dir`; water `top` and `bottom` (`drop` between), the channel's `width` at the lip,
  * the face's run `face` out to its foot; `cave`: the hidden cave's mouth behind the curtain, if any. */

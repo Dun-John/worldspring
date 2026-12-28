@@ -28,6 +28,8 @@ export interface WorldParams {
   generated_roads: boolean;
   /** Battlemaps' micro-relief as before v67 (stamped knolls per cell) instead of the relief field. */
   legacy_relief: boolean;
+  /** Off: no city has a great tree. */
+  great_trees: boolean;
 }
 
 export interface WorldFile {

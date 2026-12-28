@@ -82,7 +82,7 @@ fn kind_of(b: &Building) -> Option<(bool, bool)> {
 /// near another (`NEAR_FT`, `PER_BLOCK`), so that they stand out. In a town laid out anew (`edit`: the
 /// world and the layout as generated), one on the lot it was shaped on as generated keeps its shape; no
 /// building with edits of its own (`b:<layout>:<id>`) is shaped anew.
-pub(super) fn shape_all(l: &mut Layout, edit: Option<(&crate::World, &Layout)>) {
+pub(super) fn shape_all(l: &mut Layout, edit: Option<(&crate::World, &Layout)>, tree: Option<&crate::lod::great_tree::GreatTree>) {
     let edited: Vec<u32> = edit.map(|(w, _)| super::building_edits(w, l.index).map(|(id, _)| id).collect()).unwrap_or_default();
     let boxes: Vec<[f64; 4]> = l.blocks.iter().map(|q| super::geom::bbox(q)).collect();
     let block_of = |l: &Layout, p: &[P]| block_in(l, &boxes, p);
@@ -118,7 +118,9 @@ pub(super) fn shape_all(l: &mut Layout, edit: Option<(&crate::World, &Layout)>) 
         }
     }
     // Inns round a yard first (clear of those kept): each with the lot it takes in, the homes on it gone.
-    let yards = inn_yards(l, &boxes, &edited, &kept);
+    // (None over a great tree's roots.)
+    let mut yards = inn_yards(l, &boxes, &edited, &kept);
+    yards.retain(|y| !tree.is_some_and(|t| super::great_tree::takes(t, &y.2)));
     let inns: Vec<u32> = yards.iter().map(|&(k, _, _)| l.buildings[k].id).collect();
     let gone: Vec<u32> = yards.iter().flat_map(|(_, j, _)| j.iter().map(|&j| l.buildings[j].id)).collect();
     for (k, j, rect) in yards {

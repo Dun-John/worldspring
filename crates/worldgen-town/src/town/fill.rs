@@ -113,6 +113,14 @@ fn monument(block: &[P], roll: &dyn Fn(i64) -> f64, l: &mut Layout) {
 /// fields are all known). The block itself is not recorded in `l.blocks`: its town does that.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fill_block(site: &Site, block: &[P], streets: Vec<(P, f64)>, fill: Fill, roll: &dyn Fn(i64) -> f64, spot: places::Spot, l: &mut Layout, plots: &mut Vec<(Vec<P>, u8)>) {
+    let (first, alleys) = (l.buildings.len(), l.roads.len());
+    lay_fill(site, block, streets, fill, roll, spot, l, plots);
+    // (0.68 cities) What a great tree stands on gives way to it.
+    super::great_tree::give_way(site, block, first, alleys, l);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lay_fill(site: &Site, block: &[P], streets: Vec<(P, f64)>, fill: Fill, roll: &dyn Fn(i64) -> f64, spot: places::Spot, l: &mut Layout, plots: &mut Vec<(Vec<P>, u8)>) {
     let first = l.buildings.len();
     // (0.68 cities) Crossed by a terraced town's banks: its houses on each band between them, anything laid out as a
     // whole on the largest.

@@ -56,6 +56,7 @@ import { drawBreakwaterArmour, drawCog, drawLantern } from '../render/harbourSha
 import { caveScale, caveSpot, drawCaveMark, drawFall, drawFallCaveBy, drawFallCaveThrough, drawFallMark, poolRadius, sheetRun } from '../render/fallShapes';
 import { breakwaters, piers } from './galleryTimber';
 import { flatRoofs } from './galleryRoofs';
+import { wonders } from './galleryWonders';
 import { BACKED, InteriorLayer, ON_WALL } from '../render/InteriorLayer';
 import { thumbSheet, type ThumbTile } from '../render/thumbs';
 import groundFragment from '../render/shaders/ground.frag?raw';
@@ -651,6 +652,12 @@ export async function runGallery(target: HTMLElement) {
   if (pick?.includes('terraces')) {
     head('Roof terraces: stairs and stair houses; awnings; rugs; washing; jars, planters, benches and sacks; a roof lived on');
     y = flatRoofs(root, y, width, query.has('nolabels'), Number(query.get('sq')) || 46, true);
+  }
+
+  // The great tree in a piece of town (`&items=wonders` alone; `&sq=`, default 10; `&wonder=` one of them).
+  if (!only && pick?.includes('wonders')) {
+    head('The great tree: with its crown, as at town zoom, and without');
+    y = wonders(root, y, width, query.has('nolabels'), Number(query.get('sq')) || 10, query.has('wonder') ? Number(query.get('wonder')) : null);
   }
 
   // The street's drain grate and sewer manhole at true size (`&panels=streets`).

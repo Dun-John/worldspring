@@ -6,7 +6,7 @@ import type { UnderResult } from '../ui/gazetteer';
 
 /** Most entries of a field sent as a patch; beyond, the whole field. */
 const PATCH_MAX = 2000;
-import type { RoadCut, RemovedRoad, FenceCut, ChangedFences, Ask, Removal, StampAsk, StampAnswer, RowAsk, RowAnswer, CultureChange, PlanningNow, PlanningChange, PatternNow, PatternChange, Crossing, Plateau, Wharf, BuildingEdit, PieceEdit, BuildingFuncs, Created, DesignReply, PocketInfo, EditsPatch, DistrictLabel, TownStandin, Edits, Interior, MadeSettlement, SettlementFacts, NamedPlaces, SiteDesign, UnderCatalog, FromCoordinator, NameEntry, Parents, MembersChange, GenStats, Geom, Hit, Thing, Overlay, PlaceInfo, Rect, Remade, RemakeInput, TileMsg, ToCoordinator, TownEdit, TownPlan, TownReport, TownRequest, StreetChange, StreetPlan, StreetReport, StreetRequest, WantTile, WorldFile, GenIslet, GenFall } from './protocol';
+import type { RoadCut, RemovedRoad, FenceCut, ChangedFences, Ask, Removal, StampAsk, StampAnswer, RowAsk, RowAnswer, CultureChange, PlanningNow, PlanningChange, PatternNow, PatternChange, Crossing, Plateau, Wharf, BuildingEdit, PieceEdit, BuildingFuncs, Created, DesignReply, PocketInfo, EditsPatch, DistrictLabel, TownStandin, Edits, Interior, MadeSettlement, SettlementFacts, NamedPlaces, SiteDesign, UnderCatalog, FromCoordinator, NameEntry, Parents, MembersChange, GenStats, Geom, Hit, Thing, Overlay, PlaceInfo, Rect, Remade, RemakeInput, TileMsg, ToCoordinator, TownEdit, TownPlan, TownReport, TownRequest, StreetChange, StreetPlan, StreetReport, StreetRequest, WantTile, WorldFile, GenIslet, GenFall, GreatTree } from './protocol';
 
 export interface Ready {
   geom: Geom;
@@ -193,6 +193,11 @@ export class GenClient {
   /** The world's own islets (rock in rivers and off coasts), with the watchtower on each. */
   islets(): Promise<GenIslet[]> {
     return this.ask({ op: 'islets' }).then((j) => JSON.parse(j));
+  }
+
+  /** The great trees cities are known for. */
+  greatTrees(): Promise<GreatTree[]> {
+    return this.ask({ op: 'greatTrees' }).then((j) => JSON.parse(j));
   }
 
   /** The world's waterfalls (the lip, drop, width, and the hidden cave behind some). */

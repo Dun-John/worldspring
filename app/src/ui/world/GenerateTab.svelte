@@ -103,13 +103,14 @@
   const isChanged = (key: Num) => p[key] !== DEFAULT_PARAMS[key];
   const generated = $derived(p.generated_roads !== false);
   const legacyRelief = $derived(p.legacy_relief === true);
+  const greatTrees = $derived(p.great_trees !== false);
   const changedIn = (g: (typeof GROUPS)[number]) =>
-    g.sliders.filter(([k]) => isChanged(k) && !moot(k)).length + (g.wind && p.wind !== DEFAULT_PARAMS.wind ? 1 : 0) + (g.roads && !generated ? 1 : 0) + (g.relief && legacyRelief ? 1 : 0);
+    g.sliders.filter(([k]) => isChanged(k) && !moot(k)).length + (g.wind && p.wind !== DEFAULT_PARAMS.wind ? 1 : 0) + (g.roads && !generated ? 1 : 0) + (g.roads && !greatTrees ? 1 : 0) + (g.relief && legacyRelief ? 1 : 0);
   function reset(g: (typeof GROUPS)[number]) {
     const next = { ...draft.p };
     for (const [k] of g.sliders) (next as Record<string, unknown>)[k] = DEFAULT_PARAMS[k];
     if (g.wind) next.wind = DEFAULT_PARAMS.wind;
-    if (g.roads) next.generated_roads = true;
+    if (g.roads) next.generated_roads = next.great_trees = true;
     if (g.relief) next.legacy_relief = false;
     draft.p = next;
   }
@@ -181,6 +182,15 @@
           {#if !generated}<div class="ws-hint">
               Only roads you draw in Sketch › Road appear, with short spurs to towns beside them{roads ? ` (${roads} drawn)` : ': none drawn yet'}. Settlements are placed without regard to roads, so drawing one never moves a town.
             </div>{/if}
+        {/if}
+        {#if g.roads}
+          <div class="ws-field" title="A tree as big as a castle in one of the world's cities, houses among its roots">
+            Great tree
+            <div class="ws-seg">
+              <button class:on={greatTrees} onclick={() => (draft.p.great_trees = true)}>In one city</button>
+              <button class:on={!greatTrees} onclick={() => (draft.p.great_trees = false)}>None</button>
+            </div>
+          </div>
         {/if}
         {#if g.wind}
           <div class="ws-field">
