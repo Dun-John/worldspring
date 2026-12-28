@@ -1828,6 +1828,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     go,
     drawnBuilding,
     drawnBuildingId,
+    queryPast: (x, y) => P.below.queryPast(x, y),
     fitDesign: (bid, floors) => D.fitDesign(bid, floors),
   });
 
@@ -2451,7 +2452,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     }
     if (/^[bd]:/.test(id)) {
       const p = await view.gen.place(id);
-      const hit = p ? await view.gen.query(p.x, p.y) : null;
+      const hit = id.startsWith('b:') ? await P.below.hitOf(id) : p ? await view.gen.query(p.x, p.y) : null;
       if (hit && (hit.kind === 'building' || hit.kind === 'district') && hit.id === id) {
         if (view.interior) view.exitBuilding();
         return select(hit.kind === 'building' ? { kind: 'building', hit } : { kind: 'district', hit });
@@ -2775,6 +2776,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     const p = drawnPair(id);
     if (!p || p.entry.removed) return null;
     const hit = await view.gen.query(p.entry.x, p.entry.y);
+    if (hit?.kind === 'building' && hit.id !== p.b && P.below.hostOf(hit.id) === p.b) return P.below.hitOf(p.b);
     return hit?.kind === 'building' && hit.id === p.b ? hit : null;
   }
 
@@ -2822,8 +2824,16 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       selection = { kind: 'district', hit: { kind: 'district', id: f.id, settlement: Number(f.id.split(':')[1]), name: f.name, district_kind: kind, x: f.x, y: f.y, size_ft: f.extent_ft * 0.7 } };
       return;
     }
-    if (f) return void choose({ kind: 'feature', feature: f }, false);
-    const hit = await view.gen.query(x, y);
+    if (f) {
+      // (The mark of a way down in a building's cellar stands on the building: it was clicked,
+      // and its card lists the site.)
+      const over = P.below.hostOf(f.id);
+      const under = over ? await P.below.hitOf(over) : null;
+      if (seq !== selectSeq) return;
+      if (under) return void (selection = { kind: 'building', hit: under });
+      return void choose({ kind: 'feature', feature: f }, false);
+    }
+    const hit = await P.below.queryPast(x, y);
     if (seq !== selectSeq) return;
     if (hit?.kind === 'building') selection = { kind: 'building', hit };
     else if (hit?.kind === 'district') selection = { kind: 'district', hit };
@@ -3308,6 +3318,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
             playing={playOn}
             seconds={genSeconds}
             note={P.placeNote}
+            bind:way={P.placeWay}
             added={P.added && !P.added.changes && P.added !== P.addedDone ? (P.added.id ? `Added ${P.added.name}.` : 'The pin placed no settlement.') : P.placedName ? `Added ${P.placedName}.` : null}
             onTakeBack={P.added && !P.added.changes && P.added !== P.addedDone ? () => P.takeBack() : undefined}
             onDone={() => ((P.placedName = null), (P.addedDone = P.added))}
@@ -3660,6 +3671,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
               : {}}
       onUnsettle={sel.kind === 'feature' ? P.unsettleAction(sel.feature.id) : undefined}
       settle={sel.kind === 'feature' ? Q.settleCard(sel.feature) : null}
+      below={P.below.belowCard(sel, shell.section !== 'play')}
       knownFor={sel.kind === 'feature' ? Q.knownFor(sel.feature.id) : null}
       roof={sel.kind === 'district' ? (edits.roofs?.[sel.hit.id] ?? null) : null}
       onRoof={sel.kind === 'district' ? (m) => Q.setRoofs(sel.hit.id, m) : undefined}
@@ -3702,8 +3714,12 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   />
   {#if P.placeArmed}
     <div class="banner" role="status">
-      <Icon name="pin" size={16} /> {shell.phone ? 'Tap' : 'Click'} the map {P.placeMove ? `where ${P.placeLabel} goes` : `to place the ${P.placeLabel}`}
-      {#if P.placeMove && P.placeNote}<span class="why">{P.placeNote}</span>{/if}
+      <Icon name="pin" size={16} />
+      <!-- (What the pointer is on takes the instruction's place: two lines at most.) -->
+      <span class="say">
+        {#if (P.placeMove || P.placeBelow) && P.placeNote}{P.placeNote}
+        {:else}{shell.phone ? 'Tap' : 'Click'} the map {P.placeMove ? `where ${P.placeLabel} goes` : `to place the ${P.placeLabel}${P.placeBelow ? ', or a building to put it beneath' : ''}`}{/if}
+      </span>
       <button class="ws-btn" onclick={P.disarmPlace}>Cancel</button>
     </div>
   {/if}
@@ -3831,24 +3847,29 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     position: fixed;
     z-index: var(--z-chip);
     top: calc(12px + var(--top-h, 44px) + 8px);
-    left: 50%;
+    /* (In the middle of the map left of the Edit panel: --dock-w, 0 without one and on phones.) */
+    left: calc((100vw - var(--dock-w, 0px)) / 2);
     transform: translateX(-50%);
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100vw - var(--dock-w, 0px) - 16px);
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 4px 4px 4px 12px;
-    font: 13px var(--font);
+    font: 13px/1.35 var(--font);
     color: var(--accent-ink);
     background: var(--accent);
-    border-radius: 999px;
+    border-radius: 18px;
     box-shadow: var(--shadow-lg);
-    white-space: nowrap;
   }
-  .banner .why {
-    font-size: 12px;
-    opacity: 0.85;
-    white-space: normal;
-    max-width: min(320px, calc(100vw - 220px));
+  .banner :global(svg),
+  .banner button {
+    flex: none;
+  }
+  .banner .say {
+    min-width: 0;
+    text-wrap: balance;
   }
   .chip {
     position: fixed;

@@ -2,6 +2,7 @@
   import { plainName } from '../render/plainNames';
   import type { Created, PinKind } from '../gen/protocol';
   import type { PinTier } from '../editor/sketcher';
+  import type { Way } from '../editor/tools/beneath';
 
   /** What was chosen last, kept when the panel is closed and opened again (and `touched`: the user
    * has chosen, so a tile looks chosen; else none does). */
@@ -26,6 +27,7 @@
   // and theme, or a site on the surface), then Place on map waits for a click there. A
   // settlement is a pin in the sketch: the world is remade round it, so its tiles say so, and
   // they wait while a session is played.
+  import { untrack } from 'svelte';
   import { SITE_SIZES, THEMES, type SiteSize } from '../gen/protocol';
   import { PIN_KINDS } from '../editor/sketcher';
   import Icon from './Icon.svelte';
@@ -47,6 +49,8 @@
     seconds?: number | null;
     /** What the pointer is over while placing (why a settlement cannot go there). */
     note?: string | null;
+    /** The way down to a site put beneath a building. */
+    way?: Way;
     /** What was last added here (a settlement, or a pin that placed none), which Take back takes
      * away again. */
     added?: string | null;
@@ -56,7 +60,7 @@
     onDone?: () => void;
   }
 
-  let { armed, peek = false, onPlace, onCancel, onTowns, playing = false, seconds = null, note = null, added = null, onTakeBack, onDone }: Props = $props();
+  let { armed, peek = false, onPlace, onCancel, onTowns, playing = false, seconds = null, note = null, way = $bindable('stairs'), added = null, onTakeBack, onDone }: Props = $props();
 
   type Group = 'Settlements' | 'Underground' | 'On the surface';
 
@@ -99,6 +103,8 @@
   const choice = $derived(CHOICES.find((c) => c.key === pick)!);
   /** The kind of site underground, if any. */
   const underKind = $derived(pick === 'ruin' ? ruinUnder : choice.kind === 'entrance' ? choice.under! : ['cave', 'mine', 'lava_tube'].includes(pick) ? pick : null);
+  /** It can go beneath a building too (a click on one puts it there). */
+  const beneath = $derived(choice.group === 'Underground');
   const themes = $derived(underKind ? THEMES[underKind] : []);
   const tier = $derived(choice.tier);
   /** A village or town goes in at once; a city or metropolis remakes the world. */
@@ -115,6 +121,20 @@
     memory.touched = true;
     theme = '';
   }
+
+  // (A kind or option picked while armed: what is armed follows, so the click makes what the
+  // panel says.)
+  let armedAs: string | undefined;
+  $effect(() => {
+    const now = JSON.stringify([pick, ruinUnder, size, levels, theme, name, livesBy, wards]);
+    untrack(() => {
+      if (armedAs !== undefined && now !== armedAs && armed) {
+        if (tier && playing && !instant) onCancel();
+        else place();
+      }
+      armedAs = now;
+    });
+  });
 
   function place() {
     if (tier) {
@@ -238,6 +258,15 @@
           </div>
         </div>
       {/if}
+      {#if beneath}
+        <details class="under">
+          <summary>Under a building: stairs or trapdoor</summary>
+          <div class="ws-seg" role="group" aria-label="Way down, in a building">
+            <button aria-pressed={way === 'stairs'} onclick={() => (way = 'stairs')}>Stairs</button>
+            <button aria-pressed={way === 'trapdoor'} onclick={() => (way = 'trapdoor')}>Trapdoor</button>
+          </div>
+        </details>
+      {/if}
     {/snippet}
     <!-- (The kind and its size show; economy, district names, levels and the name fold.) -->
     {@render kindOptions()}
@@ -264,7 +293,8 @@
   <div class="foot">
   {#if armed}
     <div class="armed">
-      <span class="ws-grow">{note ?? `Click on the map to place the ${choice.label.toLowerCase()}`}</span>
+      <!-- (Beneath a building, the banner over the map says what the pointer is on.) -->
+      <span class="ws-grow">{(beneath ? null : note) ?? `Click on the map to place the ${choice.label.toLowerCase()}`}</span>
       <button class="ws-btn" onclick={() => ((memory.touched = false), onCancel())}>Cancel</button>
     </div>
   {:else}
@@ -323,6 +353,14 @@
   }
   .scroll > :global(*) {
     flex: none;
+  }
+  .under summary {
+    cursor: pointer;
+    color: var(--ink-2);
+    font-size: 12px;
+  }
+  .under .ws-seg {
+    margin-top: 4px;
   }
   .foot {
     flex: none;
