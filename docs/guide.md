@@ -25,7 +25,7 @@ How to get around a world, change it, play on it and keep it. In the app, `?` li
   side. Its needle points north; once turned, the compass (or `Shift+N`) puts the map back as it lies. The players' window has
   the same control in its corner, turning that window only.
 - Search (top left, or `/`) finds towns, buildings, people and your notes by name.
-- ☰ (top left) opens the menu; its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes (`Shift+L`: the dashed shipping routes between ports, shown at every overland zoom, busier routes a little bolder) and the overland hex grid (`Shift+H`); outside Play it also holds the hex grid's settings (size, tops, line, colour, numbers, offset).
+- ☰ (top left) opens the menu; its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes (`Shift+L`: the dashed shipping routes between ports, shown at every overland zoom, busier routes a little bolder), the overland hex grid (`Shift+H`) and the weather, one switch each. The sliders button on the Hex grid and Weather rows opens their settings, in Play too: the hexes' size, tops, line, colour, numbers and offset; the weather set by hand or random to fit the place, and how heavy it is.
 - `Ctrl+Z` undoes your last change and `Ctrl+Shift+Z` redoes it.
 
 The app has four sections, top right, or keys `1` to `4`:
@@ -53,9 +53,8 @@ A district's card picks the roof most of its houses have: thatch, slate, clay ti
 their own.
 
 To make something new, pick a group (Settlements, Buildings, Roads & water, Land or Rooms) and then a tool in it,
-or press the tool's key. What you change most is in view, and the finer
-options are under More options. You can undo every change, and
-the Gazetteer lists the roads and fences you removed so you can bring them back.
+or press the tool's key. What you change most is in view, and the finer options are under More options. You can
+undo every change, and the Gazetteer lists the roads and fences you removed so you can bring them back.
 
 | Group › tool | What it does |
 |---|---|

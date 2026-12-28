@@ -1,17 +1,19 @@
 <script lang="ts">
   // Bottom right, beside the dock: inside a building or site its floor picker, then the map's
-  // own controls: zoom, the whole map, and Layers (the battlemap grid, place names, sea lanes, the
-  // overland hex grid, whose settings are the world's, changed as edits: here, or in Play's Grid menu). On phones,
+  // own controls: zoom, the whole map, and Layers, one switch a row (the battlemap grid, place names,
+  // sea lanes, the overland hex grid, the weather…). The hex grid's settings (the world's, changed as
+  // edits) and the weather's (while playing the session's) open as a page of their own in the popup. On phones,
   // where there is no keyboard: undo and Layers (pinch zooms).
   import type { Snippet } from 'svelte';
   import Icon from '../Icon.svelte';
   import TurnControl from './TurnControl.svelte';
   import { mac } from './shortcuts';
-  import { shell } from './layout.svelte';
+  import { remember, remembered, shell } from './layout.svelte';
   import type { Hex } from '../../render/hex';
   import HexSettings from '../HexSettings.svelte';
   import WeatherControls from '../WeatherControls.svelte';
-  import { weatherStore } from '../../render/weather/store.svelte';
+  import { weatherStore, type WeatherSettings } from '../../render/weather/store.svelte';
+  import { tick } from 'svelte';
 
   interface Props {
     grid: boolean;
@@ -36,6 +38,8 @@
     onHexes: (on: boolean) => void;
     /** The world's hex grid changed (null: back to the default). */
     onHexGrid: (grid: Hex | null) => void;
+    /** The weather as set (while playing, the session's). */
+    weather: { settings: WeatherSettings; set: (change: Partial<WeatherSettings>) => void };
     onZoom: (d: number) => void;
     onWhole: () => void;
     onUndo: () => void;
@@ -46,10 +50,32 @@
     /** Inside: the markers of notes put down at points (the DM's). */
     roomNotes?: { on: boolean; set: (on: boolean) => void };
   }
-  let { grid, canopy, onCanopy, places, seaLanes, hexes, battlemap, canUndo, undoLabel, canRedo = false, redoLabel = null, onRedo, onGrid, onPlaces, onSeaLanes, onHexes, onHexGrid, onZoom, onWhole, onUndo, floors, north, roomNotes }: Props = $props();
+  let { grid, canopy, onCanopy, places, seaLanes, hexes, weather, battlemap, canUndo, undoLabel, canRedo = false, redoLabel = null, onRedo, onGrid, onPlaces, onSeaLanes, onHexes, onHexGrid, onZoom, onWhole, onUndo, floors, north, roomNotes }: Props = $props();
 
   const ctrl = mac ? '⌘' : 'Ctrl+';
   const layers = $derived(shell.menu === 'layers');
+  const playing = $derived(shell.section === 'play');
+
+  /** The settings page open in the popup, in place of its rows. */
+  let page = $state<'hex' | 'weather' | null>(null);
+  $effect(() => {
+    if (!layers) page = null;
+  });
+  let pop = $state<HTMLElement>();
+  /** Open a settings page, or go back to the rows: the keyboard goes along. */
+  async function turnTo(to: 'hex' | 'weather' | null) {
+    const from = page;
+    page = to;
+    await tick();
+    pop?.querySelector<HTMLElement>(to ? '[data-back]' : `[data-settings=${from}]`)?.focus();
+  }
+
+  // Switched on again, the weather is as it last was: set by hand, or random.
+  const mode = $derived(weather.settings.mode);
+  $effect(() => {
+    if (mode !== 'off') remember('weather.byHand', mode === 'manual');
+  });
+  const weatherOn = (on: boolean) => weather.set({ mode: !on ? 'off' : remembered('weather.byHand', false) ? 'manual' : 'random' });
 
   // Its height, for what hangs down the right side above it (Play's menus).
   let height = $state(0);
@@ -57,6 +83,10 @@
     document.documentElement.style.setProperty('--controls-h', `${height}px`);
   });
 </script>
+
+{#snippet settings(to: 'hex' | 'weather', label: string)}
+  <button class="ws-icon-btn" data-settings={to} onclick={() => turnTo(to)} aria-label={label} title={label}><Icon name="sliders" size={16} /></button>
+{/snippet}
 
 <div class="controls" data-over-map class:phone={shell.phone} data-map-controls bind:clientHeight={height}>
   {#if floors}{@render floors()}{/if}
@@ -76,60 +106,69 @@
   <div class="layers-wrap">
     {#if layers}
       <div class="scrim" role="presentation" onclick={() => (shell.menu = null)}></div>
-      <div class="pop ws-panel" role="dialog" aria-label="Layers">
-        <label class="row">
-          <Icon name="grid" />
-          <span class="text">Battlemap grid<span class="ws-muted">{battlemap ? 'The 5-ft squares' : 'Zoom in to see it'}</span></span>
-          <kbd class="ws-kbd">G</kbd>
-          <input type="checkbox" class="ws-switch" checked={grid} onchange={(e) => onGrid(e.currentTarget.checked)} />
-        </label>
-        <label class="row">
-          <Icon name="tree" />
-          <span class="text">Tree canopy<span class="ws-muted">Off: trunks only, to see under the trees</span></span>
-          <kbd class="ws-kbd">Shift+C</kbd>
-          <input type="checkbox" class="ws-switch" checked={canopy} onchange={(e) => onCanopy(e.currentTarget.checked)} />
-        </label>
-        <label class="row">
-          <Icon name="pin" />
-          <span class="text">Place names<span class="ws-muted">Inns, shops, temples in town</span></span>
-          <kbd class="ws-kbd">P</kbd>
-          <input type="checkbox" class="ws-switch" checked={places} onchange={(e) => onPlaces(e.currentTarget.checked)} />
-        </label>
-        {#if roomNotes}
+      <div class="pop ws-panel" role="dialog" aria-label="Layers" bind:this={pop}>
+        {#if page}
+          <div class="page-head">
+            <button class="ws-btn quiet back" data-back onclick={() => turnTo(null)}><Icon name="chevron-left" size={16} /> Layers</button>
+            <b>{page === 'hex' ? 'Hex grid' : 'Weather'}</b>
+          </div>
+          <div class="page">
+            {#if page === 'hex'}
+              <HexSettings {hexes} {onHexGrid} fold={false} />
+              {#if playing}<button class="ws-link" onclick={() => ((shell.playMenu = 'grid'), (shell.menu = null))}>What the players see</button>{/if}
+            {:else}
+              {#if playing}<span class="ws-muted">The players see this weather too.</span>{/if}
+              <WeatherControls settings={weather.settings} onChange={weather.set} onRoll={() => weatherStore.onRoll()} shown={weatherStore.shown} climate={weatherStore.climate} />
+            {/if}
+          </div>
+        {:else}
           <label class="row">
-            <Icon name="note" />
-            <span class="text">Room notes<span class="ws-muted">Notes at points inside, only you see them</span></span>
-            <input type="checkbox" class="ws-switch" checked={roomNotes.on} onchange={(e) => roomNotes.set(e.currentTarget.checked)} />
+            <Icon name="grid" />
+            <span class="text">Battlemap grid<span class="ws-muted">{battlemap ? 'The 5-ft squares' : 'Zoom in to see it'}</span></span>
+            <kbd class="ws-kbd">G</kbd>
+            <input type="checkbox" class="ws-switch" checked={grid} onchange={(e) => onGrid(e.currentTarget.checked)} />
           </label>
-        {/if}
-        <label class="row">
-          <Icon name="ferry" />
-          <span class="text">Sea lanes<span class="ws-muted">Shipping between ports</span></span>
-          <kbd class="ws-kbd">Shift+L</kbd>
-          <input type="checkbox" class="ws-switch" checked={seaLanes} onchange={(e) => onSeaLanes(e.currentTarget.checked)} />
-        </label>
-        <label class="row">
-          <Icon name="hex" />
-          <span class="text">Hex grid<span class="ws-muted">{hexes.grid.size_mi} mi hexes, for overland travel</span></span>
-          {#if shell.section === 'play'}
-            <button class="ws-link" onclick={(e) => (e.preventDefault(), (shell.playMenu = 'grid'), (shell.menu = null))}>Settings…</button>
+          <label class="row">
+            <Icon name="tree" />
+            <span class="text">Tree canopy<span class="ws-muted">Off: trunks only, to see under the trees</span></span>
+            <kbd class="ws-kbd">Shift+C</kbd>
+            <input type="checkbox" class="ws-switch" checked={canopy} onchange={(e) => onCanopy(e.currentTarget.checked)} />
+          </label>
+          <label class="row">
+            <Icon name="pin" />
+            <span class="text">Place names<span class="ws-muted">Inns, shops, temples in town</span></span>
+            <kbd class="ws-kbd">P</kbd>
+            <input type="checkbox" class="ws-switch" checked={places} onchange={(e) => onPlaces(e.currentTarget.checked)} />
+          </label>
+          {#if roomNotes}
+            <label class="row">
+              <Icon name="note" />
+              <span class="text">Room notes<span class="ws-muted">Notes at points inside, only you see them</span></span>
+              <input type="checkbox" class="ws-switch" checked={roomNotes.on} onchange={(e) => roomNotes.set(e.currentTarget.checked)} />
+            </label>
           {/if}
-          <kbd class="ws-kbd">Shift+H</kbd>
-          <input type="checkbox" class="ws-switch" checked={hexes.on} onchange={(e) => onHexes(e.currentTarget.checked)} />
-        </label>
-        {#if hexes.on && shell.section !== 'play'}
-          <div class="hex-set"><HexSettings {hexes} {onHexGrid} /></div>
-        {/if}
-        <div class="row weather-head">
-          <Icon name="cloud" />
-          <span class="text">Weather<span class="ws-muted">{shell.section === 'play' ? "The session's, sent to the players" : 'Set by hand, or random for the place'}</span></span>
-          {#if shell.section === 'play'}
-            <button class="ws-link" onclick={(e) => (e.preventDefault(), (shell.playMenu = 'weather'), (shell.menu = null))}>Settings…</button>
-          {/if}
-        </div>
-        {#if shell.section !== 'play'}
-          <div class="hex-set">
-            <WeatherControls settings={weatherStore.settings} onChange={(c) => weatherStore.set(c)} onRoll={() => weatherStore.onRoll()} shown={weatherStore.shown} climate={weatherStore.climate} />
+          <label class="row">
+            <Icon name="ferry" />
+            <span class="text">Sea lanes<span class="ws-muted">Shipping between ports</span></span>
+            <kbd class="ws-kbd">Shift+L</kbd>
+            <input type="checkbox" class="ws-switch" checked={seaLanes} onchange={(e) => onSeaLanes(e.currentTarget.checked)} />
+          </label>
+          <div class="row">
+            <label class="main" for="layer-hex">
+              <Icon name="hex" />
+              <span class="text">Hex grid<span class="ws-muted">{hexes.grid.size_mi} mi hexes, for overland travel</span></span>
+              <kbd class="ws-kbd">Shift+H</kbd>
+            </label>
+            {@render settings('hex', 'Hex grid settings')}
+            <input id="layer-hex" type="checkbox" class="ws-switch" checked={hexes.on} onchange={(e) => onHexes(e.currentTarget.checked)} />
+          </div>
+          <div class="row">
+            <label class="main" for="layer-weather">
+              <Icon name="cloud" />
+              <span class="text">Weather<span class="ws-muted">{mode === 'off' ? 'Clear skies' : mode === 'manual' ? 'Set by hand' : 'Random, to fit the place'}{playing ? ' · the players see it too' : ''}</span></span>
+            </label>
+            {@render settings('weather', 'Weather settings')}
+            <input id="layer-weather" type="checkbox" class="ws-switch" checked={mode !== 'off'} onchange={(e) => weatherOn(e.currentTarget.checked)} />
           </div>
         {/if}
       </div>
@@ -226,8 +265,22 @@
     max-height: calc(100dvh - 130px);
     overflow-y: auto;
   }
-  .hex-set {
-    margin: 0 6px;
+  .page-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .back {
+    padding-left: 2px;
+  }
+  .page {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 6px 6px;
+  }
+  .page > .ws-link {
+    align-self: flex-start;
   }
   .row {
     display: flex;
@@ -240,6 +293,15 @@
   }
   .row:hover {
     background: var(--btn-hover);
+  }
+  /* (A row with settings: its words work the switch, their button stands before it.) */
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
   }
   .text {
     flex: 1;

@@ -3735,6 +3735,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     hexes={{ on: hexesOn, grid: hexGrid(edits), set: !!edits.hexes?.[HEX_KEY] }}
     onHexes={(on) => view.setHexes(on)}
     onHexGrid={setHexGrid}
+    weather={playOn ? { settings: (void playVersion, play.weatherSettings), set: (c) => play.setWeather(c) } : { settings: weatherStore.settings, set: (c) => weatherStore.set(c) }}
     onZoom={zoomStep}
     onWhole={wholeMap}
     onUndo={undoAny}
