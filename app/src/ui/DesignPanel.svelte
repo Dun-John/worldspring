@@ -59,8 +59,8 @@
     { key: 'corridor', label: 'Corridor', icon: 'corridor', kbd: 'H', hint: 'Paint the level’s passages.' },
     { key: 'rock', label: 'Rock', icon: 'rock', kbd: 'K', hint: 'Fill squares back with rock (props on them go too).' },
     { key: 'door', label: 'Door', icon: 'door', kbd: 'O', hint: 'Click a wall between two rooms: a door, again a secret door, again none. With Portcullis chosen below, an iron grate (shut, it stops a step but not the eye), again none. With a lock colour chosen below, a door with that lock; again, unlocked. Put its key down from Props › Locks & keys.' },
-    { key: 'terrain', label: 'Terrain', icon: 'waves', kbd: 'A', hint: 'Drag out a rectangle of what is chosen below on bare floor. Bridges and stepping stones go over water and chasms; Clear takes terrain away. Deep water and chasms block the way until a bridge or stones cross them.' },
-    { key: 'prop', label: 'Props', icon: 'chest', kbd: 'F or Q', hint: 'Click to put the prop down. Click a prop to pick it up (even with another chosen), click again to put it down. T turns the prop pointed at, else what is in your hand, and Look by the turn buttons picks its look; Delete takes it away, Esc empties the hand. On a touch screen, tap to move it, then ✓.' },
+    { key: 'terrain', label: 'Terrain', icon: 'waves', kbd: 'A', hint: 'Drag out a rectangle of what is chosen below on bare floor. Bridges and stepping stones go over water and chasms; Clear leaves bare floor. Deep water and chasms block the way until a bridge or stones cross them.' },
+    { key: 'prop', label: 'Props', icon: 'chest', kbd: 'F or Q', hint: 'Click to put the prop down. Click a prop to pick it up (even with another chosen), click again to put it down. T turns the prop pointed at, else what is in your hand, and Look by the turn buttons picks its look; Del deletes it, Esc empties the hand. On a touch screen, tap to move it, then ✓.' },
     { key: 'stairs', label: 'Way down', icon: 'stairs', kbd: 'W', hint: 'Click a square for this level’s way down; the way up below follows.' },
     LANDING,
   ];
@@ -70,9 +70,9 @@
     { key: 'room', label: 'Room', icon: 'room', kbd: 'R', hint: 'Paint squares into the room chosen, else into a new room of the kind below.' },
     { key: 'rect', label: 'Rectangle', icon: 'square', kbd: 'X', hint: 'Drag out a new room of the kind below, inside the walls.' },
     { key: 'wall', label: 'Wall', icon: 'wall', kbd: 'L', hint: 'Draw a line along the grid across a room (or click by a grid line): the wall runs on to the room’s walls and splits it in two.' },
-    { key: 'merge', label: 'Take a wall away', icon: 'eraser', kbd: 'E', hint: 'Click a wall between two rooms: they become one.' },
+    { key: 'merge', label: 'Delete a wall', icon: 'eraser', kbd: 'E', hint: 'Click a wall between two rooms: they become one.' },
     { key: 'door', label: 'Door', icon: 'door', kbd: 'O', hint: 'Click a wall between two rooms: a door, again a secret door, again none (with Portcullis chosen below, an iron grate, again none). With a lock colour chosen below, a door with that lock between two rooms. In an outside wall of the ground floor: a back door, again the front door, again none.' },
-    { key: 'prop', label: 'Furniture', icon: 'chest', kbd: 'F or Q', hint: 'Click to put the piece down (furniture, a prop or one of your pictures). Click a piece to pick it up (even with another chosen), click again to put it down. T turns the piece pointed at, else what is in your hand, and Look by the turn buttons picks its look; Delete takes it away, Esc empties the hand. On a touch screen, tap to move it, then ✓.' },
+    { key: 'prop', label: 'Furniture', icon: 'chest', kbd: 'F or Q', hint: 'Click to put the piece down (furniture, a prop or one of your pictures). Click a piece to pick it up (even with another chosen), click again to put it down. T turns the piece pointed at, else what is in your hand, and Look by the turn buttons picks its look; Del deletes it, Esc empties the hand. On a touch screen, tap to move it, then ✓.' },
     { key: 'stairs', label: 'Stairs', icon: 'stairs', kbd: 'W', hint: 'Drag out the stair block (1 to 3 squares each way): the same squares on every floor it reaches. Furniture there goes.' },
     LANDING,
   ];
@@ -376,7 +376,7 @@
           <div class="ws-hint">{now.storeys} {now.storeys === 1 ? 'storey' : 'storeys'} above ground{now.storeysChanged ? ': the building follows on Save' : ''}</div>
           <div class="ws-row wrap">
             <button class="ws-btn" onclick={() => designer.setStoreys(now.storeys + 1)} disabled={now.storeys >= (catalog?.building.max_floors ?? 8)}>Add a floor on top</button>
-            <button class="ws-btn" class:danger={sure === 'storey'} onclick={() => twice('storey', () => designer.setStoreys(now.storeys - 1))} disabled={now.storeys <= 1}>{sure === 'storey' ? 'Take it away?' : 'Take the top floor away'}</button>
+            <button class="ws-btn" class:danger={sure === 'storey'} onclick={() => twice('storey', () => designer.setStoreys(now.storeys - 1))} disabled={now.storeys <= 1}>{sure === 'storey' ? 'Delete it?' : 'Delete the top floor'}</button>
           </div>
           <div class="ws-hint">{now.cellars === 0 ? 'No cellar' : now.cellars === 1 ? 'A cellar' : `${now.cellars} levels below ground`}</div>
           <div class="ws-row wrap">
@@ -404,7 +404,7 @@
     {/if}
     <button class="ws-icon-btn" onclick={() => designer.undo()} disabled={!now.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
     <button class="ws-icon-btn" onclick={() => designer.redo()} disabled={!now.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo"><Icon name="redo" /></button>
-    {#if saved && !peek}<button class="ws-btn quiet" class:danger={sure === 'reset'} onclick={() => twice('reset', onReset)} title={building ? 'Drop the design: the inside as generated' : 'Drop the design: the site as generated'}>{sure === 'reset' ? 'Drop the design?' : 'As generated'}</button>{/if}
+    {#if saved && !peek}<button class="ws-btn quiet" class:danger={sure === 'reset'} onclick={() => twice('reset', onReset)} title={building ? 'Deletes the design: the inside as generated' : 'Deletes the design: the site as generated'}>{sure === 'reset' ? 'Delete the design?' : 'As generated'}</button>{/if}
     <span class="ws-grow"></span>
     <button class="ws-btn primary" onclick={onSave} disabled={!now.dirty || blocking > 0} title={saveWhy}>{blocking ? `Save (${blocking} to fix)` : 'Save'}</button>
   </div>

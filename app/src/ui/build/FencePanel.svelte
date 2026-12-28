@@ -53,7 +53,7 @@
   {#snippet hint()}
     <div class="ws-hint">
       {#if fence.mode === 'draw'}
-        Click its corners, then press Enter or double-click to end it (click the first corner to close it), or press and drag it freehand. {rule} Select (A) changes or takes away a fence that is there.
+        Click its corners, then press Enter or double-click to end it (click the first corner to close it), or press and drag it freehand. {rule} Select (A) changes or deletes a fence that is there.
       {:else if fence.mode === 'gate'}
         Click on any fence or hedge on the map to put a 5 ft gate in it.
       {:else}

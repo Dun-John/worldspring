@@ -75,7 +75,7 @@
     <button class="ws-btn" onclick={onGo}><Icon name="target" size={16} /> Go to</button>
     {#if onAddPoint}<button class="ws-btn" onclick={onAddPoint} title="Then click where in the room"><Icon name="pin" size={16} /> Add a note at a point</button>{/if}
     {#if onMove}<button class="ws-btn" onclick={onMove} title="Then click where it goes"><Icon name="move" size={16} /> Move</button>{/if}
-    {#if onDelete}<button class="ws-btn" class:danger={confirmDelete} onclick={() => (confirmDelete ? onDelete() : (confirmDelete = true))} onblur={() => (confirmDelete = false)} title="Take the note away"><Icon name="trash" size={16} /> {confirmDelete ? 'Delete it?' : 'Delete'}</button>{/if}
+    {#if onDelete}<button class="ws-btn" class:danger={confirmDelete} onclick={() => (confirmDelete ? onDelete() : (confirmDelete = true))} onblur={() => (confirmDelete = false)} title="Delete the note"><Icon name="trash" size={16} /> {confirmDelete ? 'Delete it?' : 'Delete'}</button>{/if}
   </div>
   {#if !peek}
     {#if path}<div class="muted">in {cap(path.site)}</div>{/if}

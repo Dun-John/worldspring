@@ -180,7 +180,7 @@
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : one.endsWith('ch') ? 'es' : 's'}`;
   const hint = $derived(
     part === 'walls' && !hand && mode === 'select'
-      ? plan?.walls.built ? 'Click a ringed corner on the wall to add or take away a gate or a tower there.' : ''
+      ? plan?.walls.built ? 'Click a ringed corner on the wall to add or delete a gate or a tower there.' : ''
       : ((hand ? HAND_HINT[mode] : undefined) ?? MODES.find((m) => m.key === mode)?.hint ?? ''),
   );
   const brush = $derived(mode !== 'select' && mode !== 'equalize' && !isDrawMode(mode));
@@ -466,15 +466,15 @@
           <div class="ws-hint">No square opens here: {corner.square_refused ?? 'it needs three streets or more meeting between built-up patches, inside the walls and off the water'}.</div>
         {/if}
         {#if onWall && walls_}
-          <div class="ws-hint"><b>Wall here</b>{corner.gate_by_hand ? ' · a gate put in by hand' : corner.gate_removed ? ' · its gate taken out' : corner.gate ? ' · a gate' : ''}</div>
+          <div class="ws-hint"><b>Wall here</b>{corner.gate_by_hand ? ' · a gate put in by hand' : corner.gate_removed ? ' · its gate deleted' : corner.gate ? ' · a gate' : ''}</div>
           <div class="row">
             {#if corner.gate}
-              <button class="ws-btn" disabled={busy} onclick={() => walls({ gates_remove: [corner.corner] }, 'gate')}>Remove gate</button>
+              <button class="ws-btn" disabled={busy} onclick={() => walls({ gates_remove: [corner.corner] }, 'gate')}>Delete gate</button>
             {:else}
               <button class="ws-btn" disabled={busy} onclick={() => walls({ gates_add: [corner.corner] }, 'gate')}>Gate here</button>
             {/if}
             {#if !corner.tower_removed}
-              <button class="ws-btn" disabled={busy} onclick={() => walls({ towers_remove: [corner.corner] }, 'tower')}>Remove tower</button>
+              <button class="ws-btn" disabled={busy} onclick={() => walls({ towers_remove: [corner.corner] }, 'tower')}>Delete tower</button>
             {:else}
               <button class="ws-btn" disabled={busy} onclick={() => walls({ towers_add: [corner.corner] }, 'tower')}>Tower back</button>
             {/if}
@@ -487,7 +487,7 @@
           {#each handTowers as t (t.id)}
             <div class="row">
               <span class="ws-grow ws-muted">Hand tower {t.id.split(':')[2]} on {t.corners.join('–')}</span>
-              <button class="ws-btn" disabled={busy} onclick={() => walls({ towers_remove: [t.id] }, 'tower')}>Remove</button>
+              <button class="ws-btn" disabled={busy} onclick={() => walls({ towers_remove: [t.id] }, 'tower')}>Delete</button>
             </div>
           {/each}
           {#if gateRefused}

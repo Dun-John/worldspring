@@ -294,7 +294,7 @@
         {#if own.waiting}
           <div class="row note-row" role="status">
             <span class="ws-grow">Waits for a remake: {own.waiting}</span>
-            {#if onCancel}<button class="ws-btn quiet" onclick={onCancel} title="Drop this change: it stays as it is">Cancel</button>{/if}
+            {#if onCancel}<button class="ws-btn quiet" onclick={onCancel} title="Cancel this change: it stays as it is">Cancel</button>{/if}
           </div>
         {/if}
       </div>

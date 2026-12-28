@@ -613,7 +613,7 @@
               </ul>
             {/if}
             {#if removedRoads.length}
-              <div class="ws-label">Removed roads</div>
+              <div class="ws-label">Deleted roads</div>
               <ul class="list aside">
                 {#each allRoads ? removedRoads : removedRoads.slice(0, ROAD_ROWS) as r (r.id)}
                   {@const place = r.at && ['street', 'lane', 'path'].includes(r.what) ? `in ${r.at}` : r.at}
@@ -647,7 +647,7 @@
                 {/each}
               </ul>
             {/if}
-            {#if aside.length}<div class="hint">Made on towns and sites that came out differently or were taken away: kept in the world, shown nowhere on the map. Delete what you no longer need (Undo brings it back).</div>{/if}
+            {#if aside.length}<div class="hint">Made on towns and sites that came out differently or were deleted: kept in the world, shown nowhere on the map. Delete what you no longer need (Undo brings it back).</div>{/if}
             <ul class="list aside">
               {#each aside as g, i (g.key)}
                 {@const name = asideName(g, i)}

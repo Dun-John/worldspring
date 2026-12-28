@@ -169,7 +169,7 @@
         <div class="line">
           <span class="dot" style:background={hex(WARD_COLOURS[r.ward as TownWard] ?? WARD_COLOURS.common)}></span>
           <span class="ws-grow">{wardName(r.ward)} on the {SIDE_LABEL[r.side] ?? r.side}, {ft(r.depth)} deep</span>
-          <button class="ws-icon-btn" disabled={busy} onclick={() => onStreet({ op: 'remove_row', row: r.id }, 'row')} title="Take this row away" aria-label="Take this row away"><Icon name="trash" size={16} /></button>
+          <button class="ws-icon-btn" disabled={busy} onclick={() => onStreet({ op: 'remove_row', row: r.id }, 'row')} title="Delete this row" aria-label="Delete this row"><Icon name="trash" size={16} /></button>
         </div>
       {/each}
       <div class="ws-seg" role="radiogroup" aria-label="Side">
@@ -186,7 +186,7 @@
       </div>
     </div>
     <div class="row">
-      <button class="ws-btn danger" disabled={busy} onclick={() => (onStreet({ op: 'delete_street', street: street.id }, 'street'), onPick(null))} title="The blocks on its two sides become one (Delete)"><Icon name="trash" size={16} /> Take the street away</button>
+      <button class="ws-btn danger" disabled={busy} onclick={() => (onStreet({ op: 'delete_street', street: street.id }, 'street'), onPick(null))} title="The blocks on its two sides become one (Del)"><Icon name="trash" size={16} /> Delete the street</button>
     </div>
   </section>
 {:else if junction}
@@ -322,20 +322,20 @@
       </select>
     </label>
     <div class="row">
-      <button class="ws-btn danger" disabled={busy} onclick={() => (onStreet({ op: 'remove_area', area: area.id }, 'area'), onPick(null))} title="Its block built over again there (Delete)"><Icon name="trash" size={16} /> Take the area away</button>
+      <button class="ws-btn danger" disabled={busy} onclick={() => (onStreet({ op: 'remove_area', area: area.id }, 'area'), onPick(null))} title="Its block built over again there (Del)"><Icon name="trash" size={16} /> Delete the area</button>
     </div>
   </section>
 {:else if wall}
   <section class="card" aria-label="Wall">
     <div class="title"><span class="ws-grow"><b>{wall.name || 'A wall'}</b><span class="ws-muted"> · {wall.closed ? 'closed round' : 'open at its ends'}{wall.spacing ? `, towers ${ft(wall.spacing)} apart` : ''}</span></span></div>
     <span class="ws-muted">{#if !wallCrossings && !wall.gates.length}No street crosses it yet, so it has no gate: a gate opens wherever a street crosses it.{:else}Gates open where streets cross it ({wallCrossings}){wall.gates.length ? `, and ${wall.gates.length === 1 ? 'one more' : `${wall.gates.length} more`} put in by hand` : ''}.{/if}</span>
-    <span class="ws-muted">Click the wall to add a gate there; click a gate to take it away. Gates also open wherever a street crosses it.</span>
+    <span class="ws-muted">Click the wall to add a gate there; click a gate to delete it. Gates also open wherever a street crosses it.</span>
     <div class="nums">
       <label class="ws-field">Name<input class="ws-input" type="text" maxlength="80" placeholder="None" value={wall.name ?? ''} disabled={busy} onchange={(e) => onStreet({ op: 'set_wall', wall: wall.id, name: e.currentTarget.value.trim() }, 'wall')} /></label>
       <label class="ws-field">Towers apart (ft)<input class="ws-input" type="number" min="40" max="1000" step="10" value={wall.spacing || ''} disabled={busy} onchange={(e) => { const v = e.currentTarget.valueAsNumber; if (Number.isFinite(v) && v >= 40 && v <= 1000) onStreet({ op: 'set_wall', wall: wall.id, spacing: v }, 'wall'); }} /></label>
     </div>
     <div class="row">
-      <button class="ws-btn danger" disabled={busy} onclick={() => (onStreet({ op: 'remove_wall', wall: wall.id }, 'wall'), onPick(null))} title="Its towers and gates go with it (Delete)"><Icon name="trash" size={16} /> Take the wall away</button>
+      <button class="ws-btn danger" disabled={busy} onclick={() => (onStreet({ op: 'remove_wall', wall: wall.id }, 'wall'), onPick(null))} title="Its towers and gates go with it (Del)"><Icon name="trash" size={16} /> Delete the wall</button>
     </div>
   </section>
 {/if}

@@ -72,6 +72,8 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
       case 'update_feature':
         return `changed ${nameOf(id)}`;
       case 'hide_feature':
+        // (An islet of the world's own is deleted or restored by the same mark.)
+        if (id?.startsWith('i:')) return change.hidden === false ? 'restored an islet' : 'deleted an islet';
         return `${change.hidden === false ? 'showed' : 'hid'} ${nameOf(id)}`;
       case 'delete_feature':
         return `deleted ${nameOf(id)}`;
@@ -113,17 +115,17 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
         return n === 1 ? 'put down an object' : `put down ${n} objects`;
       }
       case 'remove_objects': {
-        if (change.name) return `took away the ${String(change.name)}`;
+        if (change.name) return `deleted the ${String(change.name)}`;
         const n = Number(change.count ?? (Array.isArray(change.removed) ? change.removed.length : 0));
-        return n === 1 && !change.clears ? 'took away an object' : 'cleared objects';
+        return n === 1 && !change.clears ? 'deleted an object' : 'deleted objects';
       }
       case 'restore_objects':
         return 'brought objects back';
       case 'remove_buildings': {
         const ids = Array.isArray(change.removed) ? (change.removed as string[]) : [];
         const n = Number(change.count ?? ids.length);
-        if (n === 1 && change.name) return `took away ${String(change.name)}`;
-        return n === 1 && ids[0] ? `took away ${nameOf(ids[0])}` : `took away ${n} buildings`;
+        if (n === 1 && change.name) return `deleted ${String(change.name)}`;
+        return n === 1 && ids[0] ? `deleted ${nameOf(ids[0])}` : `deleted ${n} buildings`;
       }
       case 'restore_building':
         return `${nameOf(id)} as generated again`;
@@ -133,9 +135,9 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
       case 'remove_roads': {
         const n = Array.isArray(change.ids) ? change.ids.length : 1;
         const also = Number(change.also ?? 0) ? ` (and ${Number(change.also) === 1 ? 'the street leading to its town' : `${Number(change.also)} streets leading to towns`})` : '';
-        if (change.forget) return n === 1 ? 'forgot a road that was taken away' : `forgot ${n} roads that were taken away`;
+        if (change.forget) return n === 1 ? 'forgot a road that was deleted' : `forgot ${n} roads that were deleted`;
         if (change.restore) return n === 1 ? 'brought a road back' : `brought ${n} roads back`;
-        return (n === 1 ? 'took a road away' : `took away ${n} roads`) + also;
+        return (n === 1 ? 'deleted a road' : `deleted ${n} roads`) + also;
       }
       case 'place_fence': {
         const kinds: Record<string, string> = { hedgerow: 'hedgerow', hedge: 'clipped hedge', dry_stone_wall: 'dry-stone wall', post_and_rail: 'post-and-rail fence', wattle: 'wattle fence', garden_wall: 'garden wall', low_wall: 'low stone wall', picket: 'picket fence', iron_railing: 'iron railing', stockade: 'stockade', high_wall: 'high wall' };
@@ -151,24 +153,24 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
         if (change.forget) return 'forgot fences that were changed';
         if (change.restore) return n === 1 ? 'brought a fence back' : `brought ${n} fences back`;
         if (gaps && !n) return gaps === 1 ? 'cut a gap in the fences' : `cut ${gaps} gaps in the fences`;
-        return (n === 1 ? 'took a fence away' : `took away ${n} fences`) + (gaps ? ' and cut a gap' : '');
+        return (n === 1 ? 'deleted a fence' : `deleted ${n} fences`) + (gaps ? ' and cut a gap' : '');
       }
       case 'remove_town_street':
-        return 'took a street away';
+        return 'deleted a street';
       case 'remove_paths': {
         const n = Array.isArray(change.ids) ? change.ids.length : 1;
-        return n === 1 ? 'took a road away' : `took away ${n} roads`;
+        return n === 1 ? 'deleted a road' : `deleted ${n} roads`;
       }
       case 'place_crossing':
         return `${change.changed ? 'changed' : 'put down'} a ${String(change.kind ?? 'crossing')}`;
       case 'remove_crossings': {
         const n = Array.isArray(change.ids) ? change.ids.length : 1;
-        return n === 1 ? `took away a ${String(change.kind ?? 'crossing')}` : `took away ${n} crossings`;
+        return n === 1 ? `deleted a ${String(change.kind ?? 'crossing')}` : `deleted ${n} crossings`;
       }
       case 'create_link':
         return `${change.changed ? 'changed' : 'put down'} a way across (${String(change.way ?? 'stairs')})`;
       case 'delete_link':
-        return 'took away a way across';
+        return 'deleted a way across';
       case 'raise_islet':
         return `${change.changed ? 'changed' : 'raised'} an islet`;
       case 'place_wharf':
@@ -179,13 +181,13 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
         return change.join ? `joined ${things} to ${String(change.town ?? 'a town')}` : `took ${things} out of ${String(change.town ?? 'their town')}`;
       }
       case 'delete_selected':
-        return `took away ${Number(change.count ?? 0)} things`;
+        return `deleted ${Number(change.count ?? 0)} things`;
       case 'remove_wharves':
-        return `took away a ${String(change.kind ?? 'wharf')}`;
+        return `deleted a ${String(change.kind ?? 'wharf')}`;
       case 'upload_sprite':
         return `sprite “${String(change.name ?? id)}”`;
       case 'remove_sprite':
-        return `removed sprite “${String(change.name ?? id)}”`;
+        return `deleted sprite “${String(change.name ?? id)}”`;
       case 'set_site_design':
         return `redesigned ${String(change.name ?? nameOf(id))}`;
       case 'edit_town': {
@@ -215,7 +217,7 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
           case 'add_street':
             return `drew a street in ${town}${more}`;
           case 'delete_street':
-            return `took away a street in ${town}${more}`;
+            return `deleted a street in ${town}${more}`;
           case 'set_street':
             return `changed a street in ${town}`;
           case 'move_junctions': {
@@ -233,7 +235,7 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
       case 'set_plateau':
         return change.changed ? 'changed a plateau' : 'made a plateau';
       case 'delete_plateau':
-        return 'took away a plateau';
+        return 'deleted a plateau';
       case 'set_hex_grid':
         return 'changed the hex grid';
       case 'start_over':

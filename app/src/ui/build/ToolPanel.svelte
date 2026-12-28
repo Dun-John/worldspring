@@ -69,7 +69,7 @@
 {#if changing}
   <div class="editing">
     <span class="ws-grow">{@render changing()}</span>
-    {#if onRemove}<button class="ws-btn" onclick={onRemove} title="Take it away"><Icon name="trash" size={16} /> Remove</button>{/if}
+    {#if onRemove}<button class="ws-btn" onclick={onRemove} title="Delete it"><Icon name="trash" size={16} /> Delete</button>{/if}
     <button class="ws-btn" onclick={onDone}>Done</button>
   </div>
 {/if}

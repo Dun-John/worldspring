@@ -63,7 +63,7 @@
           </div>
         </div>
       {:else}
-        <button role="menuitem" class="danger" onclick={() => (confirmReset = true)} title="Remove every token, shape, fog and explored hex for this world"><Icon name="rotate-cw" /> Reset the session…</button>
+        <button role="menuitem" class="danger" onclick={() => (confirmReset = true)} title="Clear every token, shape, fog and explored hex for this world"><Icon name="rotate-cw" /> Reset the session…</button>
       {/if}
     {/if}
     {#if online.config}

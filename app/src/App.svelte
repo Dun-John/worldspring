@@ -2608,7 +2608,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     let place = n ? n.location : { id };
     if (!place) return;
     if (setAside(place.id)) return toast('That place was set aside when the world was remade or upgraded: it is no longer on the map');
-    if (removedKind(place.id)) return toast(`${nameOf(place.id)} ${place.id.startsWith('was:') ? 'came out anew when the world was upgraded' : 'was removed'}: it is no longer on the map`);
+    if (removedKind(place.id)) return toast(`${nameOf(place.id)} ${place.id.startsWith('was:') ? 'came out anew when the world was upgraded' : 'was deleted'}: it is no longer on the map`);
     // (At a building drawn by hand's created id: into it, as at its building id.)
     const pair = drawnPair(place.id);
     if (pair && place.id === pair.c && !pair.entry.removed && pair.entry.structure !== 'ruin') place = { ...place, id: pair.b };
@@ -2906,7 +2906,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   // world's history).
   const canUndo = $derived((void D.designVersion, void sketchVersion, void undoHistory.version, D.designer ? D.designer.canUndo : sketchOn ? sketcher.canUndo : undoHistory.canUndo || !!P.added));
   const canRedo = $derived((void D.designVersion, void undoHistory.version, D.designer ? D.designer.canRedo : !sketchOn && undoHistory.canRedo));
-  const undoLabel = $derived(D.designer || sketchOn ? null : (undoHistory.undoLabel ?? (P.added ? `Take back ${P.added.name}` : null)));
+  const undoLabel = $derived(D.designer || sketchOn ? null : (undoHistory.undoLabel ?? (P.added ? `added ${P.added.name}` : null)));
   const redoLabel = $derived(D.designer || sketchOn ? null : undoHistory.redoLabel);
 
   /** The battlemap grid, shown or not (kept by the map across worlds). */

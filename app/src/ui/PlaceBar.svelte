@@ -52,7 +52,7 @@
     <button class="ws-icon-btn" onclick={() => onTurn(1)} aria-label="Turn clockwise" title="Turn {step} clockwise"><Icon name="rotate-cw" /></button>
     <button class="ws-btn quiet" onclick={onAuto} title={quarter ? 'Face the way it would by itself' : 'Turned at random again'}>Auto</button>
   {/if}
-  {#if holding}<button class="ws-icon-btn" onclick={onRemove} aria-label="Take it away" title="Take it away"><Icon name="trash" /></button>{/if}
+  {#if holding}<button class="ws-icon-btn" onclick={onRemove} aria-label="Delete it" title="Delete it"><Icon name="trash" /></button>{/if}
   <button class="ws-icon-btn put" onclick={onPut} aria-label="Put it down" title={holding ? 'Put it down here' : 'Put one down here'}><Icon name="check" /></button>
   <button class="ws-icon-btn" onclick={onCancel} aria-label={holding ? 'Put it back' : 'Put it away'} title={holding ? 'Put it back where it was' : 'Put it away (nothing in the hand)'}><Icon name="x" /></button>
 </div>

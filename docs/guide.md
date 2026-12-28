@@ -57,12 +57,12 @@ their own.
 
 To make something new, pick a group (Settlements, Buildings, Roads & water, Land or Inside) and then a tool in it,
 or press the tool's key. What you change most is in view, and the finer options are under More options. You can
-undo every change, and the Gazetteer lists the roads and fences you removed under Deleted & set aside, so you can bring
+undo every change, and the Gazetteer lists the roads and fences you deleted under Deleted & set aside, so you can bring
 them back.
 
 | Group › tool | What it does |
 |---|---|
-| Settlements › Places (`S`) | Adds a village, town, city or metropolis, and the world is remade around it. Take back, Undo or Remove on its card takes it away again, and Notes keeps what you made on it. Also adds your own ruins, dungeons, crypts, catacombs, caves, mines, towers, camps and roadside inns, with their size, depth and theme. |
+| Settlements › Places (`S`) | Adds a village, town, city or metropolis, and the world is remade around it. Delete on its card, or Undo, takes it out of the world again, and Notes keeps what you made on it. Also adds your own ruins, dungeons, crypts, catacombs, caves, mines, towers, camps and roadside inns, with their size, depth and theme. |
 | Settlements › Streets (`U`) | Re-plans the town in view. Drag its ward corners, or move them with brushes (Push, Smudge, Grow, Shrink, Soften, Even out). You can give a ward another use, change, merge or reroll its lots, or clear a ward and build your own. Lay out by hand, on the town's card, makes the town's streets yours to draw, join, widen or delete, with each block filled with houses, lots of your choosing or open ground, and a street lined with houses. |
 | Settlements › Town wall (`Shift+U`) | Changes the town's wall (the town's card puts it up or takes it down). Click a corner on the wall for a gate or a tower. |
 | Settlements › Join or leave (`Shift+J`) | Anything you build within 300 ft of a town joins it, with its people, style and shops. This tool picks what belongs to a town and what doesn't. Outskirts you take out become a place of their own. |
@@ -81,7 +81,7 @@ cities, planned sites and roads, and name regions. You can also keep only the ro
 
 Play runs a session on the map: tokens, fog of war, line of sight, lights, doors and secret doors. A second
 players' window, for a TV or another screen, shows only what the players have seen; players can drag the PCs' tokens there (a hidden PC, an NPC or a move into a building stays yours). Each world's session is kept
-in the browser (and in your account, for a world kept there), and it carries over when the world is remade (a settlement added or taken back, or the sketch
+in the browser (and in your account, for a world kept there), and it carries over when the world is remade (a settlement added or deleted, or the sketch
 redrawn).
 
 The tools are along the bottom and the selected tool's options sit just above them: modes on the left, actions on

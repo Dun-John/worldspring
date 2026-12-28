@@ -86,16 +86,15 @@
 {/if}
 {#if P.removeAsk}
   {@const q = P.removeAsk}
-  {@const verb = q.r.a && !q.r.card ? 'Take back' : 'Delete'}
   {@const kind = (q.r.id && featureById.get(q.r.id)?.kind) || 'village'}
   {@const own = q.on ? q.on.notes + q.on.npcs + q.on.plots + q.on.names : 0}
   {@const layout = q.on ? q.on.buildings + q.on.designs + q.on.towns : 0}
   <Choice
-    title="{verb} {q.r.name}?"
+    title="Delete {q.r.name}?"
     icon={kind === 'metropolis' ? 'wards' : kind === 'city' ? 'castle' : kind === 'town' ? 'building' : 'home'}
     buttons={[
       { label: 'Cancel', value: 'no', kind: 'quiet' },
-      { label: verb, value: 'yes', kind: 'primary' },
+      { label: 'Delete', value: 'yes', kind: 'primary' },
     ]}
     onChoose={(v) => q.choose(v === 'yes')}
   >

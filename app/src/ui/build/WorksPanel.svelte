@@ -75,12 +75,12 @@
   {#snippet hint()}
     <div class="ws-hint">
       {#if mode === 'castle'}
-        {worksEditing ? 'Click a side to add a gate in its middle (on a gate: take it away), or draw the walls again. ' : ''}{works.castleShape === 'rect'
+        {worksEditing ? 'Click a side to add a gate in its middle (on a gate: delete it), or draw the walls again. ' : ''}{works.castleShape === 'rect'
           ? 'Drag the walls from corner to corner'
           : 'Click each corner; click the first again or press Enter'}, then click the side the gate is in (Enter: the side facing the road). 80 to 1,500 ft across.
       {:else}
         {#if handTown}Round this town, draw its wall in Streets › Draw › Town wall: gates open where its streets cross.<br />{/if}
-        {worksEditing ? 'Click the wall to add a gate there (on a gate: take it away), or draw it again. ' : ''}Click each corner; click a corner twice to make it a gate.
+        {worksEditing ? 'Click the wall to add a gate there (on a gate: delete it), or draw it again. ' : ''}Click each corner; click a corner twice to make it a gate.
         Double-click or press Enter to finish. Roads and streets that cross it get a gate. Up to 3,000 ft.
       {/if}
     </div>
@@ -113,7 +113,7 @@
         <span class="ws-grow">In ruins<span class="ws-muted"> · broken walls, roofless</span></span>
         <input type="checkbox" class="ws-switch" bind:checked={works.ruin} />
       </label>
-      <label class="switch" title="A hill of its own: choose it in Edit › Ground to change it or take it away">
+      <label class="switch" title="A hill of its own: choose it in Edit › Ground to change or delete it">
         <span class="ws-grow">Raise a hill under it<span class="ws-muted"> · round, 60–120 ft, its top flat</span></span>
         <input type="checkbox" class="ws-switch" bind:checked={works.hill} />
       </label>

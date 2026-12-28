@@ -89,7 +89,7 @@
     ['site', 'ruin', 'Planned site', 'D', 'Click to plan a ruin, tower, camp, inn, cave, mine or way underground. Planned sites stay through new settings. For one right away, with its size, levels and theme, use Edit › Places.'],
     ['region', 'tag', 'Name', 'N', 'Type a name, then click what it names: a region, mountains, a lake, an island or a sea (names in one region share it out). Or draw round a region of your own. To rename something already on the map, click it, then its name.'],
     ['road', 'road', 'Road', 'O', 'Draw a road along its way: it follows your line, round water, and joins the settlements at its ends and beside it. No road: draw across the planned roads you don’t want. To have only the roads you draw, set Roads to Only drawn in World › Generate.'],
-    ['erase', 'eraser', 'Erase', 'E', 'Click a stroke or settlement to remove it.'],
+    ['erase', 'eraser', 'Erase', 'E', 'Click a stroke or settlement to delete it.'],
   ];
   const SITES: [SiteKind, string][] = [
     ['ruin', 'Ruin'],
@@ -345,7 +345,7 @@
       <div class="ws-group-body">
         <div class="ws-row">
           <label class="ws-btn grow filebtn">{underlay.image ? 'Replace…' : 'Choose a picture…'}<input type="file" accept="image/*" hidden onchange={pickImage} /></label>
-          {#if underlay.image}<button class="ws-btn" onclick={() => underlay.remove()}>Remove</button>{/if}
+          {#if underlay.image}<button class="ws-btn" onclick={() => underlay.remove()}>Delete</button>{/if}
         </div>
         {#if !underlay.image}
           <div class="ws-muted">Or drop a picture on the map. It lies under the sketch to trace from, for this session only: it is never saved or shared.</div>

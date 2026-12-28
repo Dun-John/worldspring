@@ -89,7 +89,7 @@
         {#each sel.counts as c (c.kind)}
           <div class="row">
             <span class="ws-grow">{c.words}</span>
-            {#if c.can < c.n}<span class="ws-muted">{c.can ? `${c.can} can be removed` : "can't be removed yet"}</span>{/if}
+            {#if c.can < c.n}<span class="ws-muted">{c.can ? `${c.can} can be deleted` : "can't be deleted yet"}</span>{/if}
             <!-- (Each kind's own Delete, in place of Build › Clear.) -->
             {#if c.can && sel.counts.length > 1}<button class="ws-btn quiet danger kind-del" disabled={sel.busy} onclick={() => sel.removeKind(c.kind)} title="Delete {countOf(c.kind, c.can)}" aria-label="Delete {countOf(c.kind, c.can)}"><Icon name="trash" size={16} /></button>{/if}
           </div>
@@ -98,7 +98,7 @@
       {#if !members}{@render joinLeave()}{/if}
       <div class="actions">
         <button class="ws-btn danger" disabled={!all.length || sel.busy} onclick={() => void sel.remove(all)}><Icon name="trash" size={16} /> Delete all that can be{all.length ? ` (${all.length})` : ''}</button>
-        <button class="ws-btn" onclick={() => sel.clear()}>Clear</button>
+        <button class="ws-btn" onclick={() => sel.clear()}>Deselect</button>
       </div>
     {:else if sel.things.length}
       <div class="sel-list" role="list" aria-label="What is here">
@@ -127,7 +127,7 @@
                   {#if can(t)}
                     <button class="ws-btn danger" disabled={sel.busy} onclick={() => void sel.remove([t])}><Icon name="trash" size={16} /> Delete</button>
                   {:else if t.kind !== 'pocket'}
-                    <span class="ws-muted">can't be removed yet</span>
+                    <span class="ws-muted">can't be deleted yet</span>
                   {/if}
                   {#if sel.changeable(t)}<button class="ws-btn" onclick={() => void sel.change(t)}><Icon name="pencil" size={16} /> Change</button>{/if}
                   {#if t.kind === 'pocket' && links.editPocket}<button class="ws-btn" onclick={() => links.editPocket?.(t)} title="Its card in Rooms: kind, hidden, deep site"><Icon name="pencil" size={16} /> Edit pocket</button>{/if}

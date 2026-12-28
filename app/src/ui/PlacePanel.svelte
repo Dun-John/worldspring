@@ -144,7 +144,7 @@
     <div class="towns added">
       <Icon name="check" size={16} />
       <span class="ws-grow">{added}</span>
-      {#if onTakeBack}<button class="ws-btn quiet" onclick={onTakeBack} disabled={playing} title={playing ? 'Stop playing to remake the world' : 'Make the world again without it'}>Take back</button>{/if}
+      {#if onTakeBack}<button class="ws-btn quiet" onclick={onTakeBack} disabled={playing} title={playing ? 'Stop playing to remake the world' : 'Make the world again without it'}>Delete</button>{/if}
       <button class="ws-btn" onclick={place} title="Place another {choice.label.toLowerCase()}">Place another</button>
       {#if onDone}<button class="ws-btn quiet" onclick={onDone}>Done</button>{/if}
     </div>

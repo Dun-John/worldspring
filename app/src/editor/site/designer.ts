@@ -308,7 +308,7 @@ export class SiteDesigner implements PointerTool, Placer {
         const now = reply.design.levels[li].items;
         const gone = base.items.filter((f) => !now.some((o) => o.kind === f.kind && o.x === f.x && o.y === f.y));
         await this.take(reply.design, reply.problems, reply.interior);
-        if (gone.length) this.host.hint(`Taken away as the room was fitted to its shape: ${gone.map((f) => `${this.host.piece(f.kind)?.name ?? f.kind} at ${f.x},${f.y}`).join(', ')}`);
+        if (gone.length) this.host.hint(`Deleted as the room was fitted to its shape: ${gone.map((f) => `${this.host.piece(f.kind)?.name ?? f.kind} at ${f.x},${f.y}`).join(', ')}`);
         return;
       }
       this.host.hint(refusal);

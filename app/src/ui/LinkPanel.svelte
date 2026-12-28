@@ -58,7 +58,7 @@
         <div class="ws-row">
           <button class="ws-btn quiet" onclick={() => onPick(null)}>Done</button>
           <span class="grow"></span>
-          <button class="ws-btn danger" onclick={() => onRemove(c.id)} title="Take it away (Delete)"><Icon name="trash" size={16} /> Take away</button>
+          <button class="ws-btn danger" onclick={() => onRemove(c.id)} title="Delete it (Del)"><Icon name="trash" size={16} /> Delete</button>
         </div>
       </section>
     {:else}

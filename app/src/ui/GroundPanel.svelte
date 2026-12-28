@@ -34,7 +34,7 @@
     { key: 'restore', label: 'Put back', icon: 'reset', kbd: 'R', hint: 'Brush to take brushed changes back toward the ground as generated (plateaus stay).' },
     { key: 'plateau', label: 'Plateau', icon: 'plateau', kbd: 'L', hint: 'Drag a loop round the ground: inside it becomes flat at the level shown. Start on a plateau to extend it.' },
     { key: 'hill', label: 'Hill', icon: 'mountain', kbd: 'H', hint: 'Drag out from a hill’s middle to its foot (a ridge: along its crest). It rises from the ground with natural slopes to the height below (a big one, miles across, may rise to 2,000 ft). Works on the map’s finest four levels too.' },
-    { key: 'select', label: 'Choose', icon: 'pointer', kbd: 'V', hint: 'Click a plateau, pit or hill to change it, or take it away.' },
+    { key: 'select', label: 'Choose', icon: 'pointer', kbd: 'V', hint: 'Click a plateau, pit or hill to change it, or delete it.' },
   ];
   const PROFILES: { key: HillProfile; label: string; title: string }[] = [
     { key: 'round', label: 'Round', title: 'A round hill: smooth slopes all round' },
@@ -176,7 +176,7 @@
           <input type="range" min="10" max={hill.hill ? maxPeak(hill.hill.profile, hill.hill.rx, hill.hill.ry) : 300} step="10" value={hill.level} onchange={(e) => changeHill({ peak: Number(e.currentTarget.value) })} />
         </label>
         <div class="row">
-          <button class="ws-btn" onclick={onRemove} title="Take it away (Delete)"><Icon name="trash" size={16} /> Take away</button>
+          <button class="ws-btn" onclick={onRemove} title="Delete it (Del)"><Icon name="trash" size={16} /> Delete</button>
         </div>
       </section>
     {:else if selected}
@@ -209,7 +209,7 @@
           </label>
         {/if}
         <div class="row">
-          <button class="ws-btn" onclick={onRemove} title="Take it away (Delete)"><Icon name="trash" size={16} /> Take away</button>
+          <button class="ws-btn" onclick={onRemove} title="Delete it (Del)"><Icon name="trash" size={16} /> Delete</button>
         </div>
       </section>
     {/if}

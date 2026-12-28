@@ -74,7 +74,7 @@
       <div class="tints">
         {#if !row.kinds.length}<span class="ws-hint">The ward’s homes and now and then a trade</span>{/if}
         {#each row.kinds as k (k)}
-          <button class="ws-chip on" onclick={() => (row.kinds = row.kinds.filter((x) => x !== k))} title="Take it out of the mix">{kindName(k)} ×</button>
+          <button class="ws-chip on" onclick={() => (row.kinds = row.kinds.filter((x) => x !== k))} title="Remove it from the mix">{kindName(k)} ×</button>
         {/each}
       </div>
       <select class="ws-input" value="" onchange={(e) => (addKind(e.currentTarget.value), (e.currentTarget.value = ''))} aria-label="Add a kind">

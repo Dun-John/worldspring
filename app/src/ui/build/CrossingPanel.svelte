@@ -59,7 +59,7 @@
       <input type="range" min={SHOP_LANE_RANGE[0]} max={SHOP_LANE_RANGE[1]} step="1" value={cross.shopLane} oninput={(e) => shopLane(Number(e.currentTarget.value))} />
     </label>
     <label class="switch"><span class="ws-grow">Vary the shops</span><input type="checkbox" class="ws-switch" checked={cross.shopVary} onchange={(e) => (cross = { ...cross, shopVary: e.currentTarget.checked })} /></label>
-    <div class="ws-hint">A row of shops down each side, the lane between them as wide as the bridge leaves. Varied, each shop has its own frontage, depth and storeys, with an open landing now and then. One undo takes the bridge and its shops away; changing the bridge lays them out again.</div>
+    <div class="ws-hint">A row of shops down each side, the lane between them as wide as the bridge leaves. Varied, each shop has its own frontage, depth and storeys, with an open landing now and then. One undo takes back the bridge and its shops; changing the bridge lays them out again.</div>
   {/if}
 {/snippet}
 

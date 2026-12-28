@@ -313,7 +313,7 @@
     {/if}
     <span class="ws-grow"></span>
     <button class="ws-icon-btn" role="menuitem" title={`Duplicate${kbd(' (Ctrl+D)')}`} aria-label="Duplicate" onclick={duplicate}><Icon name="copy" size={18} /></button>
-    <button class="ws-icon-btn bad" role="menuitem" title={one ? 'Remove (Delete)' : `Remove ${tokens.length} tokens (Delete)`} aria-label={one ? 'Remove' : `Remove ${tokens.length} tokens`} onclick={remove}><Icon name="trash" size={18} /></button>
+    <button class="ws-icon-btn bad" role="menuitem" title={one ? 'Delete (Del)' : `Delete ${tokens.length} tokens (Del)`} aria-label={one ? 'Delete' : `Delete ${tokens.length} tokens`} onclick={remove}><Icon name="trash" size={18} /></button>
   </div>
 </div>
 

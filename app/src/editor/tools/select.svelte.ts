@@ -244,7 +244,7 @@ export function selectTools(host: SelectApp) {
       const fenceOk = !!fcut && fcut.done.length > 0;
       const fdone = new Set(fcut && fenceOk ? fcut.done : []);
       const kept = can.filter((t) => (t.kind !== 'building' || t.id! in gen) && (!rids.includes(t.id!) || done.has(t.id!)) && (!fids.includes(t.id!) || fdone.has(t.id!)));
-      if (!kept.length) return void host.toast([...(cut?.refused ?? []), ...(fcut?.refused ?? [])].length ? `Not taken away: ${[...(cut?.refused ?? []), ...(fcut?.refused ?? [])].map((r) => r.why).join('; ')}` : 'The map could not answer: try again');
+      if (!kept.length) return void host.toast([...(cut?.refused ?? []), ...(fcut?.refused ?? [])].length ? `Not deleted: ${[...(cut?.refused ?? []), ...(fcut?.refused ?? [])].map((r) => r.why).join('; ')}` : 'The map could not answer: try again');
       const before = host.edits;
       // (The cut goes in first: its town edits come from `before` and hold only the removals; the street
       // removals of `withoutThings` are then made on top of them.)
@@ -266,7 +266,7 @@ export function selectTools(host: SelectApp) {
       const refusedAll = [...(cut?.refused ?? []), ...(fcut?.refused ?? [])];
       things = things.filter((t) => !t.id || !gone.has(t.id));
       open = Math.min(open, Math.max(0, shown.length - 1));
-      notice = refusedAll.length ? `Not taken away (${refusedAll.length}): ${refusedAll.map((r) => r.why).filter((w, i, a) => a.indexOf(w) === i).join('; ')}` : '';
+      notice = refusedAll.length ? `Not deleted (${refusedAll.length}): ${refusedAll.map((r) => r.why).filter((w, i, a) => a.indexOf(w) === i).join('; ')}` : '';
       if (notice) host.toast(notice);
     } finally {
       busy = false;

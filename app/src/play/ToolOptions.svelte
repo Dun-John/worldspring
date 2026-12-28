@@ -162,7 +162,7 @@
 
         <div class="acts">
           {#if v.tool === 'shape'}
-            <button class="ws-btn" onclick={() => play.clearShapes()} disabled={!v.shapes} title="Take away every shape here"><Icon name="trash" size={16} />Clear ({v.shapes})</button>
+            <button class="ws-btn" onclick={() => play.clearShapes()} disabled={!v.shapes} title="Delete every shape here"><Icon name="trash" size={16} />Clear ({v.shapes})</button>
           {/if}
           {#if zoom}
             <button class="ws-btn" onclick={onZoomIn} title="The battle grid shows when you zoom into a town or site"><Icon name="grid" size={16} />Zoom in for the battle grid</button>

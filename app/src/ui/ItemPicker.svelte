@@ -164,7 +164,7 @@
     <button class="tiny edit" title="Change its rules" aria-label="Change {it.name}" onclick={() => onEditOwn?.(it.asset!)}><Icon name="pencil" size={12} /></button>
   {/if}
   {#if it.asset && onRemoveOwn}
-    <button class="tiny remove" class:warn={removing === it.asset} title={removing === it.asset ? 'Click again to remove it and every one put down' : 'Remove it'} aria-label="Remove {it.name}" onclick={() => onRemoveOwn?.(it.asset!)}><Icon name="x" size={12} /></button>
+    <button class="tiny remove" class:warn={removing === it.asset} title={removing === it.asset ? 'Click again to delete it and every one put down' : 'Delete it'} aria-label="Delete {it.name}" onclick={() => onRemoveOwn?.(it.asset!)}><Icon name="x" size={12} /></button>
   {/if}
 {/snippet}
 
