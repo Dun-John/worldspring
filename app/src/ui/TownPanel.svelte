@@ -226,7 +226,7 @@
   {#if !peek}
     <div class="head">
       <span class="ws-grow">{#if name}<b>{name}</b>{:else}<span class="ws-muted">No town in view</span>{/if}{#if plan?.edited}<span class="ws-muted"> · laid out by hand</span>{/if}</span>
-      {#if name}<button class="ws-btn quiet" onclick={onSettings} title="Its walls, districts, street pattern and culture"><Icon name="sliders" size={16} /> Settings</button>{/if}
+      {#if name}<button class="ws-btn quiet" onclick={onSettings} title="Its card: walls, street pattern, districts and the rest"><Icon name="sliders" size={16} /> Settings</button>{/if}
       <button class="ws-btn quiet" class:on={picking} aria-pressed={picking} onclick={onChangeTown} title="Then click a town on the map">{picking ? 'Click a town…' : 'Change town'}</button>
     </div>
   {/if}

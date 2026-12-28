@@ -297,7 +297,9 @@ export function streetTools(host: StreetsHost) {
       streetsEpoch++;
     }
     const edit = townHand ? `hand ${streetsEpoch}` : JSON.stringify(host.edits.towns?.[String(i)] ?? null);
-    const key = `${i}|${edit}|${host.view.geom?.world_hash ?? host.world.seed}|${host.overlay.features.length}`;
+    // (What its card sets lays it out anew too.)
+    const set = JSON.stringify([host.edits.cultures, host.edits.planning, host.edits.patterns, host.edits.signatures].map((m) => m?.[String(i)] ?? null));
+    const key = `${i}|${edit}|${set}|${host.view.geom?.world_hash ?? host.world.seed}|${host.overlay.features.length}`;
     if (key === townRead) return;
     townRead = key;
     // (Another world's plan is never shown as this one's while this one's is read.)
