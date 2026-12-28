@@ -18,7 +18,9 @@ uniform float uAlpha;
 
 const vec3 INK = vec3(0.36, 0.22, 0.14);
 const vec3 INK_TRACK = vec3(0.50, 0.36, 0.24);
-const vec3 PAVED = vec3(0.62, 0.58, 0.52);
+// (Flat, in the tone of the battlemap's cobbles seen whole (`ground.frag` `cobbles`), whose stand-in it is until they are
+// built: a pattern of its own here would change as they come in.)
+const vec3 PAVED = vec3(0.60, 0.56, 0.47);
 const vec3 EARTH = vec3(0.64, 0.52, 0.36);
 
 void main() {
@@ -39,17 +41,6 @@ void main() {
     // (0.68 cities: a town's streets pale against its blocks' ground on the plan, a main street paler, down to
     // the paving's own tone by the battlemap's zoom.)
     if (street && vClass < 4.5) surface = mix(vClass > 3.5 ? vec3(0.84, 0.80, 0.70) : vec3(0.79, 0.75, 0.66), PAVED, smoothstep(0.55, 1.1, vPpf));
-    if (paved && vPpf > 1.0) {
-        // Cobbles: offset rows of setts along the street, in feet.
-        vec2 dir = ba / max(length(ba), 1e-6);
-        vec2 g = vec2(dot(pa, dir) / 1.6, (pa.x * dir.y - pa.y * dir.x) / 1.2) / vPpf;
-        g.x += 0.5 * mod(floor(g.y), 2.0);
-        vec2 f = fract(g) - 0.5;
-        float sett = smoothstep(0.5, 0.34, max(abs(f.x), abs(f.y)));
-        float n = fract(sin(dot(floor(g), vec2(12.9898, 78.233))) * 43758.5453);
-        vec3 cob = mix(PAVED * 0.74, PAVED * (0.9 + 0.18 * n), sett);
-        surface = mix(surface, cob, smoothstep(1.0, 3.0, vPpf));
-    }
     // Edge ink along the sides only: a capsule's round ends would draw a seam across the
     // neighbouring segment (a lane of many segments looked like a chain of beads).
     float raw = dot(pa, ba) / max(dot(ba, ba), 1e-6);

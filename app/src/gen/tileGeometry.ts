@@ -564,7 +564,11 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       let rgb: [number, number, number];
       let a = 1;
       if (kind === TOWER_KIND) rgb = STONE_TONE[Math.min(ward, STONE_TONE.length - 1)];
-      else if (kind === 1) rgb = [0.86, 0.82, 0.71];
+      else if (kind === 1) {
+        // A square (told by its alpha in `sitefill.frag`, which takes it to the paving's tone by the battlemap's zoom).
+        rgb = [0.86, 0.82, 0.71];
+        a = 0.98;
+      }
       else if (kind === 2) {
         // Fields (`town::fields::plan_code`): by what grows on them, each a shade of its own.
         const use = (attr >> 8) & 3;
@@ -640,7 +644,7 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       // (0.68 cities) A quarry (47): its ledges' stone, darker the deeper, and its ramps' earth (4).
       else if (kind === 47) rgb = QUARRY_RGB[ward] ?? QUARRY_RGB[0];
       // (A metropolis's lined bridge (46): the street's paving (`tileroad.frag` PAVED), carried over the water.)
-      else if (kind === 46) rgb = [0.62, 0.58, 0.52];
+      else if (kind === 46) rgb = [0.6, 0.56, 0.47];
       // v63 countryside: a village's headstones and a churchyard's low wall (`town::village::plan_polys`;
       // the green's and churchyard's grass is the land's own, its crofts seen on the battlemap only).
       else if (kind === 20) rgb = [0.74, 0.73, 0.69];
