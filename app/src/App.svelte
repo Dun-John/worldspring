@@ -3212,7 +3212,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       <MainMenu
         {world}
         onNewWorld={() => go('world', 'generate')}
-        onLibrary={() => go('world', 'library')}
+        onDownload={() => void downloadWorld()}
         onResetSession={playOn ? () => play.resetSession() : null}
         onClose={() => (shell.menu = null)}
       />

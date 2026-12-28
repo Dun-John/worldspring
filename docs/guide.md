@@ -25,16 +25,16 @@ How to get around a world, change it, play on it and keep it. In the app, `?` li
   side. Its needle points north; once turned, the compass (or `Shift+N`) puts the map back as it lies. The players' window has
   the same control in its corner, turning that window only.
 - Search (top left, or `/`) finds towns, buildings, people and your notes by name.
-- ☰ (top left) opens the menu; its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes (`Shift+L`: the dashed shipping routes between ports, shown at every overland zoom, busier routes a little bolder), the overland hex grid (`Shift+H`) and the weather, one switch each. The sliders button on the Hex grid and Weather rows opens their settings, in Play too: the hexes' size, tops, line, colour, numbers and offset; the weather set by hand or random to fit the place, and how heavy it is.
+- ☰ (top left) opens the menu, where you can start a new world or download this one (saved worlds and files are in World › Library); its Look row picks the panels' look: Parchment, Dark (dark leather), or Device (whichever your device is set to). `G` toggles the battlemap grid and `P` the names of inns, shops and temples. Layers (bottom right) switches the battlemap grid, place names, sea lanes (`Shift+L`: the dashed shipping routes between ports, shown at every overland zoom, busier routes a little bolder), the overland hex grid (`Shift+H`) and the weather, one switch each. The sliders button on the Hex grid and Weather rows opens their settings, in Play too: the hexes' size, tops, line, colour, numbers and offset; the weather set by hand or random to fit the place, and how heavy it is.
 - `Ctrl+Z` undoes your last change and `Ctrl+Shift+Z` redoes it.
 
 The app has four sections, top right, or keys `1` to `4`:
 
 | Section | What it's for |
 |---|---|
-| World (`1`) | Settings makes a world from a seed, a size and a climate (and says whether one of its cities grows round a great tree). Sketch draws the continent you want, and the generator follows it. Library saves, opens, backs up and shares your worlds. |
+| World (`1`) | Settings makes a world from a seed, a size and a climate (and says whether one of its cities grows round a great tree); tectonic plates, erosion and latitudes are under Advanced. Sketch draws the continent you want, and the generator follows it. Library saves, opens, backs up and shares your worlds. |
 | Edit (`2`) | Changes the world. See [Editing](#editing). |
-| Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. An NPC's page asks for a name, an attitude, a place and notes; status, goals, looks, manner and tags are under More about them. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see (its Notes tab lists them). What you deleted, and what was set aside, is folded at the foot of the list. |
+| Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. An NPC's page asks for a name, an attitude, a place and notes; status, goals, looks, manner and tags are under More about them. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see (its With notes tab lists them). What you deleted, and what was set aside, is folded at the foot of the list. |
 | Play (`4`) | Runs a session. See [Playing](#playing). |
 
 ## Editing
@@ -115,17 +115,20 @@ the app's light or dark look.
 If you don't sign in, everything you make (worlds, edits, notes, pictures) stays in this browser on this device.
 Clearing the site's data in your browser settings deletes it, so download the worlds you care about.
 
-- To back up, use World › Library. Download file saves a world with all its changes and pictures as one file,
-  and Open a file… brings it back, here or on another device. Back up all saves every world this browser keeps
-  as one file, and Restore… brings them all back. The app reminds you to download a world once you've changed a
-  lot in it.
+- World › Library says where the world you have open is kept. Save… asks where else to put it: a named copy in this
+  browser, a file with all its changes and pictures, or your account. Open a file… brings a file back, here or on
+  another device. The app reminds you to save a world to a file once you've changed a lot in it.
+- Back up and restore, at the foot of the Library, holds Back up all, which saves every world this browser keeps as
+  one file, and Restore…, which brings them all back.
+- To undo every change you made to a world, use Start over… in the ⋯ menu beside This world. It asks you to type a
+  word first, and the seed, settings and sketch stay.
 - To share a world, use Copy link in World › Library. The link holds the world and its changes while they are
   few. For more changes, or pictures, send the file. (For a big sketched world, the address bar holds only a
   short name that works in this browser.)
 - When you open a world that brings its own changes (a file, a link or a saved world) and you've made changes of
   your own, the app asks which set to keep: yours, its own, or neither. It never mixes them.
 - At play.worldspr.ing you can sign in with Discord or Google, and the Library then also keeps your worlds on
-  your account, under On the server.
+  your account, under In your account.
 - The chip by the breadcrumbs says where the world is kept. Signed in, a world in your account saves itself a few
   seconds after each change, and if it changed elsewhere meanwhile the two sets of changes are merged. Its Play
   session (tokens and their pictures, fog, doors) goes with it, so another device opens the game as you left it;

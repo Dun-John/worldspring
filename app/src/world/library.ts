@@ -68,9 +68,13 @@ function openFiles(): Promise<IDBDatabase> {
 export async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
   const d = await open();
   return new Promise((resolve, reject) => {
-    const req = fn(d.transaction(store, mode).objectStore(store));
-    req.onsuccess = () => resolve(req.result);
+    const t = d.transaction(store, mode);
+    const req = fn(t.objectStore(store));
     req.onerror = () => reject(req.error);
+    // (A write is only kept once its transaction is done: a full disk can still undo it after the request.)
+    if (mode === 'readonly') req.onsuccess = () => resolve(req.result);
+    else t.oncomplete = () => resolve(req.result);
+    t.onabort = () => reject(t.error ?? new Error('Nothing was saved'));
   });
 }
 
