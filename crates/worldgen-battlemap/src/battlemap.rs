@@ -197,7 +197,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             let c = sidx(i, j);
             let h = (j + 1) as usize * HS + (i + 1) as usize;
             hh[h] = base_at(x, y, c);
-            hw[h] = t0.sample_water(x, y).max(tile.river_water[c]);
+            hw[h] = tile.still[c].max(tile.river_water[c]);
             if let Some(s) = &shaper {
                 let (look, floor);
                 (hh[h], plat_w[h], look, floor) = s.at_square_look(gsx + i, gsy + j, hh[h], hw[h]);

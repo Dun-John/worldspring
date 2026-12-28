@@ -159,9 +159,9 @@ pub fn local_slope(w: usize, h: usize, height: &[f64], i: usize, j: usize, cell_
 /// (ft) and the world's seed, sized so a battlemap's view (a few hundred feet) holds several of
 /// each. Battlemaps lay `Surface::Snow` where it passes `TUNDRA_SNOW_AT`; the map shows none (its
 /// tundra is one painted grass texture). Value noise on a turned lattice, its coordinates warped
-/// twice so outlines wind; three octaves (115, 48 and 18 ft). Returns 0..1, about half of it over
-/// the threshold.
-pub fn tundra_snow(seed: u32, x: f64, y: f64) -> f64 {
+/// twice so outlines wind; three octaves (115, 48 and 18 ft), the later ones only looked up where
+/// they can still decide it. About half the tundra.
+pub fn tundra_snow(seed: u32, x: f64, y: f64) -> bool {
     let (mut rx, mut ry) = (0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y);
     let s = |k: u32| snow_hash(seed.wrapping_add(k.wrapping_mul(0x632b_e5ab)));
     let (wx, wy) = (snow_noise(rx / 200.0, ry / 200.0, s(1)), snow_noise(rx / 200.0, ry / 200.0, s(2)));
@@ -170,11 +170,20 @@ pub fn tundra_snow(seed: u32, x: f64, y: f64) -> f64 {
     let (wx, wy) = (snow_noise(rx / 40.0, ry / 40.0, s(3)), snow_noise(rx / 40.0, ry / 40.0, s(4)));
     rx += 12.0 * (wx - 0.5);
     ry += 12.0 * (wy - 0.5);
-    0.55 * snow_noise(rx / 115.0, ry / 115.0, s(5)) + 0.3 * snow_noise(rx / 48.0, ry / 48.0, s(6)) + 0.15 * snow_noise(rx / 18.0, ry / 18.0, s(7))
+    // (The noise is 0..1: `v` only grows, by no more than the weights left.)
+    let v = 0.55 * snow_noise(rx / 115.0, ry / 115.0, s(5));
+    if v >= TUNDRA_SNOW_AT || v + 0.3 + 0.15 < TUNDRA_SNOW_AT {
+        return v >= TUNDRA_SNOW_AT;
+    }
+    let v = v + 0.3 * snow_noise(rx / 48.0, ry / 48.0, s(6));
+    if v >= TUNDRA_SNOW_AT || v + 0.15 < TUNDRA_SNOW_AT {
+        return v >= TUNDRA_SNOW_AT;
+    }
+    v + 0.15 * snow_noise(rx / 18.0, ry / 18.0, s(7)) >= TUNDRA_SNOW_AT
 }
 
-/// `tundra_snow` at or over this: snow.
-pub const TUNDRA_SNOW_AT: f64 = 0.5;
+/// The pattern of `tundra_snow` at or over this: snow.
+const TUNDRA_SNOW_AT: f64 = 0.5;
 
 /// Whether snow lies on a taiga's floor at (x, y) ft: as `tundra_snow`, but small patches (most under 50 ft
 /// across) on about 6% of it (the user, 2026-12-28: "similar to tundra but much less").
@@ -184,7 +193,13 @@ pub fn taiga_snow(seed: u32, x: f64, y: f64) -> bool {
     let (wx, wy) = (snow_noise(rx / 40.0, ry / 40.0, s(8)), snow_noise(rx / 40.0, ry / 40.0, s(9)));
     rx += 12.0 * (wx - 0.5);
     ry += 12.0 * (wy - 0.5);
-    0.3 * snow_noise(rx / 115.0, ry / 115.0, s(10)) + 0.45 * snow_noise(rx / 42.0, ry / 42.0, s(11)) + 0.25 * snow_noise(rx / 18.0, ry / 18.0, s(12)) >= 0.7
+    // (Most squares are settled by the first octave or two: the noise is 0..1.)
+    let mid = 0.45 * snow_noise(rx / 42.0, ry / 42.0, s(11));
+    if mid < 0.149 {
+        return false;
+    }
+    let v = 0.3 * snow_noise(rx / 115.0, ry / 115.0, s(10)) + mid;
+    v + 0.25 >= 0.7 && v + 0.25 * snow_noise(rx / 18.0, ry / 18.0, s(12)) >= 0.7
 }
 
 /// lowbias32 (Chris Wellons): a 32-bit mix.

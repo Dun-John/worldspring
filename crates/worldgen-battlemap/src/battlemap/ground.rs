@@ -90,6 +90,7 @@ pub(super) fn rim(world: &World, t0: &T0, tile: &TerrainOut, c: &Chunk, (ox, oy)
     let (r, sq) = (RIM as i64, SQ as i64);
     let mut out = Vec::with_capacity((SQ + 2 * RIM) * (SQ + 2 * RIM) - SQ * SQ);
     let mut differs = false;
+    let mut warp = t0.biome_warper();
     for j in -r..sq + r {
         for i in -r..sq + r {
             if (0..sq).contains(&i) && (0..sq).contains(&j) {
@@ -103,7 +104,7 @@ pub(super) fn rim(world: &World, t0: &T0, tile: &TerrainOut, c: &Chunk, (ox, oy)
             }
             let (x, y) = (ox + (i as f64 + 0.5) * SQUARE_FT, oy + (j as f64 + 0.5) * SQUARE_FT);
             let p = ((2 * j + 1 + HALO as i64) as usize) * PADDED + (2 * i + 1 + HALO as i64) as usize;
-            let level = t0.sample_water(x, y).max(tile.river_water[p]) as f64;
+            let level = tile.still[p].max(tile.river_water[p]) as f64;
             let depth = level - tile.padded[p] as f64;
             if depth > 0.0 {
                 out.push(RIM_NONE);
@@ -114,7 +115,7 @@ pub(super) fn rim(world: &World, t0: &T0, tile: &TerrainOut, c: &Chunk, (ox, oy)
             let s = if beach(depth, level, sea, slope) {
                 Surface::Sand
             } else {
-                let b = Biome::from_u8(t0.sample_biome(x, y, t0.biome_warp(x, y))[0]);
+                let b = Biome::from_u8(t0.sample_biome(x, y, warp(x, y))[0]);
                 match surface_for(b, slope) {
                     Surface::ForestFloor if b == Biome::Taiga && snow_at(world, x, y, true) => Surface::Snow,
                     Surface::TundraGrass if snow_at(world, x, y, false) => Surface::Snow,
@@ -135,8 +136,8 @@ pub(super) fn snow_patch(world: &World, ox: f64, oy: f64, k: usize, taiga: bool)
 }
 
 fn snow_at(world: &World, x: f64, y: f64, taiga: bool) -> bool {
-    use crate::t0::biome::{taiga_snow, tundra_snow, TUNDRA_SNOW_AT};
-    if taiga { taiga_snow(world.file.seed, x, y) } else { tundra_snow(world.file.seed, x, y) >= TUNDRA_SNOW_AT }
+    use crate::t0::biome::{taiga_snow, tundra_snow};
+    if taiga { taiga_snow(world.file.seed, x, y) } else { tundra_snow(world.file.seed, x, y) }
 }
 
 pub(super) fn surface_for(b: Biome, slope: f64) -> Surface {
