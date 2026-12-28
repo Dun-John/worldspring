@@ -60,14 +60,14 @@
   {:else}
     <div class="ws-muted">It has no districts.</div>
   {/each}
-  {#if list.length}<button class="ws-btn new" disabled={town.busy} onclick={onNew} title="Opens Streets: click the part of town it takes, then name it"><Icon name="plus" size={16} /> New district</button>{/if}
+  {#if list.length}<button class="ws-btn new" disabled={town.busy} onclick={onNew} title="Opens Streets: click the area it takes, then name it"><Icon name="plus" size={16} /> New district</button>{/if}
 {:else if town.streets}
   {#each byBlock as [d, blocks] (d)}
     <div class="dist"><button class="ws-btn quiet ws-grow name" title="Pick its first block in Streets" onclick={() => onBlock(blocks[0])}><span class="cut">{names[d] ?? d}<span class="ws-muted"> · {blocks.length} {blocks.length === 1 ? 'block' : 'blocks'}</span></span></button></div>
   {:else}
     <div class="ws-muted">It has no districts yet.</div>
   {/each}
-  <div class="ws-muted">To make or change one, open Streets and pick a block.</div>
+  <div class="ws-muted">To make or change one, open Streets and pick a block (the ground between streets).</div>
 {:else}
   <div class="ws-muted" role="status">{town.note}</div>
 {/if}

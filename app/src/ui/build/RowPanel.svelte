@@ -64,15 +64,15 @@
       </label>
     {/if}
     <label class="ws-field">
-      Ward
+      Kind of area
       <select class="ws-input" bind:value={row.ward}>
         {#each WARDS as w (w)}<option value={w}>{label(w)}</option>{/each}
       </select>
     </label>
     <div class="ws-field">
-      Kinds
+      Buildings
       <div class="tints">
-        {#if !row.kinds.length}<span class="ws-hint">The ward’s homes and now and then a trade</span>{/if}
+        {#if !row.kinds.length}<span class="ws-hint">The usual homes there, and now and then a trade</span>{/if}
         {#each row.kinds as k (k)}
           <button class="ws-chip on" onclick={() => (row.kinds = row.kinds.filter((x) => x !== k))} title="Remove it from the mix">{kindName(k)} ×</button>
         {/each}
@@ -92,7 +92,7 @@
       </select>
     </div>
     <label class="ws-slider">
-      <span>Depth</span><output>{row.depth ? `${row.depth} ft` : 'By the ward'}</output>
+      <span>Depth</span><output>{row.depth ? `${row.depth} ft` : 'By the area'}</output>
       <input type="range" min="0" max="120" step="5" bind:value={row.depth} />
     </label>
     <label class="ws-slider">

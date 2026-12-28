@@ -38,8 +38,8 @@
   const towers = $derived(plan ? (plan.walls.towers ?? plan.corners.filter((c) => c.wall && !c.tower_removed).length + (plan.walls.by_hand?.towers_added.length ?? 0)) : 0);
   /** What can be put back, and what each puts back. */
   const resets = $derived([
-    { key: 'corners' as const, done: 'corners', label: 'Corners', what: 'The shape of its parts: every corner you moved' },
-    { key: 'patches' as const, done: 'wards', label: 'Wards', what: 'What each part is: its ward, lots, district and joins' },
+    { key: 'corners' as const, done: 'corners', label: 'Corners', what: 'The shape of its areas: every corner you moved' },
+    { key: 'patches' as const, done: 'wards', label: 'Areas', what: 'What each area is: its kind, lots, district and joins' },
     ...(plan?.corners.some((c) => c.square_generated !== undefined) ? [{ key: 'squares' as const, done: 'squares', label: 'Squares', what: 'The squares where streets meet' }] : []),
     { key: 'all' as const, done: 'all', label: 'Everything', what: 'All of these, and its walls, gates and towers' },
   ]);
@@ -63,8 +63,8 @@
 </div>
 {#if plan || streets}
   <div class="part">
-    <div class="ws-label">One street or ward at a time</div>
-    <div class="ws-muted">This tab sets the whole town. To change one part of it on the map, <button class="ws-link" onclick={onStreets}>open Streets</button>.</div>
+    <div class="ws-label">One street or area at a time</div>
+    <div class="ws-muted">This tab sets the whole town. To change one of them on the map, <button class="ws-link" onclick={onStreets}>open Streets</button>.</div>
     {#if streets}
       <div class="ws-muted">Laid out by hand: {plural(streets.streets.length, 'street')}, {plural(streets.blocks.length, 'block')}</div>
       <button class="ws-btn" disabled={town.busy} onclick={onBack} title="Puts back the streets the generator made (asks first)"><Icon name="reset" size={16} /> As generated</button>

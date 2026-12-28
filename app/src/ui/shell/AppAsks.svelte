@@ -122,7 +122,7 @@
   >
     <p>
       {T.townName ?? 'The town'} is laid out again as it was before it was laid out by hand: every street, block and junction drawn or moved since goes
-      (with the ward editor’s changes from before, if any). Undo returns them.
+      (with the changes made to its areas before that, if any). Undo returns them.
     </p>
   </Choice>
 {/if}

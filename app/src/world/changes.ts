@@ -31,7 +31,7 @@ export function changeList(e: Edits | undefined): string[] {
       [n(e.patterns), 'town on another street pattern', 'towns on another street pattern'],
       [n(e.roofs), 'district’s roofs chosen', 'districts’ roofs chosen'],
       [n(e.signatures), 'town known for something else', 'towns known for something else'],
-      [n(e.ground), 'patch of ground shaped', 'patches of ground shaped'],
+      [n(e.ground), 'stretch of ground shaped', 'stretches of ground shaped'],
       [n(e.plateaus), 'plateau', 'plateaus'],
       [n(e.waters), 'water drawn', 'waters drawn'],
       [n(e.wharves), 'quay, pier or breakwater', 'quays, piers and breakwaters'],

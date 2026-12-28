@@ -203,7 +203,7 @@ export function streetTools(host: StreetsHost) {
     const li = host.layoutIndexOf(f.id);
     if (li < 0 || !(li < host.settlements.length || (li >= host.firstCreated && (f.kind === 'village' || f.kind === 'town')))) return null;
     if (!host.view.hasTown(li)) return { ok: false, why: 'Villages grow along their roads, so there are no streets to edit' };
-    return { ok: true, why: 'Change it part by part on the map (Edit › Streets): move its corners, set each part’s ward and lots' };
+    return { ok: true, why: 'Change it part by part on the map (Edit › Streets): move its corners, set what each area is and its lots' };
   }
 
   /** Streets (or Town wall) opened on `f`, the map taken there unless it is open already. */
@@ -471,7 +471,7 @@ export function streetTools(host: StreetsHost) {
     if (townMerging && townSelected) {
       townMerging = false;
       if (p === null || p === townSelected.patch) return;
-      if (!townSelected.neighbours.includes(p)) return void host.toast('Pick a patch next to it');
+      if (!townSelected.neighbours.includes(p)) return void host.toast('Pick an area next to it');
       void townChange({ patches: [{ patch: townSelected.patch, merge_with: p }] }, 'merge');
       return;
     }
@@ -506,7 +506,7 @@ export function streetTools(host: StreetsHost) {
     townWallWhy = (r.report.wall?.refused ?? []).map((x) => x.why).join('; ');
     if (JSON.stringify(host.edits.towns?.[key] ?? null) === JSON.stringify(r.edit)) {
       townTool?.settled();
-      return void host.toast(what === 'corners' ? 'Nothing moved: the patches round those corners must stay convex' : townWallWhy ? townWallWhy.charAt(0).toUpperCase() + townWallWhy.slice(1) : 'Nothing changed');
+      return void host.toast(what === 'corners' ? 'Nothing moved: an area round those corners would bend in on itself' : townWallWhy ? townWallWhy.charAt(0).toUpperCase() + townWallWhy.slice(1) : 'Nothing changed');
     }
     const towns = { ...(host.edits.towns ?? {}) };
     if (r.edit) towns[key] = r.edit;

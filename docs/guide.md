@@ -7,7 +7,7 @@ How to get around a world, change it, play on it and keep it. In the app, `?` li
 | | |
 |---|---|
 | ![The whole continent](media/continent.png) | ![A city with its districts](media/city.png) |
-| The continent: biomes, mountain ranges, cliffs, rivers, waterfalls, seas and volcanoes, with roads between the towns that cross rivers by bridge, ford or ferry. | Cities with walls, wards, markets, graveyards and named districts, streets in grids, rings, Roman camps or mazes of dead-end lanes, and quays along their harbours. |
+| The continent: biomes, mountain ranges, cliffs, rivers, waterfalls, seas and volcanoes, with roads between the towns that cross rivers by bridge, ford or ferry. | Cities with walls, markets, graveyards and named districts, streets in grids, rings, Roman camps or mazes of dead-end lanes, and quays along their harbours. |
 | ![A street battlemap](media/battlemap.png) | ![Inside an inn](media/interior.png) |
 | Battlemaps everywhere, on a 5-foot grid. | Every building furnished inside, floor by floor. |
 | ![A dungeon under a ruin](media/dungeon.png) | ![A cave of grottoes and mycelium halls](media/cave.png) |
@@ -66,7 +66,7 @@ brings back something deleted, and Defaults sets a tool's or a setting's startin
 | Group › tool | What it does |
 |---|---|
 | Settlements › Places (`S`) | Adds a village, town, city or metropolis, and the world is remade around it. Delete on its card, or Undo, takes it out of the world again, and Notes keeps what you made on it. Also adds your own ruins, dungeons, crypts, catacombs, caves, mines, towers, camps and roadside inns, with their size, depth and theme. |
-| Settlements › Streets (`U`) | Re-plans the town in view. Drag its ward corners, or move them with brushes (Push, Smudge, Grow, Shrink, Soften, Even out). You can give a ward another use, change, merge or reroll its lots, or clear a ward and build your own. Lay out by hand, on the town's card, makes the town's streets yours to draw, join, widen or delete, with each block filled with houses, lots of your choosing or open ground, and a street lined with houses. |
+| Settlements › Streets (`U`) | Re-plans the town in view. Click an area (a part of the town between its main streets) to change it: drag its corners, or move them with brushes (Push, Smudge, Grow, Shrink, Soften, Even out). You can make an area another kind (merchants, nobles, docks and so on), change the size of its lots, join it to a neighbour, lay it out again, or clear it and build your own. A district is a named part of the town, one area or several. Lay out by hand, on the town's card, makes the town's streets yours to draw, join, widen or delete, with each block (the ground between streets) filled with buildings, open ground or a castle, or left for your own, and a street lined with houses. |
 | Settlements › Town wall (`Shift+U`) | Changes the town's wall (the town's card puts it up or takes it down). Click a corner on the wall for a gate or a tower. |
 | Settlements › Join or leave (`Shift+J`) | Anything you build within 300 ft of a town joins it, with its people, style and shops. This tool picks what belongs to a town and what doesn't. Outskirts you take out become a place of their own. |
 | Buildings | Draw a building (`B`) as a rectangle, a polygon or a round tower. One building (`Q`) sets one down facing the nearest street. Row of houses (`E`) lines a street, and can lay a road along it. Fill an area (`L`) with buildings, lots or open ground. Castle & walls (`K`, `W`) raises a castle anywhere. |

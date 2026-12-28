@@ -35,27 +35,27 @@
     <button class:on={lasso.fill === 'open'} aria-pressed={lasso.fill === 'open'} onclick={() => (lasso.fill = 'open')}>Open ground</button>
   </div>
   {#snippet hint()}
-    <div class="ws-hint">{editing ? 'Its fill, ward, lots and name change as you set them; for another outline, delete it and draw again. ' : ''}Draw round a plot, or click each corner (the first again to finish).
-      {lasso.fill === 'generated' ? 'The generator fills it with lots of the ward.' : lasso.fill === 'hand' ? 'It is left empty for buildings drawn by hand.' : 'It stays open ground.'}
+    <div class="ws-hint">{editing ? 'Its fill, kind, lots and name change as you set them; for another outline, delete it and draw again. ' : ''}Draw round a plot, or click each corner (the first again to finish).
+      {lasso.fill === 'generated' ? 'The generator fills it with lots and buildings for the kind of area.' : lasso.fill === 'hand' ? 'It is left empty for buildings drawn by hand.' : 'It stays open ground.'}
       A plot cannot overlap another.</div>
   {/snippet}
   {#snippet more()}
     {#if lasso.fill === 'generated'}
       <label class="ws-field">
-        Ward
+        Kind of area
         <select class="ws-input" bind:value={lasso.ward}>
           {#each WARDS as w (w)}<option value={w}>{label(w)}</option>{/each}
         </select>
       </label>
       <div class="ws-field">
-        Lot size
+        <span title="How big a piece of ground each building stands on">Lot size</span>
         <div class="ws-seg">
-          <button class:on={lasso.lots === ''} onclick={() => (lasso.lots = '')} title="As the ward has it">Usual</button>
+          <button class:on={lasso.lots === ''} onclick={() => (lasso.lots = '')} title="As usual for its kind of area">Usual</button>
           {#each LOT_SIZES as l (l)}<button class:on={lasso.lots === l} onclick={() => (lasso.lots = l)}>{label(l)}</button>{/each}
         </div>
       </div>
       <div class="ws-field">
-        Lay the lots out again
+        Lay out again
         <div class="stepper">
           <button class="ws-icon-btn" onclick={() => (lasso.reroll = Math.max(0, lasso.reroll - 1))} disabled={lasso.reroll <= 0} aria-label="Previous layout"><Icon name="minus" size={16} /></button>
           <span>{lasso.reroll}</span>

@@ -80,13 +80,13 @@
   const streets_ = $derived(part !== 'walls');
 
   const MODES: { key: TownMode; label: string; icon: IconName; kbd: string; hint: string }[] = [
-    { key: 'select', label: 'Choose', icon: 'pointer', kbd: 'V', hint: 'Click a patch to set its ward, a ringed corner for a square where streets meet; drag a corner to move it.' },
+    { key: 'select', label: 'Choose', icon: 'pointer', kbd: 'V', hint: 'Click an area (a part of the town between its main streets) to set what it is, a ringed corner for a square where streets meet; drag a corner to move it.' },
     { key: 'displace', label: 'Push', icon: 'move', kbd: 'Q', hint: 'Drag: the corners in the ring go with you, those in its middle all the way.' },
     { key: 'liquify', label: 'Smudge', icon: 'liquify', kbd: 'L', hint: 'Drag: the corners under the ring are smudged along.' },
-    { key: 'bloat', label: 'Grow', icon: 'bloat', kbd: 'O', hint: 'Press and drag: the patches round where you pressed swell, the further you drag the more.' },
-    { key: 'pinch', label: 'Shrink', icon: 'pinch', kbd: 'I', hint: 'Press and drag: the patches round where you pressed shrink, the further you drag the more.' },
+    { key: 'bloat', label: 'Grow', icon: 'bloat', kbd: 'O', hint: 'Press and drag: the areas round where you pressed swell, the further you drag the more.' },
+    { key: 'pinch', label: 'Shrink', icon: 'pinch', kbd: 'I', hint: 'Press and drag: the areas round where you pressed shrink, the further you drag the more.' },
     { key: 'relax', label: 'Soften', icon: 'relax', kbd: 'R', hint: 'Scrub over the town: each corner eases toward the middle of its neighbours.' },
-    { key: 'equalize', label: 'Even out', icon: 'polygon', kbd: 'E', hint: 'Click or drag over patches: each is made more regular.' },
+    { key: 'equalize', label: 'Even out', icon: 'polygon', kbd: 'E', hint: 'Click or drag over areas: each is made more regular.' },
   ];
 
   const WARD_LABEL: Record<TownWard, string> = {
@@ -141,9 +141,9 @@
 
   // (On a hand town: its junctions, not the patches' corners.)
   const HAND_HINT: Partial<Record<TownMode, string>> = {
-    select: 'Click a street, a junction, a block, an area or a wall to pick it; drag a junction to move it.',
+    select: 'Click a street, a junction, a block (the ground between streets), open ground or a wall to pick it; drag a junction to move it.',
     street: 'Click or tap each point: a point near a junction or a street goes onto it, and the street ends there (or click the last point again). Crossing a block splits it.',
-    area: 'Click or tap each corner of a part of a block to make open ground or paving; end on the first corner again (or Enter).',
+    area: 'Click or tap each corner of a piece of a block to make it open ground or paving; end on the first corner again (or Enter).',
     wall: "The town's own wall: click or tap each bend; end on the last point again (an open wall) or on the first (closed round). Gates open where streets cross it.",
     displace: 'Drag: the junctions in the ring go with you, those in its middle all the way.',
     liquify: 'Drag: the junctions under the ring are smudged along.',
@@ -157,7 +157,7 @@
   const DRAW_CLASSES = ['street', 'main'] as const;
   const DRAWS: { key: TownMode; label: string; icon: IconName; kbd: string }[] = [
     { key: 'street', label: 'Street', icon: 'road', kbd: 'N' },
-    { key: 'area', label: 'Area', icon: 'polygon', kbd: 'A' },
+    { key: 'area', label: 'Open ground', icon: 'polygon', kbd: 'A' },
     { key: 'wall', label: 'Town wall', icon: 'wall', kbd: 'W' },
   ];
   const drawing = $derived(DRAWS.find((d) => d.key === mode));
@@ -248,10 +248,10 @@
     <!-- (Asked for on the town's card: before all else in the panel, folded down too.) -->
     <section class="card new" aria-label="New district">
       {#if naming && selected}
-        <div role="status"><b>Name the new district.</b> It takes the part outlined on the map; click another part to put it there.</div>
+        <div role="status"><b>Name the new district.</b> It takes the area outlined on the map; click another to put it there.</div>
         {#key selected.patch}{@render nameBox()}{/key}
       {:else}
-        <div role="status" tabindex="-1" use:toView><b>New district.</b> {selected ? 'Open country is in no district: click a part of the town, or give this one a ward that is built on.' : 'Click the part of the town it takes.'}</div>
+        <div role="status" tabindex="-1" use:toView><b>New district.</b> {selected ? 'Open country is in no district: click an area of the town, or make this one a kind that is built on.' : 'Click the area it takes.'}</div>
         <div class="row"><button class="ws-btn quiet" onclick={stopNaming}>Cancel</button></div>
       {/if}
     </section>
@@ -267,10 +267,10 @@
     <div class="ws-seg modes" role="radiogroup" aria-label="Tool">
       <button class:on={mode === choose.key || (!hand && isDrawMode(mode))} aria-pressed={mode === choose.key} onclick={() => ((reshapeOpen = drawOpen = false), onMode(choose.key))} title="{choose.label} ({choose.kbd})"><Icon name={choose.icon} size={16} />{choose.label}</button>
       {#if hand}
-        <button class:on={!!drawing} aria-pressed={!!drawing} aria-haspopup="menu" aria-expanded={drawOpen} onclick={() => ((reshapeOpen = false), (drawOpen = !drawOpen))} title="Draw a street, paint an area, or draw the town's wall"><Icon name={drawing?.icon ?? 'road'} size={16} />{drawing?.label ?? 'Draw'} ▾</button>
+        <button class:on={!!drawing} aria-pressed={!!drawing} aria-haspopup="menu" aria-expanded={drawOpen} onclick={() => ((reshapeOpen = false), (drawOpen = !drawOpen))} title="Draw a street, paint open ground, or draw the town's wall"><Icon name={drawing?.icon ?? 'road'} size={16} />{drawing?.label ?? 'Draw'} ▾</button>
       {/if}
       {#if streets_}
-      <button class:on={!!reshaping} aria-pressed={!!reshaping} aria-haspopup="menu" aria-expanded={reshapeOpen} onclick={() => ((drawOpen = false), (reshapeOpen = !reshapeOpen))} title={hand ? "Brushes that move the town's junctions" : "Brushes that reshape the town's patches"}>
+      <button class:on={!!reshaping} aria-pressed={!!reshaping} aria-haspopup="menu" aria-expanded={reshapeOpen} onclick={() => ((drawOpen = false), (reshapeOpen = !reshapeOpen))} title={hand ? "Brushes that move the town's junctions" : "Brushes that reshape the town's areas"}>
         <Icon name={reshaping?.icon ?? 'liquify'} size={16} />{reshaping?.label ?? 'Reshape'} ▾
       </button>
       {/if}
@@ -297,7 +297,7 @@
     </div>
   {:else if !near}
     <div class="zoom">
-      <span class="ws-grow">Zoom in to see its {hand ? 'streets' : 'patches'}.</span>
+      <span class="ws-grow">Zoom in to see its {hand ? 'streets' : 'areas'}.</span>
       <button class="ws-btn" onclick={onZoomIn}><Icon name="plus" size={16} /> Zoom in</button>
     </div>
   {/if}
@@ -310,12 +310,12 @@
           {/each}
         </div>
       {:else if mode === 'area'}
-        <select class="ws-input" bind:value={streetOpen} aria-label="Area">
+        <select class="ws-input" bind:value={streetOpen} aria-label="Kind of open ground">
           {#each Object.keys(OPEN_LABEL) as k (k)}<option value={k}>{OPEN_LABEL[k as OpenKind]}</option>{/each}
         </select>
       {/if}
       <span class="ws-grow ws-muted">{streetDrawn ? `${plural(streetDrawn, mode === 'area' ? 'corner' : 'point')}` : ''}</span>
-      <button class="ws-btn" disabled={!streetDrawn} onclick={onStreetBack} title="Take the last point back (Backspace)"><Icon name="undo" size={16} /> Back</button>
+      <button class="ws-btn" disabled={!streetDrawn} onclick={onStreetBack} title="Undo the last point (Backspace)"><Icon name="undo" size={16} /> Back</button>
       {#if mode === 'wall'}
         <button class="ws-btn" disabled={busy || streetDrawn < 3} onclick={() => onStreetFinish?.(true)} title="Close the wall round to its first point"><Icon name="polygon" size={16} /> Close</button>
       {/if}
@@ -372,13 +372,13 @@
       </div>
     {/if}
     {#if selected && streets_}
-      <section class="card" aria-label="Patch">
+      <section class="card" aria-label="Area">
         <div class="title">
           <span class="dot" style:background={hex(WARD_COLOURS[selected.ward])}></span>
-          <span class="ws-grow"><b>{selected.district?.name ?? (selected.in_town ? 'A patch of the town' : 'Outside the town')}</b></span>
+          <span class="ws-grow"><b>{selected.district?.name ?? (selected.in_town ? 'An area of the town' : 'Outside the town')}</b></span>
         </div>
         <label class="ws-field">
-          Ward
+          Kind of area
           <select class="ws-input" value={selected.ward} disabled={busy} onchange={(e) => set([{ patch: selected.patch, ward: (e.currentTarget as HTMLSelectElement).value as TownWard }], 'ward')}>
             {#each TOWN_WARDS as w (w)}
               <option value={w} disabled={w === 'park' && !!selected.park_refused} title={w === 'park' ? selected.park_refused : undefined}>{WARD_LABEL[w]}{w === generatedWard ? ' (as generated)' : ''}{w === 'park' && selected.park_refused ? ' (not here)' : ''}</option>
@@ -412,9 +412,9 @@
           </div>
         {:else}
           <div class="ws-field">
-            Lots
-            <div class="ws-seg" role="radiogroup" aria-label="Lots">
-              <button class:on={!selected.lots} aria-pressed={!selected.lots} disabled={busy} onclick={() => set([{ patch: selected.patch, lots: 'auto' }], 'lots')} title="As its ward has them">Auto</button>
+            <span title="How big a piece of ground each building stands on">Lot size</span>
+            <div class="ws-seg" role="radiogroup" aria-label="Lot size">
+              <button class:on={!selected.lots} aria-pressed={!selected.lots} disabled={busy} onclick={() => set([{ patch: selected.patch, lots: 'auto' }], 'lots')} title="As usual for its kind of area">Auto</button>
               {#each LOT_SIZES as l (l)}
                 <button class:on={selected.lots === l} aria-pressed={selected.lots === l} disabled={busy} onclick={() => set([{ patch: selected.patch, lots: l }], 'lots')}>{LOT_LABEL[l]}</button>
               {/each}
@@ -425,12 +425,12 @@
           {#if selected.merged_with !== undefined}
             <button class="ws-btn" disabled={busy} onclick={() => set([{ patch: selected.patch, merge_with: 'none' }], 'merge')} title="Its own district again">Leave the district</button>
           {:else}
-            <button class="ws-btn" class:on={merging} aria-pressed={merging} disabled={busy} onclick={onMerge} title="Then click a patch next to it: this one takes its ward and district">
+            <button class="ws-btn" class:on={merging} aria-pressed={merging} disabled={busy} onclick={onMerge} title="Then click an area next to it: this one takes its kind and district">
               {merging ? 'Click a neighbour…' : 'Join a neighbour'}
             </button>
           {/if}
           <button class="ws-btn" disabled={busy} onclick={() => set([{ patch: selected.patch, reroll: true }], 'reroll')} title="Its streets and buildings laid out another way"><Icon name="dice" size={16} /> Lay out again</button>
-          <button class="ws-btn" disabled={busy} onclick={() => set([{ patch: selected.patch, as_generated: true }], 'patch')} title="Ward, lots, district and layout as generated"><Icon name="reset" size={16} /> As generated</button>
+          <button class="ws-btn" disabled={busy} onclick={() => set([{ patch: selected.patch, as_generated: true }], 'patch')} title="Puts back the kind, lots, district and layout the generator made"><Icon name="reset" size={16} /> As generated</button>
         </div>
         {#if selected.ward === 'temple'}
           <label class="ws-switchrow" title={selected.close ? undefined : selected.close_refused}>
@@ -463,7 +463,7 @@
             </div>
           {/if}
         {:else if !onWall}
-          <div class="ws-hint">No square opens here: {corner.square_refused ?? 'it needs three streets or more meeting between built-up patches, inside the walls and off the water'}.</div>
+          <div class="ws-hint">No square opens here: {corner.square_refused ?? 'it needs three streets or more meeting between built-up areas, inside the walls and off the water'}.</div>
         {/if}
         {#if onWall && walls_}
           <div class="ws-hint"><b>Wall here</b>{corner.gate_by_hand ? ' · a gate put in by hand' : corner.gate_removed ? ' · its gate deleted' : corner.gate ? ' · a gate' : ''}</div>

@@ -367,7 +367,7 @@ export class TownTool implements PointerTool {
     this.shown = new Map();
     if (!moves.length) {
       if (d.kind === 'corner' && !d.live) this.host.corner(d.v);
-      else if (d.kind === 'corner' && dist([x, y], this.pos.get(d.v)!) > 1) this.host.hint('That corner can’t go there: the patches round it must stay convex');
+      else if (d.kind === 'corner' && dist([x, y], this.pos.get(d.v)!) > 1) this.host.hint('That corner can’t go there: an area round it would bend in on itself');
       return;
     }
     this.pending = shown;

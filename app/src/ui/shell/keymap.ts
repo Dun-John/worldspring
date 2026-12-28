@@ -183,7 +183,7 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
     { keys: ['Backspace'], label: 'Undo the last corner', group: 'Drawing', when: () => edit('build')() && k.building(), run: () => k.buildBack() },
   );
   const town: [string, TownMode, string][] = [
-    ['V', 'select', 'Choose a patch, drag a corner'],
+    ['V', 'select', 'Choose an area, drag a corner'],
     ['Q', 'displace', 'Push'],
     ['L', 'liquify', 'Smudge'],
     ['O', 'bloat', 'Grow'],
@@ -197,11 +197,11 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
   const hand = () => edit('town')() && k.townHand();
   out.push(
     { keys: ['N'], label: 'Draw a street (laid out by hand)', group: 'Streets', when: () => hand() && !walls(), run: () => k.townMode('street') },
-    { keys: ['A'], label: 'Paint an area open or paved (laid out by hand)', group: 'Streets', when: () => hand() && !walls(), run: () => k.townMode('area') },
+    { keys: ['A'], label: 'Paint open ground or paving (laid out by hand)', group: 'Streets', when: () => hand() && !walls(), run: () => k.townMode('area') },
     { keys: ['W'], label: 'Draw the town wall (laid out by hand)', group: 'Streets', when: () => hand() && k.editTool() !== 'streets', run: () => k.townMode('wall') },
-    { keys: ['Enter'], label: 'End the street, area or wall being drawn', group: 'Streets', when: hand, run: () => k.townStreetFinish() },
-    { keys: ['Backspace'], label: 'Undo the last point, else delete the street, area or wall chosen', group: 'Streets', when: hand, run: () => k.townStreetBack() || k.townStreetDelete() },
-    { keys: ['Delete'], label: 'Delete the street, area or wall chosen', group: 'Streets', when: hand, run: () => k.townStreetDelete() },
+    { keys: ['Enter'], label: 'End the street, open ground or wall being drawn', group: 'Streets', when: hand, run: () => k.townStreetFinish() },
+    { keys: ['Backspace'], label: 'Undo the last point, else delete the street, open ground or wall chosen', group: 'Streets', when: hand, run: () => k.townStreetBack() || k.townStreetDelete() },
+    { keys: ['Delete'], label: 'Delete the street, open ground or wall chosen', group: 'Streets', when: hand, run: () => k.townStreetDelete() },
   );
   out.push(
     { keys: [']'], label: 'Bigger brush', group: 'Streets', repeat: true, when: () => edit('town')() && !k.inside(), run: () => k.townBrush(1) },

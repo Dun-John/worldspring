@@ -33,7 +33,7 @@
   const WARD_LABEL: Partial<Record<TownWard, string>> = { temple: 'Temple', merchant: 'Merchants', craft: 'Craftsmen', noble: 'Nobles', common: 'Common folk', slum: 'Slums', docks: 'Docks', military: 'Barracks', farm: 'Farms' };
   const LOT_LABEL: Record<LotSize, string> = { small: 'Small', medium: 'Medium', large: 'Large', huge: 'Huge' };
   const HEIGHT_LABEL: Record<Height, string> = { low: 'Low', usual: 'Usual', tall: 'Tall' };
-  const HEIGHT_HINT: Record<Height, string> = { low: 'One storey each', usual: 'As its ward has them', tall: 'One storey more than usual' };
+  const HEIGHT_HINT: Record<Height, string> = { low: 'One storey each', usual: 'As usual for its kind of area', tall: 'One storey more than usual' };
   const SQUARE_LABEL: Record<SquareKind | 'none', string> = { crossroads: 'Widened crossroads', well: 'Well square', fountain: 'Fountain square', green: 'Small green', none: 'No square' };
   const SIDE_LABEL: Record<string, string> = { l: 'left', r: 'right' };
   const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -179,7 +179,7 @@
       </div>
       <div class="nums">
         <label class="ws-field">Deep (ft)<input class="ws-input" type="number" min="10" max="200" step="5" bind:value={rowDepth} /></label>
-        <label class="ws-field">Ward<select class="ws-input" bind:value={rowWard}>{#each ROW_WARDS as w (w)}<option value={w}>{WARD_LABEL[w]}</option>{/each}</select></label>
+        <label class="ws-field">Kind<select class="ws-input" bind:value={rowWard}>{#each ROW_WARDS as w (w)}<option value={w}>{WARD_LABEL[w]}</option>{/each}</select></label>
       </div>
       <div class="row">
         <button class="ws-btn" disabled={busy} onclick={addRows} title="Line the street with houses: for a street no block has on that side"><Icon name="building" size={16} /> Line with houses</button>
@@ -209,11 +209,11 @@
   <section class="card" aria-label="Block">
     <div class="title">
       <span class="dot" style:background={hex(fillColour(block.fill))}></span>
-      <span class="ws-grow"><b>{fillLabel(block.fill)}</b>{#if block.district}<span class="ws-muted"> · {names[block.district] ?? block.district}</span>{/if}</span>
+      <span class="ws-grow" title="A block: the ground between streets"><b>{fillLabel(block.fill)}</b>{#if block.district}<span class="ws-muted"> · {names[block.district] ?? block.district}</span>{/if}</span>
     </div>
     {#if block.kept}<span class="ws-muted">Its buildings as they were laid out, until its streets or fill change.</span>{/if}
     <div class="ws-seg" role="radiogroup" aria-label="Fill">
-      <button class:on={block.fill.kind === 'generated'} aria-pressed={block.fill.kind === 'generated'} disabled={busy} onclick={() => fillKind('generated')} title="Lots and houses of a ward, laid out for you">Lots</button>
+      <button class:on={block.fill.kind === 'generated'} aria-pressed={block.fill.kind === 'generated'} disabled={busy} onclick={() => fillKind('generated')} title="Lots and buildings laid out for you, by the kind of area">Buildings</button>
       <button class:on={block.fill.kind === 'hand'} aria-pressed={block.fill.kind === 'hand'} disabled={busy} onclick={() => fillKind('hand')} title="Left empty, for buildings drawn in Build">By hand</button>
       <button class:on={block.fill.kind === 'open'} aria-pressed={block.fill.kind === 'open'} disabled={busy} onclick={() => fillKind('open')} title="Open ground: a square, a park, a market, a cemetery…">Open</button>
       <button class:on={block.fill.kind === 'castle'} aria-pressed={block.fill.kind === 'castle'} disabled={busy} onclick={() => fillKind('castle')} title="A castle on the block's outline: curtain, towers, keep and yard">Castle</button>
@@ -221,16 +221,16 @@
     {#if block.fill.kind === 'generated'}
       {@const f = block.fill}
       <label class="ws-field">
-        Ward
+        Kind of area
         <select class="ws-input" value={f.ward} disabled={busy} onchange={(e) => setFill({ ...f, ward: (e.currentTarget as HTMLSelectElement).value })}>
           {#each WARDS as w (w)}<option value={w}>{WARD_LABEL[w]}</option>{/each}
           {#if !WARDS.includes(f.ward as TownWard)}<option value={f.ward}>{wardName(f.ward)}</option>{/if}
         </select>
       </label>
       <div class="ws-field">
-        Lots
-        <div class="ws-seg" role="radiogroup" aria-label="Lots">
-          <button class:on={!f.lots} aria-pressed={!f.lots} disabled={busy} onclick={() => f.lots && setFill({ ...f, lots: undefined })} title="As its ward has them">Auto</button>
+        <span title="How big a piece of ground each building stands on">Lot size</span>
+        <div class="ws-seg" role="radiogroup" aria-label="Lot size">
+          <button class:on={!f.lots} aria-pressed={!f.lots} disabled={busy} onclick={() => f.lots && setFill({ ...f, lots: undefined })} title="As usual for its kind of area">Auto</button>
           {#each LOT_SIZES as l (l)}
             <button class:on={f.lots === l} aria-pressed={f.lots === l} disabled={busy} onclick={() => f.lots !== l && setFill({ ...f, lots: l })}>{LOT_LABEL[l]}</button>
           {/each}
@@ -310,10 +310,10 @@
     </div>
   </section>
 {:else if area}
-  <section class="card" aria-label="Area">
+  <section class="card" aria-label="Open ground">
     <div class="title">
       <span class="dot" style:background={hex(OPEN_COLOURS[area.open] ?? WARD_COLOURS.park)}></span>
-      <span class="ws-grow"><b>{OPEN_LABEL[area.open] ?? area.open}</b><span class="ws-muted"> · painted over its block</span></span>
+      <span class="ws-grow"><b>{OPEN_LABEL[area.open] ?? area.open}</b><span class="ws-muted"> · painted over part of a block</span></span>
     </div>
     <label class="ws-field">
       Kind
@@ -322,7 +322,7 @@
       </select>
     </label>
     <div class="row">
-      <button class="ws-btn danger" disabled={busy} onclick={() => (onStreet({ op: 'remove_area', area: area.id }, 'area'), onPick(null))} title="Its block built over again there (Del)"><Icon name="trash" size={16} /> Delete the area</button>
+      <button class="ws-btn danger" disabled={busy} onclick={() => (onStreet({ op: 'remove_area', area: area.id }, 'area'), onPick(null))} title="The block is built over again there (Del)"><Icon name="trash" size={16} /> Delete the open ground</button>
     </div>
   </section>
 {:else if wall}
