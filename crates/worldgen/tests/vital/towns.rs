@@ -650,7 +650,9 @@ fn acceptance_city() {
     keys.push(TileKey::surface(g.max_level, (lb.center[0] / size) as u32, (lb.center[1] / size) as u32));
     // (And one in each open block: squares, parks, gardens, a cemetery and fields far from any building.)
     let recs = hand::HandRecords::of(&ex.world.file.edits.streets, city);
-    let open: Vec<&hand::Block> = recs.blocks.values().filter(|b| matches!(b.fill, hand::BlockFill::Open { .. })).collect();
+    // (Farmland none of whose plots the town took for its fields is wild ground, as it was before it was made by hand.)
+    let wild = |b: &hand::Block| b.kept.as_ref().is_some_and(|k| !k.fields.is_empty() && !k.fields.contains('1'));
+    let open: Vec<&hand::Block> = recs.blocks.values().filter(|b| matches!(b.fill, hand::BlockFill::Open { .. }) && !wild(b)).collect();
     keys.extend(open.iter().step_by(open.len().div_ceil(24).max(1)).map(|b| TileKey::surface(g.max_level, (b.at[0] / size) as u32, (b.at[1] / size) as u32)));
     keys.sort_by_key(|k| (k.y, k.x));
     keys.dedup();
