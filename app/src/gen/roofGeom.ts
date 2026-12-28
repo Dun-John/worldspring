@@ -286,8 +286,11 @@ function slopesOf(pts: number[], gable: boolean): { sides: Slope[]; roof: Slope[
 }
 /** A range's roof height over a point (its slopes' least; -Infinity off it). */
 function heightOf(r: { sides: Slope[]; roof: Slope[] }, x: number, y: number): number {
-  if (r.sides.some((s) => d(s, x, y) < -1e-6)) return -Infinity;
-  return Math.min(...r.roof.map((s) => d(s, x, y)));
+  // (Run some hundred thousand times a city chunk: no lists made.)
+  for (const s of r.sides) if (d(s, x, y) < -1e-6) return -Infinity;
+  let h = Infinity;
+  for (const s of r.roof) h = Math.min(h, d(s, x, y));
+  return h;
 }
 /** Keep the part of a convex polygon where d(a) - d(b) - c <= 0 (`b` null: -d(a) - c <= 0). */
 function clipBy(pts: number[], a: Slope, b: Slope | null, c: number): number[] {
@@ -357,15 +360,20 @@ export function rangesRoof(arms: number[][], gable: boolean) {
       }
     });
   }
-  const top = (x: number, y: number) => Math.max(...rs.map((r) => heightOf(r, x, y)));
+  const top = (x: number, y: number) => {
+    let h = -Infinity;
+    for (const r of rs) h = Math.max(h, heightOf(r, x, y));
+    return h;
+  };
   // (The slope on top at a point, for telling a fold from a flat.)
   const topSlope = (x: number, y: number): Slope | null => {
     let [best, h] = [null as Slope | null, -Infinity];
     for (const r of rs) {
-      if (heightOf(r, x, y) === -Infinity) continue;
+      const least = heightOf(r, x, y);
+      if (least === -Infinity) continue;
       for (const s of r.roof) {
         const v = d(s, x, y);
-        if (v <= Math.min(...r.roof.map((q) => d(q, x, y))) + 1e-6 && v > h + 1e-6) [best, h] = [s, v];
+        if (v <= least + 1e-6 && v > h + 1e-6) [best, h] = [s, v];
       }
     }
     return best;
@@ -421,10 +429,9 @@ export function rangesRoof(arms: number[][], gable: boolean) {
       const [t0, t1] = [k / n, (k + 1) / n];
       const [mx, my] = [x0 + (x1 - x0) * (t0 + t1) * 0.5, y0 + (y1 - y0) * (t0 + t1) * 0.5];
       const h = top(mx, my);
-      const [ha, hb] = [top(mx + nx * eps, my + ny * eps), top(mx - nx * eps, my - ny * eps)];
       const own = Math.abs(d(s, mx, my) - h) < 1e-3 * eps + 1e-6;
       const fold = own && !same(topSlope(mx + nx * eps, my + ny * eps), topSlope(mx - nx * eps, my - ny * eps));
-      const valley = (ha + hb) / 2 > h + 1e-6 * eps;
+      const valley = fold && (top(mx + nx * eps, my + ny * eps) + top(mx - nx * eps, my - ny * eps)) / 2 > h + 1e-6 * eps;
       if (fold && run && runValley === valley) {
         run[2] = x0 + (x1 - x0) * t1;
         run[3] = y0 + (y1 - y0) * t1;

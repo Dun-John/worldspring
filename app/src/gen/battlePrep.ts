@@ -425,10 +425,13 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
   // Objects: short things first, then by y (canopies overlap downward).
   const order: number[] = [];
   for (let i = 0; i < nObj; i++) order.push(i);
-  const kindAt = (i: number) => dv.getUint16(objOffset + i * 20, true);
-  const yAt = (i: number) => dv.getFloat32(objOffset + i * 20 + 8, true);
-  const h = (i: number) => kindRules(kindAt(i), kinds, sprites)?.height_ft ?? 0;
-  order.sort((a, b) => h(a) - h(b) || yAt(a) - yAt(b));
+  const yAt = new Float32Array(nObj);
+  const tall = new Float64Array(nObj);
+  for (let i = 0; i < nObj; i++) {
+    yAt[i] = dv.getFloat32(objOffset + i * 20 + 8, true);
+    tall[i] = kindRules(dv.getUint16(objOffset + i * 20, true), kinds, sprites)?.height_ft ?? 0;
+  }
+  order.sort((a, b) => tall[a] - tall[b] || yAt[a] - yAt[b]);
   const objs = new Float32Array(nObj * 6);
   order.forEach((i, j) => {
     const o = objOffset + i * 20;
@@ -498,6 +501,12 @@ function widened(shown: Uint8Array, rim: Uint8Array): Uint8Array {
   return out;
 }
 
+/** Grounds as bits (`pavingEdges`): cobbles and dressed stone, the natural ones, a field, `Surface` 21. */
+const PAVED = (1 << 14) | (1 << 19);
+const WILD = 0x3ff | (1 << 13);
+const FURROWS = 1 << 18;
+const GRAVEL = 1 << 21;
+
 /** 128 for each square with both paving (cobbles 14, dressed stone 19) and natural ground (0-9, 13,
  * 18), or a field (18) and other natural ground (v63 countryside: the field's crisp edge), or two natural grounds, among the
  * 3 x 3 round it (from `wide` past the chunk's sides, else clamped there, as `ground.frag`'s `dataAt`), else 0.
@@ -506,29 +515,19 @@ function widened(shown: Uint8Array, rim: Uint8Array): Uint8Array {
  * the ground's GPU time in towns). */
 function pavingEdges(shown: Uint8Array, wide: Uint8Array | null): Uint8Array {
   const out = new Uint8Array(SQ * SQ);
+  const [src, w, off] = wide ? [wide, WS, RIM] : [shown, SQ, 0];
+  // (The grounds round each square as bits: along its row, then the three rows together.)
+  const rows = new Int32Array(src.length);
+  for (let k = 0; k < src.length; k++) {
+    const x = k % w;
+    rows[k] = (1 << src[k]) | (x > 0 ? 1 << src[k - 1] : 0) | (x < w - 1 ? 1 << src[k + 1] : 0);
+  }
   for (let y = 0; y < SQ; y++) {
     for (let x = 0; x < SQ; x++) {
-      let paved = false;
-      let natural = false;
-      let field = false;
-      let other = false;
-      let first = -1;
-      let mixed = false;
-      for (let dy = -1; dy <= 1; dy++) {
-        const yy = Math.min(SQ - 1, Math.max(0, y + dy));
-        for (let dx = -1; dx <= 1; dx++) {
-          const s = wide ? wide[(y + dy + RIM) * WS + x + dx + RIM] : shown[yy * SQ + Math.min(SQ - 1, Math.max(0, x + dx))];
-          if (s === 14 || s === 19) paved = true;
-          else if (s <= 9 || s === 13 || s === 18) natural = true;
-          if (s === 18) field = true;
-          else if (s <= 9 || s === 13) other = true;
-          if (s <= 9 || s === 13 || s === 21) {
-            if (first < 0) first = s;
-            else if (s !== first) mixed = true;
-          }
-        }
-      }
-      if ((paved && natural) || (field && other) || mixed) out[y * SQ + x] = 128;
+      const k = (y + off) * w + x + off;
+      const m = rows[k] | (k >= w ? rows[k - w] : 0) | (k + w < rows.length ? rows[k + w] : 0);
+      const kinds = m & (WILD | GRAVEL);
+      if ((m & PAVED && m & (WILD | FURROWS)) || (m & FURROWS && m & WILD) || kinds & (kinds - 1)) out[y * SQ + x] = 128;
     }
   }
   return out;
@@ -545,26 +544,31 @@ function groundUnder(surface: Uint8Array, raised: Uint8Array | null): Uint8Array
   const out = surface.slice();
   // (`raised`: lift and urban code per square; 7 a wall, 8 a tower.)
   const under = (k: number) => surface[k] === UNDER_BUILDING || (!!raised && raised[k * 2] > 0 && (raised[k * 2 + 1] === 7 || raised[k * 2 + 1] === 8));
-  let frontier: number[] = [];
-  for (let k = 0; k < SQ * SQ; k++) if (!under(k)) frontier.push(k);
-  if (frontier.length === SQ * SQ) return out;
   const seen = new Uint8Array(SQ * SQ);
-  for (const k of frontier) seen[k] = 1;
-  // Breadth first from the open ground, a step at a time (a square takes its first-reached
+  let open = 0;
+  for (let k = 0; k < SQ * SQ; k++) if (!under(k)) (seen[k] = 1), open++;
+  if (open === SQ * SQ) return out;
+  // Breadth first from the open ground beside them, a step at a time (a square takes its first-reached
   // neighbour's: west, east, north, south in that order).
+  let frontier: number[] = [];
+  for (let k = 0; k < SQ * SQ; k++) {
+    const x = k % SQ;
+    if (seen[k] && ((x > 0 && !seen[k - 1]) || (x < SQ - 1 && !seen[k + 1]) || (k >= SQ && !seen[k - SQ]) || (k < SQ * (SQ - 1) && !seen[k + SQ]))) frontier.push(k);
+  }
   while (frontier.length) {
     const next: number[] = [];
+    const take = (q: number, k: number) => {
+      if (seen[q]) return;
+      seen[q] = 1;
+      out[q] = out[k];
+      next.push(q);
+    };
     for (const k of frontier) {
-      const [i, j] = [k % SQ, Math.floor(k / SQ)];
-      for (const [di, dj] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-        const [a, b] = [i + di, j + dj];
-        if (a < 0 || b < 0 || a >= SQ || b >= SQ) continue;
-        const q = b * SQ + a;
-        if (seen[q]) continue;
-        seen[q] = 1;
-        out[q] = out[k];
-        next.push(q);
-      }
+      const x = k % SQ;
+      if (x > 0) take(k - 1, k);
+      if (x < SQ - 1) take(k + 1, k);
+      if (k >= SQ) take(k - SQ, k);
+      if (k < SQ * (SQ - 1)) take(k + SQ, k);
     }
     frontier = next;
   }

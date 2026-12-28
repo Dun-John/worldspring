@@ -24,8 +24,9 @@ const SPECK = 0.1 * PX * PX;
 /** Holes keep this far from the chunk's sides (px): the neighbour's ground meets them whole. */
 const EDGE = 4;
 
-/** Each run of samples within `pts` (even-odd): (row, first, last + 1), on an `n` × `n` grid. */
-function runs(pts: ArrayLike<number>, n: number, f: (row: number, a: number, b: number) => void) {
+/** Each run of samples within `pts` (even-odd): (row, first, last + 1), on an `n` × `n` grid, until `f` says false.
+ * Whether it never did. */
+function runs(pts: ArrayLike<number>, n: number, f: (row: number, a: number, b: number) => boolean): boolean {
   const m = pts.length / 2;
   let [lo, hi] = [Infinity, -Infinity];
   for (let i = 0; i < m; i++) {
@@ -41,13 +42,16 @@ function runs(pts: ArrayLike<number>, n: number, f: (row: number, a: number, b: 
       if (ay > y === by > y) continue;
       at.push(pts[j * 2] + ((y - ay) / (by - ay)) * (pts[i * 2] - pts[j * 2]));
     }
-    at.sort((p, q) => p - q);
+    // (Two crossings but for a bent outline.)
+    if (at.length > 2) at.sort((p, q) => p - q);
+    else if (at[0] > at[1]) at.reverse();
     for (let k = 0; k + 1 < at.length; k += 2) {
       const a = Math.max(0, Math.ceil(at[k] / STEP - 0.5));
       const b = Math.min(n, Math.ceil(at[k + 1] / STEP - 0.5));
-      if (a < b) f(row, a, b);
+      if (a < b && !f(row, a, b)) return false;
     }
   }
+  return true;
 }
 
 /** Marks the samples in a triangle (thousands a chunk, so without `runs`' lists; the smallest left out: they lie on
@@ -154,12 +158,12 @@ export function groundCut(roofs: Roof[], mesh: ColorMesh | null, span: number): 
       [near, hole] = [clipped(near, 0, span), clipped(hole, EDGE + hair, span - EDGE - hair)];
     }
     if (hole.length < 6 || Math.abs(signedArea(hole)) < LEAST) return false;
-    let whole = true;
-    runs(near, n, (row, a, b) => {
-      for (let k = row * n + a; whole && k < row * n + b; k++) whole = grid[k] === 1;
-    });
-    if (!whole) return false;
-    runs(hole, n, (row, a, b) => grid.fill(2, row * n + a, row * n + b));
+    const covered = (row: number, a: number, b: number) => {
+      for (let k = row * n + a; k < row * n + b; k++) if (grid[k] !== 1) return false;
+      return true;
+    };
+    if (!runs(near, n, covered)) return false;
+    runs(hole, n, (row, a, b) => !!grid.fill(2, row * n + a, row * n + b));
     holes.push(rings.length / 2);
     for (const v of hole) rings.push(v);
     return true;
