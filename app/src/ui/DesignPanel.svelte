@@ -1,9 +1,9 @@
 <script lang="ts">
   // Edit › Rooms: tools for the map (rooms, corridors, rock, doors, props, the way down; in a
   // building rooms, wall lines, walls taken away, doors, furniture, the stairs), the room chosen
-  // (what it is, its name, a raised floor, the boss chamber, props), what is wrong with the site (a fold
-  // only there while something is), its levels (folded away), and undo, redo and Save (only once nothing breaks the rules
-  // a site keeps) pinned at the bottom. Props are chosen in the item picker: a building's furniture
+  // (what it is, its name, a raised floor, the boss chamber, props), its levels (folded away), and,
+  // pinned at the bottom, what is wrong with the site (how many, and the list over it), undo, redo and Save (only once
+  // nothing breaks the rules a site keeps). Props are chosen in the item picker: a building's furniture
   // and indoor props or a site's props, in groups, and the pictures uploaded in Objects. A
   // building's storeys are added or taken away here too (the building follows on Save), and its
   // levels below ground.
@@ -13,6 +13,7 @@
   import type { DesignMode, DesignSettings, SiteDesigner } from '../editor/site/designer';
   import { BOSS } from '../editor/site/designer';
   import { cellarsOf, SPANS, TERRAIN } from '../editor/site/model';
+  import { groupRooms } from '../editor/roomGroups';
   import { INSIDE_GROUPS, itemGroup, looks, turnsInside } from '../editor/itemGroups';
   import { HOUSES, houseOf, lookName } from '../render/furniture';
   import { InteriorLayer, lockColor } from '../render/InteriorLayer';
@@ -102,6 +103,26 @@
   const others = $derived(allRooms.filter((k) => !own.includes(k)));
   const problems = $derived(now.problems);
   const blocking = $derived(problems.filter((p) => p.blocking).length);
+  /** The room kinds to choose from: this site's own first, then the rest in groups. */
+  const roomName = (k: string) => cap(plainName(k));
+  const roomGroups = $derived([...(own.length ? [{ label: 'This site’s', kinds: own }] : []), ...groupRooms(others, roomName)]);
+  // The list of problems over Save: as this viewer left it, but opened when the first one that
+  // keeps the design from being saved comes.
+  let listed = $state(remembered('design.problems', true));
+  let hadBlocking = false;
+  $effect(() => {
+    if (blocking > 0 && !hadBlocking) listed = true;
+    hadBlocking = blocking > 0;
+  });
+  function toggleProblems() {
+    if (peek) {
+      // (Folded down to the tools: unfolded to show them.)
+      if (shell.phone) shell.snap = 'half';
+      else shell.collapsed = false;
+      listed = true;
+    } else listed = !listed;
+    remember('design.problems', listed);
+  }
   const tool = $derived(tools.find((t) => t.key === settings.mode));
   // A room's shapes (an apse goes away from its doors; Turn moves it round).
   const SHAPES = [
@@ -177,6 +198,14 @@
   const saveWhy = $derived(blocking ? 'Fix the problems marked ✕ first' : !now.dirty ? 'Nothing new to save' : 'Save the design (Ctrl+S)');
 </script>
 
+{#snippet kinds()}
+  {#each roomGroups as g (g.label)}
+    <optgroup label={g.label}>
+      {#each g.kinds as k (k)}<option value={k}>{roomName(k)}</option>{/each}
+    </optgroup>
+  {/each}
+{/snippet}
+
 <div class="design">
   {#if !peek}<div class="site">Designing <b>{name}</b> <span class="ws-muted">· {building ? (lv?.name ?? '') : `level ${level + 1} of ${draft?.levels.length ?? 1}`}</span></div>{/if}
   <div class="tools" role="toolbar" aria-label="Design tools" style:--tools={tools.length + (onLinks ? 1 : 0)}>
@@ -228,14 +257,7 @@
       <label class="ws-field">
         New room
         <select class="ws-input" bind:value={settings.kind}>
-          {#if own.length}
-            <optgroup label="This site’s">
-              {#each own as k (k)}<option value={k}>{cap(plainName(k))}</option>{/each}
-            </optgroup>
-          {/if}
-          <optgroup label={own.length ? 'Others' : 'Rooms'}>
-            {#each others as k (k)}<option value={k}>{cap(plainName(k))}</option>{/each}
-          </optgroup>
+          {@render kinds()}
         </select>
       </label>
     {/if}
@@ -297,8 +319,8 @@
           <label class="ws-field ws-grow">
             Kind
             <select class="ws-input" value={room.kind} onchange={(e) => designer.setRoom(ri, { kind: e.currentTarget.value })}>
-              {#if !(catalog?.rooms ?? []).includes(room.kind)}<option value={room.kind}>{cap(plainName(room.kind))}</option>{/if}
-              {#each [...own, ...others] as k (k)}<option value={k}>{cap(plainName(k))}</option>{/each}
+              {#if !own.includes(room.kind) && !allRooms.includes(room.kind)}<option value={room.kind}>{roomName(room.kind)}</option>{/if}
+              {@render kinds()}
             </select>
           </label>
           <label class="ws-field ws-grow">
@@ -340,19 +362,6 @@
       </section>
     {/if}
 
-    {#if problems.length}
-      <!-- (Always opened for one that keeps the design from being saved, whatever was chosen before.) -->
-      <details class="ws-group" open={blocking > 0 || remembered('design.problems', true)} ontoggle={(e) => !blocking && remember('design.problems', e.currentTarget.open)}>
-        <summary><span class="badge" class:blocking={blocking > 0}>{problems.length} {problems.length === 1 ? 'problem' : 'problems'}</span></summary>
-        <div class="ws-group-body">
-          <ul class="problems">
-            {#each problems as p, i (i)}
-              <li class:blocking={p.blocking}><button onclick={() => onProblem(p.level, p.at)} title="Show where">{p.blocking ? '✕' : '!'} {cap(p.text)}</button></li>
-            {/each}
-          </ul>
-        </div>
-      </details>
-    {/if}
     <details class="ws-group" open={remembered('design.site', false)} ontoggle={(e) => remember('design.site', e.currentTarget.open)}>
       <summary>{building ? 'Building' : 'Site'}</summary>
       <div class="ws-group-body">
@@ -380,6 +389,19 @@
   {/if}
 
   <div class="foot">
+    {#if problems.length}
+      <!-- (Beside Save, so always in view however low the panel is.) -->
+      {#if listed && !peek}
+        <ul class="problems" id="design-problems" aria-label="Problems">
+          {#each problems as p, i (i)}
+            <li class:blocking={p.blocking}><button onclick={() => onProblem(p.level, p.at)} title="Show where">{p.blocking ? '✕' : '!'} {cap(p.text)}</button></li>
+          {/each}
+        </ul>
+      {/if}
+      <button class="count" class:blocking={blocking > 0} onclick={toggleProblems} aria-expanded={listed && !peek} aria-controls={listed && !peek ? 'design-problems' : undefined}>
+        <Icon name={listed && !peek ? 'chevron-down' : 'chevron-up'} size={14} />{problems.length} {problems.length === 1 ? 'problem' : 'problems'}
+      </button>
+    {/if}
     <button class="ws-icon-btn" onclick={() => designer.undo()} disabled={!now.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
     <button class="ws-icon-btn" onclick={() => designer.redo()} disabled={!now.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo"><Icon name="redo" /></button>
     {#if saved && !peek}<button class="ws-btn quiet" class:danger={sure === 'reset'} onclick={() => twice('reset', onReset)} title={building ? 'Drop the design: the inside as generated' : 'Drop the design: the site as generated'}>{sure === 'reset' ? 'Drop the design?' : 'As generated'}</button>{/if}
@@ -454,24 +476,41 @@
     border-radius: var(--radius);
     background: var(--sunk);
   }
-  .badge {
+  /* How many problems: a line over Save, the list over it. */
+  .count {
+    all: unset;
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: var(--tap);
+    font-weight: bold;
     color: var(--warn);
+    cursor: pointer;
   }
-  .badge.blocking {
+  .count:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
+  }
+  .count.blocking {
     color: var(--danger);
   }
   .problems {
+    flex: 1 0 100%;
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
     gap: 2px;
-    max-height: 160px;
+    max-height: min(140px, 12dvh);
     overflow-y: auto;
   }
   .problems button {
     all: unset;
+    display: block;
+    padding: 2px 0;
     cursor: pointer;
     color: var(--warn);
   }
@@ -485,7 +524,9 @@
   .foot {
     position: sticky;
     bottom: -10px;
+    z-index: 1;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
     margin: 0 -10px -10px;
