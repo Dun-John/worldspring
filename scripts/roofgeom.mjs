@@ -5,7 +5,13 @@
 // lines crossing and ridges or hips leaving the footprint (all but `split` must be 0, `overlap` aside).
 // `list`: the first few of each, as map fractions for `shot.mjs`.
 import { readFileSync } from 'node:fs';
-import { domeSpots, frame, hipLines, isConvex, roofParts, roundOutline, signedArea } from '../app/src/gen/roofGeom.ts';
+import { domeSpots, frame, isConvex, ridgeEnds, roofParts, roundOutline, signedArea } from '../app/src/gen/roofGeom.ts';
+
+// A hip roof part's ridge, then a hip from each corner (x0 y0 x1 y1).
+const hipLines = ({ pts }) => {
+  const { ends, end } = ridgeEnds(pts);
+  return [ends, ...Array.from({ length: pts.length / 2 }, (_, i) => [ends[end(i)], ends[end(i) + 1], pts[i * 2], pts[i * 2 + 1]])];
+};
 
 const [file, list] = process.argv.slice(2);
 const towns = JSON.parse(readFileSync(file, 'utf8'));
