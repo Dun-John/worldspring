@@ -1,14 +1,16 @@
 // Roadmap 7 P8: a round tower's winding stair up the inside of its wall (`interior/winder.rs`). Its
 // squares are `winder` items in climbing order (clockwise on screen) and, over the run below, the
 // floor's `stair_well`. Drawn as a curved flight hugging the wall (item 194): a band of the round
-// wall's width in from it, wedge treads evenly spaced by angle, darker at the foot and paler up, a
-// rail along the open inner side and a curved arrow up the flight; it covers each of the run's squares
-// (a token stands on them). The square where the stair reaches the floor above (the level link, the
-// same square on both floors) is a flat landing; on the floor above it has an arrow down. The well over
-// the run below is the same band dark, the run's top treads dim in it, railed where it opens onto the floor.
+// wall's width in from it, wedge treads evenly spaced by angle in the floor's own stone or boards (each a
+// little its own tone, darker at the foot and paler up), in the wall's soft shade, a rail along the open
+// inner side and a quiet curved arrow up the flight; it covers each of the run's squares (a token stands on
+// them), the 5-ft grid going on faintly over it. The square where the stair reaches the floor above (the
+// level link, the same square on both floors) is a landing, the floor itself; on the floor above it has an
+// arrow down. The well over the run below is the same band dark, the run's top treads dim in it, railed
+// where it opens onto the floor.
 import type { Graphics } from 'pixi.js';
 import type { Interior, InteriorLevel } from '../../gen/protocol';
-import { INK } from './look';
+import { floorColor, hash2, INK, isStoneFloor } from './look';
 import { LINE, OUT } from '../pen';
 import { PX } from '../scale';
 import { shade } from '../../gen/color';
@@ -28,13 +30,9 @@ export function winderFrame(it: Interior): { cx: number; cy: number; r: number }
   return { cx: (i0 + i1 + 1) / 2, cy: (j0 + j1 + 1) / 2, r: (i1 - i0 + 1 + (j1 - j0 + 1)) / 4 };
 }
 
-const TREAD = 0xc9b79a;
 const NOSE = 0xf4e8cc;
 const RAIL = 0x6b4a2c;
 const WELL = 0x221c17;
-const PAD = 0xd9ccb0;
-const MARK = 0xf2e6c8;
-
 
 type Sq = [number, number];
 const key = (q: Sq) => `${q[0]},${q[1]}`;
@@ -178,47 +176,86 @@ function arc(g: Graphics, c: Circle, r: number, a0: number, a1: number) {
   }
 }
 
-/** A curved arrow along radius r from angle a0 to a1 (its head there): cream over ink. */
+/** A curved arrow along radius r from angle a0 to a1 (its open head there), quiet on the steps. */
 function arcArrow(g: Graphics, c: Circle, r: number, a0: number, a1: number) {
   const s = Math.sign(a1 - a0) || 1;
-  const hl = 0.24 / r;
   const tip = at(c, r, a1);
   const [tx, ty] = [-Math.sin(a1) * s, Math.cos(a1) * s];
-  const [bx, by] = [tip[0] - tx * 0.26, tip[1] - ty * 0.26];
-  const head = [tip[0], tip[1], bx - ty * 0.17, by + tx * 0.17, bx + ty * 0.17, by - tx * 0.17];
-  arc(g, c, r, a0, a1 - s * hl);
-  g.stroke({ width: 0.15, color: INK, cap: 'round', join: 'round' });
-  g.poly(head).stroke({ width: 0.07, color: INK, join: 'round' });
-  arc(g, c, r, a0, a1 - s * hl);
-  g.stroke({ width: 0.075, color: MARK, cap: 'round', join: 'round' });
-  g.poly(head).fill(MARK);
+  const [bx, by] = [tip[0] - tx * 0.17, tip[1] - ty * 0.17];
+  arc(g, c, r, a0, a1);
+  g.moveTo(bx - ty * 0.13, by + tx * 0.13).lineTo(tip[0], tip[1]).lineTo(bx + ty * 0.13, by - tx * 0.13);
+  g.stroke({ width: 0.05, color: INK, alpha: 0.5, cap: 'round', join: 'round' });
+}
+
+/** The 5-ft grid's lines where they cross the band from angle a to b, over what covers the floor's own. */
+function gridOver(g: Graphics, c: Circle, a: number, b: number, color: number, alpha: number) {
+  const [r0, r1] = [c.r - WIDE, c.r];
+  const turn = Math.PI * 2;
+  let any = false;
+  for (const vertical of [true, false]) {
+    const [m, n] = vertical ? [c.cx, c.cy] : [c.cy, c.cx];
+    for (let line = Math.ceil(m - r1); line <= m + r1; line++) {
+      const d = line - m;
+      if (Math.abs(d) > r1 - 1e-3) continue;
+      // (Where the line crosses the band's two circles and its two ends, off the middle.)
+      const cuts: number[] = [];
+      for (const r of [r0, r1]) if (r > Math.abs(d)) cuts.push(Math.sqrt(r * r - d * d), -Math.sqrt(r * r - d * d));
+      for (const e of [a, b]) {
+        const [along, across] = vertical ? [Math.sin(e), Math.cos(e)] : [Math.cos(e), Math.sin(e)];
+        if (Math.abs(across) > 1e-6 && d / across > 0) cuts.push((d / across) * along);
+      }
+      cuts.sort((x, y) => x - y);
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const [p, q] = [cuts[k], cuts[k + 1]];
+        if (q - p < 1e-3) continue;
+        const mid = (p + q) / 2;
+        const rr = Math.hypot(d, mid);
+        const t = vertical ? Math.atan2(mid, d) : Math.atan2(d, mid);
+        if (rr < r0 || rr > r1 || (((t - a) % turn) + turn) % turn > b - a) continue;
+        if (vertical) g.moveTo(line, n + p).lineTo(line, n + q);
+        else g.moveTo(n + p, line).lineTo(n + q, line);
+        any = true;
+      }
+    }
+  }
+  if (any) g.stroke({ width: 0.04, color, alpha });
+}
+
+/** What a flight's steps are made of: the floor's stone, or its boards. */
+type Steps = { color: number; stone: boolean };
+function stepsOf(lv: InteriorLevel, nx: number, run: Sq[]): Steps {
+  const room = lv.rooms[lv.cells[run[0][1] * nx + run[0][0]]];
+  const color = room ? floorColor(room.kind, lv.z, lv.natural) : -1;
+  return color < 0 ? { color: 0x9d978c, stone: true } : { color, stone: isStoneFloor(color) };
 }
 
 /** Flight `f`'s treads between angles a and b (all if not given), the k-th of m lit `lit(k / m)`. */
-function treads(g: Graphics, c: Circle, f: Flight, lit: (t: number) => number, ink: number, a = -Infinity, b = Infinity) {
+function treads(g: Graphics, c: Circle, f: Flight, of: Steps, lit: (t: number) => number, ink: number, a = -Infinity, b = Infinity) {
   const [r0, r1] = [c.r - WIDE, c.r];
   const m = f.cuts.length - 1;
   const rm = c.r - WIDE / 2;
   for (let k = 0; k < m; k++) {
     const [u, v] = [Math.max(a, f.cuts[k]), Math.min(b, f.cuts[k + 1])];
     if (v - u <= 1e-6) continue;
-    g.poly(sector(c, r0, r1, u, v)).fill(shade(TREAD, lit((k + 0.5) / m)));
+    const own = 0.95 + 0.1 * hash2(k, c.cx + c.r, c.cy);
+    g.poly(sector(c, r0, r1, u, v)).fill(shade(of.color, lit((k + 0.5) / m) * own));
   }
-  // (The risers: ink across the band at each tread's foot, the nosing of the tread above lit just past it.)
-  for (let k = 1; k < m; k++) {
-    const t = f.cuts[k];
-    if (t <= a || t >= b) continue;
-    const [p, q] = [at(c, r0, t), at(c, r1, t)];
-    g.moveTo(p[0], p[1]).lineTo(q[0], q[1]);
-  }
-  g.stroke({ width: LINE_SQ, color: INK, alpha: ink });
-  for (let k = 1; k < m; k++) {
-    const t = f.cuts[k] + 0.045 / rm;
-    if (t <= a || t >= b) continue;
-    const [p, q] = [at(c, r0 + 0.03, t), at(c, r1, t)];
-    g.moveTo(p[0], p[1]).lineTo(q[0], q[1]);
-  }
-  g.stroke({ width: 0.016, color: NOSE, alpha: 0.55 * ink });
+  const across = (turn: number, width: number, color: number, alpha: number) => {
+    let any = false;
+    for (let k = 1; k < m; k++) {
+      const t = f.cuts[k] + turn;
+      if (t <= a || t >= b) continue;
+      const [p, q] = [at(c, r0, t), at(c, r1, t)];
+      g.moveTo(p[0], p[1]).lineTo(q[0], q[1]);
+      any = true;
+    }
+    if (any) g.stroke({ width, color, alpha });
+  };
+  // (Each step's shade on the one below it, the riser, the lit nosing past it; boards have a grain.)
+  across(-0.05 / rm, 0.1, 0x000000, 0.16 * ink);
+  if (!of.stone) across((f.cuts[1] - f.cuts[0]) * 0.55, 0.016, INK, 0.25 * ink);
+  across(0, LINE_SQ, INK, 0.6 * ink);
+  across(0.03 / rm, 0.02, NOSE, 0.35 * ink);
 }
 
 /** A rail along the inner edge from a0 to a1, a post at each end. */
@@ -261,8 +298,10 @@ export function drawWinders(g: Graphics, it: Interior, li: number) {
       const a = Math.min(...ks.map((k) => f.th[k])) - d;
       const b = isUp && f.cuts.length ? f.cuts[f.cuts.length - 1] : Math.max(...ks.map((k) => f.th[k])) + d;
       g.poly(sector(c, c.r - WIDE, c.r, a, b)).fill(WELL);
-      treads(g, c, f, (t) => 0.22 + 0.4 * t, 0.55, a, b);
+      treads(g, c, f, stepsOf(it.levels[li - 1], it.nx, run), (t) => 0.3 + 0.4 * t, 0.7, a, b);
       g.poly(sector(c, c.r - WIDE, c.r, a, b)).fill({ color: WELL, alpha: 0.3 }).stroke({ width: OUT_SQ, color: INK, join: 'round' });
+      // (The grid pale here, to show on the dark.)
+      gridOver(g, c, a, b, NOSE, 0.13);
       // (Railed along the open inner side and across its low end; open toward the landing.)
       rail(g, c, a, b);
       const [p, q] = [at(c, c.r - WIDE + 0.045, a), at(c, c.r, a)];
@@ -285,16 +324,26 @@ export function drawWinders(g: Graphics, it: Interior, li: number) {
     const f = flight(run, c, isDown, isUp);
     const d = half(c);
     const rm = c.r - WIDE / 2;
-    // (The landings flat: where the run comes up from below, and where it goes on to the floor above.)
+    // (The landings the floor itself, a little paler: where the run comes up from below, and where it goes
+    // on to the floor above.)
     const pads: [number, number][] = [];
     if (isDown || n < 2) pads.push([f.th[0] - d, f.th[0] + d]);
     if (isUp) pads.push([f.th[n - 1] - d, f.th[n - 1] + d]);
-    for (const [a, b] of pads) g.poly(sector(c, c.r - WIDE, c.r, a, b)).fill(PAD).stroke({ width: LINE_SQ, color: INK, alpha: 0.7, join: 'round' });
+    for (const [a, b] of pads) g.poly(sector(c, c.r - WIDE, c.r, a, b)).fill({ color: NOSE, alpha: 0.16 });
     if (f.cuts.length) {
       const [t0, t1] = [f.cuts[0], f.cuts[f.cuts.length - 1]];
-      treads(g, c, f, (t) => 0.46 + 0.6 * t, 0.9);
-      // (The flight's edge: ink round the band, the wall side under the wall.)
-      g.poly(sector(c, c.r - WIDE, c.r, t0, t1)).stroke({ width: OUT_SQ, color: INK, join: 'round' });
+      const [r0, r1] = [c.r - WIDE, c.r];
+      // (Its soft shade on the floor along the open side.)
+      for (const w of [0.2, 0.1]) g.poly(sector(c, r0 - w, r0, t0, t1)).fill({ color: 0x000000, alpha: 0.1 });
+      treads(g, c, f, stepsOf(lv, it.nx, run), (t) => 0.78 + 0.32 * t, 1);
+      // (The wall's soft shade on the steps, and the 5-ft grid over them, as the floor's own is covered.)
+      for (const w of [0.42, 0.28]) g.poly(sector(c, r1 - w, r1, t0, t1)).fill({ color: 0x000000, alpha: 0.09 });
+      gridOver(g, c, t0, t1, 0x000000, 0.32);
+      // (The flight's edge: ink along the open side and, finer, across its foot and top.)
+      arc(g, c, r0, t0, t1);
+      g.stroke({ width: OUT_SQ, color: INK });
+      for (const t of [t0, t1]) g.moveTo(...at(c, r0, t)).lineTo(...at(c, r1, t));
+      g.stroke({ width: LINE_SQ, color: INK, alpha: 0.7 });
       // (The rail on the open side, from a tread up from the foot where the run starts on this floor.)
       rail(g, c, isDown ? t0 : t0 + Math.min(0.5 / rm, (t1 - t0) * 0.25), t1);
       // A curved arrow up the flight's middle.
