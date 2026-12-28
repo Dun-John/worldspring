@@ -15,6 +15,7 @@ import type { PlayState } from '../../play/state';
 import { diffEdits } from '../../sync/ops';
 import { sentence, SETTLEMENT_KINDS, type Selection } from '../../ui/gazetteer';
 import { existingSite, GEN_VERSION } from '../../world/world';
+import { belowKind, beneathTools, type Way } from './beneath';
 import type { Waiting } from './pending.svelte';
 
 /** What the last remake did with the changes (App's `generate` leaves it in `lastFollowed`). */
@@ -77,8 +78,13 @@ export function placeTools(host: PlacesHost) {
   /** The village or town added by hand being moved (its id), else null: one being placed. */
   let placeMove = $state<string | null>(null);
   let placeTool: PointerTool | null = null;
+  /** What is being placed can go beneath a building clicked on, and the way down there. */
+  let placeBelow = $state(false);
+  let placeWay = $state<Way>('stairs');
+  const below = beneathTools(host);
 
-  /** Why the spot under the pointer won't do, while placing a village or town (null: it will). */
+  /** While placing: why the spot under the pointer won't do for a village or town, or the building under it and
+   * whether a site can go beneath (null: nothing to say). */
   let placeNote = $state<string | null>(null);
   let spotSeq = 0;
   let spotAt = 0;
@@ -97,6 +103,20 @@ export function placeTools(host: PlacesHost) {
     void host.view.gen.settlementSpot(c.settlement!.tier, id, x, y).then((r) => {
       if (seq === spotSeq && placeArmed) placeNote = r && 'error' in r ? sentence(r.error) : null;
     });
+  }
+
+  /** Say which building the pointer is on and whether the site can go beneath it (as `checkSpot` asks). */
+  function checkBelow(under: string, label: string, x: number, y: number, seen: Map<string, string>) {
+    // (The last move is always asked about: a note left from the building before would mislead.)
+    const seq = ++spotSeq;
+    const ask = () => {
+      if (seq !== spotSeq || !placeArmed) return;
+      spotAt = performance.now();
+      void below.said(under, label, x, y, seen).then((s) => {
+        if (seq === spotSeq && placeArmed) placeNote = s;
+      });
+    };
+    setTimeout(ask, Math.max(0, 120 - (performance.now() - spotAt)));
   }
 
   /** Add a village or town at (x, y) as the generator allows, with no remake: a created
@@ -146,14 +166,19 @@ export function placeTools(host: PlacesHost) {
     };
     // (A pin moved waits for a remake: no spot check of a village added at once.)
     const instant = isInstant(c) && !(move && !move.startsWith('c:'));
+    const under = move ? null : belowKind(c);
+    placeBelow = !!under;
+    /** What was said of each building the pointer was on. */
+    const seen = new Map<string, string>();
     const tool: PointerTool = {
       down: () => true,
       move: (x, y) => reach && showRing(x, y),
       hover: (x, y) => {
         if (reach) showRing(x, y);
         if (instant) checkSpot(c, x, y, move ?? undefined);
+        if (under) checkBelow(under, label, x, y, seen);
       },
-      leave: () => ((host.ring = null), (placeNote = null)),
+      leave: () => ((host.ring = null), spotSeq++, (placeNote = null)),
       hoverFollows: true,
       cancel: () => disarmPlace(),
       up: (x, y) => {
@@ -169,6 +194,8 @@ export function placeTools(host: PlacesHost) {
 
   function disarmPlace() {
     placeMove = null;
+    placeBelow = false;
+    spotSeq++;
     placeNote = null;
     placeTool = null;
     placeArmed = false;
@@ -383,8 +410,18 @@ export function placeTools(host: PlacesHost) {
   }
 
   /** Create a site near (x, y), where the generator allows (dry land, out of rivers), named
-   * locally unless a name was given; then select it. */
+   * locally unless a name was given; then select it. A site underground on a building goes beneath it. */
   async function createSite(c: SiteChoice, x: number, y: number) {
+    const bid = belowKind(c) ? await below.buildingAt(x, y) : null;
+    if (bid) {
+      const r = await below.addBelow(c, bid, placeWay);
+      if (!r) return;
+      const f = host.overlay?.features.find((g) => g.id === r.site.id);
+      if (f) host.selection = { kind: 'feature', feature: f };
+      placedName = `${r.site.name} beneath ${r.at}`;
+      placedId = r.site.id;
+      return;
+    }
     const { name, ...opts } = c;
     // The same site again: that one (as mapd does).
     const again = (at: Created) => {
@@ -468,6 +505,16 @@ export function placeTools(host: PlacesHost) {
     get placeTool() {
       return placeTool;
     },
+    get placeBelow() {
+      return placeBelow;
+    },
+    get placeWay() {
+      return placeWay;
+    },
+    set placeWay(v) {
+      placeWay = v;
+    },
+    below,
     get placeNote() {
       return placeNote;
     },

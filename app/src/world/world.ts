@@ -94,13 +94,13 @@ export function sameSketch(a: WorldFile['sketch'], b: WorldFile['sketch']): bool
 const SAME_SPOT_FT = 300;
 
 /** What lies beneath a created site, as `world.rs` `Created::under_kind` has it. */
-function underOf(c: Created): string | null {
+export function underOf(c: Pick<Created, 'kind' | 'under'>): string | null {
   if (c.kind === 'ruin' || c.kind === 'entrance') return c.under ?? 'dungeon';
   return ['cave', 'mine', 'lava_tube'].includes(c.kind) ? c.kind : null;
 }
 
 /** The live site `c` (being created, asked for at `asked`) would duplicate, if any: the same kind
- * and beneath within `SAME_SPOT_FT` of either point, or a building with the same footprint (as
+ * and beneath within `SAME_SPOT_FT` of either point (in a building: in the same one), or a building with the same footprint (as
  * `world.rs` `Created::same_site`, which mapd uses). */
 export function existingSite(edits: Edits, c: Created, asked: [number, number]): Created | null {
   const near = (o: Created, p: [number, number]) => Math.hypot(o.x - p[0], o.y - p[1]) <= SAME_SPOT_FT;
@@ -114,7 +114,7 @@ export function existingSite(edits: Edits, c: Created, asked: [number, number]):
           ? samePoly(o.poly ?? [], c.poly ?? [])
           : c.kind === 'wall'
             ? !!o.closed === !!c.closed && samePoly(o.pts ?? [], c.pts ?? [])
-            : underOf(o) === underOf(c) && (near(o, [c.x, c.y]) || near(o, asked))),
+            : underOf(o) === underOf(c) && (o.in_building || c.in_building ? o.in_building === c.in_building : near(o, [c.x, c.y]) || near(o, asked))),
     ) ?? null
   );
 }

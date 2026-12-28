@@ -5,6 +5,7 @@
   import { ROOF_MATERIALS, ROOF_MATERIAL_RGB, type Npc, type Plot, type RoofMaterial } from '../gen/protocol';
   import { hitName, kindIcon, kindLabel, type Selection } from './gazetteer';
   import Icon from './Icon.svelte';
+  import BelowCard from './BelowCard.svelte';
   import SettlementEdit from './SettlementEdit.svelte';
   import NoteEditor from './NoteEditor.svelte';
   import type { ComponentProps } from 'svelte';
@@ -69,6 +70,8 @@
     /** A settlement: its Settlement block (culture; tier, living, name and move for one added by
      * hand). */
     settle?: ComponentProps<typeof SettlementEdit> | null;
+    /** A building: the sites underground beneath it, and adding one. */
+    below?: ComponentProps<typeof BelowCard> | null;
     /** What a town or city is known for ("Canal city"). */
     knownFor?: string | null;
     /** In a phone's sheet (which has its own frame and close). */
@@ -80,7 +83,7 @@
     /** Folded down (`peek`): a Details button that opens it up (Play folds the card so the table shows). */
     onMore?: () => void;
   }
-  let { roof = null, onRoof, knownFor = null, selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, docked = false, peek = false, play = false, onMore }: Props = $props();
+  let { below = null, roof = null, onRoof, knownFor = null, selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, docked = false, peek = false, play = false, onMore }: Props = $props();
   // (Playing shows the place, not its making: no Streets, Edit or Settlement block.)
   const streets = $derived(play ? null : streetsIn);
   const onStreets = $derived(play ? undefined : onStreetsIn);
@@ -245,6 +248,7 @@
         {#if !allPlaces && placesHere.length > FEW}<button class="item more" onclick={() => (allPlaces = true)}>{placesHere.length - FEW} more…</button>{/if}
       </div>
     {/if}
+    {#if below}<BelowCard {...below} {play} />{/if}
     <div class="note">
       <NoteEditor {note} onSave={saveNote} />
     </div>

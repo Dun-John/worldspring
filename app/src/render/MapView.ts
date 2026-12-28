@@ -1598,6 +1598,11 @@ export class MapView {
     // Crossings, roads and wharves built by hand: the battlemaps and site tiles along them.
     rects.push(...d.worksRects);
     let reenter = pieceHere && this.interior?.interior.id !== this.designing;
+    // Inside a building whose ways down changed (an entrance put in its cellar, taken out, stairs for a trapdoor): its cellar as it is now.
+    if (createdChanged && here && here !== this.designing) {
+      const ways = (l: Created[]) => JSON.stringify(l.filter((c) => c.kind === 'entrance' && !c.removed && c.in_building === here).map((c) => [c.id, c.under, c.way]));
+      if (ways(prev.created ?? []) !== ways(after)) reenter = true;
+    }
     // Ground shaped by hand (with the world's own islets taken away or brought back: round each
     // one, its edge, `ground::ISLET_EDGE_FT`, and a margin. Where they are is asked for once;
     // before that they are redrawn when it comes, `redrawIslets`).
