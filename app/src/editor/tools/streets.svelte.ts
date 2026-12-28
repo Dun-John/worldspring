@@ -1,12 +1,12 @@
 // Edit › Streets: the ward editor's tool (`editor/town.ts`) and, on a town laid out by hand, the
 // street graph's (`editor/streets.ts`), the trace picture, and the changes they ask for (one undo
 // step each). App keeps `syncTool()` / `go()` and calls `armTown` / `disarmTown`.
-import { untrack } from 'svelte';
+import { tick, untrack } from 'svelte';
 import type { Edits, Feature, StreetPlan, StreetRequest, BlockFill, P2, TownPlan, TownReport, TownRequest, OpenKind } from '../../gen/protocol';
 import { townUnderlay } from '../trace/underlay.svelte';
 import { type PointerTool } from '../../render/MapView';
 import { shell } from '../../ui/shell/layout.svelte';
-import { TownTool, type TownMode } from '../town';
+import { PATCH_PX, TownTool, type TownMode } from '../town';
 import { DOTS_PPF, HAND_BRUSH_FT, StreetTool, isDrawMode, pickIn, type StreetPick } from '../streets';
 import { type Selection } from '../../ui/gazetteer';
 
@@ -29,7 +29,7 @@ export interface StreetsHost {
   layoutFeature(li: number): import('../../gen/protocol').Feature | null;
   layoutIndexOf(id: string): number;
   choose(s: import('../../ui/gazetteer').Selection, fly: boolean): Promise<void>;
-  flyToSize(x: number, y: number, size: number): void;
+  flyToSize(x: number, y: number, size: number, minPpf?: number): void;
 }
 
 /** The parts of a settlement's card. */
@@ -125,7 +125,9 @@ export function streetTools(host: StreetsHost) {
     const f = townIndex >= 0 ? host.layoutFeature(townIndex) : null;
     return f ? (host.renames[f.id] ?? f.name) : null;
   });
-  const townNear = $derived(streetPlan ? (host.hud?.ftPerPx ?? 99) <= 1 / DOTS_PPF : !!townPlan && townPlan.max_move_ft / (host.hud?.ftPerPx ?? 99) >= 40);
+  /** The scale (px per ft) from which the town in view's patches, or a hand town's streets, can be worked on. */
+  const nearPpf = $derived(streetPlan ? DOTS_PPF : PATCH_PX / (townPlan?.max_move_ft ?? 300));
+  const townNear = $derived((!!streetPlan || !!townPlan) && 1 / (host.hud?.ftPerPx ?? 99) >= nearPpf);
 
   // Town wall is the walls only (a hand town's opens on drawing its wall); Streets has no wall drawing.
   $effect(() => {
@@ -196,12 +198,12 @@ export function streetTools(host: StreetsHost) {
     townRead = '';
   }
 
-  /** A settlement card's Edit streets button: null (not a settlement), or whether its layout can be edited. */
+  /** A settlement card's Streets button: null (not a settlement), or whether its layout can be edited. */
   function streetsCard(f: Feature): { ok: boolean; why: string } | null {
     const li = host.layoutIndexOf(f.id);
     if (li < 0 || !(li < host.settlements.length || (li >= host.firstCreated && (f.kind === 'village' || f.kind === 'town')))) return null;
     if (!host.view.hasTown(li)) return { ok: false, why: 'Villages grow along their roads, so there are no streets to edit' };
-    return { ok: true, why: 'Lay out its streets, walls and wards' };
+    return { ok: true, why: 'Change it part by part on the map (Edit › Streets): move its corners, set each part’s ward and lots' };
   }
 
   /** Streets (or Town wall) opened on `f`, the map taken there unless it is open already. */
@@ -215,8 +217,13 @@ export function streetTools(host: StreetsHost) {
 
   /** The card's New district: Streets opened, where the patch picked is asked its name. */
   function askDistrict(f: Feature) {
+    const flown = !host.townOn;
     openStreets(f);
     newDistrict = host.townOn;
+    if (!newDistrict) return;
+    townPatch = townCorner = null;
+    // (Near enough to see its parts and click one, once the panel has taken its room.)
+    if (flown || !townNear) void tick().then(townZoomIn);
     // (On a phone the sheet is brought up, to show what to do and then the name.)
     if (shell.phone && shell.snap === 'peek') shell.snap = 'half';
   }
@@ -470,6 +477,8 @@ export function streetTools(host: StreetsHost) {
     }
     townCorner = townTool?.squareAt(x, y) ?? null;
     townPatch = townCorner === null ? p : null;
+    // (On a phone the press put the sheet down: up again for the new district's name.)
+    if (newDistrict && townPatch !== null && shell.phone && shell.snap === 'peek') shell.snap = 'half';
     if (townCorner !== null) showTownCorner(townCorner);
   }
 
@@ -529,7 +538,8 @@ export function streetTools(host: StreetsHost) {
 
   function townZoomIn() {
     const f = host.layoutFeature(townIndex);
-    if (f) host.flyToSize(f.x, f.y, townSpan());
+    // (All of it, unless a big town's patches would then be too small to work on: a little past where they aren't.)
+    if (f) host.flyToSize(f.x, f.y, townSpan(), 1.15 * nearPpf);
   }
 
   /** The town in view's span (ft): its box's larger side (`townBox`), else 5,000. */

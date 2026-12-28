@@ -44,6 +44,8 @@ export interface Ask {
 
 const PHONE ='(max-width: 720px) and (min-height: 501px)';
 const SHORT = '(max-height: 500px)';
+/** A window too low for the dock to end above the map's buttons: it runs down beside them. */
+const LOW = '(max-height: 820px)';
 
 /** A setting this viewer's browser keeps (null when unset or unreadable). */
 export function stored(key: string): string | null {
@@ -107,16 +109,20 @@ class Shell {
     if (typeof window === 'undefined') return;
     const phone = matchMedia(PHONE);
     const short = matchMedia(SHORT);
+    const low = matchMedia(LOW);
     const apply = () => {
       this.phone = phone.matches;
       this.short = short.matches;
       document.documentElement.dataset.layout = this.phone ? 'phone' : 'wide';
       if (this.short) document.documentElement.dataset.short = '';
       else delete document.documentElement.dataset.short;
+      if (low.matches) document.documentElement.dataset.low = '';
+      else delete document.documentElement.dataset.low;
     };
     apply();
     phone.addEventListener('change', apply);
     short.addEventListener('change', apply);
+    low.addEventListener('change', apply);
   }
 
   /** The tool has made a change: its one-line hint is shown no more (only as its tooltip). */

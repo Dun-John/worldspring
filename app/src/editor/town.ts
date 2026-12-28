@@ -53,6 +53,8 @@ const SOFT = 0.5;
 /** Grabbing a corner: within this many screen px. */
 /** Patches smaller than this on screen (px across) aren't drawn. */
 const MIN_PATCH_PX = 10;
+/** Patches this large on screen (px) are big enough to work on: their corners show. */
+export const PATCH_PX = 40;
 
 /** What the tool needs from the app. */
 export interface TownHost {
@@ -465,7 +467,7 @@ export class TownTool implements PointerTool {
     if (picked) g.poly(picked.map((v) => this.at(v)).flatMap(scr)).stroke({ width: 3, color: 0xfde047 });
     // Corners, once patches are big enough to tell them apart: movable ones round, those
     // moved by hand orange, those on the water locked (a grey square).
-    if (plan.max_move_ft * ppf >= 40) {
+    if (plan.max_move_ft * ppf >= PATCH_PX) {
       const weight = this.drag?.kind === 'brush' ? this.drag.weight : null;
       for (const v of this.pos.keys()) {
         const p = this.at(v);

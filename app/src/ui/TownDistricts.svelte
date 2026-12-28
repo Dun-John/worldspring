@@ -67,7 +67,7 @@
   {:else}
     <div class="ws-muted">It has no districts yet.</div>
   {/each}
-  <div class="ws-muted">To make or change one, pick a block in Edit streets.</div>
+  <div class="ws-muted">To make or change one, open Streets and pick a block.</div>
 {:else}
   <div class="ws-muted" role="status">{town.note}</div>
 {/if}
