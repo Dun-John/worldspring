@@ -502,8 +502,8 @@ struct Streets {
 }
 
 impl Streets {
-    fn new(l: &Layout) -> Streets {
-        let segs: Vec<(P, P, f64)> = l.roads.iter().flat_map(|(pts, _, w)| pts.windows(2).map(move |q| (q[0], q[1], 0.5 * w))).collect();
+    fn new(l: &Layout, more: &[(P, P, f64)]) -> Streets {
+        let segs: Vec<(P, P, f64)> = l.roads.iter().flat_map(|(pts, _, w)| pts.windows(2).map(move |q| (q[0], q[1], 0.5 * w))).chain(more.iter().copied()).collect();
         let mut cells: FastMap<(i64, i64), Vec<u32>> = FastMap::default();
         let at = |x: f64| crate::core::floor(x / STREETS_CELL) as i64;
         for (i, &(a, b, hw)) in segs.iter().enumerate() {
@@ -529,8 +529,9 @@ impl Streets {
 /// the side street, else a rear wing, a T or a stepped front (`home_of`). Each from its own lot, streets
 /// and id alone, so that a town laid out anew shapes those it keeps alike. `kept`: in a town laid out by
 /// hand, the sides of the homes it kept (`Kept::homes`), by id; of those as converted only these are shaped.
-pub(super) fn shape_homes(l: &mut Layout, kept: Option<&FastMap<u32, u8>>) {
-    let streets = Streets::new(l);
+/// `ways`: streets besides the layout's roads (their pieces and half widths): a village's.
+pub(super) fn shape_homes(l: &mut Layout, kept: Option<&FastMap<u32, u8>>, ways: &[(P, P, f64)]) {
+    let streets = Streets::new(l, ways);
     let shaped: Vec<(usize, Vec<P>, u8)> = l
         .buildings
         .iter()

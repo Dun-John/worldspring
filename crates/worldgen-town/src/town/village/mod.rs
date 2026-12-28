@@ -16,11 +16,13 @@ use crate::core::rng::{Pcg32, hash3, unit};
 use crate::t0::biome::Biome;
 use crate::t0::settle::{Settlement, Tier};
 
+mod green;
 mod lanes;
 mod ring;
 mod plots;
 mod plan;
 
+use green::Green;
 use lanes::*;
 use lanes::grow;
 use ring::*;
@@ -72,6 +74,8 @@ const GATE_FT: f64 = 10.0;
 const GATE_LANE_FT: f64 = 30.0;
 /// A churchyard wall's width at plan zoom (ft).
 const WALL_FT: f64 = 2.4;
+/// The share of the wider cottages that are deep.
+const DEEP_SHARE: f64 = 0.7;
 /// A croft's width (ft) and depth back from the lane.
 const CROFT_W: (f64, f64) = (30.0, 60.0);
 const CROFT_D: (f64, f64) = (70.0, 150.0);
@@ -177,10 +181,9 @@ struct Ground<'s, 'a> {
     lanes: LaneGrid,
     plots: Vec<Plot>,
     boxes: Vec<[f64; 4]>,
-    /// The green's middle and radius (0: none).
-    green: (P, f64),
+    green: Green,
     /// The green with the ground its ring lane takes in where it runs out to the roads (convex; empty:
-    /// the circle alone).
+    /// no green).
     green_hull: Vec<P>,
 }
 
@@ -207,24 +210,20 @@ impl Ground<'_, '_> {
 
     /// Open ground a plot can take: dry, off the lanes and the roads, in no plot.
     fn open(&self, p: P) -> bool {
-        self.dry(p) && !self.lanes.near(p, 1.0) && !self.site.near_network_road(p, 3.0) && !self.in_plot(p) && dist(p, self.green.0) > self.green.1 + 1.0
+        self.dry(p) && !self.lanes.near(p, 1.0) && !self.site.near_network_road(p, 3.0) && !self.in_plot(p) && self.green.out(p) > 1.0 - 0.5 * LANE_W
     }
 
     /// Convex `poly` clear of the green by `margin` ft.
     fn off_green(&self, poly: &[P], margin: f64) -> bool {
-        let (c, r) = self.green;
-        let m = poly.len();
         let h = &self.green_hull;
-        let by_hull = || !h.is_empty() && poly.iter().any(|&p| dist(p, c) < r + 80.0) && (overlaps_or_crosses(h, poly) || poly_gap(h, poly) <= margin);
-        r <= 0.0 || (!contains(poly, c) && (0..m).all(|k| seg_dist(c, poly[k], poly[(k + 1) % m]) > r + margin) && !by_hull())
+        h.is_empty() || poly.iter().all(|&p| self.green.out(p) > 80.0) || !(overlaps_or_crosses(h, poly) || poly_gap(h, poly) <= margin)
     }
 
     /// Lane piece `a`-`b` off the green's grass: its centre line on or outside the ring's (a lane
     /// may run on from the ring or up to it, its edge at the rim), the hull between the ring and
     /// the roads (`off_green`'s) open to it.
     fn lane_off_green(&self, a: P, b: P) -> bool {
-        let (c, r) = self.green;
-        r <= 0.0 || seg_dist(c, a, b) >= r + 0.5 * LANE_W - 1.0
+        self.green.cross(a, b, -1.0).is_none_or(|(t0, t1)| t1 <= 0.0 || t0 >= 1.0)
     }
 
     /// Clear of every lane and road by `margin` ft (their edges): its outline every 4 ft off the
@@ -429,27 +428,32 @@ pub(super) fn village(site: &Site, s: &Settlement, r: f64, rng: &mut Pcg32, l: &
     let spots: Vec<P> = std::iter::once([0.0, 0.0]).chain([10.0, 18.0, 0.45 * green_r0, 0.65 * green_r0].into_iter().flat_map(|rad| (0..8).map(move |k| polar_pt(rad, std::f64::consts::TAU * k as f64 / 8.0)))).filter(|&p| !site.wet(p)).collect();
     // (A road ending at the middle, a spur to the village, ends on the ring: the green beyond its end.)
     let spur = spur_end(&lanes, n_roads);
-    let spur_well = spur.as_ref().and_then(|(_, t)| spur_well(site, *t, green_r, &|p| !site.near_network_road(p, 6.0)));
-    let spur = if spur_well.is_some() { spur.map(|(pc, _)| pc).unwrap_or_default() } else { Vec::new() };
-    let well = spur_well.or_else(|| spots.iter().copied().find(|&p| lane_d(p) > 7.0 && !site.near_network_road(p, 6.0))).or_else(|| spots.iter().copied().max_by(|a, b| lane_d(*a).total_cmp(&lane_d(*b)))).unwrap_or([0.0, 0.0]);
-    let green = if site.wet(well) { 0.0 } else { green_r };
-    // (The ring lane's centre line round it, and the points its runs reach out to on the roads.)
-    let rr = green + 0.5 * LANE_W;
+    let ok = |p: P| lanes[..n_roads].iter().all(|(q, w)| q.windows(2).all(|s| seg_dist(p, s[0], s[1]) - 0.5 * w > 7.0)) && !site.near_network_road(p, 6.0);
+    let beyond = spur.as_ref().and_then(|(_, t)| Green::beyond(site, *t, green_r, &|p| !site.near_network_road(p, 6.0)));
+    let spur = if beyond.is_some() { spur.map(|(pc, _)| pc).unwrap_or_default() } else { Vec::new() };
+    // (Else beside the road through it; else round the middle.)
+    let roads: Vec<(P, P, f64)> = lanes[..n_roads].iter().flat_map(|(q, w)| q.windows(2).map(move |s| (s[0], s[1], 0.5 * w))).collect();
+    let green = beyond.or_else(|| Green::beside(site, s.seed, green_r, &roads, r, &ok)).unwrap_or_else(|| {
+        let well = spots.iter().copied().find(|&p| lane_d(p) > 7.0 && !site.near_network_road(p, 6.0)).or_else(|| spots.iter().copied().max_by(|a, b| lane_d(*a).total_cmp(&lane_d(*b)))).unwrap_or([0.0, 0.0]);
+        if site.wet(well) { Green::none(well) } else { Green::round(well, green_r) }
+    });
+    let greened = green.r > 0.0;
+    // (The points the ring lane's runs reach out to on the roads.)
     let mut reach_out = Vec::new();
-    if green > 0.0 {
-        l.plazas.push(Plaza { pts: circle(well, green_r, 12), kind: PlazaKind::Green, spot: super::places::Spot::None });
+    if greened {
+        l.plazas.push(Plaza { pts: green.rim(), kind: PlazaKind::Green, spot: super::places::Spot::None });
         // (The lanes off the roads stop short of it, none running along the ring nor onto the green,
         // and run on to the lane round it in Ts.)
-        let off: Vec<(Vec<P>, f64)> = lanes.drain(n_roads..).flat_map(|(pts, w)| outside(&pts, well, rr + RING_CLEAR_FT).into_iter().map(move |q| (q, w))).collect();
+        let off: Vec<(Vec<P>, f64)> = lanes.drain(n_roads..).flat_map(|(pts, w)| outside(&pts, &green, RING_CLEAR_FT).into_iter().map(move |q| (q, w))).collect();
         lanes.extend(off);
         let first = lanes.len();
-        reach_out = ring(site, well, rr, &mut lanes, n_roads, &spur);
+        reach_out = ring(site, &green, &mut lanes, n_roads, &spur);
         let last = lanes.len();
-        to_ring(site, well, rr, &mut lanes, n_roads, first..last);
+        to_ring(site, &green, &mut lanes, n_roads, first..last);
         lanes.retain(|(pts, _)| pts.len() >= 2);
     }
-    if green > 0.0 {
-        green_props(site, s.seed, well, green, &lanes[..n_roads], l);
+    if greened {
+        green_props(site, s.seed, &green, &lanes[..n_roads], l);
     }
     // (The village's calls, each one draw: a church in the bigger villages, some smaller ones too, a
     // cross plan in the biggest; a manor in the big ones, a few others; how many crofts are hedged.)
@@ -457,8 +461,8 @@ pub(super) fn village(site: &Site, s: &Settlement, r: f64, rng: &mut Pcg32, l: &
     let big_church = s.population >= 380 && rng.next_f64() < 0.5;
     let manor = (s.population >= 300 && rng.next_f64() < 0.75) || rng.next_f64() < 0.12;
     let hedge_share = hedged(crate::battle::land_biome(t0, site.center));
-    let green_hull = if reach_out.is_empty() { Vec::new() } else { hull(circle(well, green, 24).into_iter().chain(reach_out).collect()) };
-    let mut g = Ground { site, lanes: LaneGrid::new(&lanes), plots: Vec::new(), boxes: Vec::new(), green: (well, green), green_hull };
+    let green_hull = if greened { hull(green.rim().into_iter().chain(reach_out).collect()) } else { Vec::new() };
+    let mut g = Ground { site, lanes: LaneGrid::new(&lanes), plots: Vec::new(), boxes: Vec::new(), green, green_hull };
     // The church in its churchyard by the green, else a shrine in its yard.
     let faith = church && churchyard(&mut g, l, green_r, big_church, rng);
     if !faith {
@@ -477,7 +481,7 @@ pub(super) fn village(site: &Site, s: &Settlement, r: f64, rng: &mut Pcg32, l: &
     // (With no green, the middle kept open; with one, the green itself kept clear, `off_green`.)
     let clear = |poly: &[P], l: &Layout| {
         let c = centroid(poly);
-        (green > 0.0 || len(c) > 60.0) && l.buildings.iter().all(|b| !overlaps_or_crosses(&b.poly, poly) && dist(centroid(&b.poly), c) > 14.0)
+        (greened || len(c) > 60.0) && l.buildings.iter().all(|b| !overlaps_or_crosses(&b.poly, poly) && dist(centroid(&b.poly), c) > 14.0)
     };
     // (A house off every lane and road but by a foot, and off the green.)
     let off = |g: &Ground, poly: &[P]| g.off_lanes(poly, 1.0) && g.off_green(poly, 2.0);
@@ -495,7 +499,7 @@ pub(super) fn village(site: &Site, s: &Settlement, r: f64, rng: &mut Pcg32, l: &
         }
         if pts.len() - k >= 2 {
             fronts.push((pts[k..].to_vec(), *w));
-            inner.push(li >= n_roads && green > 0.0 && on_ring(pts, well, rr));
+            inner.push(li >= n_roads && on_ring(pts, &g.green));
             let from = lanes.iter().enumerate().filter(|&(j, (q, _))| j != li && li >= n_roads && q.windows(2).any(|s| seg_dist(pts[0], s[0], s[1]) <= 1.0)).map(|(_, (_, wj))| 0.5 * wj + 3.0).fold(0.0, f64::max);
             leads.push(from);
         }
@@ -561,7 +565,11 @@ pub(super) fn village(site: &Site, s: &Settlement, r: f64, rng: &mut Pcg32, l: &
                 // (Every plot taken near the green, thinning toward the edge: a village's houses close
                 // along its lanes, not strewn.)
                 let density = (1.2 - 0.9 * (len(p) / reach).min(1.0)).min(1.0);
+                // (Some of the wider ones deep enough to take a wing, `wings::shape_homes`; not the steppe's, whose
+                // homes are round.)
                 let d = rng.range(16.0, 24.0);
+                let deep = w >= 28.0 && s.culture % 5 != 4 && unit(hash3(s.seed, crate::core::round(p[0]) as i64, crate::core::round(p[1]) as i64, 0xdee9)) < DEEP_SHARE;
+                let d = if deep { 28.0 + 0.4 * (d - 16.0) } else { d };
                 let mut housed = false;
                 if rng.next_f64() < density || inner[wk.lane] {
                     let back = 0.5 * road_w + (5.0 * (1.0 + spread) * rng.range(0.6, 1.4)).min(9.0) + 0.5 * d;
@@ -657,7 +665,7 @@ pub(super) fn village(site: &Site, s: &Settlement, r: f64, rng: &mut Pcg32, l: &
     let mut frng = Pcg32::new(hash3(s.seed, 0xf1e1d, 0, 7), 61);
     let spacing = 260.0 - 120.0 * spread;
     let mut seeds: Vec<P> = Vec::new();
-    for (pts, _) in lanes.iter().filter(|(pts, _)| green <= 0.0 || !on_ring(pts, well, rr)) {
+    for (pts, _) in lanes.iter().filter(|(pts, _)| !on_ring(pts, &g.green)) {
         let total: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
         let mut a = 0.5 * spacing;
         while a < total {

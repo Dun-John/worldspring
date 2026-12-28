@@ -970,7 +970,8 @@ pub(super) fn others(world: &World, t0: &T0, index: usize, s: &crate::t0::settle
 
 /// Settlement `index`'s share of the lattice, laid with its own fields (world ft) once everything else
 /// stands: the lattice's keep off all of that, and its own fields stay only where they leave room.
-pub(super) fn fill(world: &World, t0: &T0, index: usize, s: &crate::t0::settle::Settlement, l: &mut Layout) -> Vec<(usize, FieldInfo)> {
+/// `ways`: the ways through it that aren't the layout's roads (`tracks::settle`).
+pub(super) fn fill(world: &World, t0: &T0, index: usize, s: &crate::t0::settle::Settlement, l: &mut Layout, ways: &[(P, P, f64)]) -> Vec<(usize, FieldInfo)> {
     let r = radii::reach(s);
     let (c, reach) = (l.center, [l.center[0] - r, l.center[1] - r, l.center[0] + r, l.center[1] + r]);
     // (A settlement made by hand lies among what is, one of the world's own as the world has it.)
@@ -1031,6 +1032,6 @@ pub(super) fn fill(world: &World, t0: &T0, index: usize, s: &crate::t0::settle::
             (own + k, info)
         })
         .collect();
-    super::tracks::settle(l, lattice, &outer);
+    super::tracks::settle(l, lattice, &outer, ways);
     out
 }

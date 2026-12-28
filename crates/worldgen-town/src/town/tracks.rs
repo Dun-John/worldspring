@@ -141,9 +141,10 @@ pub(super) fn alongside(a: P, b: P, s: P, e: P, off: f64) -> bool {
 
 /// A settlement's tracks (world ft), once its fields are final: its own candidates (`l.tracks`) and the lattice's
 /// (`lattice`), kept where fields are by them, off the fields that aren't its (`others`, with their boxes), its
-/// buildings, blocks and yards, never beside a street or another track.
-pub(super) fn settle(l: &mut Layout, lattice: Vec<Vec<P>>, others: &[(&Vec<P>, [f64; 4])]) {
-    // (The lattice's are pieces of longer ones, that run on in the open country: kept however short.)
+/// buildings, blocks and yards, never beside a street or another track. `roads`: the ways through it that aren't the
+/// layout's own (a village's roads; their pieces and half widths).
+pub(super) fn settle(l: &mut Layout, lattice: Vec<Vec<P>>, others: &[(&Vec<P>, [f64; 4])], roads: &[(P, P, f64)]) {
+    // (The lattice's are pieces of longer ones: one that runs on in the open country is kept however short.)
     let pieces = lattice.len();
     let mut lines = lattice;
     lines.append(&mut l.tracks);
@@ -169,6 +170,7 @@ pub(super) fn settle(l: &mut Layout, lattice: Vec<Vec<P>>, others: &[(&Vec<P>, [
         .iter()
         .flat_map(|(p, _, w)| p.windows(2).map(move |s| (s[0], s[1], 0.5 * w)))
         .chain(l.streets.iter().flat_map(|p| p.windows(2).map(|s| (s[0], s[1], 0.5 * super::village::LANE_W))))
+        .chain(roads.iter().copied())
         .collect();
     let (field_at, solid_at, other_at) = (Cells::new(fields.iter().map(|f| f.1)), Cells::new(solid.iter().map(|s| s.1)), Cells::new(others.iter().map(|o| o.1)));
     let by_other = Cells::new(others.iter().map(|o| grow(o.1, BY_FIELD)));
@@ -182,7 +184,7 @@ pub(super) fn settle(l: &mut Layout, lattice: Vec<Vec<P>>, others: &[(&Vec<P>, [
     let mut out: Vec<Vec<P>> = Vec::new();
     let in_field = |m: P| field_at.at(m).any(|k| holds(&fields[k].1, m) && contains(fields[k].0, m) && outline_dist(fields[k].0, m) > 1.5);
     let walls = Walls::new(&l.walls, 40.0);
-    let mut own = 0;
+    let mut runs_on: Vec<bool> = Vec::new();
     for (n, line) in lines.into_iter().enumerate() {
         let pass = |a: P, b: P| {
             let m = lerp(a, b, 0.5);
@@ -200,10 +202,9 @@ pub(super) fn settle(l: &mut Layout, lattice: Vec<Vec<P>>, others: &[(&Vec<P>, [
         for s in new.iter().flat_map(|t| t.windows(2)) {
             had.entry(cell(lerp(s[0], s[1], 0.5))).or_default().push((s[0], s[1]));
         }
+        let (first, last) = (line[0], line[line.len() - 1]);
+        runs_on.extend(new.iter().map(|t| n < pieces && (dist(t[0], first) < 0.01 || dist(t[t.len() - 1], last) < 0.01)));
         out.extend(new);
-        if n < pieces {
-            own = out.len();
-        }
     }
     // An end short of another track or a way runs on to it; a stub leading nowhere goes.
     for (i, t) in out.iter().enumerate() {
@@ -238,7 +239,7 @@ pub(super) fn settle(l: &mut Layout, lattice: Vec<Vec<P>>, others: &[(&Vec<P>, [
             }
         }
     }
-    for i in own..out.len() {
+    for i in (0..out.len()).filter(|&i| !runs_on[i]) {
         let (a, b) = (out[i][0], out[i][out[i].len() - 1]);
         let met = ends(&segs, &seg_at, &gone, i, a, 8.0).is_some() as usize + ends(&segs, &seg_at, &gone, i, b, 8.0).is_some() as usize;
         gone[i] = path_len(&out[i], false) < [420.0, 200.0, 0.0][met];

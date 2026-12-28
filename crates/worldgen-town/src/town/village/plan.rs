@@ -1,9 +1,16 @@
 //! A village’s plan drawing: runs, bounds, stamps, walls, ticks and lanes.
 
 use super::*;
+use crate::town::fields::{Crop, FieldBound, FieldInfo, FieldUse, plan_code};
 
 pub(super) fn village_of(l: &Layout) -> bool {
     l.tier == Tier::Village && !l.site
+}
+
+/// A village's lanes and the roads through it (world ft; their pieces and half widths).
+pub(in crate::town) fn ways(site: &Site, l: &Layout) -> Vec<(P, P, f64)> {
+    let lanes = l.streets.iter().flat_map(|s| s.windows(2).map(|w| (w[0], w[1], 0.5 * LANE_W)));
+    lanes.chain(site.network().0.iter().map(|&(a, b, h)| (add(a, site.center), add(b, site.center), h))).collect()
 }
 
 /// A plot's boundary as runs (hedge, fence or wall): a croft's sides and back, a yard's whole round
@@ -61,6 +68,54 @@ pub fn bounds(l: &Layout) -> Vec<(P, P, Bound, PlotKind)> {
     out
 }
 
+/// What is grown behind a cottage: on some crofts a kitchen garden's furrows, on some an orchard, the rest
+/// grass (`None`): the ground, as a field's, from 7 ft behind the house to its hedge (world ft).
+pub fn tilled(l: &Layout, p: &Plot, biome: Biome) -> Option<(Vec<P>, FieldInfo)> {
+    if p.kind != PlotKind::Croft || p.pts.len() != 4 {
+        return None;
+    }
+    let h = |k: i64| unit(hash3(0x7111ed, crate::core::round(p.pts[0][0]) as i64, crate::core::round(p.pts[0][1]) as i64, k));
+    let (garden, orchard) = match biome {
+        Biome::Tundra | Biome::Ice | Biome::SaltFlat | Biome::Alpine => return None,
+        Biome::HotDesert | Biome::ColdDesert | Biome::Steppe => (0.3, 0.0),
+        Biome::Taiga | Biome::Swamp | Biome::Savanna => (0.45, 0.08),
+        _ => (0.42, 0.28),
+    };
+    let roll = h(0);
+    if roll >= garden + orchard {
+        return None;
+    }
+    let (f0, f1, b1, b0) = (p.pts[0], p.pts[1], p.pts[2], p.pts[3]);
+    let back = sub(lerp(b0, b1, 0.5), lerp(f0, f1, 0.5));
+    let depth = len(back);
+    let n = mul(back, 1.0 / depth.max(1e-9));
+    let bb = bbox(&p.pts);
+    let house = l.buildings.iter().filter(|b| boxes_meet(bbox(&b.poly), bb) && contains(&p.pts, centroid(&b.poly))).flat_map(|b| b.poly.iter()).map(|q| dot(sub(*q, f0), n)).fold(0.0, f64::max);
+    let s = (house + 3.0) / depth.max(1e-9);
+    if s >= 0.85 {
+        return None;
+    }
+    let ground = inset(&[lerp(f0, b0, s), lerp(f1, b1, s), b1, b0], &[4.0; 4]);
+    if ground.len() != 4 || area(&ground).abs() < 350.0 {
+        return None;
+    }
+    let along = if h(1) < 0.6 { n } else { [-n[1], n[0]] };
+    let angle = libm::atan2(along[1], along[0]).rem_euclid(std::f64::consts::PI) as f32;
+    let crop = match (h(2) * 4.0) as u8 {
+        0 => Crop::Green,
+        1 => Crop::Ploughed,
+        _ => Crop::Beans,
+    };
+    let kind = if roll < garden { FieldUse::Arable } else { FieldUse::Orchard };
+    Some((ground, FieldInfo { angle, kind, bound: FieldBound::None, strips: false, tone: (h(3) * 8.0) as u8, rows: false, crop }))
+}
+
+/// Every garden and orchard behind a village's cottages (`tilled`; for QA).
+pub fn all_tilled(l: &Layout, t0: &crate::t0::T0) -> Vec<(Vec<P>, FieldInfo)> {
+    let biome = crate::battle::land_biome(t0, l.center);
+    l.crofts.iter().filter_map(|p| tilled(l, p, biome)).collect()
+}
+
 /// The church's way from the churchyard's gate to its door (a 6-ft strip), if it stands in `p`.
 fn church_path(l: &Layout, p: &Plot) -> Option<Vec<P>> {
     let b = l.buildings.iter().find(|b| temple::shaped(b) && contains(&p.pts, centroid(&b.poly)))?;
@@ -106,11 +161,19 @@ pub fn wall_runs(l: &Layout) -> Vec<(P, P)> {
 
 /// A village's plan zoom polygons (`payload::pack_sites`, before its buildings): its green's well
 /// and the churchyard's wall. The green's and a churchyard's grass are the land's own (no fill, so
-/// they match the biome's ground round them); the crofts and their bounds are seen on the
-/// battlemap only.
-pub fn plan_polys(l: &Layout, push: &mut dyn FnMut(&[P], u32)) {
+/// they match the biome's ground round them). A cottage's croft is a small pasture in its hedge or
+/// fence, a garden or an orchard on it (`tilled`).
+pub fn plan_polys(l: &Layout, t0: &crate::t0::T0, push: &mut dyn FnMut(&[P], u32)) {
     if !village_of(l) {
         return;
+    }
+    let biome = crate::battle::land_biome(t0, l.center);
+    for p in l.crofts.iter().filter(|p| matches!(p.kind, PlotKind::Croft | PlotKind::ShrineYard)) {
+        let bound = if p.bound == Bound::Fence { FieldBound::Fence } else { FieldBound::Hedge };
+        push(&p.pts, plan_code(Some(&FieldInfo { angle: 0.0, kind: FieldUse::Pasture, bound, strips: false, tone: 3, rows: false, crop: Crop::Green })));
+        if let Some((ground, info)) = tilled(l, p, biome) {
+            push(&ground, plan_code(Some(&info)));
+        }
     }
     for pl in l.plazas.iter().filter(|p| p.kind == PlazaKind::Green) {
         push(&circle(centroid(&pl.pts), 3.0, 10), PLAN_STONE);

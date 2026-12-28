@@ -592,7 +592,9 @@ pub(crate) fn lane_ends(world: &World, t0: &T0, l: &Layout, tag: &str, r: &mut R
     }
     let n_cross = segs.len();
     segs.extend(l.roads.iter().flat_map(|(pts, _, w)| pts.windows(2).map(move |q| (q[0], q[1], 0.5 * w, None))));
-    let green = l.plazas.iter().find(|g| g.kind == PlazaKind::Green).map(|g| (centroid(&g.pts), dist(centroid(&g.pts), g.pts[0])));
+    let green = l.plazas.iter().find(|g| g.kind == PlazaKind::Green).map(|g| &g.pts);
+    // (How far outside the green's grass a point is.)
+    let out = |g: &[P], p: P| if contains(g, p) { -edge_dist(g, p) } else { edge_dist(g, p) };
     if std::env::var("LANE_DUMP").is_ok_and(|v| v == tag) {
         for (si, st) in l.streets.iter().enumerate() {
             eprintln!("lane {si}: {}", st.iter().map(|p| off(*p)).collect::<Vec<_>>().join(" "));
@@ -600,7 +602,7 @@ pub(crate) fn lane_ends(world: &World, t0: &T0, l: &Layout, tag: &str, r: &mut R
         for q in &roads {
             eprintln!("road: {}", q.iter().map(|p| off(p.0)).collect::<Vec<_>>().join(" "));
         }
-        eprintln!("green {:?} centre ({:.0}, {:.0})", green.map(|g| (off(g.0), g.1)), l.center[0], l.center[1]);
+        eprintln!("green {:?} centre ({:.0}, {:.0})", green.map(|g| off(centroid(g))), l.center[0], l.center[1]);
         for st in &l.streets {
             for e in [st[0], st[st.len() - 1]] {
                 for b in l.buildings.iter().filter(|b| edge_dist(&b.poly, e) < 40.0) {
@@ -653,16 +655,16 @@ pub(crate) fn lane_ends(world: &World, t0: &T0, l: &Layout, tag: &str, r: &mut R
                 r.add("lane ends overshooting a way", 1.0, format!("{tag} {} by {:.0} ft (lane {si}, {} pts, {:.0} ft)", off(e), seg_dist(e, w.0, w.1) - w.2, s.len(), s.windows(2).map(|q| dist(q[0], q[1])).sum::<f64>()));
             }
             // (Within the ring lane's reach of the green: R5 towns 103, lanes there end on the ring.)
-            let ring = green.is_some_and(|(gc, gr)| s.len() >= 4 && s[1..s.len() - 1].iter().all(|p| (dist(*p, gc) - gr - 0.5 * town::village::LANE_W).abs() < 2.0));
+            let ring = green.is_some_and(|g| s.len() >= 4 && s[1..s.len() - 1].iter().all(|p| (out(g, *p) - 0.5 * town::village::LANE_W).abs() < 2.0));
             if ring {
                 r.add("ring lane ends not on a way", 1.0, format!("{tag} {} (lane {si}, way {d:.0} ft{})", off(e), if by_water(e) { ", water" } else { "" }));
-            } else if green.is_some_and(|(gc, gr)| dist(e, gc) <= gr + town::village::LANE_W + 25.0) {
+            } else if green.is_some_and(|g| out(g, e) <= town::village::LANE_W + 25.0) {
                 r.add("lane ends at the green's rim but not on the ring", 1.0, format!("{tag} {} (lane {si}, way {d:.0} ft{})", off(e), if by_water(e) { ", water" } else { "" }));
             }
             let at_building = l.buildings.iter().any(|b| contains(&b.poly, e) || edge_dist(&b.poly, e) <= 15.0);
             let at_yard = l.crofts.iter().any(|p| contains(&p.pts, e) || edge_dist(&p.pts, e) <= 8.0);
             if d <= 40.0 && std::env::var("NEAR_LIST").is_ok() {
-                eprintln!("NEAR {tag} {} {d:.0} ring {ring} green {:.0} water {} centre ({:.0}, {:.0})", off(e), green.map_or(-1.0, |(gc, gr)| dist(e, gc) - gr), by_water(e), l.center[0], l.center[1]);
+                eprintln!("NEAR {tag} {} {d:.0} ring {ring} green {:.0} water {} centre ({:.0}, {:.0})", off(e), green.map_or(-1.0, |g| out(g, e)), by_water(e), l.center[0], l.center[1]);
             }
             if d <= 40.0 {
                 r.add("lane ends near a way but not joined", 1.0, format!("{tag} {} {d:.0} ft off (lane {si}, {} pts, {}{}{})", off(e), s.len(), if at_building { "house " } else { "" }, if at_yard { "yard " } else { "" }, if by_water(e) { "water" } else { "" }));

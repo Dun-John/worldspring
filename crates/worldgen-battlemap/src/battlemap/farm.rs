@@ -39,7 +39,7 @@ fn unit_v(v: P) -> P {
 
 /// The haystacks of layout `l` whose middle lies in `rect` (world ft): middle, rotation, scale (a
 /// big rick about 8 ft across, the rest about 5-6 ft).
-pub(super) fn stacks(l: &Layout, rect: [f64; 4], out: &mut Vec<(P, f32, f32)>) {
+pub(super) fn stacks(l: &Layout, biome: crate::t0::biome::Biome, rect: [f64; 4], out: &mut Vec<(P, f32, f32)>) {
     let near = [rect[0] - 300.0, rect[1] - 300.0, rect[2] + 300.0, rect[3] + 300.0];
     let hits = |poly: &[P]| {
         let b = bbox(poly);
@@ -81,7 +81,8 @@ pub(super) fn stacks(l: &Layout, rect: [f64; 4], out: &mut Vec<(P, f32, f32)>) {
         let h = key(c, 1);
         match p.kind {
             PlotKind::Croft => {
-                if unit(h) >= 0.45 {
+                // (Not on a garden or among an orchard's trees.)
+                if unit(h) >= 0.6 || crate::town::village::tilled(l, p, biome).is_some() {
                     continue;
                 }
                 // (Its front is `pts[0]`-`pts[1]`, its back `pts[3]`-`pts[2]`.)

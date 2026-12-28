@@ -102,14 +102,17 @@ pub(super) fn at_gate(g: &Ground, p: P) -> bool {
 
 /// The green's pond (on some) and its tree beside the well, each on dry ground off the roads across
 /// it (world ft props); their ways round the well keyed by the village's seed.
-pub(super) fn green_props(site: &Site, seed: u64, well: P, r: f64, roads: &[(Vec<P>, f64)], l: &mut Layout) {
+pub(super) fn green_props(site: &Site, seed: u64, green: &Green, roads: &[(Vec<P>, f64)], l: &mut Layout) {
     let h = |k: i64| unit(hash3(seed, k, 0, 0x9e3d));
     let off_roads = |p: P, room: f64| {
         !site.near_network_road(p, room + 2.0) && roads.iter().all(|(q, w)| q.windows(2).all(|s| seg_dist(p, s[0], s[1]) > 0.5 * w + room + 2.0))
     };
-    let spot = |a0: f64, rad: f64, room: f64| {
-        (0..8).map(|k| polar_pt(rad, a0 + std::f64::consts::TAU * k as f64 / 8.0)).map(|p| add(well, p)).find(|&p| {
-            (0..8).all(|j| !site.wet(add(p, polar_pt(room + 3.0, std::f64::consts::TAU * j as f64 / 8.0)))) && !site.near_river(p, room + 6.0) && off_roads(p, room)
+    // (A share of the way out to the grass's edge, `room` and 2 ft within it; the longest ways first.)
+    let spot = |a0: f64, share: f64, room: f64, off: Option<(P, f64)>| {
+        let mut ways: Vec<(f64, f64)> = (0..8).map(|k| a0 + std::f64::consts::TAU * k as f64 / 8.0).map(|a| (green.grass(a), a)).collect();
+        ways.sort_by(|a, b| b.0.total_cmp(&a.0));
+        ways.into_iter().map(|(r, a)| add(green.c, polar_pt((share * r).min(r - room - 2.0), a))).find(|&p| {
+            (0..8).all(|j| !site.wet(add(p, polar_pt(room + 3.0, std::f64::consts::TAU * j as f64 / 8.0)))) && !site.near_river(p, room + 6.0) && off_roads(p, room) && dist(p, green.c) > room + 6.0 && off.is_none_or(|(q, r)| dist(p, q) > r + room + 3.0)
         })
     };
     let a0 = std::f64::consts::TAU * h(0);
@@ -118,12 +121,12 @@ pub(super) fn green_props(site: &Site, seed: u64, well: P, r: f64, roads: &[(Vec
     };
     // (A pond 11-14 ft across the radius, half way out; a tree on the far side, nearer the edge.)
     let pond_r = 11.0 + 3.0 * h(1);
-    let pond = (h(2) < 0.55).then(|| spot(a0, 0.5 * r, pond_r)).flatten();
+    let pond = (h(2) < 0.55).then(|| spot(a0, 0.52, pond_r, None)).flatten();
     if let Some(p) = pond {
         put(p, crate::battle::Kind::Pond, 0, pond_r / 10.0, std::f64::consts::TAU * h(3));
     }
     let tree_r = 6.0 + 2.0 * h(4);
-    if let Some(p) = spot(a0 + std::f64::consts::PI, (0.62 * r).min(r - tree_r - 2.0), tree_r) {
+    if let Some(p) = spot(a0, 0.66, tree_r, pond.map(|p| (p, pond_r))) {
         let kind = if pond.is_some() && h(5) < 0.5 { crate::battle::Kind::TreeWillow } else { crate::battle::Kind::TreeDeciduous };
         put(p, kind, (h(6) * 4.0) as u8, 0.9 + 0.35 * h(7), std::f64::consts::TAU * h(8));
     }
@@ -297,24 +300,16 @@ pub(super) fn frame(poly: &[P]) -> (f64, f64) {
     (a1 - a0, b1 - b0)
 }
 
-/// The pieces of lane `pts` outside the circle round `c` of radius `r`, each at least 25 ft long.
-pub(super) fn outside(pts: &[P], c: P, r: f64) -> Vec<Vec<P>> {
+/// The pieces of lane `pts` more than `off` ft outside the green's ring, each at least 25 ft long.
+pub(super) fn outside(pts: &[P], green: &Green, off: f64) -> Vec<Vec<P>> {
     let mut out: Vec<Vec<P>> = Vec::new();
     let mut cur: Vec<P> = Vec::new();
-    let r2 = r * r;
-    let inside = |p: P| dot(sub(p, c), sub(p, c)) < r2;
+    let inside = |p: P| green.out(p) < off;
     for s in pts.windows(2) {
         let (a, b) = (s[0], s[1]);
-        let (da, ab) = (sub(a, c), sub(b, a));
-        // (Where the segment crosses the circle: |da + t ab| = r.)
-        let (qa, qb, qc) = (dot(ab, ab), 2.0 * dot(da, ab), dot(da, da) - r2);
-        let disc = qb * qb - 4.0 * qa * qc;
-        let (t0, t1) = if qa > 1e-12 && disc > 0.0 {
-            let sq = crate::core::sqrt(disc);
-            ((-qb - sq) / (2.0 * qa), (-qb + sq) / (2.0 * qa))
-        } else {
-            (2.0, 2.0)
-        };
+        let ab = sub(b, a);
+        // (Where the segment comes in and goes out.)
+        let (t0, t1) = green.cross(a, b, off).unwrap_or((2.0, 2.0));
         if !inside(a) && cur.is_empty() {
             cur.push(a);
         }
@@ -342,19 +337,22 @@ pub(super) fn churchyard(g: &mut Ground, l: &mut Layout, green_r: f64, big: bool
     let (cl, cw) = if big { (rng.range(68.0, 80.0), rng.range(46.0, 52.0)) } else { (rng.range(46.0, 60.0), rng.range(27.0, 34.0)) };
     let (front, back, side) = (12.0, rng.range(26.0, 40.0), rng.range(14.0, 22.0));
     let (depth, width) = (front + cl + back, cw + 2.0 * side);
-    let a0 = ring_at(g, rng.range(-0.3, 0.3));
+    let a0 = rng.range(-0.3, 0.3);
     // (Its gate on a lane first, else on the green; on level ground first: a churchyard is not
     // laid over a knoll.)
     let level = |yard: &[P]| {
         let (lo, hi) = g.site.relief(yard);
         hi - lo < 6.0
     };
-    let by = green_r + if g.green.1 > 0.0 { LANE_W + 2.0 } else { 6.0 };
-    for (ring, lane, flat) in [(by, true, true), (by, false, true), (by, true, false), (by, false, false), (green_r + 50.0, false, false)] {
+    let by = if g.green.r > 0.0 { LANE_W + 2.0 } else { 6.0 };
+    for (ring, lane, flat) in [(by, true, true), (by, false, true), (by, true, false), (by, false, false), (50.0, false, false)] {
         for step in ROUND {
             let a = a0 + step * std::f64::consts::PI / 6.0;
-            let n = [libm::cos(a), libm::sin(a)];
-            let m = add(g.green.0, mul(n, ring));
+            let (m, n) = g.green.front(a, ring, green_r);
+            // (Not across the water from the green.)
+            if (1..8).any(|k| g.site.wet(sub(m, mul(n, ring * k as f64 / 8.0)))) {
+                continue;
+            }
             let yard = quad(m, n, width, depth);
             if (lane && g.lanes.dist(m) > GATE_LANE_FT) || (flat && !level(&yard)) || !yard_ok(g, l, &yard) {
                 continue;
@@ -386,13 +384,16 @@ pub(super) fn shrine_yard(g: &mut Ground, l: &mut Layout, green_r: f64, bound: B
     let (Some(shrine_f), Some(grave_f)) = (catalog::index_of("shrine"), catalog::index_of("graveyard")) else { return false };
     let (width, depth) = (rng.range(38.0, 48.0), rng.range(52.0, 66.0));
     let (sw, sd) = (rng.range(22.0, 28.0), rng.range(16.0, 20.0));
-    let a0 = ring_at(g, rng.range(0.0, std::f64::consts::TAU));
-    let by = green_r + if g.green.1 > 0.0 { LANE_W + 2.0 } else { 6.0 };
-    for (ring, lane) in [(by, true), (by, false), (green_r + 50.0, false)] {
+    let a0 = rng.range(0.0, std::f64::consts::TAU);
+    let by = if g.green.r > 0.0 { LANE_W + 2.0 } else { 6.0 };
+    for (ring, lane) in [(by, true), (by, false), (50.0, false)] {
         for step in ROUND {
             let a = a0 + step * std::f64::consts::PI / 6.0;
-            let n = [libm::cos(a), libm::sin(a)];
-            let m = add(g.green.0, mul(n, ring));
+            let (m, n) = g.green.front(a, ring, green_r);
+            // (Not across the water from the green.)
+            if (1..8).any(|k| g.site.wet(sub(m, mul(n, ring * k as f64 / 8.0)))) {
+                continue;
+            }
             let yard = quad(m, n, width, depth);
             let shrine = rect(add(m, mul(n, 6.0 + 0.5 * sd)), [n[1], -n[0]], sw, sd);
             if (lane && g.lanes.dist(m) > GATE_LANE_FT) || !yard_ok(g, l, &yard) || !g.site.buildable(&shrine) {
@@ -731,8 +732,7 @@ pub(in crate::town) fn spare_ok(site: &Site, l: &Layout, poly: &[P]) -> bool {
     let lanes_ok = l.streets.iter().all(|s| s.windows(2).all(|w| !contains(poly, w[0]) && edges().all(|e| poly_gap(&e, w) > 7.0)));
     let roads_ok = edges().all(|e| (0..=8).all(|j| !site.near_network_road(lerp(e[0], e[1], j as f64 / 8.0), 1.0)));
     let green_ok = l.plazas.iter().filter(|p| p.kind == PlazaKind::Green).all(|g| {
-        let (c, r) = (centroid(&g.pts), dist(centroid(&g.pts), g.pts[0]));
-        !contains(poly, c) && edges().all(|e| seg_dist(c, e[0], e[1]) > r + 2.0)
+        !overlaps_or_crosses(&g.pts, poly) && poly_gap(&g.pts, poly) > 2.0
     });
     lanes_ok && roads_ok && green_ok && l.crofts.iter().all(|p| !overlaps_or_crosses(&p.pts, poly) && poly_gap(&p.pts, poly) >= CLEAR_FT)
 }
@@ -755,7 +755,6 @@ pub(in crate::town) fn green_bonus(l: &Layout, poly: &[P], key: &str) -> f64 {
         return 0.0;
     }
     let Some(g) = l.plazas.iter().find(|p| p.kind == PlazaKind::Green) else { return 0.0 };
-    let (c, r) = (centroid(&g.pts), dist(centroid(&g.pts), g.pts[0]));
-    let off = poly.iter().map(|q| dist(*q, c)).fold(f64::MAX, f64::min) - r;
+    let off = poly_gap(&g.pts, poly);
     8.0 * (1.0 - off / 80.0).clamp(0.0, 1.0)
 }

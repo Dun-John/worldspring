@@ -497,9 +497,9 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
                 }
             }
             if fence_gone.is_empty() {
-                crate::town::village::plan_polys(&l, &mut push);
+                crate::town::village::plan_polys(&l, t0, &mut push);
             } else {
-                crate::town::village::plan_polys(&l, &mut |p, c| if !crate::town::fence::plan_mark_gone(&fence_gone, p, c) { push(p, c) });
+                crate::town::village::plan_polys(&l, t0, &mut |p, c| if !crate::town::fence::plan_mark_gone(&fence_gone, p, c) { push(p, c) });
             }
             crate::town::rural::plan_polys(&l, &mut push);
             // A lone castle's yards, trodden bare while it is lived in.

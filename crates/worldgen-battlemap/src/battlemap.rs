@@ -537,6 +537,14 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             bastion_tops.push(q.clone());
         }
         crate::town::village::stamp(&l, &mut |poly, val| stamp(poly, val, &mut urb_h));
+        // (0.68 cities) The kitchen gardens behind its cottages: furrows, as a field's.
+        for p in l.crofts.iter().filter(|p| overlaps(bbox(&p.pts))) {
+            if let Some((ground, info)) = crate::town::village::tilled(&l, p, crate::battle::land_biome(t0, l.center)).filter(|t| t.1.kind == crate::town::fields::FieldUse::Arable) {
+                stamp(&ground, URBAN_FIELD, &mut urb_h);
+                stamp(&ground, crate::town::fields::square_byte(&info), &mut fld_h);
+                stamp(&ground, info.crop as u8, &mut crop_h);
+            }
+        }
         // R5 towns (115): bare trodden earth round a steppe town's yurts, on ground nothing else
         // claims (a street, a square, a park stamped after it wins).
         // (A pen's ground and a cart's trodden too, a little past them so no square they reach keeps
@@ -1073,11 +1081,11 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             // The green's grass worn by feet from the road's end to the well and round it.
             for pl in l.plazas.iter().filter(|p| p.kind == crate::town::PlazaKind::Green) {
                 let c = crate::town::geom::centroid(&pl.pts);
-                if !overlaps((c[0] - 60.0, c[1] - 60.0, c[0] + 60.0, c[1] + 60.0)) {
+                if !overlaps((c[0] - 90.0, c[1] - 90.0, c[0] + 90.0, c[1] + 90.0)) {
                     continue;
                 }
                 green_paths.push((10.0, c, c));
-                if crate::town::geom::dist(l.center, c) < 60.0 && crate::town::geom::contains(&pl.pts, l.center) {
+                if crate::town::geom::dist(l.center, c) < 90.0 {
                     green_paths.push((5.0, l.center, c));
                 }
             }
@@ -2459,7 +2467,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     {
         let mut hay: Vec<([f64; 2], f32, f32)> = Vec::new();
         for l in &rural_ls {
-            farm::stacks(l, [ox, oy, ox + chunk_ft, oy + chunk_ft], &mut hay);
+            farm::stacks(l, crate::battle::land_biome(t0, l.center), [ox, oy, ox + chunk_ft, oy + chunk_ft], &mut hay);
         }
         for (p, rot, scale) in hay {
             let (x, y) = (((p[0] - ox) / SQUARE_FT) as f32, ((p[1] - oy) / SQUARE_FT) as f32);

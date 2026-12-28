@@ -120,26 +120,32 @@ pub(crate) fn villages(ctx: &mut Ctx, r: &mut Report) {
                 fchunks.push((centroid(f.1), tag.clone()));
             }
         }
+        r.tally("cottages with a wing", l.homes.len());
+        for (_, i) in town::village::all_tilled(&l, t0) {
+            r.tally(&format!("crofts tilled: {:?}", i.kind), 1);
+        }
+        r.tally("crofts", l.crofts.len());
         if let Some(g) = l.plazas.iter().find(|p| p.kind == PlazaKind::Green) {
-            let (c, rad) = (centroid(&g.pts), dist(centroid(&g.pts), g.pts[0]));
+            let (c, rad) = (centroid(&g.pts), (area(&g.pts).abs() / std::f64::consts::PI).sqrt());
+            // (How far outside its grass a point is, 0 on its edge.)
+            let out = |p: P| { let d = (0..g.pts.len()).map(|k| seg_dist(p, g.pts[k], g.pts[(k + 1) % g.pts.len()])).fold(f64::MAX, f64::min); if contains(&g.pts, p) { -d } else { d } };
             gpolys.push(g.pts.clone());
             // (R5 towns, 103: the lane round it, its points but its ends on its centre line; no lane on its grass.)
-            let rr = rad + 0.5 * town::village::LANE_W;
-            if !l.streets.iter().any(|s| s.len() >= 4 && s[1..s.len() - 1].iter().all(|p| (dist(*p, c) - rr).abs() < 2.0)) {
+            if !l.streets.iter().any(|s| s.len() >= 4 && s[1..s.len() - 1].iter().all(|p| (out(*p) - 0.5 * town::village::LANE_W).abs() < 2.0)) {
                 r.add("greens without a ring lane", 1.0, format!("{tag} green {} r {rad:.0}, {} roads by", off(c), l.roads.len()));
             }
             for s in &l.streets {
-                if let Some(w) = s.windows(2).find(|w| seg_dist(c, w[0], w[1]) < rad - 1.0) {
+                if let Some(w) = s.windows(2).find(|w| (0..=8).any(|k| out(lerp(w[0], w[1], k as f64 / 8.0)) < -1.0)) {
                     r.add("lanes across the green", 1.0, format!("{tag} {} to {}", off(w[0]), off(w[1])));
                 }
             }
             // (Cottages facing the ring: front within 15 ft of a ring lane's edge, square to its nearest piece within 15°, on its outer side.)
-            let on_c = |p: P| (dist(p, c) - rr).abs() < 2.0;
+            let on_c = |p: P| (out(p) - 0.5 * town::village::LANE_W).abs() < 2.0;
             let pieces: Vec<(P, P)> = l.streets.iter().flat_map(|s| s.windows(2).filter(|w| on_c(w[0]) && on_c(w[1])).map(|w| (w[0], w[1]))).collect();
             if !pieces.is_empty() {
                 // (Houses: the cottages and those given a trade, an inn or a smithy; not the church, shrine or mill.)
                 let house = |b: &&&town::Building| b.func.is_none_or(|f| !["church", "chapel", "shrine", "mill", "graveyard", "watermill", "windmill"].iter().any(|k| town::catalog::CATALOG[f as usize].key.contains(k)));
-                let facing = roofed.iter().filter(house).filter(|b| b.poly.len() == 4 && dist(centroid(&b.poly), c) > rr).filter(|b| {
+                let facing = roofed.iter().filter(house).filter(|b| b.poly.len() == 4 && out(centroid(&b.poly)) > 0.5 * town::village::LANE_W).filter(|b| {
                     let key = |a: P, e: P| seg_poly(a, e, &b.poly) + 0.05 * seg_dist(centroid(&b.poly), a, e);
                     let Some((a, e)) = pieces.iter().copied().min_by(|x, y| key(x.0, x.1).total_cmp(&key(y.0, y.1))) else { return false };
                     let (u, s0) = (sub(e, a), sub(b.poly[1], b.poly[0]));
@@ -159,7 +165,7 @@ pub(crate) fn villages(ctx: &mut Ctx, r: &mut Report) {
             let mut ends: Vec<P> = l.streets.iter().flat_map(|s| [s[0], s[s.len() - 1]]).collect();
             ends.extend(l.roads.iter().flat_map(|(q, _, _)| [q[0], q[q.len() - 1]]));
             let mut net: Vec<Vec<P>> = Vec::new();
-            for (ri, k) in t0.roads.segments_near([c[0] - rad, c[1] - rad, c[0] + rad, c[1] + rad], 0.0) {
+            for (ri, k) in t0.roads.segments_near([c[0] - 2.0 * rad, c[1] - 2.0 * rad, c[0] + 2.0 * rad, c[1] + 2.0 * rad], 0.0) {
                 let rc = &t0.roads.roads[ri as usize];
                 let n = ((rc.s[k as usize + 1] - rc.s[k as usize]) / 10.0).ceil().clamp(1.0, 400.0) as usize;
                 net.push((0..=n).map(|j| rc.eval(k as usize, j as f64 / n as f64, 2.5, t0.cell_ft).p).collect());
@@ -171,7 +177,7 @@ pub(crate) fn villages(ctx: &mut Ctx, r: &mut Report) {
                 }
             }
             let all: Vec<(P, P)> = l.streets.iter().chain(l.roads.iter().map(|q| &q.0)).chain(net.iter()).flat_map(|s| s.windows(2).map(|w| (w[0], w[1]))).collect();
-            for e in ends.into_iter().filter(|e| dist(*e, c) < rad - 2.0) {
+            for e in ends.into_iter().filter(|e| out(*e) < -2.0) {
                 // (An end shared with another way's piece passing it is a joint, not a dead end.)
                 let by = all.iter().filter(|&&(a, b)| seg_dist(e, a, b) < 1.0).count();
                 let mine = all.iter().filter(|&&(a, b)| dist(a, e) < 1.0 || dist(b, e) < 1.0).count();
@@ -179,7 +185,7 @@ pub(crate) fn villages(ctx: &mut Ctx, r: &mut Report) {
                     r.add("ways ending inside the green", 1.0, format!("{tag} {} green {} r {rad:.0}", off(e), off(c)));
                 }
             }
-            if l.props.iter().any(|p| dist(p.at, c) < rad) {
+            if l.props.iter().any(|p| out(p.at) < 0.0) {
                 r.tally("greens with props", 1);
             }
             if greens.len() < 24 {

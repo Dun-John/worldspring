@@ -834,9 +834,9 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
     }
     super::super::roof::settle_districts(&mut l);
     let homes: FastMap<u32, u8> = recs.blocks.values().filter_map(|b| b.kept.as_ref()).chain(&town.kept).flat_map(|k| k.homes.iter().map(|h| (h[0], h[1] as u8))).collect();
-    super::super::wings::shape_homes(&mut l, Some(&homes));
+    super::super::wings::shape_homes(&mut l, Some(&homes), &[]);
     super::super::fields::assign(site, s.seed, &mut l);
-    super::super::tracks::settle(&mut l, Vec::new(), &[]);
+    super::super::tracks::settle(&mut l, Vec::new(), &[], &[]);
     l.farmyards = super::super::farmyard::choose(&l, &|a, b| site.height(sub(b, origin)) - site.height(sub(a, origin)), &[], &|_| false, &|p, h| super::super::country::roof_look(t0, p, h));
 
     // Walls, towers and gates: as converted while the wall lines and castle blocks are as they

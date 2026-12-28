@@ -18,25 +18,17 @@ const RING_T_DEG: f64 = 55.0;
 const RING_T_LATE_DEG: f64 = 40.0;
 /// How near a road's edge the ring's edge comes before it gives way to the road (ft).
 const RING_ROAD_FT: f64 = 8.0;
-/// The ring's points (15° apart: a house along it square to its pieces by half that).
-const RING_N: usize = 24;
 /// The farthest the ring runs on to a road, or a lane on to the ring (ft).
 const RING_REACH_FT: f64 = 45.0;
-/// How far on round the circle a ring run's end left short of a road looks for one (`ring_on`, degrees).
-const RING_ON_DEG: f64 = 60.0;
+/// How far on round the circle a ring run's end left short of a road looks for one (`ring_on`), and a run of the ring as it
+/// is laid (`ring`): pieces of the ring.
+const RING_ON: f64 = 4.0;
+const RING_ON_LAID: f64 = 3.4;
 /// The shortest run of the ring kept that reaches no road at either end (ft).
 const RING_LONE_FT: f64 = 120.0;
 /// How far outside the ring a lane by the green that cannot meet it is cut back to (ft): no house
 /// laid by its end on the green's rim.
 const RING_OFF_FT: f64 = 32.0;
-
-/// Angle `a` round the green turned to the ring's nearest point (`ring`): a yard's front on the ring
-/// along its tangent there, square to the pieces either side by half their turn. As it was with no
-/// green.
-pub(super) fn ring_at(g: &Ground, a: f64) -> f64 {
-    let seg = std::f64::consts::TAU / RING_N as f64;
-    if g.green.1 > 0.0 { crate::core::round(a / seg) * seg } else { a }
-}
 
 /// A road ending at the village's middle and no other way through it there (a spur to the village):
 /// its pieces within `SPUR_FT` of that end, and the way it arrives along (a unit vector).
@@ -84,41 +76,23 @@ pub(super) fn spur_end(lanes: &[(Vec<P>, f64)], n_roads: usize) -> Option<(Vec<(
 /// How much of a spur's end the ring does not give way to (ft).
 const SPUR_FT: f64 = 60.0;
 
-/// The well for a green beyond the end of a spur arriving along `t` at the middle (`spur_end`): the
-/// end on the ring's circle at one of its points (`ring`), the road meeting it within 37.5° of
-/// square; the well dry and `ok`, no more than two of eight points round the green wet.
-pub(super) fn spur_well(site: &Site, t: P, green_r: f64, ok: &dyn Fn(P) -> bool) -> Option<P> {
-    let rr = green_r + 0.5 * LANE_W;
-    let seg = std::f64::consts::TAU / RING_N as f64;
-    let a = libm::atan2(-t[1], -t[0]);
-    let a = crate::core::round(a / seg) * seg;
-    [0.0, 1.0, -1.0, 2.0, -2.0].into_iter().map(|k| sub([0.0, 0.0], polar_pt(rr, a + k * seg))).find(|&w| {
-        let wet = (0..8).filter(|&k| site.wet(add(w, polar_pt(green_r, std::f64::consts::TAU * k as f64 / 8.0)))).count();
-        !site.wet(w) && wet <= 2 && ok(w)
-    })
-}
-
-/// Whether lane `pts` is a run of the ring round `well` (`ring`): its points but its ends on the
-/// circle of radius `rr` (or a node on one of its chords).
-pub(super) fn on_ring(pts: &[P], well: P, rr: f64) -> bool {
+/// Whether lane `pts` is a run of the ring round the green (`ring`): its points but its ends on it.
+pub(super) fn on_ring(pts: &[P], green: &Green) -> bool {
     let n = pts.len();
-    n >= 4 && pts[1..n - 1].iter().all(|&p| (dist(p, well) - rr + 0.75).abs() < 1.25)
+    n >= 4 && pts[1..n - 1].iter().all(|&p| green.on(p))
 }
 
-/// The lane round the green: its centre line `rr` ft round `well`, `RING_N` points anticlockwise. Where
+/// The lane round the green (`Green::ring`, anticlockwise). Where
 /// a road crosses it or runs by (their edges within `RING_ROAD_FT`), or the water, it gives way; each
-/// run left runs on round the circle to where a road crosses it within 50°, else straight on along
+/// run left runs on round the ring to where a road crosses it within `RING_ON_LAID`, else straight on along
 /// its tangent to a road (its last piece meeting the road at `RING_T_DEG` or squarer; from up to two
 /// points back), a node of the road's (two such on a road within 12 ft: one crossroads).
 /// A run shorter than 40 ft is dropped. Pushed onto `lanes`; the points the runs reach out to.
-pub(super) fn ring(site: &Site, well: P, rr: f64, lanes: &mut Vec<(Vec<P>, f64)>, n_roads: usize, spur: &[(P, P)]) -> Vec<P> {
-    let n = RING_N;
-    let at = |k: usize| {
-        let a = std::f64::consts::TAU * (k % n) as f64 / n as f64;
-        (add(well, polar_pt(rr, a)), [-libm::sin(a), libm::cos(a)])
-    };
+pub(super) fn ring(site: &Site, green: &Green, lanes: &mut Vec<(Vec<P>, f64)>, n_roads: usize, spur: &[(P, P)]) -> Vec<P> {
+    let n = green.ring.len();
+    let at = |k: usize| green.at(k as i64);
     let ways = &lanes[..];
-    // (The last of a spur ending on the ring (`spur_well`) is not given way to: it ends at a node of it.)
+    // (The last of a spur ending on the ring (`Green::beyond`) is not given way to: it ends at a node of it.)
     let by_spur = |s: &[P]| spur.iter().any(|&(a, b)| dist(a, s[0]) < 1e-6 && dist(b, s[1]) < 1e-6);
     let road_d = |p: P| (0..n_roads).flat_map(|j| ways[j].0.windows(2).filter(|s| !by_spur(s)).map(move |s| seg_dist(p, s[0], s[1]) - 0.5 * ways[j].1)).fold(f64::MAX, f64::min);
     let crosses_road = |a: P, b: P| (0..n_roads).any(|j| ways[j].0.windows(2).any(|s| !by_spur(s) && seg_cross(a, b, s[0], s[1]).is_some()));
@@ -171,36 +145,30 @@ pub(super) fn ring(site: &Site, well: P, rr: f64, lanes: &mut Vec<(Vec<P>, f64)>
         }
         Some((j, path))
     };
-    // (Where the roads cross the ring's circle: the angle there, the road, the point, its way.)
+    // (Where the roads cross the ring: where on it (`Green::pos`), the road, the point, its way.)
     let mut rims: Vec<(f64, usize, P, P)> = Vec::new();
     for j in 0..n_roads {
         for s in ways[j].0.windows(2) {
-            let (w, e) = (sub(s[0], well), sub(s[1], s[0]));
-            let (qa, qb, qc) = (dot(e, e), dot(w, e), dot(w, w) - rr * rr);
-            let disc = qb * qb - qa * qc;
-            if qa < 1e-9 || disc < 0.0 {
-                continue;
-            }
-            for t in [(-qb - crate::core::sqrt(disc)) / qa, (-qb + crate::core::sqrt(disc)) / qa] {
+            let e = sub(s[1], s[0]);
+            let Some((t0, t1)) = green.cross(s[0], s[1], 0.0) else { continue };
+            for t in [t0, t1] {
                 if (0.0..=1.0).contains(&t) {
                     let x = add(s[0], mul(e, t));
-                    rims.push((libm::atan2(x[1] - well[1], x[0] - well[0]), j, x, e));
+                    rims.push((green.pos(x), j, x, e));
                 }
             }
         }
     }
-    // (From the ring's point `k` on (`dir` 1: anticlockwise) to a road: round the circle to where one
-    // crosses it within 50° on, else straight on along its tangent to the first road it meets. The
+    // (From the ring's point `k` on (`dir` 1: anticlockwise) to a road: round it to where one
+    // crosses it within `RING_ON_LAID`, else straight on along its tangent to the first road it meets. The
     // points on from `k`.)
-    let step = std::f64::consts::TAU / n as f64;
     let reach = |k: usize, dir: f64| -> Option<(usize, Vec<P>)> {
         let (p, t) = at(k);
-        let a = step * (k % n) as f64;
-        let on = |b: f64| (dir * (b - a)).rem_euclid(std::f64::consts::TAU);
-        let rim = rims.iter().filter(|r| on(r.0) > 1e-6 && on(r.0) <= 50f64.to_radians()).min_by(|x, y| on(x.0).total_cmp(&on(y.0)));
+        let on = |b: f64| (dir * (b - (k % n) as f64)).rem_euclid(n as f64);
+        let rim = rims.iter().filter(|r| on(r.0) > 1e-6 && on(r.0) <= RING_ON_LAID).min_by(|x, y| on(x.0).total_cmp(&on(y.0)));
         if let Some(&(b, j, x, e)) = rim {
             // (The ring's points short of it, then it.)
-            let mut path: Vec<P> = (1..4i64).take_while(|&i| i as f64 * step < on(b) - 0.02).map(|i| at((k as i64 + dir as i64 * i).rem_euclid(n as i64) as usize).0).collect();
+            let mut path: Vec<P> = (1..4i64).take_while(|&i| (i as f64) < on(b) - 0.08).map(|i| green.at(k as i64 + dir as i64 * i).0).collect();
             path.push(x);
             if let Some(hit) = to(p, path, j, e) {
                 return Some(hit);
@@ -354,22 +322,20 @@ pub(super) fn bend_to(site: &Site, own: &[P], me: usize, lanes: &[(Vec<P>, f64)]
 
 /// A run of the ring (lane `li`, its points `pts` toward the end) left short of a road once the village
 /// is laid out (`ring` gave way to a lane since cut back, or the run was cut back to its last house):
-/// on round the circle to where a road crosses it within `RING_ON_DEG`, else along its last piece to
+/// on round the ring to where a road crosses it within `RING_ON`, else along its last piece to
 /// a road within `RING_REACH_FT` (at `RING_T_DEG` or squarer), as `ring`'s runs. Each piece over dry
 /// ground, across no way but its road at its end, its band clear of the buildings and plots; the last
 /// at `RING_T_LATE_DEG` or squarer to the road. The road and the points on, the last on it.
 pub(super) fn ring_on(g: &Ground, l: &Layout, lanes: &[(Vec<P>, f64)], li: usize, n_roads: usize, pts: &[P]) -> Option<(usize, Vec<P>)> {
-    let (well, green) = g.green;
+    let green = &g.green;
     let n = pts.len();
-    if green <= 0.0 || n < 2 || !on_ring(pts, well, green + 0.5 * LANE_W) {
+    if n < 2 || !on_ring(pts, green) {
         return None;
     }
-    let rr = green + 0.5 * LANE_W;
     let (e, prev) = (pts[n - 1], pts[n - 2]);
-    let r_e = sub(e, well);
-    let dir = if cross(r_e, sub(e, prev)) >= 0.0 { 1.0 } else { -1.0 };
-    let a0 = libm::atan2(r_e[1], r_e[0]);
-    let on = |b: f64| (dir * (b - a0)).rem_euclid(std::f64::consts::TAU);
+    let dir = if cross(sub(e, green.c), sub(e, prev)) >= 0.0 { 1.0 } else { -1.0 };
+    let (a0, n_ring) = (green.pos(e), green.ring.len() as f64);
+    let on = |b: f64| (dir * (b - a0)).rem_euclid(n_ring);
     // (A piece from `a` to `b`, the last onto road `j` (along `tg`) or none.)
     let piece_ok = |a: P, b: P, last: Option<(usize, P)>| {
         let v = sub(b, a);
@@ -397,21 +363,17 @@ pub(super) fn ring_on(g: &Ground, l: &Layout, lanes: &[(Vec<P>, f64)], li: usize
         let band = if vl - short > 0.5 { quad(a, u, LANE_W, vl - short) } else { Vec::new() };
         dry && clear && g.lane_off_green(a, b) && (band.is_empty() || (!building_hit(l, &band, None) && !g.plot_hit(&band)))
     };
-    // (Where the roads cross the circle ahead within `RING_ON_DEG`, the nearest first.)
+    // (Where the roads cross the ring ahead within `RING_ON`, the nearest first.)
     let mut rims: Vec<(f64, usize, P, P)> = Vec::new();
     for j in 0..n_roads {
         for s in lanes[j].0.windows(2) {
-            let (w, ev) = (sub(s[0], well), sub(s[1], s[0]));
-            let (qa, qb, qc) = (dot(ev, ev), dot(w, ev), dot(w, w) - rr * rr);
-            let disc = qb * qb - qa * qc;
-            if qa < 1e-9 || disc < 0.0 {
-                continue;
-            }
-            for t in [(-qb - crate::core::sqrt(disc)) / qa, (-qb + crate::core::sqrt(disc)) / qa] {
+            let ev = sub(s[1], s[0]);
+            let Some((t0, t1)) = green.cross(s[0], s[1], 0.0) else { continue };
+            for t in [t0, t1] {
                 if (0.0..=1.0).contains(&t) {
                     let x = add(s[0], mul(ev, t));
-                    let b = libm::atan2(x[1] - well[1], x[0] - well[0]);
-                    if on(b) > 1e-3 && on(b) <= RING_ON_DEG.to_radians() {
+                    let b = green.pos(x);
+                    if on(b) > 0.01 && on(b) <= RING_ON {
                         rims.push((on(b), j, x, ev));
                     }
                 }
@@ -419,11 +381,10 @@ pub(super) fn ring_on(g: &Ground, l: &Layout, lanes: &[(Vec<P>, f64)], li: usize
         }
     }
     rims.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let step = std::f64::consts::TAU / RING_N as f64;
-    // (The ring's own points on from `e` short of `upto` (radians on), on its lattice.)
+    // (The ring's own points on from `e` short of `upto` (pieces on).)
     let lattice = |upto: f64| -> Vec<P> {
-        let k0 = if dir > 0.0 { crate::core::floor(a0 / step) + 1.0 } else { crate::core::ceil(a0 / step) - 1.0 };
-        (0..RING_N as i64).map(|i| (k0 + dir * i as f64) * step).take_while(|&a| on(a) < upto - 0.02).filter(|&a| on(a) > 0.02).map(|a| add(well, polar_pt(rr, a))).collect()
+        let k0 = if dir > 0.0 { crate::core::floor(a0) + 1.0 } else { crate::core::ceil(a0) - 1.0 };
+        (0..green.ring.len() as i64).map(|i| k0 + dir * i as f64).take_while(|&a| on(a) < upto - 0.08).filter(|&a| on(a) > 0.08).map(|a| green.at(a as i64).0).collect()
     };
     // (A path on: every piece fine, the last onto road `j` along `tg`.)
     let path_ok = |path: &[P], j: usize, tg: P| {
@@ -476,15 +437,14 @@ pub(super) fn ring_on(g: &Ground, l: &Layout, lanes: &[(Vec<P>, f64)], li: usize
 }
 
 /// The lanes ending by the green (cut `RING_CLEAR_FT` outside the ring by `outside`, or left there)
-/// run on to it (`ring`, lanes `ring`): straight on, else turned toward the green's middle by up to
+/// run on to it (`ring`, lanes `ring`): straight on, else turned toward the green by up to
 /// 45°, to meet it at `RING_T_DEG` or squarer within `RING_REACH_FT`, over dry ground and across no
 /// way; else the same from up to 40 ft back along it (a lane running by the green, not at it); else
 /// all that at `RING_T_LATE_DEG`. A node
 /// of the ring's there. Else it is cut back to `RING_OFF_FT` outside the ring (`off_rim`: no house is
 /// laid by its end on the green's rim), or dropped where too little is left and no lane meets it;
 /// else left to `settle_ends`.
-pub(super) fn to_ring(site: &Site, well: P, rr: f64, lanes: &mut [(Vec<P>, f64)], n_roads: usize, ring: std::ops::Range<usize>) {
-    let rc = rr + RING_CLEAR_FT;
+pub(super) fn to_ring(site: &Site, green: &Green, lanes: &mut [(Vec<P>, f64)], n_roads: usize, ring: std::ops::Range<usize>) {
     for li in n_roads..ring.start {
         for tail in [false, true] {
             if lanes[li].0.len() < 2 {
@@ -495,7 +455,7 @@ pub(super) fn to_ring(site: &Site, well: P, rr: f64, lanes: &mut [(Vec<P>, f64)]
                 pts.reverse();
             }
             let e = pts[pts.len() - 1];
-            if dist(e, well) > rc + 10.0 || on_way(lanes, li, e) {
+            if green.out(e) > RING_CLEAR_FT + 10.0 || on_way(lanes, li, e) {
                 continue;
             }
             let total = path_len(&pts, false);
@@ -515,24 +475,18 @@ pub(super) fn to_ring(site: &Site, well: P, rr: f64, lanes: &mut [(Vec<P>, f64)]
                     continue;
                 }
                 let d = mul(sub(e, prev), 1.0 / dist(e, prev));
-                let inward = mul(sub(well, e), 1.0 / dist(well, e));
+                let inward = mul(green.dirs(e).1, -1.0);
                 let side = if cross(d, inward) >= 0.0 { 1.0 } else { -1.0 };
                 let gap = libm::acos(dot(d, inward).clamp(-1.0, 1.0));
                 for turn in [0.0, 10.0, 20.0, 30.0, 40.0, 45.0] {
                     let dir = rotate(d, side * f64::to_radians(turn).min(gap));
-                    // (Where it meets the ring: |e + t dir - well| = rr, the nearer.)
-                    let w = sub(e, well);
-                    let (b, c) = (dot(w, dir), dot(w, w) - rr * rr);
-                    let disc = b * b - c;
-                    if disc < 0.0 {
-                        continue;
-                    }
-                    let t = -b - crate::core::sqrt(disc);
+                    // (Where it meets the ring.)
+                    let Some((t, _)) = green.cross(e, add(e, dir), 0.0) else { continue };
                     if t <= 0.0 || t > RING_REACH_FT {
                         continue;
                     }
                     let y = add(e, mul(dir, t));
-                    let tg = [-(y[1] - well[1]) / rr, (y[0] - well[0]) / rr];
+                    let tg = green.dirs(y).0;
                     if cross(dir, tg).abs() < t_min {
                         continue;
                     }
@@ -557,13 +511,13 @@ pub(super) fn to_ring(site: &Site, well: P, rr: f64, lanes: &mut [(Vec<P>, f64)]
                     cut.reverse();
                 }
                 lanes[li].0 = cut;
-            } else if let Some(mut cut) = off_rim(&pts, well, rr, junction) {
+            } else if let Some(mut cut) = off_rim(&pts, green, junction) {
                 // (It cannot meet the ring: back out of the green's reach, no house laid by its rim.)
                 if !tail {
                     cut.reverse();
                 }
                 lanes[li].0 = cut;
-            } else if junction <= 0.0 && dist(e, well) <= rr + RING_OFF_FT {
+            } else if junction <= 0.0 && green.out(e) <= RING_OFF_FT {
                 // (Too little of it off the green's rim, nothing on it: dropped.)
                 lanes[li].0.clear();
             }
@@ -571,13 +525,13 @@ pub(super) fn to_ring(site: &Site, well: P, rr: f64, lanes: &mut [(Vec<P>, f64)]
     }
 }
 
-/// A lane by the green (`pts` toward its end) that cannot meet the ring (centre line `rr` round `well`)
+/// A lane by the green (`pts` toward its end) that cannot meet the ring
 /// cut back to where it is `RING_OFF_FT` outside it, but not short of its last junction (`junction` ft
 /// along) nor to under 25 ft: the lane then, if cut.
-fn off_rim(pts: &[P], well: P, rr: f64, junction: f64) -> Option<Vec<P>> {
+fn off_rim(pts: &[P], green: &Green, junction: f64) -> Option<Vec<P>> {
     let total = path_len(pts, false);
     let mut at = total;
-    while at > 0.0 && dist(point_along(pts, at).0, well) <= rr + RING_OFF_FT {
+    while at > 0.0 && green.out(point_along(pts, at).0) <= RING_OFF_FT {
         at -= 2.0;
     }
     (at < total && at >= 25.0 && at >= junction + 1.0).then(|| cut_at(pts, at))

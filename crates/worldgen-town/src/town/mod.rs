@@ -1091,9 +1091,9 @@ impl Site<'_> {
             (0..n).any(|j| self.near_network_road(lerp(a, b, j as f64 / n as f64), 6.0))
         }) || self.near_network_road(centroid(poly), 6.0)
     }
-    /// Within `margin` ft of a network road's edge (`p` local; the curve every ~20 ft).
-    fn near_network_road(&self, p: P, margin: f64) -> bool {
-        let roads = self.roads.get_or_init(|| {
+    /// The network roads near it (`Site::roads`) and their grid.
+    fn network(&self) -> &(Vec<(P, P, f64)>, FastMap<(i64, i64), Vec<u32>>) {
+        self.roads.get_or_init(|| {
             let (c, r) = (self.center, self.reach);
             let mut out = Vec::new();
             for (ri, k) in self.t0.roads.segments_near([c[0] - r, c[1] - r, c[0] + r, c[1] + r], 0.0) {
@@ -1113,7 +1113,11 @@ impl Site<'_> {
                 }
             }
             (out, grid)
-        });
+        })
+    }
+    /// Within `margin` ft of a network road's edge (`p` local; the curve every ~20 ft).
+    fn near_network_road(&self, p: P, margin: f64) -> bool {
+        let roads = self.network();
         let cell = (crate::core::floor(p[0] / ROAD_CELL) as i64, crate::core::floor(p[1] / ROAD_CELL) as i64);
         roads.1.get(&cell).into_iter().flatten().any(|&i| {
             let (a, b, hw) = roads.0[i as usize];
@@ -1483,11 +1487,13 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
         belfry::raise_all(&mut l, Some(&generated));
         wings::shape_all(&mut l, Some((world, &generated)), site.tree);
     }
-    wings::shape_homes(&mut l, None);
+    // (A village's lanes and the roads through it are the streets its cottages face.)
+    let ways: Vec<(P, P, f64)> = if s.tier == Tier::Village { village::ways(&site, &l) } else { Vec::new() };
+    wings::shape_homes(&mut l, None, &ways);
     round_off(&mut l, Some(&site));
     fields::crofts_off_sand(&site, &mut l);
     // (0.68: its share of the open country's farmland past its own, `country`.)
-    let lattice = country::fill(world, t0, index, s, &mut l);
+    let lattice = country::fill(world, t0, index, s, &mut l, &ways);
     fields::assign(&site, s.seed, &mut l);
     for (i, info) in lattice {
         l.field_info[i] = info;

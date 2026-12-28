@@ -745,6 +745,12 @@ pub fn battle(l: &Layout, t0: &T0, rect: [f64; 4], blocked: &dyn Fn(P) -> bool, 
                 }
             }
         }
+        // (0.68 cities) And those behind a village's cottages.
+        for p in l.crofts.iter().filter(|p| boxes_meet(bbox(&p.pts), rect)) {
+            if let Some((ground, info)) = super::village::tilled(l, p, crate::battle::land_biome(t0, l.center)).filter(|t| t.1.kind == FieldUse::Orchard) {
+                orchard(&ground, info.angle as f64, rect, out);
+            }
+        }
         for b in l.buildings.iter().filter(|b| windmill(b) && b.poly.len() >= 3) {
             let (c, r) = mill_ring(b);
             if inside(c) {
