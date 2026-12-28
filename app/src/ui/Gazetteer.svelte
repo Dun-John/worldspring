@@ -152,6 +152,8 @@
   });
 
   let listEl = $state<HTMLElement | null>(null);
+  /** How tall the search and tabs are: rows scrolled to stop under them. */
+  let findH = $state(0);
   /** Show a settlement's or site's row in the list: its tab and kind open, the row opened (a
    * settlement's places too), scrolled to and marked for a moment. */
   async function reveal(id: string) {
@@ -504,7 +506,7 @@
   {/if}
 {/snippet}
 
-<aside class="gazetteer" aria-label="Gazetteer">
+<aside class="gazetteer" aria-label="Gazetteer" style:--find-h="{findH}px">
   {#if current}
     <!-- A place's page: its name (the players see it), its label hidden or shown, its note. -->
     {@const id = current}
@@ -539,18 +541,21 @@
     {/if}
     <NoteEditor {note} label="Note · only you see it" placeholder="Lore, hooks, secrets…" tagsAlways onSave={(text, tags) => setNote(id, text, tags)} />
   {:else}
-    <div class="ws-seg" role="tablist" aria-label="What to list" tabindex="-1" bind:this={strip} onkeydown={tabKey}>
-      {#each STRIP as t (t.key)}
-        <button role="tab" id="gaz-tab-{t.key}" aria-selected={tab === t.key} aria-controls="gaz-tabpanel" tabindex={tab === t.key ? 0 : -1} class:on={tab === t.key} onclick={() => (tab = t.key)}>{t.label}</button>
-      {/each}
-    </div>
-    <input class="ws-input" type="search" placeholder={withNotes ? 'Find notes…' : 'Find a name or note…'} bind:value={q} aria-label={withNotes ? 'Find notes' : 'Find a name or note'} />
-    {#if here || (!withNotes && (hidden.length || showHidden))}
-      <div class="bar">
-        {#if here}<button class="ws-chip here" onclick={() => openPage(here.id)} title="{here.name}: its name and your note on it"><Icon name="pin" size={12} /> <span>{here.name}</span></button>{/if}
-        {#if !withNotes && (hidden.length || showHidden)}<button class="ws-chip" class:on={showHidden} aria-pressed={showHidden} onclick={() => (showHidden = !showHidden)} title="Names hidden from both maps"><Icon name="eye-off" size={12} /> Show hidden</button>{/if}
+    <!-- (Stays put while the list scrolls under it.) -->
+    <div class="find" bind:clientHeight={findH}>
+      <div class="ws-seg" role="tablist" aria-label="What to list" tabindex="-1" bind:this={strip} onkeydown={tabKey}>
+        {#each STRIP as t (t.key)}
+          <button role="tab" id="gaz-tab-{t.key}" aria-selected={tab === t.key} aria-controls="gaz-tabpanel" tabindex={tab === t.key ? 0 : -1} class:on={tab === t.key} onclick={() => (tab = t.key)}>{t.label}</button>
+        {/each}
       </div>
-    {/if}
+      <input class="ws-input" type="search" placeholder={withNotes ? 'Find notes…' : 'Find a name or note…'} bind:value={q} aria-label={withNotes ? 'Find notes' : 'Find a name or note'} />
+      {#if here || (!withNotes && (hidden.length || showHidden))}
+        <div class="bar">
+          {#if here}<button class="ws-chip here" onclick={() => openPage(here.id)} title="{here.name}: its name and your note on it"><Icon name="pin" size={12} /> <span>{here.name}</span></button>{/if}
+          {#if !withNotes && (hidden.length || showHidden)}<button class="ws-chip" class:on={showHidden} aria-pressed={showHidden} onclick={() => (showHidden = !showHidden)} title="Names hidden from both maps"><Icon name="eye-off" size={12} /> Show hidden</button>{/if}
+        </div>
+      {/if}
+    </div>
     <div class="hint">{withNotes ? 'Click a place for its name and note' : 'Click a name to rename it'}: the players see names, never notes.</div>
     <div class="panel" role="tabpanel" id="gaz-tabpanel" aria-labelledby="gaz-tab-{tab}">
       {#if withNotes}
@@ -686,6 +691,23 @@
     color: var(--ink);
     font: 13px/1.4 var(--font);
   }
+  /* (Over the panel body's own padding, so nothing shows round it as the list goes under.) */
+  .find {
+    position: sticky;
+    top: -10px;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: -10px -10px 0;
+    padding: 10px 10px 5px;
+    background: var(--paper-solid);
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .panel .row,
+  .panel button {
+    scroll-margin-top: var(--find-h, 0px);
+  }
   input.edit {
     box-sizing: border-box;
     font: inherit;
@@ -760,7 +782,9 @@
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
+    justify-content: center;
     width: 100%;
+    min-height: var(--row-h);
     padding: 3px 6px;
     border-radius: 3px;
     cursor: pointer;
@@ -816,11 +840,33 @@
     overflow-y: auto;
     min-height: 0;
   }
+  /* (Close rows for a mouse; as big as every other control on touch screens and phones.) */
+  .gazetteer {
+    --row-h: 0px;
+    --row-line: 1.4;
+    --row-align: baseline;
+    --caret-w: 12px;
+  }
+  @media (pointer: coarse) {
+    .gazetteer {
+      --row-h: var(--tap);
+      --row-line: var(--tap);
+      --row-align: center;
+      --caret-w: 30px;
+    }
+  }
+  :global(:root[data-layout='phone']) .gazetteer {
+    --row-h: var(--tap);
+    --row-line: var(--tap);
+    --row-align: center;
+    --caret-w: 30px;
+  }
   .row {
     display: flex;
-    align-items: baseline;
+    align-items: var(--row-align);
     gap: 4px;
     min-width: 0;
+    min-height: var(--row-h);
     border-radius: 3px;
   }
   .row:hover {
@@ -873,6 +919,7 @@
   }
   .name {
     all: unset;
+    line-height: var(--row-line);
     cursor: text;
     min-width: 0;
     overflow: hidden;
@@ -908,6 +955,9 @@
     align-items: center;
     justify-content: center;
     align-self: center;
+    box-sizing: border-box;
+    min-width: var(--row-h);
+    min-height: var(--row-h);
     padding: 2px 3px;
     border-radius: 3px;
     color: var(--ink-warm);
@@ -921,7 +971,8 @@
   }
   .caret,
   .pad {
-    width: 12px;
+    width: var(--caret-w);
+    min-width: var(--caret-w);
     flex: none;
     padding: 2px 0;
   }
@@ -932,20 +983,6 @@
   }
   .count {
     font-weight: normal;
-  }
-  @media (pointer: coarse) {
-    .row {
-      min-height: 40px;
-      align-items: center;
-    }
-    .icon {
-      padding: 10px 8px;
-    }
-    .caret,
-    .pad {
-      width: 26px;
-      padding: 10px 0;
-    }
   }
   .muted {
     color: var(--ink-3);
