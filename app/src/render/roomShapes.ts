@@ -133,9 +133,14 @@ export interface ShapedPlan {
   under: Int32Array;
   /** By room: its shape, cut to the outer wall (null for square rooms). */
   polys: (Pt[] | null)[];
-  /** A round wall tower's outer face (`t:` interiors, no outline): its middle, the shape's radius and the face's. */
-  disc?: { c: Pt; r0: number; r: number };
+  /** A round wall tower's outer wall (`t:` interiors, no outline): its middle, the shape's radius, the
+   * outer face's, and the line its doors and arrow slits stand on (a circle, as an outline's part). */
+  disc?: { c: Pt; r0: number; r: number; line: Pt[] };
 }
+
+/** The outer wall doors and windows stand on: the building's outline, a round wall tower's circle;
+ * null where it stands on the squares. */
+const outerWall = (sp: ShapedPlan): Pt[][] | null => (sp.real ? sp.parts : sp.disc ? [sp.disc.line] : null);
 
 /** A door as drawn: its leaf's closed line (`a`-`b`); off its square edge (`moved`) when it stands
  * on a shaped room's wall or an outer wall drawn off the squares. A door out has a gap in the outer
@@ -409,10 +414,6 @@ export function drawShapedFloors(g: Graphics, sp: ShapedPlan, lv: InteriorLevel,
 /** The walls' ink outline (the style rule's `OUT`), each side of a wall band. */
 export const WALL_OUT = 0.045;
 
-/** The solid wall's pieces: the footprint's squares no room has, the parts of shaped rooms'
- * squares outside their shapes where nothing else shows, a round tower's outer face. */
-export const massOf = (sp: ShapedPlan, lv?: InteriorLevel): Pt[][] => [...massPieces(sp), ...(lv ? discRing(sp, lv) : [])];
-
 /** The solid wall (over the furniture, as walls are), in two passes round the walls' own
  * (`ShapedWalls.paint`): `ink` strokes the pieces' edges twice the outline wide (not those two
  * pieces share: a seam), `tone` fills them after, so only the outline round their union is left
@@ -477,42 +478,51 @@ export function drawMass(g: Graphics, pieces: Pt[][], pass: 'ink' | 'tone', colo
 const TOWER_FACE = 0.58;
 const DISC_SIDES = 48;
 
-/** A round wall tower's outer face: the ring from the room's shape out to the circle, as convex
- * pieces; none where a floor of another room lies (a wall walk's squares leaving the tower). */
-function discRing(sp: ShapedPlan, lv: InteriorLevel): Pt[][] {
-  const d = sp.disc;
-  if (!d) return [];
-  const out: Pt[][] = [];
-  const pt = (a: number, r: number): Pt => [d.c[0] + Math.cos(a) * r, d.c[1] + Math.sin(a) * r];
-  for (let k = 0; k < DISC_SIDES; k++) {
-    const [a0, a1] = [(k / DISC_SIDES) * Math.PI * 2, ((k + 1) / DISC_SIDES) * Math.PI * 2];
-    const am = (a0 + a1) / 2;
-    const m = pt(am, (d.r0 + d.r) / 2);
-    const [i, j] = [Math.floor(m[0]), Math.floor(m[1])];
-    const room = i >= 0 && j >= 0 && i < sp.nx && j < sp.ny ? lv.cells[j * sp.nx + i] : -1;
-    if (room > 0 || (room === 0 && !sp.polys[0])) continue;
-    // (Inner edge on the circle through the shape's corners; its chord's slivers are the squares' mass.)
-    const rin = d.r0 * 0.995;
-    out.push([pt(a0, rin), pt(a1, rin), pt(a1, d.r), pt(a0, d.r)]);
-  }
-  return out;
+/** A round wall tower's outer wall round its room's shape `room` (`ShapedPlan.disc`). */
+function discOf(room: Pt[]): NonNullable<ShapedPlan['disc']> {
+  const xs = room.map((q) => q[0]);
+  const ys = room.map((q) => q[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const c: Pt = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const r0 = (x1 - x0 + y1 - y0) / 4;
+  const r = r0 + TOWER_FACE;
+  return { c, r0, r, line: circle(c, r - WALL_HALF) };
 }
 
-/** The solid wall's pieces (convex). */
+/** A circle as a polygon of `DISC_SIDES`, wound clockwise on screen. */
+const circle = (c: Pt, r: number) => Array.from({ length: DISC_SIDES }, (_, k): Pt => [c[0] + Math.cos((k / DISC_SIDES) * Math.PI * 2) * r, c[1] + Math.sin((k / DISC_SIDES) * Math.PI * 2) * r]);
+
+/** A round wall tower's solid wall: the ring from the room's shape out to its face, as convex pieces, but
+ * where a wall walk's floor comes up to the shape (its squares, and what shows past the shape at its door). */
+function discRing(sp: ShapedPlan, d: NonNullable<ShapedPlan['disc']>): Pt[][] {
+  const { nx, ny } = sp;
+  const floors: Pt[][] = [];
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      if (Math.hypot(i + 0.5 - d.c[0], j + 0.5 - d.c[1]) < d.r + 1 && shownAt(sp, i, j) >= 0) floors.push(squareAt(i, j));
+    }
+  }
+  // (Inner edge on the circle through the shape's corners; its chords' slivers taken in.)
+  const [inner, face] = [circle(d.c, d.r0 * 0.995), circle(d.c, d.r)];
+  return inner.flatMap((p, k) => {
+    const m = (k + 1) % DISC_SIDES;
+    return floors.reduce((pieces, f) => pieces.flatMap((q) => subtractConvex(q, f)), [wound([p, inner[m], face[m], face[k]])]);
+  });
+}
+
+/** The solid wall's pieces (convex): the footprint's squares no room has, the parts of shaped rooms'
+ * squares outside their shapes where nothing else shows; a round wall tower's ring. */
 export function massPieces(sp: ShapedPlan): Pt[][] {
+  if (sp.disc) return discRing(sp, sp.disc);
   const { nx, ny, parts, polys } = sp;
   // (The shapes reach past their own squares, up to half a square: none is covered.)
   const shapes = polys.filter((p): p is Pt[] => !!p?.length).map((p) => ({ p, box: [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))] }));
   const out: Pt[][] = [];
-  const d = sp.disc;
-  const face: Pt[] | null = d ? Array.from({ length: DISC_SIDES }, (_, k): Pt => [d.c[0] + Math.cos((k / DISC_SIDES) * Math.PI * 2) * d.r, d.c[1] + Math.sin((k / DISC_SIDES) * Math.PI * 2) * d.r]) : null;
   for (let j = -1; j <= ny; j++) {
     for (let i = -1; i <= nx; i++) {
       if (shownAt(sp, i, j) !== MASS) continue;
       let pieces = clipParts(squareAt(i, j), parts);
       for (const { p, box } of shapes) if (box[0] < i + 1 && box[2] > i && box[1] < j + 1 && box[3] > j) pieces = pieces.flatMap((q) => subtractConvex(q, p));
-      // (A round tower's own squares, outside its shape: only within the outer face.)
-      if (face && i >= 0 && j >= 0 && i < nx && j < ny && sp.under[j * nx + i] !== -1) pieces = pieces.map((q) => clipConvex(q, face)).filter((q) => q.length);
       out.push(...pieces);
     }
   }
@@ -523,6 +533,7 @@ export function massPieces(sp: ShapedPlan): Pt[][] {
  * door out through an outline), with the floor through a shaped room's thick wall to it. */
 export function doorSegment(sp: ShapedPlan, lv: InteriorLevel, d: InteriorLevel['doors'][number]): DrawnDoor {
   const { nx, ny } = sp;
+  const wall = outerWall(sp);
   const cell = (p: Pt) => (p[0] >= 0 && p[1] >= 0 && p[0] < nx && p[1] < ny ? lv.cells[p[1] * nx + p[0]] : -1);
   const [p, q] = doorSquares(d);
   const [rp, rq] = [cell(p), cell(q)];
@@ -536,7 +547,7 @@ export function doorSegment(sp: ShapedPlan, lv: InteriorLevel, d: InteriorLevel[
     const room = rp >= 0 ? rp : rq;
     const out: Pt = rp >= 0 ? pq : [-pq[0], -pq[1]];
     const edge: Pt = [Math.abs(out[1]), Math.abs(out[0])];
-    const hit = sp.real ? onWall(mid, out, sp.parts) : { at: mid, t: 0, tangent: edge };
+    const hit = wall ? onWall(mid, out, wall) : { at: mid, t: 0, tangent: edge };
     if (!hit) return base;
     const T = hit.tangent;
     const outer = hit.at;
@@ -544,16 +555,16 @@ export function doorSegment(sp: ShapedPlan, lv: InteriorLevel, d: InteriorLevel[
     const depth = sp.polys[room]?.length ? depthTo(sp.polys[room]!, outer, n, mid, out) : null;
     // (With an outline a shaped room ends at the outer wall's inner face or short of it: always
     // through the wall to it.)
-    if (depth !== null && (sp.real || depth > WALL_HALF + 0.02)) {
+    if (depth !== null && (wall || depth > WALL_HALF + 0.02)) {
       // Through a thick wall: the floor from the shaped room's wall to the outer face, square to
       // the wall (kept off the ground outside), the leaf on the inner face swinging in.
       const inner: Pt = [outer[0] - n[0] * depth, outer[1] - n[1] * depth];
       const outerFace: Pt = [outer[0] + n[0] * WALL_HALF, outer[1] + n[1] * WALL_HALF];
       const s = along(inner, T);
       const f = along(outerFace, T);
-      if (sp.real) {
+      if (wall) {
         // (Across a corner the outer face turns: the sides end where they reach it.)
-        const face = offsetPart(nearestPart(outer, sp.parts), sp.parts, WALL_HALF);
+        const face = offsetPart(nearestPart(outer, wall), wall, WALL_HALF);
         [f.a, f.b] = [upTo(s.a, f.a, face), upTo(s.b, f.b, face)];
       }
       return { ...base, ...s, moved: true, outer, inner, threshold: [s.a, s.b, f.b, f.a], room };
@@ -587,6 +598,7 @@ export function onShape(polys: (Pt[] | null)[], lv: InteriorLevel, d: { a: [numb
  * square thick (a shaped room's), embrasures from its inner face. */
 export function drawnWindows(sp: ShapedPlan, lv: InteriorLevel): DrawnWindow[] {
   const { nx, ny } = sp;
+  const wall = outerWall(sp);
   const cellAt = (c: Pt) => (c[0] >= 0 && c[1] >= 0 && c[0] < nx && c[1] < ny ? lv.cells[c[1] * nx + c[0]] : -1);
   const out: DrawnWindow[] = [];
   for (const [x0, y0, x1, y1] of lv.windows) {
@@ -594,7 +606,7 @@ export function drawnWindows(sp: ShapedPlan, lv: InteriorLevel): DrawnWindow[] {
     const [room, dir] = cellAt(p) >= 0 ? [cellAt(p), [q[0] - p[0], q[1] - p[1]] as Pt] : [cellAt(q), [p[0] - q[0], p[1] - q[1]] as Pt];
     if (room < 0) continue;
     const mid: Pt = [(x0 + x1) / 2, (y0 + y1) / 2];
-    const hit = sp.real ? onWall(mid, dir, sp.parts) : { at: mid, t: 0, tangent: [Math.abs(dir[1]), Math.abs(dir[0])] as Pt };
+    const hit = wall ? onWall(mid, dir, wall) : { at: mid, t: 0, tangent: [Math.abs(dir[1]), Math.abs(dir[0])] as Pt };
     if (!hit) continue;
     const at = hit.at;
     const T = hit.tangent;
@@ -706,6 +718,28 @@ export function shapedWalls(sp: ShapedPlan, lv: InteriorLevel, doors: DrawnDoor[
     }
   }
   const grid: WallLines = { rings: [], runs: [] };
+  // A round wall tower's wall walks: their parapets on the squares, from the tower's round wall out (its
+  // own wall is the ring, not its squares' edges; the caps end inside it).
+  const walks: WallLines = { rings: [], runs: [] };
+  if (sp.disc) {
+    const tower = circle(sp.disc.c, sp.disc.r0 + 0.12);
+    const cell = (p: Pt) => (p[0] >= 0 && p[1] >= 0 && p[0] < nx && p[1] < ny ? lv.cells[p[1] * nx + p[0]] : -1);
+    for (const w of lv.walls) {
+      if (!w.exterior) continue;
+      const n = Math.abs(w.b[0] - w.a[0]) + Math.abs(w.b[1] - w.a[1]);
+      const [ux, uy] = [(w.b[0] - w.a[0]) / n, (w.b[1] - w.a[1]) / n];
+      let from: Pt | null = null;
+      for (let t = 0; t <= n; t++) {
+        const at: Pt = [w.a[0] + ux * t, w.a[1] + uy * t];
+        const walk = t < n && !doorSquares({ a: at, b: [at[0] + ux, at[1] + uy] }).some((q) => polys[cell(q)]?.length);
+        if (walk) from ??= at;
+        else if (from) {
+          walks.runs.push(...segOutside(from, at, [tower]));
+          from = null;
+        }
+      }
+    }
+  }
   for (const [a, b] of runs) {
     const at = (t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     for (const s of spansIn(a, b, parts)) for (const [p, q] of segOutside(at(s[0]), at(s[1]), cut)) grid.runs.push([p, q]);
@@ -735,6 +769,7 @@ export function shapedWalls(sp: ShapedPlan, lv: InteriorLevel, doors: DrawnDoor[
   const paint = (g: Graphics, interior: number, exterior: number, color: number, trim = 0) => {
     // (Square caps on the squares' walls: their ends show the ink past the tone without a trim.)
     strokeLines(g, grid, 0, { width: interior, color, cap: 'square' });
+    if (exterior > 0) strokeLines(g, walks, 0, { width: exterior, color, cap: 'square' });
     // (Mitred: the shapes' corners are all obtuse, and a round join is many times the vertices.)
     strokeLines(g, shaped, trim, { width: interior, color, cap: 'butt', join: 'miter' });
     if (exterior > 0) strokeLines(g, outer, trim, { width: exterior, color, cap: 'butt', join: 'miter' });
@@ -869,13 +904,12 @@ function planOf(it: Interior, level: number): { plan: ShapedPlan | null; doors: 
       outlines = it.outlines.filter((_, p) => holds.has(p));
     }
     const plan = shapedPlan(outlines, lv, it.nx, it.ny, footOf(it.levels, it.nx * it.ny));
-    // (A round wall tower: its outer face a circle, not the squares round its round room.)
+    // (A round wall tower: its outer wall a ring round its round room on every floor, not the squares'
+    // edges; nor is what is a wall walk on another floor solid here, the map showing the wall there.)
     const rp = plan && !plan.real && it.id.startsWith('t:') ? plan.polys[0] : null;
     if (plan && rp && lv.rooms[0]?.shape === ROUND && rp.length >= 8) {
-      const xs = rp.map((q) => q[0]);
-      const ys = rp.map((q) => q[1]);
-      const r0 = (Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys)) / 4;
-      plan.disc = { c: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2], r0, r: r0 + TOWER_FACE };
+      plan.disc = discOf(rp);
+      for (let k = 0; k < plan.owner.length; k++) if (plan.owner[k] === MASS) plan.owner[k] = -1;
     }
     const doors = plan ? lv.doors.map((d) => doorSegment(plan, lv, d)) : null;
     // (A yurt's door on the south point of its ring, as the battlemap draws it.)

@@ -27,7 +27,7 @@ import { concealed } from './concealed';
 import { LINE_ROOM } from './hiddenWays';
 import { FIELD_RES, lineWall, nearFloor, roughness, SQUARE_SITES, TERRAIN_CHANNEL, underField, type UnderField } from './underField';
 import { nearestWall, wallDistance, type WallDistance } from './wallField';
-import { drawMass, drawnDoorsOf, drawnWindows, drawOpening, drawShapedFloors, shapedWalls, massOf, WALL_OUT, fromSquares, insetParts, shapedPlanOf, shapeIndex, undergroundWalls, yurtRing, YURT_ROOMS, WALL_HALF, wallTangent, within, type Pt, type ShapedPlan } from './roomShapes';
+import { drawMass, drawnDoorsOf, drawnWindows, drawOpening, drawShapedFloors, shapedWalls, massPieces, WALL_OUT, fromSquares, insetParts, shapedPlanOf, shapeIndex, undergroundWalls, yurtRing, YURT_ROOMS, WALL_HALF, wallTangent, within, type Pt, type ShapedPlan } from './roomShapes';
 import { drawWinders, winderLinks } from './interior/winder';
 import { LAMP_ROOM, drawLampFloor, drawLampGlass, isLampTop } from './interior/lamp';
 import { PLASTER, ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCATTERED, INK, lockColor, TERRAIN_KINDS, SPAN_KINDS, hash2, IRON, padlock, keyGlyph, blob, COVER, underProgram, yardProgram, UNDER_DIM, itemAt, inOutfallWall, itemVariant, BANNERS, floorColor, floorPattern, standsColor, OPEN_TOP, itemColor, wallTone, GLASS } from './interior/look';
@@ -1246,13 +1246,13 @@ export class InteriorLayer {
       // The solid wall over the furniture; the walls; then the floor through thick walls to doors
       // and windows, over them. Each a band in its tone in an ink outline: all the ink first, the
       // tone over it, so walls and mass that meet merge into one outlined band.
-      const mass = massOf(sp, lv);
+      const mass = massPieces(sp);
       // (The players' view: no gap for a secret door they haven't found.)
       const hidden = (k: number) => this.style.player && lv.doors[k].kind === 'secret' && !!this.style.doors && !this.style.doors(locKey(it.id, this.level), k).found && !this.style.doors(locKey(it.id, this.level), k).open;
       const gapped = drawn.map((d, k) => (hidden(k) ? { ...d, inner: undefined, outer: undefined, threshold: undefined } : d));
       // (A yurt's lattice and its ink on a circle: `khana`.)
       const walls = shapedWalls(sp, lv, gapped, panes);
-      const [wi, we] = [lv.roof ? 0.45 : 0.28, ring ? 0 : 0.45];
+      const [wi, we] = [lv.roof && !sp.disc ? 0.45 : 0.28, ring ? 0 : 0.45];
       drawMass(g, mass, 'ink', INK);
       walls.paint(g, wi, we, INK);
       drawMass(g, mass, 'tone', tone);
@@ -1268,7 +1268,8 @@ export class InteriorLayer {
         return r >= 0 && OPEN_TOP.has(lv.rooms[r].kind);
       };
       parapet = sp.real ? kept.filter(open) : null;
-      if (!sp.real) inkedWalls(g, lv.walls.filter((w) => w.exterior), () => 0.45, tone);
+      // (On the squares, but a round wall tower's: its ring and its walks' parapets are drawn already.)
+      if (!sp.real && !sp.disc) inkedWalls(g, lv.walls.filter((w) => w.exterior), () => 0.45, tone);
       for (const d of gapped) if (d.threshold && d.room !== undefined) drawOpening(g, d.threshold, colorOf(d.room), INK);
       for (const w of panes) if (w.splay) drawOpening(g, w.splay, colorOf(w.room), INK);
     } else if (roof) {
@@ -1300,6 +1301,17 @@ export class InteriorLayer {
           g.poly([mx - tx * 0.22 - ty * 0.22, my - ty * 0.22 + tx * 0.22, mx + tx * 0.22 - ty * 0.22, my + ty * 0.22 + tx * 0.22, mx + tx * 0.22 + ty * 0.22, my + ty * 0.22 - tx * 0.22, mx - tx * 0.22 + ty * 0.22, my - ty * 0.22 - tx * 0.22]);
         }
         run -= len;
+      }
+      g.fill(MERLON).stroke({ width: 0.025, color: INK, join: 'miter' });
+    } else if (lv.roof && sp?.disc) {
+      // (A round wall tower's: evenly round its ring, their outer faces on its face.)
+      const { c, r } = sp.disc;
+      const [r0, r1] = [r - 0.47, r - 0.03];
+      const n = Math.round(Math.PI * 2 * r);
+      for (let k = 0; k < n; k++) {
+        const a = ((k + 0.5) / n) * Math.PI * 2;
+        const [ux, uy] = [Math.cos(a), Math.sin(a)];
+        g.poly([[r0, -0.22], [r1, -0.22], [r1, 0.22], [r0, 0.22]].flatMap(([u, v]) => [c[0] + ux * u - uy * v, c[1] + uy * u + ux * v]));
       }
       g.fill(MERLON).stroke({ width: 0.025, color: INK, join: 'miter' });
     } else if (lv.roof && !lv.rooms.some((r) => r.kind === TERRACE) && !isLampTop(lv)) {
