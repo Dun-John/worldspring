@@ -114,17 +114,20 @@ the app's light or dark look.
 If you don't sign in, everything you make (worlds, edits, notes, pictures) stays in this browser on this device.
 Clearing the site's data in your browser settings deletes it, so download the worlds you care about.
 
-- To back up, use World › Library. Download file saves a world with all its changes and pictures as one file,
-  and Open a file… brings it back, here or on another device. Back up all saves every world this browser keeps
-  as one file, and Restore… brings them all back. The app reminds you to download a world once you've changed a
-  lot in it.
+- World › Library says where the world you have open is kept. Save… asks where else to put it: a named copy in this
+  browser, a file with all its changes and pictures, or your account. Open a file… brings a file back, here or on
+  another device. The app reminds you to save a world to a file once you've changed a lot in it.
+- Back up and restore, at the foot of the Library, holds Back up all, which saves every world this browser keeps as
+  one file, and Restore…, which brings them all back.
+- To undo every change you made to a world, use Start over… in the ⋯ menu beside This world. It asks you to type a
+  word first, and the seed, settings and sketch stay.
 - To share a world, use Copy link in World › Library. The link holds the world and its changes while they are
   few. For more changes, or pictures, send the file. (For a big sketched world, the address bar holds only a
   short name that works in this browser.)
 - When you open a world that brings its own changes (a file, a link or a saved world) and you've made changes of
   your own, the app asks which set to keep: yours, its own, or neither. It never mixes them.
 - At play.worldspr.ing you can sign in with Discord or Google, and the Library then also keeps your worlds on
-  your account, under On the server.
+  your account, under In your account.
 - The chip by the breadcrumbs says where the world is kept. Signed in, a world in your account saves itself a few
   seconds after each change, and if it changed elsewhere meanwhile the two sets of changes are merged. Its Play
   session (tokens and their pictures, fog, doors) goes with it, so another device opens the game as you left it;
