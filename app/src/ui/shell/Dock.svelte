@@ -43,9 +43,12 @@
     /** Over the tabs, or in place of them (Edit's groups and tools, Play's tools), told when only the
      * strip shows: a folded dock with a strip shows it alone. */
     strip?: Snippet<[boolean]>;
+    /** Phones: no header: the body has its own (the place card's), which the sheet is dragged by too
+     * (`data-sheet-drag`), and scrolls itself. */
+    bare?: boolean;
     children: Snippet<[boolean]>;
   }
-  let { title, icon, tabs, tab, onTab, onClose, back, actions, ask, waiting = null, strip, children }: Props = $props();
+  let { title, icon, tabs, tab, onTab, onClose, back, actions, ask, waiting = null, strip, bare = false, children }: Props = $props();
 
   const peek = $derived(shell.phone ? shell.snap === 'peek' : shell.collapsed);
 
@@ -92,6 +95,7 @@
     drag = { y: e.clientY, dy: 0, id: e.pointerId };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
+  const bodyDown = (e: PointerEvent) => bare && (e.target as HTMLElement).closest('[data-sheet-drag]') && down(e);
   function move(e: PointerEvent) {
     if (drag && e.pointerId === drag.id) drag.dy = e.clientY - drag.y;
   }
@@ -114,16 +118,18 @@
   class="dock"
   class:peek
   class:phone={shell.phone}
+  class:bare
+  data-dock-open={!shell.phone && !peek ? '' : undefined}
   data-snap={shell.snap}
   aria-label={title}
   bind:clientHeight={sheetH}
   bind:this={el}
-  style:--handle-pad="8px 0 2px"
+  style:--handle-pad={bare ? '10px 0 6px' : '8px 0 2px'}
   style:transform={drag && shell.phone ? `translateY(${Math.max(-120, drag.dy)}px)` : undefined}
 >
   <div class="top" role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={() => (drag = null)}>
     {#if shell.phone}<button class="handle" aria-label="Show more or less of the panel"><span></span></button>{/if}
-    <header>
+    {#if !bare}<header>
       {#if back}<button class="ws-btn quiet back" onclick={back.go} title="Back to {back.label}"><Icon name="chevron-left" size={16} />{back.label}</button>{/if}
       <Icon name={icon} />
       <b class="title wrap">{title}</b>
@@ -134,7 +140,7 @@
         </button>
       {/if}
       <button class="ws-icon-btn" onclick={onClose} aria-label="Close {title}" title="Close"><Icon name="x" /></button>
-    </header>
+    </header>{/if}
     {#if strip}{@render strip(peek)}{/if}
     {#if tabs?.length && !(strip && peek)}
       <div class="ws-strip pad" role="tablist">
@@ -163,7 +169,7 @@
     {/if}
   </div>
   {#if ask}<div class="ask">{@render ask()}</div>{/if}
-  <div class="body">
+  <div class="body" role="presentation" onpointerdown={bodyDown} onpointermove={move} onpointerup={up} onpointercancel={() => (drag = null)}>
     {@render children(peek)}
   </div>
 </aside>
@@ -248,12 +254,28 @@
     padding: 10px;
     overscroll-behavior: contain;
   }
+  /* A low window: it runs to the bottom, and the map's buttons stand beside it while it is open. */
+  :global([data-low]) .dock:not(.phone) {
+    max-height: calc(100dvh - 12px - var(--bar-h, 44px) - 8px - 12px);
+  }
+  :global(:root[data-low]:has([data-dock-open]) [data-map-controls]) {
+    right: calc(var(--dock-w, 0px) + 12px);
+  }
   :global([data-short]) .dock:not(.phone) {
     width: 300px;
     max-height: calc(100dvh - 12px - var(--bar-h, 44px) - 8px - 12px);
   }
   /* A panel with its own foot (Places) scrolls inside, above it. */
   .body:has(> :global(.sites)) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+  }
+  .bare .top {
+    border-bottom: none;
+  }
+  .bare .body {
     display: flex;
     flex-direction: column;
     overflow: hidden;

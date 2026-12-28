@@ -28,6 +28,7 @@
   // remake (the bar makes them all at once). A line says what a change sets aside before it is made;
   // it is asked only when something would be.
   import { PIN_KINDS } from '../editor/sketcher';
+  import { tick } from 'svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -56,13 +57,23 @@
     wait?: (ask: WaitAsk) => Promise<string | null>;
     /** Drop the change waiting. */
     onCancel?: () => void;
+    /** Out: the tab a change waits for Apply on, for its mark. */
+    waitingOn?: 'overview' | 'layout' | null;
   }
-  let { part, made, tier, livesBy, capital, culture, planning = null, pattern = null, signature = null, plan, apply, own = null, wait, onCancel }: Props = $props();
+  let { part, made, tier, livesBy, capital, culture, planning = null, pattern = null, signature = null, plan, apply, own = null, wait, onCancel, waitingOn = $bindable(null) }: Props = $props();
 
-  /** A change worked out that sets something aside, waiting for Apply (raw: its edits are the
-   * world's, plain data to clone and save). */
-  let pending = $state.raw<{ part: typeof part; what: string; p: Extract<SettlePlan, { edits: Edits }> } | null>(null);
-  let note = $state<{ part: typeof part; text: string } | null>(null);
+  type Key = 'culture' | 'signature' | 'economy' | 'size' | 'planning' | 'pattern' | 'pin';
+  /** A change worked out that sets something aside, waiting for Apply under its control (raw: its
+   * edits are the world's, plain data to clone and save). */
+  let pending = $state.raw<{ part: 'overview' | 'layout'; key: Key; what: string; p: Extract<SettlePlan, { edits: Edits }> } | null>(null);
+  let note = $state<{ key: Key; text: string } | null>(null);
+  /** What was chosen in a control, shown there while it is worked out, waits for Apply or is being
+   * made (until the town as it is now says the same). */
+  let asked = $state.raw<{ key: Key; value: string | number } | null>(null);
+  let making = $state.raw<{ key: Key; from: string } | null>(null);
+  $effect(() => {
+    waitingOn = pending?.part ?? null;
+  });
   let busy = $state(false);
   /** The planning slider while it is dragged (changed on release). */
   let dragging = $state<number | null>(null);
@@ -94,23 +105,49 @@
     return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
   }
 
-  /** Work `ask` out; made at once unless it sets something aside (then asked, with the line). */
-  async function change(ask: SettleAsk, how: string) {
-    if (busy) return;
-    const on = part;
+  /** A setting as it is now, to tell when a change has come through. */
+  const stamp = (k: Key) => JSON.stringify(k === 'culture' ? culture : k === 'signature' ? signature : k === 'economy' ? livesBy : k === 'size' ? tier : k === 'planning' ? planning : pattern);
+  /** What a control shows: what was chosen in it, else `now`. */
+  const chosen = <T extends string | number>(k: Key, now: T): T => (asked?.key === k ? (asked.value as T) : now);
+  $effect(() => {
+    if (making && stamp(making.key) !== making.from) asked = making = null;
+  });
+  const drop = () => (pending = asked = making = null);
+  const an = (words: string) => `${/^[aeiou]/i.test(words) ? 'an' : 'a'} ${words}`;
+
+  function make(key: Key, p: Extract<SettlePlan, { edits: Edits }>) {
     pending = null;
+    making = { key, from: stamp(key) };
+    apply(p);
+    // (Refused after all, or the map doesn't answer: the control goes back to how things are.)
+    const mine = asked;
+    setTimeout(() => asked === mine && (asked = making = null), 4000);
+  }
+
+  /** Work `ask` out (`value` chosen in the control `key`); made at once unless it sets something
+   * aside (then asked under the control: `how` says what it will do). */
+  async function change(key: Key, value: string | number, ask: SettleAsk, how: string) {
+    if (busy) return;
+    const on = key === 'planning' || key === 'pattern' ? 'layout' : 'overview';
+    pending = making = null;
     note = null;
+    asked = { key, value };
     busy = true;
+    // (Shown first, so that going back to the old value is a change too.)
+    await tick();
     const p = await plan(ask);
     busy = false;
     if ('error' in p) {
-      note = { part: on, text: p.error };
-      return;
+      note = { key, text: p.error };
+      return drop();
     }
-    if ('unchanged' in p) return;
-    if (p.set_aside > 0) pending = { part: on, what: `${how} Its name, notes, NPCs and plots stay; set aside (in Notes › Gazetteer): ${asideWords(p.by)}.`, p };
-    else apply(p);
+    if ('unchanged' in p) return drop();
+    if (p.set_aside > 0) pending = { part: on, key, what: `${how} Its name, notes, NPCs and plots stay. This will be set aside (in Notes › Gazetteer): ${asideWords(p.by)}.`, p };
+    else make(key, p);
   }
+
+  /** The question comes into view under its control. */
+  const reveal = (el: HTMLElement) => el.scrollIntoView({ block: 'nearest' });
 
   /** A change waiting for a remake: its pin changed, or why not. */
   async function waitFor(ask: WaitAsk) {
@@ -119,7 +156,7 @@
     busy = true;
     const e = await wait(ask);
     busy = false;
-    if (e) note = { part: 'overview', text: e };
+    if (e) note = { key: 'pin', text: e };
   }
 
   const TIERS = ['village', 'town', 'city', 'metropolis'] as const;
@@ -130,36 +167,50 @@
 
 {#snippet later(on: boolean | undefined)}{#if on}<span class="pend" title="Changed: it waits for a remake of the world">pending</span>{/if}{/snippet}
 
+<!-- Under the control `key`: why its change can't be made, or what it will do and set aside. -->
+{#snippet after(key: Key)}
+  {#if note?.key === key}<div class="note bad" role="alert" use:reveal>{note.text}</div>{/if}
+  {#if pending?.key === key}
+    {@const q = pending}
+    <div class="note" role="status" use:reveal>
+      <span>{q.what}</span>
+      <span class="btns">
+        <button class="ws-btn quiet" onclick={drop}>Cancel</button>
+        <button class="ws-btn primary" onclick={() => make(key, q.p)}>Apply</button>
+      </span>
+    </div>
+  {/if}
+{/snippet}
+
 {#if part === 'overview'}
   <div class="settle">
     <label class="row">
       <span class="key">Culture</span>
       <select
         class="ws-input"
-        value={culture ?? -1}
+        value={chosen('culture', culture ?? -1)}
         disabled={culture === null || busy}
         onchange={(e) => {
           const to = Number(e.currentTarget.value);
-          e.currentTarget.value = String(culture ?? -1);
-          void change({ culture: to }, `Laid out anew in the ${CULTURES[to]} culture.`);
+          void change('culture', to, { culture: to }, `Will lay the ${tier} out anew in the ${CULTURES[to]} culture.`);
         }}
       >
         {#if culture === null}<option value={-1}>…</option>{/if}
         {#each CULTURES as c, i (c)}<option value={i}>{c}</option>{/each}
       </select>
     </label>
+    {@render after('culture')}
     {#if signature}
       <label class="row">
         <span class="key" title="The one idea the town is built round. Only what its land allows is listed">Known for</span>
         <select
           class="ws-input"
-          value={signature.set ?? 'auto'}
+          value={chosen('signature', signature.set ?? 'auto')}
           disabled={busy}
           onchange={(e) => {
             const to = e.currentTarget.value;
             const label = signature.can.find((s) => s.name === to)?.label;
-            e.currentTarget.value = signature.set ?? 'auto';
-            void change({ signature: to }, to === 'auto' ? 'Known for what it was generated with.' : to === 'none' ? 'Known for nothing in particular.' : `Laid out as: ${label}.`);
+            void change('signature', to, { signature: to }, to === 'auto' ? `Will lay the ${tier} out anew as it was generated.` : to === 'none' ? `Will lay the ${tier} out anew, known for nothing in particular.` : `Will lay the ${tier} out anew as ${an((label ?? to).toLowerCase())}.`);
           }}
         >
           <option value="auto">Auto ({signature.own?.label ?? 'nothing in particular'})</option>
@@ -167,32 +218,34 @@
           {#each signature.can as s (s.name)}<option value={s.name}>{s.label}</option>{/each}
         </select>
       </label>
+      {@render after('signature')}
     {/if}
     {#if made}
       <label class="row">
         <span class="key">Economy</span>
         <select
           class="ws-input"
-          value={livesBy ?? ''}
+          value={chosen('economy', livesBy ?? '')}
           disabled={busy}
           onchange={(e) => {
             const to = e.currentTarget.value;
-            e.currentTarget.value = livesBy ?? '';
-            void change({ lives_by: to }, `Laid out anew, with ${livingWord(to).toLowerCase()} for its economy.`);
+            void change('economy', to, { lives_by: to }, `Will lay the ${tier} out anew, with ${livingWord(to).toLowerCase()} for its economy.`);
           }}
         >
           {#if !livesBy}<option value="">From its land</option>{/if}
           {#each INLAND as [k, label] (k)}<option value={k}>{label}</option>{/each}
         </select>
       </label>
+      {@render after('economy')}
       <div class="row">
         <span class="key">Size</span>
         <div class="ws-seg ws-grow" role="radiogroup" aria-label="Size">
           {#each ['village', 'town'] as t (t)}
-            <button role="radio" aria-checked={tier === t} class:on={tier === t} disabled={busy} onclick={() => tier !== t && void change({ tier: t as 'village' | 'town' }, `Laid out anew as a ${t}.`)}>{cap(t)}</button>
+            <button role="radio" aria-checked={chosen('size', tier) === t} class:on={chosen('size', tier) === t} disabled={busy} onclick={() => (tier === t ? drop() : void change('size', t, { tier: t as 'village' | 'town' }, `Will lay it out anew as a ${t}.`))}>{cap(t)}</button>
           {/each}
         </div>
       </div>
+      {@render after('size')}
     {:else if own}
       <!-- (These three are its pin's: the world is remade with them.) -->
       <div class="later" role="group" aria-label="Changed by a remake of the world">
@@ -237,6 +290,7 @@
             }}
           />
         </label>
+        {@render after('pin')}
         {#if own.waiting}
           <div class="row note-row" role="status">
             <span class="ws-grow">Waits for a remake: {own.waiting}</span>
@@ -252,11 +306,13 @@
   </div>
 {:else if part === 'layout' && planning}
   {@const v = Math.round(planning.value * 100)}
+  {@const askedPlan = chosen<string | number>('planning', v)}
+  {@const shownPlan = dragging ?? (typeof askedPlan === 'number' ? askedPlan : v)}
   <div class="settle">
     <div class="ws-field">
       <div class="row">
         <span class="ws-grow" id="planned-label">How planned the streets are</span>
-        {#if planning.set}<button class="ws-btn quiet" disabled={busy} title="Back to how it was generated" onclick={() => void change({ planning: 'auto' }, 'Streets planned as generated.')}><Icon name="reset" size={14} /> As generated</button>{/if}
+        {#if planning.set}<button class="ws-btn quiet" disabled={busy} title="Back to how it was generated" onclick={() => void change('planning', 'auto', { planning: 'auto' }, 'Will plan its streets as they were generated.')}><Icon name="reset" size={14} /> As generated</button>{/if}
       </div>
       <input
         type="range"
@@ -264,56 +320,39 @@
         max="100"
         step="1"
         aria-labelledby="planned-label"
-        aria-valuetext="{dragging ?? v}% planned"
-        value={dragging ?? v}
+        aria-valuetext="{shownPlan}% planned"
+        value={shownPlan}
         disabled={busy}
         oninput={(e) => (dragging = Number(e.currentTarget.value))}
         onchange={(e) => {
           const to = Number(e.currentTarget.value);
           dragging = null;
-          e.currentTarget.value = String(v);
-          if (to !== v) void change({ planning: to }, `Streets planned ${to < 30 ? 'as grown' : to < 70 ? 'in part' : 'throughout'} (${to}).`);
+          if (to !== v) void change('planning', to, { planning: to }, `Will lay its streets out anew, ${to < 30 ? 'grown over time' : to < 70 ? 'planned in part' : 'planned throughout'} (${to}%).`);
+          else drop();
         }}
       />
       <div class="ends" aria-hidden="true"><span>Grown over time</span><span>Planned in blocks</span></div>
     </div>
+    {@render after('planning')}
     {#if pattern}
       <label class="row">
         <span class="key" title="How its streets are laid out. Castrum is a square town on two crossing streets; cul-de-sac has lanes ending in courts">Pattern</span>
         <select
           class="ws-input"
           aria-label="Street pattern"
-          value={pattern.set ?? 'auto'}
+          value={chosen('pattern', pattern.set ?? 'auto')}
           disabled={busy}
           onchange={(e) => {
             const to = e.currentTarget.value;
-            e.currentTarget.value = pattern.set ?? 'auto';
-            void change({ pattern: to }, to === 'auto' ? 'Street pattern chosen as generated.' : `Streets laid out as ${patternName(to).toLowerCase()}.`);
+            void change('pattern', to, { pattern: to }, to === 'auto' ? 'Will lay its streets out anew in the pattern its land picks.' : `Will lay its streets out anew in the ${patternName(to).toLowerCase()} pattern.`);
           }}
         >
           <option value="auto">{pattern.auto ? `Auto (${patternName(pattern.pattern).toLowerCase()})` : 'Auto'}</option>
           {#each STREET_PATTERNS as p (p)}<option value={p}>{patternName(p)}</option>{/each}
         </select>
       </label>
+      {@render after('pattern')}
     {/if}
-  </div>
-{/if}
-{#if note && note.part === part}<div class="note bad" role="alert">{note.text}</div>{/if}
-{#if pending && pending.part === part}
-  {@const q = pending}
-  <div class="note" role="status">
-    <span>{q.what}</span>
-    <span class="btns">
-      <button class="ws-btn quiet" onclick={() => (pending = null)}>Cancel</button>
-      <button
-        class="ws-btn primary"
-        onclick={() => {
-          const p = q.p;
-          pending = null;
-          apply(p);
-        }}>Apply</button
-      >
-    </span>
   </div>
 {/if}
 

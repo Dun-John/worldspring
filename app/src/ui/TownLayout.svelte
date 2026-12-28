@@ -21,19 +21,28 @@
   interface Props {
     town: PlanNow;
     onChange: (req: TownRequest, what: string) => void;
+    /** Open Edit › Streets on it. */
+    onStreets: () => void;
     /** Open Edit › Town wall on it. */
     onWalls: () => void;
     onLayOut: () => void;
     /** Back to the generated streets (asked first). */
     onBack: () => void;
   }
-  let { town, onChange, onWalls, onLayOut, onBack }: Props = $props();
+  let { town, onChange, onStreets, onWalls, onLayOut, onBack }: Props = $props();
 
   const plan = $derived(town.plan);
   const streets = $derived(town.streets);
   // (As the generator built them, when the plan says: gate towers apart.)
   const gates = $derived(plan?.walls.gates ?? plan?.corners.filter((c) => c.gate).length ?? 0);
   const towers = $derived(plan ? (plan.walls.towers ?? plan.corners.filter((c) => c.wall && !c.tower_removed).length + (plan.walls.by_hand?.towers_added.length ?? 0)) : 0);
+  /** What can be put back, and what each puts back. */
+  const resets = $derived([
+    { key: 'corners' as const, done: 'corners', label: 'Corners', what: 'The shape of its parts: every corner you moved' },
+    { key: 'patches' as const, done: 'wards', label: 'Wards', what: 'What each part is: its ward, lots, district and joins' },
+    ...(plan?.corners.some((c) => c.square_generated !== undefined) ? [{ key: 'squares' as const, done: 'squares', label: 'Squares', what: 'The squares where streets meet' }] : []),
+    { key: 'all' as const, done: 'all', label: 'Everything', what: 'All of these, and its walls, gates and towers' },
+  ]);
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 </script>
 
@@ -46,7 +55,7 @@
     </label>
     {#if plan.walls.built}<button class="ws-btn" onclick={onWalls}><Icon name="tower" size={16} /> Edit gates and towers</button>{/if}
   {:else if streets}
-    <div class="ws-muted">{streets.walls.length ? `${plural(streets.walls.length, 'wall')} drawn by hand` : 'None drawn'}</div>
+    <div class="ws-muted">{streets.walls.length ? `${plural(streets.walls.length, 'wall')}, to change by hand` : 'None'}</div>
     <button class="ws-btn" onclick={onWalls}><Icon name="wall" size={16} /> {streets.walls.length ? 'Edit walls' : 'Draw a wall'}</button>
   {:else}
     <div class="ws-muted" role="status">{town.note}</div>
@@ -54,12 +63,13 @@
 </div>
 {#if plan || streets}
   <div class="part">
-    <div class="ws-label">Streets by hand</div>
+    <div class="ws-label">One street or ward at a time</div>
+    <div class="ws-muted">This tab sets the whole town. To change one part of it on the map, <button class="ws-link" onclick={onStreets}>open Streets</button>.</div>
     {#if streets}
       <div class="ws-muted">Laid out by hand: {plural(streets.streets.length, 'street')}, {plural(streets.blocks.length, 'block')}</div>
       <button class="ws-btn" disabled={town.busy} onclick={onBack} title="Its streets as generated again"><Icon name="reset" size={16} /> Back to generated</button>
     {:else}
-      <div class="ws-muted">Draw, split and move its streets one by one.</div>
+      <div class="ws-muted">Or lay it out by hand: draw, split and move every street yourself.</div>
       <button class="ws-btn" disabled={town.busy} onclick={onLayOut} title="Its streets as they are now, to change by hand"><Icon name="road" size={16} /> Lay out by hand</button>
     {/if}
   </div>
@@ -69,12 +79,13 @@
   <details class="ws-group">
     <summary>Reset changes</summary>
     <div class="ws-group-body">
-      <div class="resets">
-        <button class="ws-btn" disabled={town.busy} onclick={() => onChange({ reset: 'corners' }, 'corners')} title="Corners as generated">Corners</button>
-        <button class="ws-btn" disabled={town.busy} onclick={() => onChange({ reset: 'patches' }, 'wards')} title="Wards as generated">Wards</button>
-        {#if plan.corners.some((c) => c.square_generated !== undefined)}<button class="ws-btn" disabled={town.busy} onclick={() => onChange({ reset: 'squares' }, 'squares')} title="Squares as generated">Squares</button>{/if}
-        <button class="ws-btn" disabled={town.busy} onclick={() => onChange({ reset: 'all' }, 'all')} title="All as generated"><Icon name="reset" size={16} /> Everything</button>
-      </div>
+      <div class="ws-muted">Puts these back as generated (Undo brings your changes back).</div>
+      {#each resets as r (r.key)}
+        <div class="reset">
+          <span class="ws-grow"><b>{r.label}</b><span class="ws-muted">{r.what}</span></span>
+          <button class="ws-btn" disabled={town.busy} aria-label="Reset {r.label.toLowerCase()}" onclick={() => onChange({ reset: r.key }, r.done)}><Icon name="reset" size={16} /> Reset</button>
+        </div>
+      {/each}
     </div>
   </details>
 {/if}
@@ -96,10 +107,14 @@
     padding-top: 0;
     border-top: none;
   }
-  .resets {
+  .reset {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    align-items: center;
+    gap: 8px;
+  }
+  .reset .ws-muted {
+    display: block;
+    font-size: 12px;
   }
   .aside {
     color: var(--warn);

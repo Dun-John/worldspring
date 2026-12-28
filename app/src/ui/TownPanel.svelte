@@ -214,6 +214,18 @@
     naming = false;
     onNewDistrict?.(false);
   }
+  function nameKey(e: KeyboardEvent) {
+    if (e.key === 'Enter') makeDistrict();
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      stopNaming();
+    }
+  }
+  /** Come into view with the focus. */
+  function toView(el: HTMLElement) {
+    el.focus({ preventScroll: true });
+    (el.closest('.card') ?? el).scrollIntoView({ block: 'nearest' });
+  }
   // (A different patch picked: the name box closes, or opens when a new district was asked for.)
   $effect(() => {
     void selected?.patch;
@@ -222,11 +234,32 @@
   const generatedSquare = $derived(corner ? (corner.square_generated ?? corner.square ?? 'none') : 'none');
 </script>
 
+<!-- The new district's name, for the patch picked. -->
+{#snippet nameBox()}
+  <div class="row">
+    <input class="ws-input ws-grow" type="text" minlength="1" maxlength="80" aria-label="Name of the new district" placeholder="Name (an existing name joins it)" bind:value={newName} disabled={busy} onkeydown={nameKey} use:toView />
+    <button class="ws-btn primary" disabled={busy || !newName.trim()} onclick={makeDistrict}>Make</button>
+    <button class="ws-btn quiet" disabled={busy} onclick={stopNaming}>Cancel</button>
+  </div>
+{/snippet}
+
 <div class="town">
+  {#if newDistrict && streets_ && (plan || !streets)}
+    <!-- (Asked for on the town's card: before all else in the panel, folded down too.) -->
+    <section class="card new" aria-label="New district">
+      {#if naming && selected}
+        <div role="status"><b>Name the new district.</b> It takes the part outlined on the map; click another part to put it there.</div>
+        {#key selected.patch}{@render nameBox()}{/key}
+      {:else}
+        <div role="status" tabindex="-1" use:toView><b>New district.</b> {selected ? 'Open country is in no district: click a part of the town, or give this one a ward that is built on.' : 'Click the part of the town it takes.'}</div>
+        <div class="row"><button class="ws-btn quiet" onclick={stopNaming}>Cancel</button></div>
+      {/if}
+    </section>
+  {/if}
   {#if !peek}
     <div class="head">
       <span class="ws-grow">{#if name}<b>{name}</b>{:else}<span class="ws-muted">No town in view</span>{/if}{#if plan?.edited}<span class="ws-muted"> · laid out by hand</span>{/if}</span>
-      {#if name}<button class="ws-btn quiet" onclick={onSettings} title="Its card: walls, street pattern, districts and the rest"><Icon name="sliders" size={16} /> Settings</button>{/if}
+      {#if name}<button class="ws-btn quiet" onclick={onSettings} title="The town's card, on Layout: settings for the whole town (walls, street pattern, laying it out by hand)"><Icon name="sliders" size={16} /> Settings</button>{/if}
       <button class="ws-btn quiet" class:on={picking} aria-pressed={picking} onclick={onChangeTown} title="Then click a town on the map">{picking ? 'Click a town…' : 'Change town'}</button>
     </div>
   {/if}
@@ -338,12 +371,6 @@
         <button class="ws-btn" disabled={busy} onclick={() => onChange({ walls: true }, 'walls')}><Icon name="wall" size={16} /> Build walls</button>
       </div>
     {/if}
-    {#if newDistrict && streets_ && !naming}
-      <div class="zoom" role="status">
-        <span class="ws-grow">{selected ? 'Open country is in no district: click a part of the town, or give this one a ward that is built on.' : 'Click the part of the town the new district takes.'}</span>
-        <button class="ws-btn quiet" onclick={stopNaming}>Cancel</button>
-      </div>
-    {/if}
     {#if selected && streets_}
       <section class="card" aria-label="Patch">
         <div class="title">
@@ -369,13 +396,7 @@
               <option value="@auto">As generated</option>
               <option value="@new">New district…</option>
             </select>
-            {#if naming}
-              <div class="row">
-                <input class="ws-input ws-grow" type="text" minlength="1" maxlength="80" placeholder="Name (an existing name joins it)" bind:value={newName} disabled={busy} onkeydown={(e) => e.key === 'Enter' && makeDistrict()} />
-                <button class="ws-btn" disabled={busy || !newName.trim()} onclick={makeDistrict}>Make</button>
-                <button class="ws-btn" disabled={busy} onclick={stopNaming}>Cancel</button>
-              </div>
-            {/if}
+            {#if naming && !newDistrict}{@render nameBox()}{/if}
           </div>
         {/if}
         {#if selected.ward === 'park'}
@@ -515,6 +536,13 @@
     padding: 8px;
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
+  }
+  .new {
+    border-color: var(--accent);
+    background: var(--tint);
+  }
+  .new [role='status']:focus {
+    outline: none;
   }
   .dot {
     width: 14px;

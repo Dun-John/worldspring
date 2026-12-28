@@ -381,7 +381,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   /** Play's place card opened up by its Details button (folded again for the next place). */
   let cardOpen = $state(false);
   $effect(() => {
-    void selection;
+    void selectedId;
     cardOpen = false;
   });
 
@@ -526,7 +526,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   function nameOf(id: string): string {
     if (removedKind(id)) return listedName(id, renames, () => unnamed(id));
     const f = overlay?.features.find((g) => g.id === id);
-    return f?.name ?? renames[id] ?? edits.created?.find((c) => c.id === id)?.name ?? unnamed(id);
+    return renames[id] ?? f?.name ?? edits.created?.find((c) => c.id === id)?.name ?? unnamed(id);
   }
 
   /**
@@ -1659,6 +1659,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       layout: {
         town,
         onChange: (req: TownRequest, what: string) => void T.townChange(req, what),
+        onStreets: () => T.openStreets(f),
         onWalls: () => T.openStreets(f, 'walls'),
         onLayOut: () => void T.layOutByHand(f),
         onBack: () => (T.streetBackAsk = true),
@@ -1820,7 +1821,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   const noteSheet = $derived(shell.phone && !!noteSel && !selection && (!shell.section || shell.card));
   // A new place chosen on a phone comes up as a strip (name and actions) over the map.
   $effect(() => {
-    if (!selection) shell.card = false;
+    if (selectedId === null) shell.card = false;
     else if (untrack(() => shell.phone && !shell.section)) shell.snap = 'peek';
   });
 
@@ -2450,6 +2451,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       .map((f) => ({ id: f.id, name: renames[f.id] ?? f.name, kind: f.kind, what: siteWhat(f) }));
   });
 
+  /** The place selected, by id: its card shown anew after a change is still the same place's. */
   const selectedId = $derived(selection ? (selection.kind === 'feature' ? selection.feature.id : selection.hit.id) : null);
   const npcsHere = $derived.by<[string, Npc][]>(() => {
     if (!selectedId) return [];
@@ -2788,8 +2790,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   const clampZoom = (z: number) => Math.max(view.cam.minZoom, Math.min(view.cam.maxZoom, z));
 
   /** Fly to frame `size` ft round a point in the part of the map the UI leaves open (beside the
-   * place card and the dock, above a phone's sheet and tab bar). */
-  function flyToSize(x: number, y: number, size: number) {
+   * place card and the dock, above a phone's sheet and tab bar), at `minPpf` px per ft or closer. */
+  function flyToSize(x: number, y: number, size: number, minPpf = 0) {
     const [W, H] = [view.cam.width, view.cam.height];
     const css = getComputedStyle(document.documentElement);
     const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
@@ -2798,7 +2800,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     const top = px('--top-h') + 12;
     const bottom = px('--sheet-h') + px('--tabbar-h');
     const [w, h] = [Math.max(160, W - left - right), Math.max(160, H - top - bottom)];
-    const zoom = clampZoom(zoomFor(size, w, h));
+    const zoom = clampZoom(Math.max(zoomFor(size, w, h), minPpf > 0 ? Math.log2(minPpf) : -Infinity));
     const ppf = 2 ** zoom;
     view.flyTo({ cx: x + (W / 2 - (left + w / 2)) / ppf, cy: y + (H / 2 - (top + h / 2)) / ppf, zoom });
   }
@@ -3101,7 +3103,13 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       if (!playOn) N.openNote(id);
     };
     view.setRoomNotes(roomNotesOn);
-    view.onOverlay = (o) => (overlay = o);
+    view.onOverlay = (o) => {
+      overlay = o;
+      // (The card of a village or town just added: its people are counted after it is on the map.)
+      const s = selection?.kind === 'feature' && selection.feature.id.startsWith('c:') ? selection.feature : null;
+      const f = s && o?.features.find((g) => g.id === s.id);
+      if (f && f.detail !== s.detail) selection = { kind: 'feature', feature: f };
+    };
     const onKey = createKeyHandler(() => keymap, () => shell.help || shell.account || !!shell.ask || !!versionAsk || !!openAsk || !!restoreAsk);
     window.addEventListener('keydown', onKey);
     // Changes not yet stored are stored before the page goes.
@@ -3232,8 +3240,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       waiting={Q.waitBar}
       title="Place"
       icon="pin"
-      onClose={() => ((selection = null), (shell.card = false))}
-      back={shell.section ? { label: SECTIONS.find((s) => s.key === shell.section)?.label ?? 'panel', go: () => (shell.card = false) } : undefined}
+      bare
+      onClose={() => (selection = null)}
     >
       {#snippet children(peek)}
         {#if selection}{@render placeCard(selection, true, peek)}{/if}
@@ -3664,8 +3672,9 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     <InfoPanel
       {docked}
       {peek}
-      play={shell.section === 'play'}
-      onMore={shell.section === 'play' && !(shell.short && !!shell.section) ? () => (cardOpen = true) : undefined}
+      back={docked && shell.section ? { label: SECTIONS.find((s) => s.key === shell.section)?.label ?? 'panel', go: () => (shell.card = false) } : undefined}
+      play={shell.section === 'play' || (playOn && shell.section !== 'edit')}
+      onMore={shell.section === 'play' && !(shell.short && !!shell.section) ? () => (docked ? (shell.snap = 'half') : (cardOpen = true)) : undefined}
       selection={sel}
       {renames}
       notes={placeNotes}
@@ -3699,7 +3708,11 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       onUnsettle={sel.kind === 'feature' ? P.unsettleAction(sel.feature.id) : undefined}
       settle={sel.kind === 'feature' ? Q.settleCard(sel.feature) : null}
       tab={sel.kind === 'feature' ? T.cardTab(sel.feature.id) : undefined}
-      onTab={(t) => sel.kind === 'feature' && T.setCardTab(sel.feature.id, t)}
+      onTab={(t) => {
+        if (sel.kind === 'feature') T.setCardTab(sel.feature.id, t);
+        // (Tapped on a phone's strip: the sheet comes up to show it.)
+        if (docked && shell.snap === 'peek') shell.snap = 'half';
+      }}
       town={sel.kind === 'feature' && T.streetsCard(sel.feature)?.ok ? townCard(sel.feature) : null}
       wantPlan={T.wantPlan}
       knownFor={sel.kind === 'feature' ? Q.knownFor(sel.feature.id) : null}

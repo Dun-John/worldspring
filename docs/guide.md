@@ -46,8 +46,11 @@ lanes, paths and fences, generated or your own, one at a time or everything in t
 A town's card has all its settings, on tabs. Overview sets its culture, economy, size and what it is known for: a
 canal city, a terraced one, a citadel over the lower town, a ruined quarter, a stepped quarry, a great tree and so on.
 It lists only what the town's land allows. Layout sets how planned its streets are, their pattern and the walls, and
-lays the streets out by hand. Districts lists its districts to show, rename or hide. Notes keeps what you write, with
-the people, plots and places there. The town is laid out anew when you change one of these, and no other town changes.
+lays the streets out by hand. Open Streets, on the card, changes one part of the town at a time on the map.
+Districts lists its districts to show, rename or hide. Notes keeps what you write, with the people, plots and places
+there. The town is laid out anew when you change one of these, and no other town changes.
+If that would set aside changes you made in it, the card says so under the setting and waits for Apply; a dot marks
+the tab. While you play, the card shows the facts and notes, with the rest folded under Settings.
 
 A district's card picks the roof most of its houses have: thatch, slate, clay tile and so on. Its landmarks keep
 their own.
@@ -94,7 +97,7 @@ Radius, or Manual: only what you reveal with the Fog brush; the line under them 
 (shown with Line of sight, or with the fog off, where it has the characters see by line of sight in the dark) and
 the Fog look, a colour or a blur of the map. Its Room names switch (under Every place) shows the rooms' names to the players,
 in every building and site; it is off until you turn it on, and your own view always has them. A character sees 30 ft (6 squares, in the grid's unit) unless you
-change its Sight in its menu, up to 60 squares. The place card is folded in Play; Details opens it.
+change its Sight in its menu, up to 60 squares. The place card is folded in Play; Details opens it, with what changes the place under Settings.
 
 To play with people on their own screens, open the world at [play.worldspr.ing](https://play.worldspr.ing/), sign
 in with Discord or Google, and host a game from Play › Online. Players join by link and type a name. To let them pick their own
