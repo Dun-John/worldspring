@@ -34,7 +34,7 @@ The app has four sections, top right, or keys `1` to `4`:
 |---|---|
 | World (`1`) | Settings makes a world from a seed, a size and a climate (and says whether one of its cities grows round a great tree). Sketch draws the continent you want, and the generator follows it. Library saves, opens, backs up and shares your worlds. |
 | Edit (`2`) | Changes the world. See [Editing](#editing). |
-| Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see. |
+| Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see (its Notes tab lists them). What you deleted, and what was set aside, is folded at the foot of the list. |
 | Play (`4`) | Runs a session. See [Playing](#playing). |
 
 ## Editing
@@ -54,7 +54,8 @@ their own.
 
 To make something new, pick a group (Settlements, Buildings, Roads & water, Land or Rooms) and then a tool in it,
 or press the tool's key. What you change most is in view, and the finer options are under More options. You can
-undo every change, and the Gazetteer lists the roads and fences you removed so you can bring them back.
+undo every change, and the Gazetteer lists the roads and fences you removed under Deleted & set aside, so you can bring
+them back.
 
 | Group › tool | What it does |
 |---|---|
@@ -136,7 +137,7 @@ A newer generator may put rivers, roads and towns in other places, so every vers
 the site. When you open a world made with an older one, you choose: open it as it was made (exactly as before,
 play session too), or upgrade it to the newest and check that your changes still sit where they should. Version
 58 rebuilt every town and site, so a world upgraded across it has what you made on them set aside (Notes ›
-Gazetteer › Set aside), and its play session starts afresh.
+Gazetteer, folded at the foot of the list as Deleted & set aside), and its play session starts afresh.
 
 ## Requirements
 
