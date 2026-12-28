@@ -251,6 +251,11 @@ impl Clone for Settled {
 }
 
 impl Settled {
+    /// Forgets the citadels' rock and the terraced cities' shelves: other cities have them now.
+    pub(crate) fn forget_cities(&mut self) {
+        (self.3, self.4) = Default::default();
+    }
+
     /// The lone castles' rock (`crags::all`), made by `make` the first time.
     pub(super) fn crags(&self, make: impl FnOnce() -> Vec<Crag>) -> &[Crag] {
         self.2.get_or_init(make)

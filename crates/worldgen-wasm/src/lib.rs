@@ -32,6 +32,18 @@ impl Ctx {
     }
 }
 
+impl Ctx {
+    /// The edits changed: created sites (from `old`) and the towns' signatures applied again, and the layouts they
+    /// change forgotten.
+    fn edits_applied(&mut self, old: &[worldgen::world::Created]) {
+        let Some(t0) = &mut self.t0 else { return };
+        if t0.apply_edits(&self.world) {
+            worldgen::town::forget_from(0);
+        }
+        worldgen::town::forget_created(old, &self.world.file.edits.created, t0.settlements.len() + t0.base_pois);
+    }
+}
+
 #[wasm_bindgen]
 impl Ctx {
     #[wasm_bindgen(constructor)]
@@ -126,30 +138,32 @@ impl Ctx {
     pub fn set_edits(&mut self, edits_json: &str) -> Result<(), JsError> {
         let edits: worldgen::world::Edits = serde_json::from_str(edits_json).map_err(|e| JsError::new(&e.to_string()))?;
         let old = std::mem::replace(&mut self.world.file.edits, edits).created;
-        if let Some(t0) = &mut self.t0 {
-            t0.apply_edits(&self.world);
-            worldgen::town::forget_created(&old, &self.world.file.edits.created, t0.settlements.len() + t0.base_pois);
-        }
+        self.edits_applied(&old);
         Ok(())
     }
 
     /// Replace only the edits fields given (a JSON object of whole fields): a big world's live
     /// edits arrive field by field. Created sites are re-applied only when they are among them.
     pub fn set_edit_fields(&mut self, fields_json: &str) -> Result<(), JsError> {
+        let known = self.world.file.edits.signatures.clone();
         let old = self.world.file.edits.set_fields(fields_json).map_err(|e| JsError::new(&e))?;
-        if let Some(old) = old
-            && let Some(t0) = &mut self.t0
-        {
-            t0.apply_edits(&self.world);
-            worldgen::town::forget_created(&old, &self.world.file.edits.created, t0.settlements.len() + t0.base_pois);
+        if old.is_some() || known != self.world.file.edits.signatures {
+            let old = old.unwrap_or_else(|| self.world.file.edits.created.clone());
+            self.edits_applied(&old);
         }
         Ok(())
     }
 
-    /// Change some entries of keyed edits fields (`Edits::patch_fields`): never created sites,
-    /// so nothing else needs doing here.
+    /// Change some entries of keyed edits fields (`Edits::patch_fields`): never created sites, so
+    /// nothing else needs doing here but for the towns' signatures (their rock and terraces are the land's).
     pub fn patch_edits(&mut self, patch_json: &str) -> Result<(), JsError> {
-        self.world.file.edits.patch_fields(patch_json).map_err(|e| JsError::new(&e))
+        let known = self.world.file.edits.signatures.clone();
+        self.world.file.edits.patch_fields(patch_json).map_err(|e| JsError::new(&e))?;
+        if known != self.world.file.edits.signatures {
+            let created = self.world.file.edits.created.clone();
+            self.edits_applied(&created);
+        }
+        Ok(())
     }
 
     /// Dependencies of an encoded job, flattened as 4 u32 per dependency.
@@ -780,6 +794,35 @@ impl Ctx {
             let mut v = pattern::change_own(&mut edits, li, to).to_json();
             v["edits"] = serde_json::to_value(&edits).unwrap_or_default();
             v.to_string()
+        })
+    }
+
+    /// `edits` (JSON) with town layout `layout` (one of the world's own, not a village) known for `to` (a name of
+    /// `lod::signature::NAMES`, `none`, or `auto`: its own) and the edits keyed to its layout set aside
+    /// (`town::signature::change_own`): `{edits, from, to, unchanged, set_aside, set_aside_by}`, or `{error}`. Changes
+    /// nothing here. Without `to`: what it is known for now and what its land allows (`town::signature::to_json`).
+    pub fn set_signature_json(&self, layout: u32, to: Option<String>, edits: &str) -> String {
+        self.with_t0("null", |t0| {
+            use worldgen::town::signature;
+            let mut edits: worldgen::world::Edits = match serde_json::from_str(edits) {
+                Ok(v) => v,
+                Err(e) => return serde_json::json!({ "error": e.to_string() }).to_string(),
+            };
+            let li = layout as usize;
+            if t0.settlements.get(li).is_none_or(|s| s.tier < worldgen::t0::settle::Tier::Town) {
+                return serde_json::json!({ "error": format!("layout {li}: not one of the world's own towns or cities") }).to_string();
+            }
+            if edits.streets.contains_key(&li.to_string()) {
+                return serde_json::json!({ "error": format!("layout {li}: laid out by hand, its streets are drawn") }).to_string();
+            }
+            let Some(to) = to else { return signature::to_json(&self.world, &edits, t0, li).to_string() };
+            match signature::change_own(&self.world, t0, &mut edits, li, &to) {
+                Ok(mut v) => {
+                    v["edits"] = serde_json::to_value(&edits).unwrap_or_default();
+                    v.to_string()
+                }
+                Err(e) => serde_json::json!({ "error": e }).to_string(),
+            }
         })
     }
 

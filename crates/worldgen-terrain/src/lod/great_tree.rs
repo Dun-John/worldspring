@@ -120,7 +120,7 @@ fn roots(at: P, seed: u64) -> Vec<Root> {
     out
 }
 
-/// The world's great trees: none, or its one.
+/// The world's great trees: none, or its one (and any chosen by hand, `Edits.signatures`).
 pub fn all<'a>(world: &World, t0: &'a T0) -> &'a [GreatTree] {
     t0.great_trees.get_or_init(|| super::signature::all(world, t0).iter().enumerate().filter(|(_, s)| **s == Some(Signature::GreatTree)).filter_map(|(k, _)| place(world, t0, k)).collect())
 }

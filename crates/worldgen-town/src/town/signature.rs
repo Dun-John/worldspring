@@ -15,6 +15,49 @@ pub fn of(world: &World, t0: &T0, index: usize) -> Option<Signature> {
     signature::all(world, t0).get(index).copied().flatten()
 }
 
+/// A mark of the signature chosen by hand for layout `index` (0: none, its own; `pattern::mark`).
+pub(super) fn mark(world: &World, t0: &T0, index: usize) -> u64 {
+    signature::by_hand(&world.file.edits, t0, index).map_or(0, |s| s.map_or(1, |s| s as u64 + 2))
+}
+
+/// What town layout `index` of the world's own is known for, for its card and `edit_town`: now, as chosen in
+/// `edits` (`none`: nothing; null: its own), its own, and those its land allows, each `{name, label}`.
+pub fn to_json(world: &World, edits: &crate::world::Edits, t0: &T0, index: usize) -> serde_json::Value {
+    let tier = t0.settlements[index].tier;
+    let own = signature::own(world, t0)[index];
+    let set = signature::by_hand(edits, t0, index);
+    let say = |s: Option<Signature>| s.map(|s| serde_json::json!({ "name": s.name(), "label": s.label(tier) }));
+    let land = signature::land(world, t0, index);
+    let can: Vec<_> = signature::ALL.into_iter().filter(|&s| Some(s) == own || signature::can(world, t0, index, &land, s)).map(|s| say(Some(s))).collect();
+    serde_json::json!({ "signature": say(set.unwrap_or(own)), "set": set.map(|s| s.map_or(signature::PLAIN, |s| s.name())), "own": say(own), "can": can })
+}
+
+/// `edits` with town layout `index` of the world's own known for `to` (a name, `none`, or `auto`: its own again). It
+/// is laid out anew, so the edits keyed to its layout are set aside, as a pattern's change does: `{from, to, unchanged,
+/// set_aside, set_aside_by}`. An error where its land does not allow it.
+pub fn change_own(world: &World, t0: &T0, edits: &mut crate::world::Edits, index: usize, to: &str) -> Result<serde_json::Value, String> {
+    let to = to.trim().to_ascii_lowercase();
+    let own = signature::own(world, t0)[index];
+    if to != "auto" && to != signature::PLAIN {
+        let sig = Signature::parse(&to).ok_or_else(|| format!("signature: one of auto, {}, {}; got {to}", signature::PLAIN, signature::NAMES.join(", ")))?;
+        let land = signature::land(world, t0, index);
+        if Some(sig) != own && !signature::can(world, t0, index, &land, sig) {
+            let can: Vec<&str> = signature::ALL.into_iter().filter(|&s| Some(s) == own || signature::can(world, t0, index, &land, s)).map(|s| s.name()).collect();
+            return Err(format!("signature {to}: its land does not allow it; it could be {}", can.join(", ")));
+        }
+    }
+    let key = index.to_string();
+    let was = signature::by_hand(edits, t0, index);
+    let from = edits.signatures.get(&key).cloned().unwrap_or_else(|| "auto".into());
+    if to == "auto" { edits.signatures.remove(&key) } else { edits.signatures.insert(key, to.clone()) };
+    // (Chosen as it is already: nothing is laid out anew.)
+    let unchanged = from == to;
+    let anew = !unchanged && was.unwrap_or(own) != signature::by_hand(edits, t0, index).unwrap_or(own);
+    let aside: Vec<(&'static str, usize)> = if anew { crate::t0::made::set_aside_by_field(edits, index).into_iter().filter(|a| a.1 > 0).collect() } else { Vec::new() };
+    let by: serde_json::Map<String, serde_json::Value> = aside.iter().map(|&(f, n)| (f.to_string(), n.into())).collect();
+    Ok(serde_json::json!({ "from": from, "to": to, "unchanged": unchanged, "set_aside": aside.iter().map(|a| a.1).sum::<usize>(), "set_aside_by": by }))
+}
+
 /// The share of a ruined quarter's homes that fell; squatters keep the rest.
 const FALLEN: f64 = 0.8;
 /// How much of a town lies in ruins: its share of the buildings, and at the least and the most (homes).

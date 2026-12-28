@@ -62,9 +62,10 @@ pub fn override_in(edits: &Edits, t0: &T0, index: usize) -> Option<Pattern> {
     edits.patterns.get(&index.to_string()).and_then(|v| Pattern::parse(v))
 }
 
-/// A mark of the pattern set for layout `index` (0: none, auto), mixed into the caches' hashes.
+/// A mark of the pattern set for layout `index` (0: none, auto) and of what it is known for by hand
+/// (`signature::mark`), mixed into the caches' hashes.
 pub fn mark(world: &World, t0: &T0, index: usize) -> u64 {
-    override_in(&world.file.edits, t0, index).map_or(0, |p| p.code() as u64 + 1)
+    override_in(&world.file.edits, t0, index).map_or(0, |p| p.code() as u64 + 1) + 8 * super::signature::mark(world, t0, index)
 }
 
 /// The pattern settlement `s` (urban radius `r`, planned `planning`, 0-1) picks from its land

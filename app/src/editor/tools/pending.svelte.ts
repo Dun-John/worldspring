@@ -2,7 +2,7 @@
 // them all), a settlement card's change worked out and made, a village or town added by hand
 // moved, and what the Gazetteer brings back (deleted settlements, removed roads, changed fences).
 // App keeps the markup reading these and the `waiting` check when another world opens.
-import type { ChangedFences, Created, Edits, Feature, Overlay, PatternNow, PinKind, PlanningNow, RemovedRoad, SettlementFacts, Stroke, TownEdit, WorldFile } from '../../gen/protocol';
+import type { ChangedFences, Created, Edits, Feature, Overlay, PatternNow, RoofMaterial, SignatureNow, PinKind, PlanningNow, RemovedRoad, SettlementFacts, Stroke, TownEdit, WorldFile } from '../../gen/protocol';
 import type { MapView } from '../../render/MapView';
 import type { Ask, Remake, Section } from '../../ui/shell/layout.svelte';
 import type { UndoHistory } from '../../ui/shell/history.svelte';
@@ -272,6 +272,19 @@ export function pendingTools(host: PendingHost) {
       const n = r.set_aside ?? 0;
       return { edits: r.edits, change: { tool: 'update_settlement', id, name, pattern: auto ? 'as chosen' : ask.pattern, set_aside: n }, set_aside: n, by: r.set_aside_by ?? {}, count };
     }
+    if (ask.signature !== undefined) {
+      const li = host.layoutIndexOf(id);
+      if (li < 0) return { error: 'It is not on the map now' };
+      const r = await host.view.gen.setSignature(li, ask.signature, now);
+      if (!r) return unanswered;
+      if ('error' in r) return { error: sentence(r.error) };
+      if (!('edits' in r) || r.unchanged || !r.edits) return { unchanged: true };
+      const n = r.set_aside ?? 0;
+      const known = cardSignature?.id === id ? cardSignature.s : null;
+      const label = (ask.signature === 'auto' ? known?.own : known?.can.find((s) => s.name === ask.signature))?.label.toLowerCase();
+      const words = label ? `now ${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label}` : 'known for nothing in particular';
+      return { edits: r.edits, change: { tool: 'update_settlement', id, name, signature: words, set_aside: n }, set_aside: n, by: r.set_aside_by ?? {}, count };
+    }
     const old = now.created ?? [];
     const k = old.findIndex((c) => c.id === id && !c.removed);
     if (k < 0) return { error: 'It was deleted meanwhile' };
@@ -307,6 +320,14 @@ export function pendingTools(host: PendingHost) {
   }
 
   /** Make a settlement card's change, worked out by `planSettlement` (unless others came since). */
+  /** Most of a district's roofs of one covering (null: as its people and wealth have it). */
+  function setRoofs(id: string, material: RoofMaterial | null) {
+    const now = $state.snapshot(host.edits) as Edits;
+    if ((now.roofs?.[id] ?? null) === material) return;
+    const { [id]: _, ...rest } = now.roofs ?? {};
+    host.applyEdits({ ...now, roofs: material ? { ...rest, [id]: material } : rest }, { tool: 'set_roofs', id, material: material ?? 'auto' }, 'user');
+  }
+
   function applySettlement(p: Extract<SettlePlan, { edits: Edits }>) {
     if (p.count !== host.editCount) return host.toast('The world changed meanwhile: try again');
     host.applyEdits(p.edits, p.change, 'user');
@@ -469,6 +490,20 @@ export function pendingTools(host: PendingHost) {
     });
   });
 
+  /** What the selected town is known for now, and could be (null: a village, or one added by hand). */
+  let cardSignature = $state<{ id: string; s: SignatureNow } | null>(null);
+  $effect(() => {
+    const sel = host.selection;
+    void host.edits;
+    if (sel?.kind !== 'feature' || !SETTLEMENT_KINDS.includes(sel.feature.kind)) return;
+    const id = sel.feature.id;
+    const li = host.layoutIndexOf(id);
+    if (li < 0 || id.startsWith('c:')) return;
+    void host.view.gen.setSignature(li, undefined, $state.snapshot(host.edits) as Edits).then((r) => {
+      if (host.selection?.kind === 'feature' && host.selection.feature.id === id) cardSignature = r && 'can' in r ? { id, s: r } : null;
+    });
+  });
+
   /** The selected settlement's Settlement block (culture for all; tier, living, name and Move
    * for a village or town added by hand). */
   function settleCard(f: Feature) {
@@ -484,6 +519,7 @@ export function pendingTools(host: PendingHost) {
       culture: cardCulture?.id === f.id ? cardCulture.culture : null,
       planning: cardPlanning?.id === f.id && !f.id.startsWith('c:') ? cardPlanning.p : null,
       pattern: cardPattern?.id === f.id && !f.id.startsWith('c:') ? cardPattern.p : null,
+      signature: cardSignature?.id === f.id && !f.id.startsWith('c:') ? cardSignature.s : null,
       name: c?.name ?? f.name,
       plan: (a: SettleAsk) => planSettlement(f.id, a),
       apply: applySettlement,
@@ -559,6 +595,7 @@ export function pendingTools(host: PendingHost) {
     moveSettlement,
     settleCard,
     /** What the selected town or city `id` is known for. */
-    knownFor: (id: string) => (cardFacts?.id === id ? cardFacts.f.known_for : null),
+    setRoofs,
+    knownFor: (id: string) => (cardSignature?.id === id ? (cardSignature.s.signature?.label ?? null) : cardFacts?.id === id ? cardFacts.f.known_for : null),
   };
 }

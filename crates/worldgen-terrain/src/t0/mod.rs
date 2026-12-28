@@ -109,6 +109,9 @@ pub struct T0 {
     pub(crate) bluffs: crate::lod::bluffs::Settled,
     /// Its cities' signatures (`lod::signature`), worked out on first use.
     pub(crate) signatures: std::sync::OnceLock<Vec<Option<crate::lod::signature::Signature>>>,
+    /// Those as handed out, and the ones chosen by hand `signatures` was worked out with (`apply_edits`).
+    pub(crate) own_signatures: std::sync::OnceLock<Vec<Option<crate::lod::signature::Signature>>>,
+    chosen: std::collections::BTreeMap<String, String>,
     /// Its great trees (`lod::great_tree`), likewise.
     pub(crate) great_trees: std::sync::OnceLock<Vec<crate::lod::great_tree::GreatTree>>,
     /// (Roadmap 6 R5) Each stretch's index in `roads.roads` by its `rd:` id's number
@@ -788,7 +791,7 @@ impl T0 {
             let next = mips.last().unwrap().downsample();
             mips.push(next);
         }
-        let mut t0 = T0 { height, water, coast, biome, cell_ft, landform: Grid::from_vec(0, 0, Vec::new()), relief: Default::default(), rivers: RiverNet::default(), roads, settlements: Vec::new(), pois: Vec::new(), base_pois: 0, created: Vec::new(), sketched: Vec::new(), made: Vec::new(), lanes: Vec::new(), sea_lanes: Vec::new(), ferries: Vec::new(), craters: Vec::new(), biome_seed, mips, ground_cache: Default::default(), islets: Default::default(), bluffs: Default::default(), signatures: Default::default(), great_trees: Default::default(), road_index: Default::default(), extra: None };
+        let mut t0 = T0 { height, water, coast, biome, cell_ft, landform: Grid::from_vec(0, 0, Vec::new()), relief: Default::default(), rivers: RiverNet::default(), roads, settlements: Vec::new(), pois: Vec::new(), base_pois: 0, created: Vec::new(), sketched: Vec::new(), made: Vec::new(), lanes: Vec::new(), sea_lanes: Vec::new(), ferries: Vec::new(), craters: Vec::new(), biome_seed, mips, ground_cache: Default::default(), islets: Default::default(), bluffs: Default::default(), signatures: Default::default(), own_signatures: Default::default(), chosen: Default::default(), great_trees: Default::default(), road_index: Default::default(), extra: None };
         // Water surfaces follow the ground the terrain is built on along each curve
         // (generated and loaded alike). That ground's lattice is the coarsest spacing
         // (2.5 · 2^n ft) at least a T0 cell.
@@ -842,8 +845,17 @@ impl T0 {
 
     /// Put the world file's created sites after the generated points of interest (replacing
     /// any put there before). Their seeds come from their ids, so a site is the same whenever
-    /// and wherever it is applied.
-    pub fn apply_edits(&mut self, world: &World) {
+    /// and wherever it is applied. Whether the ground of a town changed too: it was given another
+    /// signature by hand (`Edits.signatures`), whose rock or terraces are the land's.
+    pub fn apply_edits(&mut self, world: &World) -> bool {
+        let anew = self.chosen != world.file.edits.signatures;
+        if anew {
+            self.chosen = world.file.edits.signatures.clone();
+            self.signatures = Default::default();
+            self.great_trees = Default::default();
+            self.bluffs.forget_cities();
+            self.made.clear();
+        }
         self.pois.truncate(self.base_pois);
         self.created.clear();
         self.sketch_sites(world);
@@ -873,6 +885,7 @@ impl T0 {
             self.created.push(CreatedSite { removed: c.removed, reach, under, spec });
         }
         self.lanes = if world.file.edits.streets.is_empty() { Vec::new() } else { made::lanes(world, self) };
+        anew
     }
 
     /// The options of the sketch's sites (what lies beneath a ruin or an entrance), from the

@@ -392,6 +392,9 @@ pub struct Layout {
     /// name (`roof::settle_districts`), so that a conversion to a hand town, or a district put in or taken
     /// out by hand, leaves the others' roofs alone.
     pub roof_districts: Vec<(u32, u64)>,
+    /// (0.68 cities) The roofs chosen by hand for its districts (`Edits.roofs`): a district's key, its wealth off, and
+    /// the material most of its homes and shops have.
+    pub roof_chosen: Vec<(u64, roof::Material)>,
     /// (0.68 cities) The buildings of its foreign quarter (`QuarterKind::Foreign`), by id, in id order.
     pub foreign: Vec<u32>,
     /// R5 towns (115): a steppe town's yurts, by building id: the lot each stands on, its trodden
@@ -818,6 +821,7 @@ impl Layout {
             forecourts: Vec::new(),
             yurts: Vec::new(),
             grounds: Vec::new(),
+            roof_chosen: Vec::new(),
             wings: Vec::new(),
             homes: Vec::new(),
             roof_districts: Vec::new(),

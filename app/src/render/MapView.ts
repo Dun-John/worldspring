@@ -284,7 +284,9 @@ export class MapView {
   private madeAsk = 0;
   private readonly townHints = new Map<string, { edit: string; rects: Rect[] }>();
   private readonly streetHints = new Map<string, { records: [string, string][]; rects: Rect[] }>();
-  private districtsAsked = new Set<number>();
+  /** (By which question: an answer to one asked before the town changed is dropped.) */
+  private districtsAsked = new Map<number, number>();
+  private districtAsk = 0;
   /** The last ask for the roads someone named (a later one wins). */
   private roadsAsk = 0;
   private lastDistrictCheck = 0;
@@ -699,11 +701,20 @@ export class MapView {
     for (const t of this.towns) {
       const r = t.r + 1200;
       if (this.districtsAsked.has(t.index) || t.x + r < x0 || t.x - r > x1 || t.y + r < y0 || t.y - r > y1) continue;
-      this.districtsAsked.add(t.index);
+      const ask = ++this.districtAsk;
+      this.districtsAsked.set(t.index, ask);
       void this.gen.districts(t.index).then((list) => {
-        if (this.labels === labels) labels.addDistricts(list, this.renames);
+        if (this.labels === labels && this.districtsAsked.get(t.index) === ask) labels.addDistricts(list, this.renames);
       });
     }
+  }
+
+  /** The great trees, as they stand now (asked once the generators have the edits). */
+  private askGreatTrees() {
+    const layer = this.greatTrees;
+    void this.gen.greatTrees().then((list) => {
+      if (layer === this.greatTrees) layer?.set(list ?? []);
+    }, () => {});
   }
 
   /** Letter the roads someone named as the generators have them now. */
@@ -1397,9 +1408,7 @@ export class MapView {
     }, () => {});
     this.greatTrees = new GreatTrees(this.app.renderer);
     this.greatTrees.canopy = this.canopyOn;
-    void this.gen.greatTrees().then((list) => {
-      if (geom === this.geom) this.greatTrees?.set(list ?? []);
-    }, () => {});
+    this.askGreatTrees();
     this.hexLayer = new HexLayer();
     this.hexGrid = hexGrid(adjusted ?? world.edits);
     this.hexLayer.set(this.hexGrid, geom.map_w_ft, geom.map_h_ft);
@@ -1701,12 +1710,20 @@ export class MapView {
     }
     // The world's own settlements laid out in another culture (`Edits.cultures`): all they reach,
     // as a town re-planned; their district labels, business pins and an open building anew.
+    // A district's roofs chosen (`Edits.roofs`).
+    for (const li of new Set(d.roofs)) {
+      const t = this.towns.find((t) => t.index === li);
+      if (t) rects.push([t.x - 1.5 * t.r, t.y - 1.5 * t.r, t.x + 1.5 * t.r, t.y + 1.5 * t.r]);
+    }
+    // (Known for something else, `Edits.signatures`: its ground too, at every zoom.)
+    const allRects: Rect[] = [];
     for (const key of d.cultures) {
       const li = Number(key);
       const f = this.baseOverlay?.features.filter((g) => ['metropolis', 'city', 'town', 'village'].includes(g.kind))[li];
       if (!f) continue;
       const r = 2.3 * 12 * Math.sqrt(Number(/pop\. ([\d,]+)/.exec(f.detail ?? '')?.[1]?.replace(/,/g, '') ?? 0)) + 200;
       rects.push([f.x - r, f.y - r, f.x + r, f.y + r]);
+      if (d.signatures.includes(key)) allRects.push([f.x - r, f.y - r, f.x + r, f.y + r]);
       this.districtsAsked.delete(li);
       this.labels?.forgetTown(li);
       this.labels?.forgetPlaces(`b:${li}:`);
@@ -1737,7 +1754,9 @@ export class MapView {
     }
     if (rects.length || battleRects.length) {
       const epoch = ++this.editEpoch;
-      this.gen.setEdits(next, rects, epoch, battleRects, changed && { prev, changed }, groundRects, [], groundLevels);
+      this.gen.setEdits(next, rects, epoch, battleRects, changed && { prev, changed }, groundRects, allRects, groundLevels);
+      if (allRects.length) this.tiles?.invalidate(allRects, 0, epoch);
+      if (d.signatures.length) this.askGreatTrees();
       if (rects.length) this.tiles?.invalidate(rects, SITE_MIN_LEVEL, epoch);
       for (const l of new Set(groundLevels)) this.tiles?.invalidate(groundRects.filter((_, i) => groundLevels[i] === l), l, epoch, true);
       this.battle?.invalidate([...rects, ...battleRects], epoch);

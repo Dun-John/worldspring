@@ -43,6 +43,13 @@ Edit starts on Select (`A`). Click anything on the map to see what it is, or dra
 (hold Shift for a lasso). The card that opens deletes or changes what you picked: buildings, roads, streets,
 lanes, paths and fences, generated or your own, one at a time or everything in the box.
 
+A town's card also sets its culture, how planned its streets are, its street pattern and what it is known for: a
+canal city, a terraced one, a citadel over the lower town, a ruined quarter, a great tree and so on. It lists only
+what the town's land allows. The town is laid out anew when you change one of these, and no other town changes.
+
+A district's card picks the roof most of its houses have: thatch, slate, clay tile and so on. Its landmarks keep
+their own.
+
 To make something new, pick a group (Settlements, Buildings, Roads & water, Land or Rooms) and then a tool in it,
 or press the tool's key. Each tool keeps its finer options under More options. You can undo every change, and
 the Gazetteer lists the roads and fences you removed so you can bring them back.

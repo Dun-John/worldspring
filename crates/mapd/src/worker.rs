@@ -47,8 +47,8 @@ impl Gen {
     /// Apply edit ops to the open world's edits (a batch's step).
     pub fn apply_ops(&mut self, ops: &[EditOp]) -> Result<(), String> {
         let Some(ex) = &mut self.ex else { return Ok(()) };
-        // (Only created sites touch generation here.)
-        let old = ops.iter().any(|op| matches!(op, EditOp::Set { field, .. } | EditOp::Unset { field, .. } if field == "created")).then(|| ex.world.file.edits.created.clone());
+        // (Only created sites and the towns' signatures touch generation here.)
+        let old = ops.iter().any(|op| matches!(op, EditOp::Set { field, .. } | EditOp::Unset { field, .. } if field == "created" || field == "signatures")).then(|| ex.world.file.edits.created.clone());
         let done = ops.iter().try_for_each(|op| ex.world.file.edits.apply(op).map(|_| ()));
         if let Some(old) = old {
             created_changed(ex, &old);
@@ -167,7 +167,7 @@ fn set_edits(ex: &mut Executor, edits: Edits) {
 /// Created sites applied again after the edits changed from `old`'s, and the cached layouts of
 /// those that changed forgotten (the rest are kept).
 fn created_changed(ex: &mut Executor, old: &[worldgen::world::Created]) {
-    ex.t0.apply_edits(&ex.world);
+    ex.apply_edits();
     town::forget_created(old, &ex.world.file.edits.created, ex.t0.settlements.len() + ex.t0.base_pois);
 }
 

@@ -217,12 +217,25 @@ fn pick<T: Copy>(u: f64, opts: &[(T, u32)]) -> T {
 const DISTRICT_MAIN: f64 = 0.72;
 const DISTRICT_SECOND: f64 = 0.2;
 
+/// What a district's roofs are rolled by (its last two bits its wealth, `settle_districts`): its name (the far town
+/// of two, one family all through: `twins`).
+pub fn district_key(q: &super::Quarter) -> u64 {
+    let name = if q.kind == super::QuarterKind::Twin { "twin" } else { &q.name };
+    name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, c| (h ^ c as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// The roofs chosen by hand for layout `index`'s districts (`Edits.roofs`): each its number and material.
+pub(super) fn chosen(world: &crate::World, index: usize) -> impl Iterator<Item = (usize, Material)> {
+    let prefix = format!("d:{index}:");
+    let n = prefix.len();
+    world.file.edits.roofs.range(prefix.clone()..).take_while(move |(k, _)| k.starts_with(&prefix)).filter_map(move |(k, m)| Some((k[n..].parse().ok()?, Material::by_name(m)?)))
+}
+
 /// Puts each building in the named district it stands in (`Layout::roof_districts`): its roof then rolls
 /// with its neighbours' (`look`), so a quarter reads as one colour family from above.
 pub(super) fn settle_districts(l: &mut Layout) {
     use super::geom::{bbox, centroid, contains};
     const CELL: f64 = 120.0;
-    let key = |name: &str| name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, c| (h ^ c as u64).wrapping_mul(0x0100_0000_01b3));
     let at = |x: f64| crate::core::floor(x / CELL) as i64;
     // (Its patches by the cells they reach, so that a city's thousands of houses each try a few.)
     let mut cells: crate::core::hash::FastMap<(i64, i64), Vec<(u32, u32)>> = Default::default();
@@ -236,8 +249,7 @@ pub(super) fn settle_districts(l: &mut Layout) {
             }
         }
     }
-    // (The far town of two, one family all through: `twins`.)
-    let keys: Vec<u64> = l.quarters.iter().map(|q| if q.kind == super::QuarterKind::Twin { key("twin") } else { key(&q.name) }).collect();
+    let keys: Vec<u64> = l.quarters.iter().map(district_key).collect();
     let mut out: Vec<(u32, u64)> = l
         .buildings
         .iter()
@@ -406,6 +418,19 @@ pub fn look(l: &Layout, b: &Building) -> Look {
                 (m, shape)
             }
         }
+    };
+    // (The roof chosen by hand for its district, on as many of its homes and shops as share its own.)
+    let chosen = if matches!(role, Role::Home | Role::Trade) && !grand && !l.roof_chosen.is_empty() && h(20) < DISTRICT_MAIN {
+        let d = l.roof_districts.binary_search_by_key(&b.id, |d| d.0).ok().map(|k| l.roof_districts[k].1 & !3);
+        d.and_then(|d| l.roof_chosen.iter().find(|c| c.0 == d)).map(|c| c.1)
+    } else {
+        None
+    };
+    let (material, shape) = match (chosen, shape) {
+        (None, _) | (_, Dome | Round) => (material, shape),
+        (Some(m @ (FlatClay | Whitewash)), _) => (m, Flat),
+        (Some(m), Flat) => (m, pick(u1, &[(Hip, 5), (Gable, 5)])),
+        (Some(m), s) => (m, s),
     };
     // (Roadmap 7, 164) An inn, a tavern or an alehouse pitched in its culture's style, never flat nor
     // domed: in the south its terracotta, in the dry lands low terracotta hips (a rich one's glazed).

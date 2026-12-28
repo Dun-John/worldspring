@@ -123,7 +123,7 @@ lists come back as `{items, found}`): see [Conventions](MCP.md#conventions). The
 | `set_hex_grid` | The overland hex grid: size, orientation, offset, numbers, look (`reset` for the default). |
 | `set_sketch_stroke` | Draw in the world's sketch, or change a stroke (`sk:`); `regenerate` applies it. |
 | `set_design` | Change a site or a building's interior from its text plan (`dry_run`), or `reset` it to as generated. |
-| `edit_town` | Lay a town out anew: move corners, relax, equalize, members, patterns, squares, walls (`dry_run`). |
+| `edit_town` | Lay a town out anew: move corners, relax, equalize, members, patterns, what it is known for, squares, walls (`dry_run`). |
 | `edit_streets` | Lay a town's streets out by hand with ops (`dry_run`). |
 | `remove` | Take things away by `id`/`ids` of any families (one change, all or none), or the world's own buildings and generated objects by place (`what`). |
 | `restore` | Bring back what can come back (created sites, buildings, cleared objects, islets, roads, fences). |

@@ -4,7 +4,8 @@
 //! Handed out in one pass over the world's own settlements, the most populous first: each takes what suits its land
 //! best (`suits`), less what others have taken already, the more the nearer they are, so no two alike stand close.
 //! A function of the generated world alone (`T0::settlements` and the land): a town added by hand is not among them,
-//! so it changes no other's.
+//! so it changes no other's. One chosen by hand (`Edits.signatures`) takes the place of a settlement's own, and changes
+//! no other's either; `T0::apply_edits` forgets what was worked out from the ones before.
 
 use crate::World;
 use crate::core::rng;
@@ -189,9 +190,34 @@ pub fn suits(world: &World, t0: &T0, k: usize, land: &Land, sig: Signature) -> O
     }
 }
 
-/// Each settlement's signature, by its place in `T0::settlements`.
+/// What an edit keeps for a settlement to be known for nothing.
+pub const PLAIN: &str = "none";
+
+/// The signature `edits` choose for one of the world's own towns or cities, layout `k`, if any (`Some(None)`: none).
+pub fn by_hand(edits: &crate::world::Edits, t0: &T0, k: usize) -> Option<Option<Signature>> {
+    if edits.signatures.is_empty() || t0.settlements.get(k).is_none_or(|s| s.tier < Tier::Town) {
+        return None;
+    }
+    let v = edits.signatures.get(&k.to_string())?;
+    if v == PLAIN { Some(None) } else { Signature::parse(v).map(Some) }
+}
+
+/// Whether settlement `k`'s land lets it have `sig` when it is chosen by hand (a world's great trees turned off or not).
+pub fn can(world: &World, t0: &T0, k: usize, land: &Land, sig: Signature) -> bool {
+    match sig {
+        Signature::GreatTree => t0.settlements[k].tier >= Tier::City && super::great_tree::suits(world, t0, k).is_some(),
+        _ => suits(world, t0, k, land, sig).is_some(),
+    }
+}
+
+/// Each settlement's signature, by its place in `T0::settlements`: the one chosen by hand, else its own (`own`).
 pub fn all<'a>(world: &World, t0: &'a T0) -> &'a [Option<Signature>] {
-    t0.signatures.get_or_init(|| {
+    t0.signatures.get_or_init(|| own(world, t0).iter().enumerate().map(|(k, &sig)| by_hand(&world.file.edits, t0, k).unwrap_or(sig)).collect())
+}
+
+/// Each settlement's signature as handed out, whatever the edits choose.
+pub fn own<'a>(world: &World, t0: &'a T0) -> &'a [Option<Signature>] {
+    t0.own_signatures.get_or_init(|| {
         let mut out: Vec<Option<Signature>> = vec![None; t0.settlements.len()];
         let roll = |k: usize, n: i64| rng::unit(rng::hash2(world.stream("signature"), t0.settlements[k].seed as i64, n));
         let mut order: Vec<usize> = (0..out.len()).filter(|&k| t0.settlements[k].tier >= Tier::City || (t0.settlements[k].tier == Tier::Town && roll(k, 0) < TOWN_SHARE)).collect();

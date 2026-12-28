@@ -112,6 +112,7 @@ export type Ask =
   | { op: 'setculture'; layout: number; culture?: number; edits: string }
   | { op: 'setplanning'; layout: number; planning?: number; auto: boolean; edits: string }
   | { op: 'setpatterns'; layout: number; pattern?: string; auto: boolean; edits: string }
+  | { op: 'setsignature'; layout: number; to?: string; edits: string }
   /** Edits with deleted village or town `id` restored, if its spot is free, and what was set aside
    * when it was deleted brought back where it fits (`t0::made::restore`). */
   | { op: 'restoremade'; id: string; edits: string }

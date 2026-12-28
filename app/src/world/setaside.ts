@@ -6,7 +6,7 @@ import type { Edits } from '../gen/protocol';
 import { PARKED_LAYOUT } from '../sync/ops';
 import { removedKind, setAside } from '../ui/gazetteer';
 
-export type AsideField = 'renames' | 'notes' | 'hidden' | 'designs' | 'pockets' | 'buildings' | 'towns' | 'cultures' | 'planning' | 'patterns' | 'streets' | 'npcs' | 'plots';
+export type AsideField = 'renames' | 'notes' | 'hidden' | 'designs' | 'pockets' | 'buildings' | 'towns' | 'cultures' | 'planning' | 'patterns' | 'signatures' | 'roofs' | 'streets' | 'npcs' | 'plots';
 
 /** One thing kept: its field and key (an NPC's or plot's own id), and the place id it names. */
 export interface AsideEntry {
@@ -54,6 +54,8 @@ export function asideList(e: Edits): AsideGroup[] {
   for (const k of Object.keys(e.cultures ?? {})) if (Number(k) >= PARKED_LAYOUT) add('cultures', k, `t:${k}`);
   for (const k of Object.keys(e.planning ?? {})) if (Number(k) >= PARKED_LAYOUT) add('planning', k, `t:${k}`);
   for (const k of Object.keys(e.patterns ?? {})) if (Number(k) >= PARKED_LAYOUT) add('patterns', k, `t:${k}`);
+  for (const k of Object.keys(e.signatures ?? {})) if (Number(k) >= PARKED_LAYOUT) add('signatures', k, `t:${k}`);
+  for (const k of Object.keys(e.roofs ?? {})) if (isAside(k)) add('roofs', k, k);
   // (A town laid out by hand: its header stands for all its records.)
   for (const k of Object.keys(e.streets ?? {})) if (/^\d+$/.test(k) && Number(k) >= PARKED_LAYOUT) add('streets', k, `t:${k}`);
   for (const [k, n] of Object.entries(e.npcs ?? {})) if (n.location && isAside(n.location.id)) add('npcs', k, n.location.id);
@@ -107,6 +109,10 @@ export function asideWhat(x: AsideEntry, e: Edits): string {
       return 'Streets planned otherwise';
     case 'patterns':
       return 'Street pattern set';
+    case 'roofs':
+      return 'A district’s roofs chosen';
+    case 'signatures':
+      return 'Known for something else';
     case 'streets':
       return 'A town laid out by hand';
     case 'npcs':
@@ -135,6 +141,8 @@ export function forgetAside(e: Edits, entries: AsideEntry[]): Edits {
   out.cultures = drop(e.cultures, keys('cultures'));
   out.planning = drop(e.planning, keys('planning'));
   out.patterns = drop(e.patterns, keys('patterns'));
+  out.roofs = drop(e.roofs, keys('roofs'));
+  out.signatures = drop(e.signatures, keys('signatures'));
   const laid = new Set(keys('streets'));
   if (laid.size) {
     out.streets = Object.fromEntries(Object.entries(e.streets ?? {}).filter(([k]) => !laid.has(k.split('/')[0])));

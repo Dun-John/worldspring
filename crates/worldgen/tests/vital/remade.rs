@@ -619,3 +619,116 @@ fn a_culture_change_moves_nothing_else() {
     ex.world.file.edits = e;
     assert_eq!(laid(&ex, li), laid0, "changed back, it is not laid out as before");
 }
+
+/// What a town is known for, chosen by hand (`Edits.signatures`), changes that town and the ground under it alone:
+/// applied to a world that has laid it out already as to one opened with it, the ground, the town and the country round
+/// it are the same; every other town keeps its own; what its land does not allow is refused; and changed back, all is as before.
+#[test]
+fn a_signature_chosen_by_hand_changes_one_town() {
+    use worldgen::lod::signature::{self, NAMES, Signature};
+    use worldgen::t0::settle::Tier;
+    use worldgen::town;
+    let file: WorldFile = serde_json::from_str(&world_json(1)).unwrap();
+    let mut ex = executor(World::new(file.clone()).unwrap());
+    let own = signature::own(&ex.world, &ex.t0).to_vec();
+    let allowed = |ex: &Executor, i: usize, s: Signature| signature::can(&ex.world, &ex.t0, i, &signature::land(&ex.world, &ex.t0, i), s);
+    // The one that raises the ground, and the tree, each on a city that has another by itself.
+    for sig in [Signature::Citadel, Signature::GreatTree] {
+        let Some(li) = (0..ex.t0.settlements.len()).find(|&i| ex.t0.settlements[i].tier == Tier::City && own[i] != Some(sig) && allowed(&ex, i, sig)) else { panic!("no city could have {}", sig.name()) };
+        let s = &ex.t0.settlements[li];
+        let g = &ex.world.geom;
+        let (level, size) = (g.max_level - 3, g.tile_size_ft(g.max_level - 3));
+        let (tx, ty) = ((s.x / size) as u32, (s.y / size) as u32);
+        let (x, y) = (s.x, s.y);
+        let keys: Vec<TileKey> = (0..3).flat_map(|j| (0..3).map(move |i| TileKey::surface(level, tx + i - 1, ty + j - 1))).collect();
+        let near = (0..ex.t0.settlements.len()).filter(|&i| i != li).min_by(|&a, &b| {
+            let d = |i: usize| geom_dist([ex.t0.settlements[i].x, ex.t0.settlements[i].y], [x, y]);
+            d(a).total_cmp(&d(b))
+        });
+        let look = |ex: &mut Executor| -> (Vec<Vec<f32>>, String, String, String) {
+            let ground = keys.iter().map(|k| ex.terrain(*k).padded.to_vec()).collect();
+            let laid = |i: usize| format!("{:?}", *town::layout(&ex.world, &ex.t0, i));
+            (ground, laid(li), laid(near.unwrap()), format!("{:?}", town::country::near(&ex.world, &ex.t0, [x - 9_000.0, y - 9_000.0, x + 9_000.0, y + 9_000.0])))
+        };
+        let before = look(&mut ex);
+        let mut e = ex.world.file.edits.clone();
+        let c = town::signature::change_own(&ex.world, &ex.t0, &mut e, li, sig.name()).unwrap();
+        assert!(c["unchanged"] == false && e.signatures.get(&li.to_string()).map(String::as_str) == Some(sig.name()), "{c}");
+        ex.world.file.edits = e.clone();
+        ex.apply_edits();
+        let now = look(&mut ex);
+        assert!(now.1 != before.1, "{}: the town is as it was", sig.name());
+        assert!(sig != Signature::Citadel || now.0 != before.0, "no crag under the citadel");
+        for (i, s) in signature::all(&ex.world, &ex.t0).iter().enumerate() {
+            assert!(*s == if i == li { Some(sig) } else { own[i] }, "layout {i} is known for something else");
+        }
+        // Opened with it: the same (on a thread of its own, so nothing kept here helps it).
+        let opened = WorldFile { edits: e.clone(), ..file.clone() };
+        let fresh = std::thread::scope(|t| t.spawn(|| look(&mut executor(World::new(opened).unwrap()))).join().unwrap());
+        assert!(fresh.0 == now.0, "{}: the ground differs from a world opened with it", sig.name());
+        assert!(fresh.1 == now.1, "{}: the town differs from a world opened with it", sig.name());
+        assert!(fresh.2 == now.2 && fresh.3 == now.3, "{}: the country round it differs from a world opened with it", sig.name());
+        // Refused where its land does not allow it, changing nothing.
+        if let Some(no) = NAMES.iter().find(|n| Signature::parse(n).is_some_and(|s| own[li] != Some(s) && !allowed(&ex, li, s))) {
+            let was = e.clone();
+            assert!(town::signature::change_own(&ex.world, &ex.t0, &mut e, li, no).is_err() && e == was, "{no} was not refused");
+        }
+        let c = town::signature::change_own(&ex.world, &ex.t0, &mut e, li, "auto").unwrap();
+        assert!(c["unchanged"] == false && e.signatures.is_empty(), "{c}");
+        ex.world.file.edits = e;
+        ex.apply_edits();
+        assert!(look(&mut ex) == before, "{}: changed back, it is not as before", sig.name());
+    }
+}
+
+/// A village added by hand and taken away: what was changed in it is set aside, and brought back with it.
+#[test]
+fn a_village_taken_away_sets_its_changes_aside() {
+    use worldgen::t0::made;
+    use worldgen::world::Created;
+    let mut e = worldgen::world::Edits::default();
+    e.created.push(serde_json::from_value::<Created>(serde_json::json!({ "id": "c:0", "kind": "village", "x": 1000.0, "y": 1000.0, "name": "Added" })).unwrap());
+    e.renames.insert("b:500:3".into(), "The Kept Inn".into());
+    e.roofs.insert("d:500:0".into(), "slate".into());
+    let was = e.clone();
+    let old = e.created.clone();
+    e.created[0].removed = true;
+    let by = made::set_aside_changed_by_field(&old, &mut e, 500);
+    assert!(by.iter().map(|a| a.1).sum::<usize>() == 2 && !e.renames.contains_key("b:500:3") && !e.roofs.contains_key("d:500:0"), "{by:?}");
+    e.created[0].removed = false;
+    assert_eq!(made::restore(&mut e, 0, 500), 2);
+    assert!(e == was, "not as it was");
+}
+
+/// The roof chosen for a district (`Edits.roofs`) covers most of its homes, moves nothing, and leaves the other districts and
+/// the town's landmarks as they are; taken back, all is as before.
+#[test]
+fn a_district_takes_the_roofs_chosen_for_it() {
+    use worldgen::t0::settle::Tier;
+    use worldgen::town::{self, roof};
+    let (world, t0) = first_world();
+    let mut ex = Executor::from_parts(world, t0);
+    let li = (0..ex.t0.settlements.len()).find(|&i| ex.t0.settlements[i].tier == Tier::City).expect("a city");
+    let looks = |ex: &Executor| -> Vec<(u32, Option<u64>, roof::Look)> {
+        let l = town::layout(&ex.world, &ex.t0, li);
+        l.buildings.iter().map(|b| (b.id, l.roof_districts.binary_search_by_key(&b.id, |d| d.0).ok().map(|k| l.roof_districts[k].1), roof::look(&l, b))).collect()
+    };
+    let was = looks(&ex);
+    let base = town::layout(&ex.world, &ex.t0, li);
+    let mut tried = 0;
+    for q in 0..base.quarters.len().min(3) {
+        let key = roof::district_key(&base.quarters[q]);
+        ex.world.file.edits.roofs.insert(format!("d:{li}:{q}"), "slate".into());
+        let now = looks(&ex);
+        assert_eq!(now.len(), was.len());
+        let here: Vec<_> = now.iter().zip(&was).filter(|(n, _)| n.1.is_some_and(|k| k | 3 == key | 3)).collect();
+        assert!(now.iter().zip(&was).all(|(n, w)| n == w || (n.1.is_some_and(|k| k | 3 == key | 3) && n.2.material == roof::Material::Slate)), "a roof elsewhere changed with d:{li}:{q}");
+        if here.len() > 50 {
+            tried += 1;
+            let slate = here.iter().filter(|(n, _)| n.2.material == roof::Material::Slate).count();
+            assert!(slate * 2 > here.len(), "d:{li}:{q}: {slate} of {} roofs in slate", here.len());
+        }
+        ex.world.file.edits.roofs.clear();
+    }
+    assert!(tried > 0 && looks(&ex) == was, "taken back, not as before");
+}

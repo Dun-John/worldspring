@@ -82,6 +82,14 @@ impl Executor {
         Self { world, t0, terrain: HashMap::new() }
     }
 
+    /// The world's edits changed: `T0::apply_edits`, and the tiles and layouts made forgotten when the land did.
+    pub fn apply_edits(&mut self) {
+        if self.t0.apply_edits(&self.world) {
+            self.terrain.clear();
+            crate::town::forget_from(0);
+        }
+    }
+
     pub fn terrain(&mut self, key: TileKey) -> Rc<TerrainOut> {
         if let Some(t) = self.terrain.get(&key) {
             return t.clone();

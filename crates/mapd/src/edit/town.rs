@@ -61,6 +61,11 @@ pub fn list() -> Vec<Value> {
                 "members": { "type": "object", "properties": { "add": ids.clone(), "remove": ids }, "description": "By hand: c:<n> drawn things (add joins, remove leaves); b:<layout>:<id> outskirt buildings (remove pushes out into a new place, add takes back)" },
                 "planning": { "oneOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "string", "enum": ["auto"] }], "description": "How planned its streets are, given alone: 0-0.3 grown, 0.3-0.7 a planned quarter beside a grown core, 0.7-1 planned throughout (a regular grid); \"auto\" as rolled. Lays the town out anew: the changes made inside it are set aside" },
                 "pattern": { "type": "string", "enum": ["auto", "grid", "rings", "radial", "linear"], "description": "The street pattern of its planned part (see planning): a regular grid, concentric rings, streets radiating from the centre, or one long street with cross streets; \"auto\" as picked from its land and culture. Alone or with planning; lays the town out anew like planning does, setting aside the changes made inside it. Not for villages, nor towns laid out by hand" },
+                "signature": { "type": "string", "enum": (["auto", "none"].iter().chain(worldgen::lod::signature::NAMES.iter()).collect::<Vec<_>>()), "description": "What it is known for, given alone: canals, terraces up its hillside, a fort on its bridge, twin towns across a river, an old wall inside it, a citadel on a crag, a processional way to a great temple, a ruined quarter, a foreign quarter, or a great tree; none for nothing, \"auto\" for its own. Refused where its land does not allow it, naming those it does. Lays the town out anew: the changes made inside it are set aside" },
+                "roofs": { "type": "array", "description": "The roof most of a district's homes and shops have, given alone: landmarks keep theirs and nothing moves", "items": { "type": "object", "properties": {
+                    "district": { "type": "string", "description": "A district's id (d:<layout>:<n>)" },
+                    "material": { "type": "string", "enum": (worldgen::town::roof::MATERIALS.iter().chain(["auto"].iter()).collect::<Vec<_>>()), "description": "auto: as its people and wealth have it" },
+                }, "required": ["district", "material"] } },
                 "dry_run": { "type": "boolean", "default": false },
             }), &["id"]),
         }),
@@ -163,9 +168,96 @@ async fn plan(app: &Shared, a: &Value) -> Result<Value, String> {
     Ok(v)
 }
 
+/// `edit_town` with `signature` (given alone): through `Edits.signatures` (`town::signature::change_own`), the town laid
+/// out anew and the edits in it set aside.
+async fn signature(app: &Shared, a: &Value, id: String, to: String, dry: bool) -> Result<Value, String> {
+    if a.as_object().is_some_and(|m| m.keys().any(|k| !["id", "dry_run", "world", "signature"].contains(&k.as_str()))) {
+        return Err("signature: give it alone (with id and dry_run): it lays the town out anew, setting aside the changes made inside it".into());
+    }
+    let town = id.clone();
+    let (li, change, edits, now) = app
+        .worker
+        .with(move |ex| {
+            let li = town_index(ex, &town)?;
+            if li >= ex.t0.settlements.len() || ex.t0.settlements[li].tier < worldgen::t0::settle::Tier::Town || worldgen::town::hand::is_hand(&ex.world, li) {
+                return Err(format!("{town}: signature is for the world's own towns and cities laid out as generated (not a village, nor one added or laid out by hand)"));
+            }
+            let mut e = ex.world.file.edits.clone();
+            let change = worldgen::town::signature::change_own(&ex.world, &ex.t0, &mut e, li, &to)?;
+            let now = worldgen::town::signature::to_json(&ex.world, &e, &ex.t0, li);
+            Ok((li, change, e, now))
+        })
+        .await?;
+    let unchanged = change["unchanged"] == json!(true);
+    let mut out = json!({ "tool": "edit_town", "id": id, "layout": li, "signature": change, "known_for": now["signature"]["label"], "can": now["can"] });
+    if dry {
+        out["dry_run"] = json!(true);
+        return Ok(out);
+    }
+    if !unchanged {
+        app.edit("agent", 0, move |e| { *e = edits; Ok(Value::Null) }).await?;
+    }
+    out["note"] = json!(if unchanged {
+        "It was so already: nothing changed"
+    } else {
+        "Laid out anew at once, its ground with it; no other town changes; its name, notes, NPCs and plot points stay on it; the changes made inside it are set aside (set_aside_by counts them by field)"
+    });
+    Ok(out)
+}
+
+/// `edit_town` with `roofs` (given alone): the roofs of its districts (`Edits.roofs`).
+async fn roofs(app: &Shared, a: &Value, id: String, list: Vec<Value>, dry: bool) -> Result<Value, String> {
+    if a.as_object().is_some_and(|m| m.keys().any(|k| !["id", "dry_run", "world", "roofs"].contains(&k.as_str()))) {
+        return Err("roofs: give them alone (with id and dry_run)".into());
+    }
+    let town = id.clone();
+    let (li, set) = app
+        .worker
+        .with(move |ex| {
+            let li = town_index(ex, &town)?;
+            let n = worldgen::town::layout(&ex.world, &ex.t0, li).quarters.len();
+            let mut set: Vec<(String, String)> = Vec::new();
+            for r in &list {
+                let d = r["district"].as_str().ok_or("roofs: each {district, material}")?;
+                let m = r["material"].as_str().ok_or("roofs: each {district, material}")?;
+                if d.strip_prefix(&format!("d:{li}:")).and_then(|q| q.parse::<usize>().ok()).is_none_or(|q| q >= n) {
+                    return Err(format!("{d}: not a district of {town} (d:{li}:0 to d:{li}:{})", n.saturating_sub(1)));
+                }
+                if m != "auto" && worldgen::town::roof::Material::by_name(m).is_none() {
+                    return Err(format!("material: one of auto, {}; got {m}", worldgen::town::roof::MATERIALS.join(", ")));
+                }
+                set.push((d.to_string(), m.to_string()));
+            }
+            Ok((li, set))
+        })
+        .await?;
+    let mut out = json!({ "tool": "edit_town", "id": id, "layout": li, "roofs": set.iter().map(|(d, m)| json!({ "district": d, "material": m })).collect::<Vec<_>>() });
+    if dry {
+        out["dry_run"] = json!(true);
+        return Ok(out);
+    }
+    app.edit("agent", 0, move |e| {
+        for (d, m) in set {
+            if m == "auto" { e.roofs.remove(&d) } else { e.roofs.insert(d, m) };
+        }
+        Ok(Value::Null)
+    })
+    .await?;
+    out["note"] = json!("Most of its homes and shops now have that roof; landmarks keep theirs, and a building's own roof set by hand wins");
+    Ok(out)
+}
+
 async fn edit(app: &Shared, a: &Value) -> Result<Value, String> {
     let id = a["id"].as_str().ok_or("missing 'id'")?.to_string();
     let dry = a["dry_run"].as_bool().unwrap_or(false);
+    if let Some(to) = a.get("signature").filter(|s| !s.is_null()) {
+        let to = to.as_str().ok_or("signature: a name, \"none\" or \"auto\"")?.to_string();
+        return signature(app, a, id, to, dry).await;
+    }
+    if let Some(list) = a.get("roofs").filter(|r| !r.is_null()) {
+        let list = list.as_array().ok_or("roofs: a list of {district, material}")?.clone();
+        return roofs(app, a, id, list, dry).await;
+    }
     let (p, pat) = (a.get("planning").filter(|p| !p.is_null()), a.get("pattern").filter(|p| !p.is_null()));
     if p.is_some() || pat.is_some() {
         return planning(app, a, id, p, pat, dry).await;

@@ -3661,6 +3661,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       onUnsettle={sel.kind === 'feature' ? P.unsettleAction(sel.feature.id) : undefined}
       settle={sel.kind === 'feature' ? Q.settleCard(sel.feature) : null}
       knownFor={sel.kind === 'feature' ? Q.knownFor(sel.feature.id) : null}
+      roof={sel.kind === 'district' ? (edits.roofs?.[sel.hit.id] ?? null) : null}
+      onRoof={sel.kind === 'district' ? (m) => Q.setRoofs(sel.hit.id, m) : undefined}
       streets={sel.kind === 'feature' ? T.streetsCard(sel.feature) : undefined}
       onStreets={sel.kind === 'feature' ? () => T.openStreets(sel.feature) : undefined}
       onFly={() => selection && flyToSelection(selection)}

@@ -121,7 +121,9 @@ pub fn layout(world: &World, t0: &T0, index: usize) -> Rc<Layout> {
     let added = added::fingerprint(world, t0, index);
     // (Roadmap 7, 199: lava drawn by hand takes the buildings standing in it.)
     let lava = lava_fingerprint(world, base.bbox);
-    if world.file.edits.buildings.is_empty() && roads.is_none() && look.is_none() && added.is_none() && lava.is_none() {
+    // (0.68 cities: a district's roofs chosen by hand.)
+    let roofs: Vec<_> = if world.file.edits.roofs.is_empty() { Vec::new() } else { super::roof::chosen(world, index).filter(|c| c.0 < base.quarters.len()).collect() };
+    if world.file.edits.buildings.is_empty() && roads.is_none() && look.is_none() && added.is_none() && lava.is_none() && roofs.is_empty() {
         return base;
     }
     let key = index as u32;
@@ -129,9 +131,10 @@ pub fn layout(world: &World, t0: &T0, index: usize) -> Rc<Layout> {
         (Some(f), Some(r)) => crate::core::rng::hash2(f, r as i64, 0x9a75),
         (Some(f), None) => f,
         (None, Some(r)) => crate::core::rng::hash2(world.hash, r as i64, 0x9a76),
-        (None, None) if look.is_some() || added.is_some() || lava.is_some() => world.hash,
+        (None, None) if look.is_some() || added.is_some() || lava.is_some() || !roofs.is_empty() => world.hash,
         (None, None) => return base,
     };
+    let fp = roofs.iter().fold(fp, |fp, &(q, m)| hash2(fp, (q as i64) << 8 | m as i64, 0x400f));
     let fp = match lava {
         Some(v) => hash2(fp, v as i64, 0x1a7a),
         None => fp,
@@ -160,6 +163,7 @@ pub fn layout(world: &World, t0: &T0, index: usize) -> Rc<Layout> {
     if let Some(k) = look {
         k.apply(&mut l);
     }
+    l.roof_chosen = roofs.iter().map(|&(q, m)| (super::roof::district_key(&base.quarters[q]) & !3, m)).collect();
     // (The town's own streets, before any added by hand: those get their bridges in `added::apply`.)
     let own_streets = l.roads.len();
     if added.is_some() {

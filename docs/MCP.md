@@ -947,6 +947,8 @@ More: `get {view: "design"}` below.
 | `planning` | `auto` or number 0 to 1 | How planned its streets are, given alone: 0-0.3 grown, 0.3-0.7 a planned quarter beside a grown core, 0.7-1 planned throughout (a regular grid); "auto" as rolled. Lays the town out anew: the changes made inside it are set aside |
 | `relax` | object |  |
 | `reset` | `all` \| `corners` \| `patches` \| `squares` \| `walls` |  |
+| `roofs` | array of `{district, material}` | The roof most of a district's homes and shops have, given alone: landmarks keep theirs and nothing moves |
+| `signature` | `auto` \| `none` \| `canals` \| `terraces` \| `bridge_fort` \| `twins` \| `old_wall` \| `citadel` \| `procession` \| `ruins` \| `foreigners` \| `great_tree` | What it is known for, given alone; "auto" for its own. Refused where its land does not allow it, naming those it does. Lays the town out anew: the changes made inside it are set aside |
 | `squares` | array |  |
 | `walls` | `auto` or boolean or object | true, false or "auto" (as generated), or {built, gates_add, gates_remove (corners), towers_add ([corner, next corner, f 0.05-0.95] or a corner), towers_remove (corner or t:<layout>:<n>)} |
 
@@ -2513,6 +2515,10 @@ rename stays). One id returns that building; several return `{ids, restored: [bu
 changing, when one would come back under a building drawn by hand (after `set_building clear`):
 `b:3:1186 would come back under c:21 (drawn by hand): remove c:21 first`.
 
+### Worlds without a great tree
+With the world parameter `great_trees: false` (World › Generate › People & places), no city grows round a great tree by
+itself. `edit_town {signature: "great_tree"}` still gives one to a city whose land allows it.
+
 ### Worlds with only drawn roads
 With the world parameter `generated_roads: false` (the app's World › Generate › People & places › Roads: Only
 drawn), the world has only the roads drawn in its sketch, with short spurs to the settlements beside them, and no
@@ -3149,6 +3155,22 @@ anew and the changes made inside it are set aside. The reply carries `pattern` (
 `"auto"`, it keeps the pattern it was laid out on while that edit stands, so a change to the land round it
 doesn't lay its streets out anew. Villages and towns laid out by hand have none.
 
+`signature` sets what a town or city is known for, the one idea its plan is built round: `canals`, `terraces` (up
+its hillside), `bridge_fort` (a fort on its bridge), `twins` (two towns, one on each bank), `old_wall` (an older
+wall and its gates inside it), `citadel` (on a crag over the lower town), `procession` (a processional way to a
+great temple), `ruins` (a quarter in ruins, walled off), `foreigners` (a quarter built another people's way) or
+`great_tree` (a quarter under a tree as big as a castle; cities only). Every city has one of its own and about a
+third of the towns (`known_for` in `get`); `"auto"` (the default) is that one, `"none"` nothing. It takes only what
+its land allows: another is refused with the ones it could be. Given alone (with `id`, `dry_run`); the town is laid
+out anew, with the ground under it, and the changes made inside it are set aside; no other town changes. The reply:
+`signature` (`from`, `to`, `unchanged`, `set_aside`, `set_aside_by`), `known_for`, and `can` (`{name, label}` of each
+its land allows).
+
+`roofs` chooses the roof most of a district's homes and shops have: a district's id (`d:<layout>:<n>`) and a roof
+material (as `set_building` takes), or `"auto"` for what its people and wealth have. About one in four keeps a roof of
+its own, and temples, halls and great houses keep theirs. Nothing moves and nothing is set aside. It works on towns laid
+out by hand too. A building's own `material` wins over it.
+
 Gates and towers go in and out of the town's own wall by its corners (`get {view: "town_plan"}`: corners with `wall: true`;
 `gate_by_hand`, `gate_removed`, and `walls.by_hand` for what was set). A gate put in takes the town's gatehouse
 (its culture's form: square tower, twin drums, arched, bent, log), the id `gt:<layout>:<corner>` and a name like
@@ -3178,6 +3200,8 @@ and put up again keep them. The reply's `wall`: `gates_added` (`corner`, `id`, `
 | `reset` | `"all"` \| `"corners"` \| `"patches"` \| `"squares"` \| `"walls"` | | Back to as generated (`walls`: up or down and every gate and tower set by hand) |
 | `planning` | number 0-1 or `"auto"` | | How planned its streets are, given alone (with `id`, `dry_run`): see below |
 | `pattern` | `"auto"` \| `"grid"` \| `"rings"` \| `"radial"` \| `"linear"` | | The street pattern of its planned part, alone or with `planning` (see above) |
+| `signature` | a name, `"none"` or `"auto"` | | What it is known for, given alone (with `id`, `dry_run`): see above |
+| `roofs` | `[{district, material}]` | | The roof most of a district's homes and shops have, given alone: see above |
 | `dry_run` | boolean | `false` | Report without changing anything |
 
 ```json

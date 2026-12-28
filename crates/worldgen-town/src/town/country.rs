@@ -925,6 +925,8 @@ fn parcel(world: &World, t0: &T0, px: i32, py: i32, hand: bool) -> Option<Rc<Par
     let k = if hand { key(world, t0) } else { world.hash };
     // (Nothing made by hand: the world's own.)
     let hand = hand && k != world.hash;
+    // (A citadel or terraces chosen by hand are the land's, under both: `T0::apply_edits`.)
+    let k = world.file.edits.signatures.iter().fold(k, |k, (li, s)| crate::core::rng::hash2(k, crate::core::hash::fnv64(li.as_bytes()) as i64, crate::core::hash::fnv64(s.as_bytes()) as i64));
     let had = PARCELS.with(|c| {
         let c = &c.borrow()[hand as usize];
         if c.0 == k { c.1.get(&(px, py)).cloned() } else { None }

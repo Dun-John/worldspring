@@ -65,6 +65,8 @@ pub const LAYOUT_ID_FIELDS: &[(&str, IdsIn)] = &[
     ("cultures", IdsIn::Towns),
     ("planning", IdsIn::Towns),
     ("patterns", IdsIn::Towns),
+    ("signatures", IdsIn::Towns),
+    ("roofs", IdsIn::Keys),
     ("streets", IdsIn::TownPrefixed),
     ("npcs", IdsIn::Npcs),
     ("plots", IdsIn::Plots),
@@ -232,6 +234,8 @@ fn each_id(edits: &Edits, mut f: impl FnMut(&str)) {
             "cultures" => edits.cultures.keys().for_each(|k| f(&format!("t:{k}"))),
             "planning" => edits.planning.keys().for_each(|k| f(&format!("t:{k}"))),
             "patterns" => edits.patterns.keys().for_each(|k| f(&format!("t:{k}"))),
+            "signatures" => edits.signatures.keys().for_each(|k| f(&format!("t:{k}"))),
+            "roofs" => edits.roofs.keys().for_each(|k| f(k)),
             "streets" => edits.streets.keys().filter_map(|k| town_head(k)).for_each(|(li, _)| f(&format!("t:{li}"))),
             "npcs" => edits.npcs.values().filter_map(|n| n.location.as_ref()).for_each(|l| f(&l.id)),
             "plots" => edits.plots.values().flat_map(|p| &p.anchors).for_each(|k| f(k)),
@@ -271,6 +275,8 @@ fn renamed(edits: &Edits, mut rename: impl FnMut(&str, bool) -> String) -> (Edit
     out.cultures = rekey(&edits.cultures, true, &mut to);
     out.planning = rekey(&edits.planning, true, &mut to);
     out.patterns = rekey(&edits.patterns, true, &mut to);
+    out.signatures = rekey(&edits.signatures, true, &mut to);
+    out.roofs = rekey(&edits.roofs, false, &mut to);
     out.members = edits.members.iter().map(|(k, m)| (to(k, true), crate::world::Members { add: m.add.iter().map(|id| to(id, false)).collect(), remove: m.remove.iter().map(|id| to(id, false)).collect() })).collect();
     // (A hand town's records: the layout number before the `/` renamed, the rest kept.)
     out.streets = edits.streets.iter().map(|(k, v)| (town_head(k).map_or_else(|| k.clone(), |(li, rest)| format!("{}{rest}", to(li, true))), v.clone())).collect();

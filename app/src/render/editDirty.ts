@@ -73,6 +73,10 @@ export interface EditDirty {
   streets: Set<string> | null;
   /** Settlements laid out in another culture (`Edits.cultures` keys) changed. */
   cultures: string[];
+  /** Of those, the ones known for something else now (`Edits.signatures`): their ground changes too. */
+  signatures: string[];
+  /** Towns (layout numbers) with a district's roofs chosen anew (`Edits.roofs`): drawn again, nothing moves. */
+  roofs: number[];
   /** Roads taken off or brought back. */
   cutIds: string[];
   /** Battlemap areas round fences drawn by hand and gaps cut. */
@@ -323,6 +327,16 @@ export function editDirty(prev: Edits, next: Edits, changed?: Record<string, str
   const ptp = prev.patterns ?? {};
   const ntp = next.patterns ?? {};
   if (ptp !== ntp) for (const key of keys('patterns', ptp, ntp)) if (ptp[key] !== ntp[key] && !cultures.includes(key)) cultures.push(key);
+  // (What they are known for, `Edits.signatures`: the ground under them besides.)
+  const sgp = prev.signatures ?? {};
+  const sgn = next.signatures ?? {};
+  const signatures: string[] = [];
+  if (sgp !== sgn) for (const key of keys('signatures', sgp, sgn)) if (sgp[key] !== sgn[key]) signatures.push(key);
+  for (const key of signatures) if (!cultures.includes(key)) cultures.push(key);
+  const rfp = prev.roofs ?? {};
+  const rfn = next.roofs ?? {};
+  const roofs: number[] = [];
+  if (rfp !== rfn) for (const key of keys('roofs', rfp, rfn)) if (rfp[key] !== rfn[key]) roofs.push(Number(key.split(':')[1]));
   // Roads, streets and paths taken off the map or brought back.
   const cutIds: string[] = [];
   if (prev.removed_roads !== next.removed_roads) {
@@ -340,5 +354,5 @@ export function editDirty(prev: Edits, next: Edits, changed?: Record<string, str
       }
     }
   }
-  return { createdChanged, createdRects, castles, made, relabel, renamedInside, roadNames, battleRects, put, worksRects, ground, hills, islets, buildingRects, replaced, fenceIds, replanned, members, streets, cultures, cutIds, fenceRects };
+  return { createdChanged, createdRects, castles, made, relabel, renamedInside, roadNames, battleRects, put, worksRects, ground, hills, islets, buildingRects, replaced, fenceIds, signatures, roofs, replanned, members, streets, cultures, cutIds, fenceRects };
 }

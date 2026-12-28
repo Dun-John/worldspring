@@ -64,6 +64,8 @@ function renamed(edits: Edits, rename: (id: string, bare?: boolean) => string): 
   if (edits.cultures) out.cultures = rekeyed(edits.cultures, true);
   if (edits.planning) out.planning = rekeyed(edits.planning, true);
   if (edits.patterns) out.patterns = rekeyed(edits.patterns, true);
+  if (edits.signatures) out.signatures = rekeyed(edits.signatures, true);
+  if (edits.roofs) out.roofs = rekeyed(edits.roofs);
   if (edits.members)
     out.members = Object.fromEntries(
       Object.entries(edits.members).map(([k, m]) => {

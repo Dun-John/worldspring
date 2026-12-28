@@ -2,7 +2,7 @@
   import { kbd } from './shell/layout.svelte';
   // Info panel for the selected feature or building; the name renames in place. Notes are
   // edited here; the NPCs and plot points at the place open in the notebook.
-  import type { Npc, Plot } from '../gen/protocol';
+  import { ROOF_MATERIALS, ROOF_MATERIAL_RGB, type Npc, type Plot, type RoofMaterial } from '../gen/protocol';
   import { hitName, kindIcon, kindLabel, type Selection } from './gazetteer';
   import Icon from './Icon.svelte';
   import SettlementEdit from './SettlementEdit.svelte';
@@ -55,6 +55,9 @@
     onHide?: (hide: boolean) => void;
     onDelete?: () => void;
     onDown?: () => void;
+    /** A district: the roof chosen for most of its houses (null: as its culture and wealth pick), and to choose one. */
+    roof?: RoofMaterial | null;
+    onRoof?: (m: RoofMaterial | null) => void;
     /** A building drawn by hand: go inside it, change it in the build menu. */
     onGoIn?: () => void;
     onEdit?: () => void;
@@ -77,7 +80,7 @@
     /** Folded down (`peek`): a Details button that opens it up (Play folds the card so the table shows). */
     onMore?: () => void;
   }
-  let { knownFor = null, selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, docked = false, peek = false, play = false, onMore }: Props = $props();
+  let { roof = null, onRoof, knownFor = null, selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle: onUnsettleIn, settle: settleIn = null, docked = false, peek = false, play = false, onMore }: Props = $props();
   // (Playing shows the place, not its making: no Streets, Edit or Settlement block.)
   const streets = $derived(play ? null : streetsIn);
   const onStreets = $derived(play ? undefined : onStreetsIn);
@@ -218,6 +221,18 @@
       {/if}
     </div>
     {#if settle}<SettlementEdit {...settle} />{/if}
+    {#if selection.kind === 'district' && onRoof}
+      <div class="ws-field">
+        Most roofs
+        <div class="roofs" role="radiogroup" aria-label="Most roofs">
+          <button class="ws-chip" class:on={!roof} role="radio" aria-checked={!roof} onclick={() => onRoof(null)} title="As its people and wealth have it">Auto</button>
+          {#each ROOF_MATERIALS as m, i (m)}
+            {@const name = m.replace(/_/g, ' ')}
+            <button class="swatch" class:on={roof === m} role="radio" aria-checked={roof === m} style:background={`#${ROOF_MATERIAL_RGB[i].toString(16).padStart(6, '0')}`} onclick={() => onRoof(m)} title={name} aria-label={name}></button>
+          {/each}
+        </div>
+      </div>
+    {/if}
     {#if placesHere.length}
       <div class="here">
         <div class="sub">
@@ -251,6 +266,24 @@
 </aside>
 
 <style>
+  .roofs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+  }
+  .roofs .swatch {
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    cursor: pointer;
+    padding: 0;
+  }
+  .roofs .swatch.on {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
   .info {
     position: fixed;
     left: 12px;

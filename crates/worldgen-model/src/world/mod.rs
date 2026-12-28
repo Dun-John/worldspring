@@ -463,6 +463,14 @@ pub struct Edits {
     /// `town::pattern`). Its planned part follows it, as strictly as its planning says.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub patterns: BTreeMap<String, String>,
+    /// (0.68 cities) What the world's own towns and cities are known for, chosen by hand
+    /// (`<layout>` → a name of `lod::signature::NAMES`, or `none`; absent: as handed out).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub signatures: BTreeMap<String, String>,
+    /// (0.68 cities) The roof most of a district's homes and shops have, chosen by hand (`d:<layout>:<n>` → a
+    /// material of `town::roof::MATERIALS`; absent: as its culture and wealth pick).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roofs: BTreeMap<String, String>,
     /// Overland hex grids (one key, `overland`): drawn over the map for a hex crawl, never
     /// generated from (the app draws them; play sessions keep which hexes are revealed).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

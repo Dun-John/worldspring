@@ -87,6 +87,12 @@ export const STREET_PATTERNS = ['grid', 'rings', 'radial', 'linear'] as const;
 export type PatternNow = { pattern: string; set: string | null; auto: boolean };
 export type PatternChange = { from: string; to: string; unchanged?: boolean; set_aside?: number; set_aside_by?: Record<string, number>; edits?: Edits };
 
+/** What a town is known for (`set_signature_json`, `town::signature::to_json`): now, as chosen by hand (null: its
+ * own; `none`: nothing), its own, and those its land allows; or a change's edits like `PlanningChange`. */
+export type SignatureName = { name: string; label: string };
+export type SignatureNow = { signature: SignatureName | null; set: string | null; own: SignatureName | null; can: SignatureName[] };
+export type SignatureChange = { from: string; to: string; unchanged?: boolean; set_aside?: number; set_aside_by?: Record<string, number>; edits?: Edits };
+
 /** A sewer section's pocket as the edit card shows it (`under::pockets::pocket_info_json`). */
 export type PocketInfo =
   | { error: string }

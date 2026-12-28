@@ -6,7 +6,7 @@ import type { UnderResult } from '../ui/gazetteer';
 
 /** Most entries of a field sent as a patch; beyond, the whole field. */
 const PATCH_MAX = 2000;
-import type { RoadCut, RemovedRoad, FenceCut, ChangedFences, Ask, Removal, StampAsk, StampAnswer, RowAsk, RowAnswer, CultureChange, PlanningNow, PlanningChange, PatternNow, PatternChange, Crossing, Plateau, Wharf, BuildingEdit, PieceEdit, BuildingFuncs, Created, DesignReply, PocketInfo, EditsPatch, DistrictLabel, TownStandin, Edits, Interior, MadeSettlement, SettlementFacts, NamedPlaces, SiteDesign, UnderCatalog, FromCoordinator, NameEntry, Parents, MembersChange, GenStats, Geom, Hit, Thing, Overlay, PlaceInfo, Rect, Remade, RemakeInput, TileMsg, ToCoordinator, TownEdit, TownPlan, TownReport, TownRequest, StreetChange, StreetPlan, StreetReport, StreetRequest, WantTile, WorldFile, GenIslet, GenFall, GreatTree } from './protocol';
+import type { RoadCut, RemovedRoad, FenceCut, ChangedFences, Ask, Removal, StampAsk, StampAnswer, RowAsk, RowAnswer, CultureChange, PlanningNow, PlanningChange, PatternNow, PatternChange, SignatureNow, SignatureChange, Crossing, Plateau, Wharf, BuildingEdit, PieceEdit, BuildingFuncs, Created, DesignReply, PocketInfo, EditsPatch, DistrictLabel, TownStandin, Edits, Interior, MadeSettlement, SettlementFacts, NamedPlaces, SiteDesign, UnderCatalog, FromCoordinator, NameEntry, Parents, MembersChange, GenStats, Geom, Hit, Thing, Overlay, PlaceInfo, Rect, Remade, RemakeInput, TileMsg, ToCoordinator, TownEdit, TownPlan, TownReport, TownRequest, StreetChange, StreetPlan, StreetReport, StreetRequest, WantTile, WorldFile, GenIslet, GenFall, GreatTree } from './protocol';
 
 export interface Ready {
   geom: Geom;
@@ -384,6 +384,12 @@ export class GenClient {
    * culture already. Without `culture`: `{from}`, the culture it is laid out in now. */
   setCulture(layout: number, culture: number | undefined, edits: Edits): Promise<CultureChange | { error: string } | null> {
     return this.ask({ op: 'setculture', layout, culture, edits: JSON.stringify(edits) }).then((j) => JSON.parse(j));
+  }
+
+  /** What the world's own town or city `layout` is known for (`SignatureNow`), or with `to` (a name, `none` or
+   * `auto`) the `edits` that make it so (`SignatureChange`). */
+  setSignature(layout: number, to: string | undefined, edits: Edits): Promise<SignatureNow | SignatureChange | { error: string } | null> {
+    return this.ask({ op: 'setsignature', layout, to, edits: JSON.stringify(edits) }).then((j) => JSON.parse(j));
   }
 
   /** The street pattern of the world's own town or city `layout` now (`PatternNow`), or with `pattern`

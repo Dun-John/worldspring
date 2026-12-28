@@ -214,6 +214,12 @@ export interface Edits {
   /** `<layout>` → one of the world's own towns or cities given a street pattern (absent: auto, picked
    * from its land and culture; `worldgen::town::pattern`): its planned part follows it. */
   patterns?: Record<string, StreetPattern>;
+  /** `<layout>` → what one of the world's own towns or cities is known for, chosen by hand (a name of
+   * `worldgen::lod::signature::NAMES`, or `none`; absent: its own). */
+  signatures?: Record<string, string>;
+  /** `d:<layout>:<n>` → the roof most of a district's homes and shops have, chosen by hand (absent: as its
+   * culture and wealth pick; `worldgen::town::roof`). */
+  roofs?: Record<string, RoofMaterial>;
   /** `g:XXXXX:YYYYY` → 16 × 16 squares of ground brushed by hand (`worldgen::ground::GroundBlock`:
    * tenths of a foot, row-major, as base64url zigzag-delta varints, a 0 delta followed by a byte
    * counting further zeros). Block indices zero-padded, x first. */
