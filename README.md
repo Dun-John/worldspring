@@ -29,7 +29,7 @@ around your sketch.
 
 ### Towns and castles
 
-Add a village, town or city anywhere and pick its street pattern (grid, rings, radial or linear), or lay the
+Add a village, town or city anywhere and pick its street pattern (grid, rings, radial, linear, castrum or cul-de-sac), or lay the
 streets out by hand. Raise a castle and town walls.
 
 | Generated | Yours |

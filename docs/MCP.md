@@ -943,7 +943,7 @@ More: `get {view: "design"}` below.
 | `members` | object | By hand: c:<n> drawn things (add joins, remove leaves); b:<layout>:<id> outskirt buildings (remove pushes out into a new place, add takes back) |
 | `moves` | array |  |
 | `patches` | array |  |
-| `pattern` | `auto` \| `grid` \| `rings` \| `radial` \| `linear` | The street pattern of its planned part (see planning): a regular grid, concentric rings, streets radiating from the centre, or one long street with cross streets; "auto" as picked from its land and culture. Alone or with planning; lays the town out anew like planning does, setting aside the changes made inside it. Not for villages, nor towns laid out by hand |
+| `pattern` | `auto` \| `grid` \| `rings` \| `radial` \| `linear` \| `castrum` \| `culdesac` | The street pattern of its planned part (see planning): a regular grid, concentric rings, streets radiating from the centre, one long street with cross streets, castrum (a square walled town on two streets crossing in the middle, a gate at each end of both) or culdesac (few streets go through, the rest lanes that end among the houses), those two whatever the planning; "auto" as picked from its land and culture. Alone or with planning; lays the town out anew like planning does, setting aside the changes made inside it. Not for villages, nor towns laid out by hand |
 | `planning` | `auto` or number 0 to 1 | How planned its streets are, given alone: 0-0.3 grown, 0.3-0.7 a planned quarter beside a grown core, 0.7-1 planned throughout (a regular grid); "auto" as rolled. Lays the town out anew: the changes made inside it are set aside |
 | `relax` | object |  |
 | `reset` | `all` \| `corners` \| `patches` \| `squares` \| `walls` |  |
@@ -3142,13 +3142,15 @@ made inside the town are set aside as a culture change sets them aside. The repl
 `class`, `unchanged`, `set_aside`, `set_aside_by`). Villages and towns laid out by hand (`edit_streets`) have none.
 
 `pattern` sets the street pattern of the planned part: `grid`, `rings` (concentric rings; round a bay, arcs
-round the harbour with streets down to the quays), `radial` (streets radiating from the centre) or `linear` (one
+round the harbour with streets down to the quays), `radial` (streets radiating from the centre), `linear` (one
 long high street along the valley, ridge, hillside or river, back lanes behind its long narrow plots, short cross
-lanes); `"auto"` (the default) picks one from its land and culture (a hill top or a northern city rings, a bay
-town harbour arcs, a valley or hillside town or some river towns linear, a southern city radial, most towns a
-grid; harbour arcs only where the shore curves round the harbour, not on a straight coast). Patterns show
+lanes), `castrum` (a square walled town on two wide streets crossing in the middle, a gate at each end of both, the
+market at the crossing) or `culdesac` (few streets go through; the rest are narrow lanes that end among the houses);
+`"auto"` (the default) picks one from its land and culture (a hill top or a northern city rings, a bay
+town harbour arcs, a valley or hillside town or some river towns linear, a southern city radial, most dry towns
+`culdesac`, a few towns on level ground `castrum`, most others a grid; harbour arcs only where the shore curves round the harbour, not on a straight coast). Patterns show
 only in a town's planned part: a pattern given by hand is followed at least as strictly as planning 0.6 (a
-small grown core), more if `planning` is higher. It is given alone or with `planning`, with the same effect: the town is laid out
+small grown core), more if `planning` is higher; `castrum` and `culdesac` are the whole town's, whatever its `planning`. It is given alone or with `planning`, with the same effect: the town is laid out
 anew and the changes made inside it are set aside. The reply carries `pattern` (`from`, `to`, `unchanged`,
 `set_aside`, `set_aside_by`) beside `planning`, each only when given; a `dry_run` reply is the same (with
 `dry_run: true`, nothing saved). Once the ward editor (or `edit_town`'s other fields) has changed a town on
@@ -3199,7 +3201,7 @@ and put up again keep them. The reply's `wall`: `gates_added` (`corner`, `id`, `
 | `members` | `{add, remove}` (lists of ids) | | What belongs to the town, by hand (see below): `c:<n>` drawn things (`add` joins, `remove` leaves), `b:<layout>:<id>` generated outskirt buildings (`remove` pushes them out into a new place, `add` takes them back). May be given alone |
 | `reset` | `"all"` \| `"corners"` \| `"patches"` \| `"squares"` \| `"walls"` | | Back to as generated (`walls`: up or down and every gate and tower set by hand) |
 | `planning` | number 0-1 or `"auto"` | | How planned its streets are, given alone (with `id`, `dry_run`): see below |
-| `pattern` | `"auto"` \| `"grid"` \| `"rings"` \| `"radial"` \| `"linear"` | | The street pattern of its planned part, alone or with `planning` (see above) |
+| `pattern` | `"auto"` \| `"grid"` \| `"rings"` \| `"radial"` \| `"linear"` \| `"castrum"` \| `"culdesac"` | | The street pattern of its planned part, alone or with `planning` (see above) |
 | `signature` | a name, `"none"` or `"auto"` | | What it is known for, given alone (with `id`, `dry_run`): see above |
 | `roofs` | `[{district, material}]` | | The roof most of a district's homes and shops have, given alone: see above |
 | `dry_run` | boolean | `false` | Report without changing anything |

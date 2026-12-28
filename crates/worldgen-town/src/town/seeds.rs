@@ -59,7 +59,17 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
     let r_out = OUTSKIRTS * r;
     // (Its edge, further out along easy ground than up a hillside.)
     let reach = super::reach::Reach::of(site, r_edge);
-    let edge = |p: P| r_edge * reach.toward(p);
+    // (0.68 cities) A castrum: its blocks each way from the two main streets' crossing and their size; its edge is
+    // that rectangle's.
+    let castrum = (pattern == super::pattern::Pattern::Castrum).then(|| super::pattern::castrum(1.04 * r_edge, spacing, roll(0, 8)));
+    let (gu, gv) = ([libm::cos(axis), libm::sin(axis)], [-libm::sin(axis), libm::cos(axis)]);
+    let edge = |p: P| match castrum {
+        Some((n, g)) => {
+            let l = len(p).max(1e-9);
+            (n[0] as f64 * g[0] * l / dot(p, gu).abs().max(1e-9)).min(n[1] as f64 * g[1] * l / dot(p, gv).abs().max(1e-9))
+        }
+        None => r_edge * reach.toward(p),
+    };
     let most = 1.32 * r_edge;
     let step = (r_out - r_edge) / n_outer as f64;
     // The plaza: a seed at the centre ringed by four at half-diagonals s and L, so the
@@ -78,6 +88,12 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
     let beside = if linear { beside_river(site, r, axis, ld) } else { None };
     let c0 = beside.map_or([0.0, 0.0], |b| b.0);
     let rhombus = if linear { !site.near_river(c0, plaza_l) } else { rhombus };
+    // (Castrum: the market is one of the four blocks at the crossing.)
+    let forum = castrum.map(|(_, g)| {
+        let q = (roll(0, 10) * 4.0) as i64;
+        add(mul(gu, 0.5 * g[0] * (1 - 2 * (q % 2)) as f64), mul(gv, 0.5 * g[1] * (1 - 2 * (q / 2)) as f64))
+    });
+    let rhombus = forum.map_or(rhombus, |f| !site.wet(f) && !site.near_river(f, 0.8 * spacing));
     // (161) The grown core: the side of a line across the town (`planning::core_line`), the
     // planned quarter beyond it, which way out rolled (along or across the lattice); and the
     // lattice: square blocks, or (half the towns) blocks drawn out along the axis, avenues
@@ -101,8 +117,7 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
     let gv0 = [-libm::sin(axis), libm::cos(axis)];
     let grown = |p: P| if ringed { len(sub(p, o)) < core_r } else if linear { dot(sub(p, c0), gv0).abs() > 2.0 * ld } else { line.is_none_or(|t| dot(p, out) < t * r_edge) };
     let aspect = if roll(0, 7) < 0.5 { 1.0 + 0.15 * roll(0, 8) } else { 1.4 + 0.6 * roll(0, 8) };
-    let (gx, gy) = if linear { (lu, ld) } else { (spacing * crate::core::sqrt(aspect), spacing / crate::core::sqrt(aspect)) };
-    let (gu, gv) = ([libm::cos(axis), libm::sin(axis)], [-libm::sin(axis), libm::cos(axis)]);
+    let (gx, gy) = if let Some((_, g)) = castrum { (g[0], g[1]) } else if linear { (lu, ld) } else { (spacing * crate::core::sqrt(aspect), spacing / crate::core::sqrt(aspect)) };
     // (Planned throughout: the market square is the lattice's middle block.)
     // (Linear: the square's ring seeds off the high street, a quarter turn about, so it runs in at
     // one corner of the square and out at the other between their blocks, never through one.)
@@ -132,7 +147,9 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
     let block = if ringed { dr * w } else { gx * gy };
     // (Seed, fixed, on the lattice.)
     let mut seeds: Vec<(P, bool, bool)> = Vec::new();
-    if rhombus {
+    if let Some(f) = forum.filter(|_| rhombus) {
+        seeds.push((f, true, true));
+    } else if rhombus {
         let h = std::f64::consts::FRAC_PI_2;
         seeds.push((c0, true, false));
         for (d, a) in [(plaza_s, pa), (plaza_l, pa + h), (plaza_s, pa + 2.0 * h), (plaza_l, pa + 3.0 * h)] {
@@ -146,7 +163,7 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
     if line.is_some() {
         let jit = (0.12 * (1.0 - planning) / (1.0 - super::planning::MIXED)).max(0.01) * spacing;
         // (Linear: a third of that, the high street and its rows straight.)
-        let jit = if linear { (jit / 3.0).max(0.01 * spacing) } else { jit };
+        let jit = if castrum.is_some() { 0.002 * spacing } else if linear { (jit / 3.0).max(0.01 * spacing) } else { jit };
         let k = (most / gx.min(gy)) as i64 + 1;
         // The lattice holds up to the water: a block by a river or the shore is clipped to the
         // bank by a mirror seed across it (the edge between them on the water's line), never
@@ -158,7 +175,7 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
             cands = ring_seeds(pseed, start, most + len(o), dr, w, axis, jit, pattern == super::pattern::Pattern::Rings).into_iter().map(|p| add(p, o)).collect();
         } else {
             // (Linear: the rows half a block off the high street, so it runs between them.)
-            let (ky, half) = if linear { (2, 0.5) } else { (k, 0.0) };
+            let (ky, half) = if linear { (2, 0.5) } else { (k, if castrum.is_some() { 0.5 } else { 0.0 }) };
             for ix in -k..=k {
                 for iy in -ky..ky + if linear { 0 } else { 1 } {
                     let mut sr = Pcg32::new(hash2(pseed, ix, iy ^ 0x1a77), 67);
@@ -223,6 +240,18 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
             }
         }
     }
+    // (Castrum: a row of fields' seeds outside its edge, each across from a block's, so the wall runs straight.)
+    if let Some((n, g)) = castrum {
+        for ix in -n[0] - 1..=n[0] {
+            for iy in -n[1] - 1..=n[1] {
+                let p = add(mul(gu, (ix as f64 + 0.5) * g[0]), mul(gv, (iy as f64 + 0.5) * g[1]));
+                let outside = ix < -n[0] || ix >= n[0] || iy < -n[1] || iy >= n[1];
+                if outside && !site.wet(p) && !site.near_river(p, 0.75 * spacing) {
+                    seeds.push((p, true, false));
+                }
+            }
+        }
+    }
     for i in 0..n_spiral + n_outer {
         if rhombus && i < 5 && !linear {
             continue;
@@ -240,6 +269,9 @@ pub(super) fn plant(site: &Site, s: &Settlement, r: f64, planning: f64, axis: f6
         let j = sr.range(0.0, 0.3 * local);
         let ja = sr.range(0.0, std::f64::consts::TAU);
         let p = [rad * libm::cos(a) + j * libm::cos(ja), rad * libm::sin(a) + j * libm::sin(ja)];
+        if castrum.is_some_and(|(n, g)| dot(p, gu).abs() < (n[0] as f64 + 1.3) * g[0] && dot(p, gv).abs() < (n[1] as f64 + 1.3) * g[1]) {
+            continue;
+        }
         // (161: the planned quarter's seeds are the lattice's.)
         if i < n_spiral && !grown(p) {
             continue;

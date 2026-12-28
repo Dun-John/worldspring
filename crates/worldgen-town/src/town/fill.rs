@@ -218,6 +218,8 @@ pub(super) struct District {
     /// (189) A Linear town's: a point on its high street (it runs along `frame`), the plots'
     /// fronts on it where they have one there.
     pub(super) high: Option<P>,
+    /// (0.68 cities) Its alleys end at a house: one way in to each (`culs::close`).
+    pub(super) culs: bool,
 }
 
 impl District {
@@ -253,6 +255,7 @@ impl District {
             frame: None,
             burgage: false,
             high: None,
+            culs: false,
         };
         if w == Ward::Slum {
             d.grid_chaos *= 0.5;
@@ -357,6 +360,7 @@ pub(super) fn build_block<G: Ground>(site: &G, block: Block, fronts: &[Front], w
 #[allow(clippy::too_many_arguments)]
 fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: bool, ward: Ward, dp: &District, rng: &mut Pcg32, l: &mut Layout, thin: Option<(&[P], f64)>, run: &mut (usize, Option<f64>)) {
     let mut parts: Vec<Vec<P>> = Vec::new();
+    let (streets, alleys, houses) = (fronts.clone(), l.roads.len(), l.buildings.len());
     let alley_area = dp.min_sq * dp.block_size;
     if area(block).abs() > alley_area * libm::pow(2.0, dp.size_chaos * (2.0 * rng.next_f64() - 1.0)) {
         let mut chords: Vec<(P, P)> = Vec::new();
@@ -534,6 +538,9 @@ fn lay_block<G: Ground>(site: &G, block: &[P], fronts: &mut Vec<Front>, spans: b
     if thin.is_some() {
         run.1 = Some(acc);
     }
+    if dp.culs && thin.is_none() {
+        super::culs::close(site, block, &streets, 2.0 * dp.alley, alleys, houses, l);
+    }
     if l.tier >= Tier::City && dp.squares && lot_roll(block) < POCKET_SHARE {
         pocket_square(block, ward, &parts, &fronted_by, l);
     }
@@ -699,7 +706,7 @@ pub(super) fn eye_corner(poly: &[P]) -> f64 {
 }
 
 /// (0.68 cities) A roll of a lot's own, 0 to 1, by where it lies: what it decides leaves the block's stream alone.
-fn lot_roll(lot: &[P]) -> f64 {
+pub(super) fn lot_roll(lot: &[P]) -> f64 {
     let c = centroid(lot);
     crate::core::rng::unit(hash2(0x9a7d, crate::core::floor(c[0] * 8.0) as i64, crate::core::floor(c[1] * 8.0) as i64))
 }

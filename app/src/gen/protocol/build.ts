@@ -83,7 +83,7 @@ export type PlanningChange = { from: number; to?: number; class?: string; unchan
 /** A town's street pattern (`set_patterns_json`, `town::pattern::to_json`): the one it is laid out on now,
  * the one set by hand (null: auto, picked from its land and culture); or a change's edits like
  * `PlanningChange` (`from`, `to`: a pattern's name or `auto`). */
-export const STREET_PATTERNS = ['grid', 'rings', 'radial', 'linear'] as const;
+export const STREET_PATTERNS = ['grid', 'rings', 'radial', 'linear', 'castrum', 'culdesac'] as const;
 export type PatternNow = { pattern: string; set: string | null; auto: boolean };
 export type PatternChange = { from: string; to: string; unchanged?: boolean; set_aside?: number; set_aside_by?: Record<string, number>; edits?: Edits };
 

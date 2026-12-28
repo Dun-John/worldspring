@@ -200,7 +200,7 @@ pub fn around_patches(world: &World, t0: &T0, index: usize, patches: &[usize], s
             return false;
         }
         let (f, g) = (f as usize, g as usize);
-        if plan.wet[f] || plan.wet[g] || (group[f] != usize::MAX && group[f] == group[g]) {
+        if plan.wet[f] || plan.wet[g] || plan.joined(&ward, &group, (f, g), (a, b)) {
             return false;
         }
         listed(f) || listed(g)
@@ -209,7 +209,7 @@ pub fn around_patches(world: &World, t0: &T0, index: usize, patches: &[usize], s
         .filter(|&i| {
             let (a, b) = (vs[i], vs[(i + 1) % vs.len()]);
             let (f, g) = faces_of.get(&(a.min(b), a.max(b))).copied().unwrap_or((-1, -1));
-            f >= 0 && g >= 0 && group[f as usize] != usize::MAX && group[f as usize] == group[g as usize]
+            f >= 0 && g >= 0 && plan.joined(&ward, &group, (f as usize, g as usize), (a, b))
         })
         .collect();
     let near_ring = |v: usize| -> Option<usize> { ring_of.get(&v).copied().or_else(|| (0..vs.len()).min_by(|&i, &j| dist(mesh.pos[vs[i]], mesh.pos[v]).total_cmp(&dist(mesh.pos[vs[j]], mesh.pos[v])))) };

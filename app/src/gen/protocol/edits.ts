@@ -255,4 +255,4 @@ export interface Edits {
 }
 
 /** A town's street pattern (`Edits.patterns`, `worldgen::town::pattern::NAMES`). */
-export type StreetPattern = 'grid' | 'rings' | 'radial' | 'linear';
+export type StreetPattern = 'grid' | 'rings' | 'radial' | 'linear' | 'castrum' | 'culdesac';

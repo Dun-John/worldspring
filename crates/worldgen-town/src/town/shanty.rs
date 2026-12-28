@@ -8,7 +8,8 @@ use super::*;
 /// wild beyond.
 ///
 /// Sets the outskirts patches' `ward` (`Slum`, `Farm` or none); `cells` are the plan's patches
-/// (the town's first `n_inner`).
+/// (the town's first `n_inner`). `camp`: a castrum, whose plots outside lie each across from one block:
+/// they need touch the town on that side alone, and being small there are half as many more.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn grow(
     cells: &[Labeled],
@@ -20,6 +21,7 @@ pub(super) fn grow(
     gate_pts: &[P],
     usable: impl Fn(usize) -> bool,
     neighbors: impl Fn(usize) -> Vec<usize>,
+    camp: bool,
     ward: &mut [Option<Ward>],
 ) {
     let total = cells.len();
@@ -27,14 +29,14 @@ pub(super) fn grow(
     let outer_ok = |i: usize| i >= n_inner && !wet[i] && cells[i].pts.len() >= 3;
     let mut slum = vec![false; total];
     let u = roll(0, 20);
-    let mut budget = (crate::core::sqrt(n_inner as f64) * (1.0 + u * u * u)) as usize;
+    let mut budget = (crate::core::sqrt(n_inner as f64) * (1.0 + u * u * u) * if camp { 1.5 } else { 1.0 }) as usize;
     let mut round = 0;
     while budget > 0 && round < 400 {
         round += 1;
         let mut cands: Vec<(usize, f64)> = Vec::new();
         for i in (0..total).filter(|&i| outer_ok(i) && !slum[i]) {
             let touching = neighbors(i).iter().filter(|&&j| usable(j) || slum[j]).count();
-            if touching < 2 {
+            if touching < if camp { 1 } else { 2 } {
                 continue;
             }
             let c = centroid(&cells[i].pts);

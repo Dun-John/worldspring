@@ -283,7 +283,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 if plan.canals.on(va, vb) {
                     return plan.canals.back();
                 }
-                if nb >= 0 && group[i] != usize::MAX && group[nb as usize] == group[i] {
+                if nb >= 0 && plan.joined(ward, group, (i, nb as usize), (va, vb)) {
                     return 0.0;
                 }
                 // (A planned wall taken down leaves its strip as a street round the town.)
@@ -369,7 +369,9 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 if !plain || d[e] != usual || c.labels[e] < 0 || site.near_river(lerp(a, b, 0.5), 2.0) {
                     return (d[e], d[e]);
                 }
-                let (ha, hb) = (half_at(va, main, usual), half_at(vb, main, usual));
+                // (A lane of culs-de-sac: `culs`.)
+                let lane = |v: usize| culs::LANE_HALF_FT[0] + culs::LANE_HALF_FT[1] * unit(hash2(plan.pseed ^ 0x57ee7, v as i64, 2));
+                let (ha, hb) = if plan.culs.lane(va, vb) { (lane(va), lane(vb)) } else { (half_at(va, main, usual), half_at(vb, main, usual)) };
                 // (Not splayed more than a foot in ten: a short side takes the mean.)
                 let (mid, off) = (0.5 * (ha + hb), (0.5 * (hb - ha)).clamp(-0.05 * dist(a, b), 0.05 * dist(a, b)));
                 (mid - off, mid + off)
@@ -547,6 +549,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             dp.burgage = plan.pattern == super::pattern::Pattern::Linear;
             dp.high = dp.burgage.then_some(plan.hub);
         }
+        dp.culs = plan.pattern == super::pattern::Pattern::CulDeSac && i < n_inner;
         match ch.lots.get(&i) {
             Some(f) => dp.min_sq = District::base(w) * f,
             None if close => dp.min_sq *= District::base(Ward::Common) / District::base(Ward::Temple),
@@ -1002,14 +1005,14 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
     l.buildings.retain(|b| clear_of(b) && off_gone(b) && outline::off_bastions(&wall_laid.3.placed, &b.poly) && (b.ward == Ward::Castle || !gatehouse::on_bent_block(&bent_blocks, &b.poly)) && (b.ward == Ward::Castle || castle_ways.iter().all(|w| w.windows(2).all(|s| poly_seg_dist(&b.poly, s[0], s[1]) >= 5.0))));
     // (0.68 cities) Where two patches of a district meet with no street between them (`groups`), the lots along the
     // join front none and stay bare: a green over it, up to two to a side, which the lanes that end there lead to.
-    if s.tier >= Tier::City && !l.plazas.is_empty() {
+    if (s.tier >= Tier::City || plan.pattern == super::pattern::Pattern::CulDeSac) && !l.plazas.is_empty() {
         let built = |i: usize| matches!(ward[i], Some(Ward::Common | Ward::Craft | Ward::Merchant | Ward::Slum));
-        for i in (0..n_inner).filter(|&i| group[i] != usize::MAX && built(i)) {
+        for i in (0..n_inner).filter(|&i| built(i)) {
             let c = &cells[i];
             for e in 0..c.pts.len() {
                 let (a, b) = (c.pts[e], c.pts[(e + 1) % c.pts.len()]);
                 let j = c.labels[e];
-                if j <= i as i32 || j as usize >= n_inner || group[j as usize] != group[i] || !built(j as usize) || dist(a, b) < 80.0 {
+                if j <= i as i32 || j as usize >= n_inner || !plan.joined(ward, group, (i, j as usize), edge_v(i, e)) || !built(j as usize) || dist(a, b) < 80.0 {
                     continue;
                 }
                 let (mid, far) = (lerp(a, b, 0.5), 0.5 * dist(a, b) + 200.0);

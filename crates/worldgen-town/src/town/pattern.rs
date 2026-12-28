@@ -1,7 +1,9 @@
 //! (Roadmap 7, 189) A town's street pattern: what its planned part (`town::planning`) is laid
 //! out on. Grid (the lattice turned to the chief road, as since 161), Rings (ring streets round
 //! the core, radial lanes between them), Radial (main streets fanning out from the market square,
-//! little cross-linking) or Linear (one long high street with back lanes). Set by hand in
+//! little cross-linking), Linear (one long high street with back lanes), Castrum (a square town on
+//! two streets crossing in the middle, a gate at each end of both: `castrum`) or Cul-de-sac (few
+//! streets go through, the rest lanes ending in courts among houses that meet: `culs`). Set by hand in
 //! `Edits.patterns` (`<layout>` → name), else picked (`auto`) from the town's land and culture.
 //! Linear runs its high street along the town's long axis (`long_axis`); Rings round a bay are
 //! harbour arcs (`harbour`).
@@ -21,10 +23,12 @@ pub enum Pattern {
     Rings,
     Radial,
     Linear,
+    Castrum,
+    CulDeSac,
 }
 
 /// The patterns by code (`Pattern::code`), with the names `Edits.patterns` keeps.
-pub const NAMES: [&str; 4] = ["grid", "rings", "radial", "linear"];
+pub const NAMES: [&str; 6] = ["grid", "rings", "radial", "linear", "castrum", "culdesac"];
 
 impl Pattern {
     pub fn code(self) -> u8 {
@@ -35,6 +39,8 @@ impl Pattern {
             1 => Pattern::Rings,
             2 => Pattern::Radial,
             3 => Pattern::Linear,
+            4 => Pattern::Castrum,
+            5 => Pattern::CulDeSac,
             _ => Pattern::Grid,
         }
     }
@@ -47,6 +53,18 @@ impl Pattern {
     /// Laid out on rings round the middle (Rings, Radial), not on a lattice.
     pub fn polar(self) -> bool {
         matches!(self, Pattern::Rings | Pattern::Radial)
+    }
+    /// How planned a town planned `planning` (0-1) is laid out on it; `set`: chosen by hand (followed at
+    /// least fairly strictly, more as the slider rises). A castrum is planned throughout, a town of
+    /// culs-de-sac grown throughout, whatever the slider.
+    pub(super) fn laid(self, planning: f64, set: bool) -> f64 {
+        match self {
+            Pattern::Castrum => planning.max(0.85),
+            Pattern::CulDeSac => 0.0,
+            _ if set => planning.max(HAND_FLOOR),
+            Pattern::Grid => planning,
+            _ => planning.max(super::planning::MIXED),
+        }
     }
 }
 
@@ -72,7 +90,9 @@ pub fn mark(world: &World, t0: &T0, index: usize) -> u64 {
 /// and culture, deterministic from its seed. A grown town (no planned part) stays on the grid,
 /// as before 189 (its plan untouched). Otherwise: rings round a hill top it stands on (mostly),
 /// rings round a city's keep in the north and west and round a steppe camp (some), radial for
-/// some southern and dry cities and capitals; the grid else.
+/// some southern and dry cities and capitals; the grid else. (0.68 cities) A dry town not planned
+/// throughout is mostly one of culs-de-sac, grown or not; one on level dry ground in the settled
+/// lands is a castrum if planned at all, and now and then if grown.
 pub(super) fn auto(site: &Site, s: &Settlement, r: f64, planning: f64) -> Pattern {
     // (Rings need room to show: a town smaller than `RINGS_MIN_R` would come out as a core and a
     // ring or two of thick street, so it keeps the grid.)
@@ -86,6 +106,14 @@ pub(super) fn auto(site: &Site, s: &Settlement, r: f64, planning: f64) -> Patter
 pub const RINGS_MIN_R: f64 = 400.0;
 
 fn pick(site: &Site, s: &Settlement, r: f64, planning: f64) -> Pattern {
+    let own = unit(hash2(s.seed, 0x7a7a, 68));
+    if s.culture % 5 == 3 && planning < super::planning::PLANNED && own < 0.8 {
+        return Pattern::CulDeSac;
+    }
+    // (Any planned town whose ground suits one, and some of those grown up in an old camp's walls.)
+    if s.culture % 5 < 3 && own < if planning < super::planning::MIXED { 0.3 } else { 0.9 } && castrum_ground(site, r) {
+        return Pattern::Castrum;
+    }
     if planning < super::planning::MIXED {
         return Pattern::Grid;
     }
@@ -125,6 +153,35 @@ fn pick(site: &Site, s: &Settlement, r: f64, planning: f64) -> Pattern {
         4 if v < 0.3 => Pattern::Rings,
         _ => Pattern::Grid,
     }
+}
+
+/// (0.68 cities) A castrum's ground plan on a town of urban radius `r` and patch spacing `spacing`: a
+/// rectangle of as much ground, whole blocks each way from its two main streets' crossing at the
+/// middle: the blocks each way, a block's size (ft).
+pub(super) fn castrum(r: f64, spacing: f64, roll: f64) -> ([i64; 2], [f64; 2]) {
+    let side = r * crate::core::sqrt(std::f64::consts::PI);
+    let long = 1.0 + 0.2 * roll;
+    let half = [0.5 * side * crate::core::sqrt(long), 0.5 * side / crate::core::sqrt(long)];
+    let n = half.map(|h| (crate::core::round(h / spacing) as i64).max(2));
+    (n, [half[0] / n[0] as f64, half[1] / n[1] as f64])
+}
+
+/// Whether a castrum is laid out here of the town's own accord: level, dry ground, a river along one
+/// side at the most, clear of a cliff, a citadel's rock or a terraced town's banks.
+fn castrum_ground(site: &Site, r: f64) -> bool {
+    if site.cliff.is_some() || site.shelves.is_some() || site.set_apart().is_some() || site.near_river([0.0, 0.0], 0.75 * r) {
+        return false;
+    }
+    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+    for k in 0..25 {
+        let p = [0.4 * r * (k % 5 - 2) as f64, 0.4 * r * (k / 5 - 2) as f64];
+        if site.wet_or_near(p, 40.0) {
+            return false;
+        }
+        let h = site.height(p);
+        (lo, hi) = (lo.min(h), hi.max(h));
+    }
+    hi - lo < 0.1 * r
 }
 
 /// (189) The long axis of the ground settlement `site` (urban radius `r`) stands on, if it has

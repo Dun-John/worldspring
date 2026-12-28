@@ -346,7 +346,7 @@ pub fn convert(world: &World, t0: &T0, index: usize) -> Result<Vec<(String, Valu
     }
     for (k, (&(a, b), &(l, r))) in sides.iter().enumerate() {
         let (set_l, set_r) = (l.map_or(0.0, |x| x.1), r.map_or(0.0, |x| x.1));
-        let joint = matches!((l, r), (Some((p, _)), Some((q, _))) if cap.group[p] != usize::MAX && cap.group[p] == cap.group[q]) && set_l == 0.0 && set_r == 0.0;
+        let joint = matches!((l, r), (Some((p, _)), Some((q, _))) if (cap.group[p] != usize::MAX && cap.group[p] == cap.group[q]) || plan.culs.shut(a, b)) && set_l == 0.0 && set_r == 0.0;
         let class = if joint {
             StreetClass::Joint
         } else if plan.main_edge(a, b) {

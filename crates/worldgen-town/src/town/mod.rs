@@ -89,6 +89,7 @@ mod shelved;
 mod wallring;
 mod shanty;
 mod groups;
+mod culs;
 mod build;
 mod approach;
 mod quays;
@@ -1666,6 +1667,8 @@ struct TownPlan {
     twins: twins::Plan,
     /// (0.68 cities) Its canals, along sides that are streets no longer.
     canals: canal::Plan,
+    /// (0.68 cities) On culs-de-sac: its lanes, and the sides shut between them.
+    culs: culs::Plan,
     lattice: Vec<bool>,
     /// (161) The planned lattice's heading (radians): its blocks' alleys and lots run with it.
     axis: f64,
@@ -1699,6 +1702,11 @@ impl TownPlan {
 
     fn main_edge(&self, a: usize, b: usize) -> bool {
         self.main_edges.contains(&(a.min(b), a.max(b)))
+    }
+    /// Whether patches `i` and `j` meet along the side between corners `a` and `b` with no street on it: both of
+    /// one district group, or the side shut between lanes (`culs`) with houses still on either.
+    fn joined(&self, ward: &[Option<Ward>], group: &[usize], (i, j): (usize, usize), (a, b): (usize, usize)) -> bool {
+        (group[i] != usize::MAX && group[i] == group[j]) || (self.culs.shut(a, b) && culs::houses(ward[i]) && culs::houses(ward[j]))
     }
     /// The paved width (ft) of the main street along the edge between corners `a` and `b`: the widest there.
     fn main_width(&self, a: usize, b: usize) -> f64 {

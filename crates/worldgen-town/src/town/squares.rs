@@ -55,7 +55,8 @@ pub(super) fn junction(plan: &TownPlan, ward: &[Option<Ward>], group: &[usize], 
         .filter(|&&f| {
             let Some(k) = plan.mesh.faces[f].iter().position(|&u| u == v) else { return false };
             let nb = plan.mesh.labels[f][k];
-            nb < 0 || group[f] == usize::MAX || group[f] != group[nb as usize]
+            let next = plan.mesh.faces[f][(k + 1) % plan.mesh.faces[f].len()];
+            nb < 0 || !plan.joined(ward, group, (f, nb as usize), (v, next))
         })
         .count();
     streets >= 3

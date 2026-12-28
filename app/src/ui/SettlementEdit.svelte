@@ -75,6 +75,7 @@
   /** Inland livings (a village or town added by hand stands away from the shore). */
   const INLAND = PIN_KINDS.filter(([k]) => k && k !== 'port' && k !== 'fishing') as [string, string][];
   const livingWord = (k: string | null) => (k ? (PIN_KINDS.find(([x]) => x === k)?.[1] ?? k.replace(/_/g, ' ')) : 'from its land');
+  const patternName = (p: string) => (p === 'culdesac' ? 'Cul-de-sac' : cap(p));
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
   /** What a change sets aside, in words ("4 building changes and its streets re-planned"). */
@@ -175,7 +176,7 @@
     </div>
     {#if pattern}
       <label class="row">
-        <span class="key" title="The layout of its planned streets (a town with no planned part shows little of it)">Pattern</span>
+        <span class="key" title="How its streets are laid out. Castrum is a square town on two crossing streets; cul-de-sac has lanes ending in courts">Pattern</span>
         <select
           class="ws-input"
           aria-label="Street pattern"
@@ -184,11 +185,11 @@
           onchange={(e) => {
             const to = e.currentTarget.value;
             e.currentTarget.value = pattern.set ?? 'auto';
-            void change({ pattern: to }, to === 'auto' ? 'Street pattern chosen as generated.' : `Streets laid out as ${to}.`);
+            void change({ pattern: to }, to === 'auto' ? 'Street pattern chosen as generated.' : `Streets laid out as ${patternName(to).toLowerCase()}.`);
           }}
         >
-          <option value="auto">{pattern.auto ? `Auto (${pattern.pattern})` : 'Auto'}</option>
-          {#each STREET_PATTERNS as p (p)}<option value={p}>{cap(p)}</option>{/each}
+          <option value="auto">{pattern.auto ? `Auto (${patternName(pattern.pattern).toLowerCase()})` : 'Auto'}</option>
+          {#each STREET_PATTERNS as p (p)}<option value={p}>{patternName(p)}</option>{/each}
         </select>
       </label>
     {/if}

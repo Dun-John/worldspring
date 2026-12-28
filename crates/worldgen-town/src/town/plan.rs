@@ -49,8 +49,7 @@ pub(super) fn plan_for(world: &World, t0: &T0, index: usize, site: &Site, s: &Se
     let set = super::pattern::override_in(&world.file.edits, t0, index);
     let frozen = || frozen_edit(world, t0, index).and_then(|e| e.pattern.as_deref()).and_then(super::pattern::Pattern::parse);
     let pattern = set.or_else(frozen).unwrap_or_else(|| super::pattern::auto(site, s, r, planning));
-    // (A pattern set by hand is followed at least fairly strictly, more as the slider rises.)
-    let laid = if set.is_some() { planning.max(super::pattern::HAND_FLOOR) } else if pattern != super::pattern::Pattern::Grid { planning.max(super::planning::MIXED) } else { planning };
+    let laid = pattern.laid(planning, set.is_some());
     let known = super::signature::of(world, t0, index);
     match frozen_ends(world, t0, index) {
         Some((was, heading)) => plan_town(site, s, r, &was, Some(&heading), planning, laid, pattern, known, rng),
@@ -450,7 +449,8 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     let is_river_edge = |a: usize, b: usize| river_edge.contains(&(a.min(b), a.max(b)));
     let pinned: Vec<bool> = (0..mesh.pos.len()).map(|v| site.near_river(mesh.pos[v], 0.3 * spacing) || vf[v].iter().any(|&f| wet[f])).collect();
 
-    let walled = s.tier >= Tier::City || rng.next_f64() < 0.4 || s.isolated;
+    let castrum = pattern == super::pattern::Pattern::Castrum;
+    let walled = s.tier >= Tier::City || rng.next_f64() < 0.4 || s.isolated || castrum;
     // Wall ring: its runs, every corner on them, its sides (`wallring::chains`).
     let (chains, ring, ring_edges) = wallring::chains(site, &mesh, n_inner, &wet, &by_water, &usable, &is_river_edge);
     let on_wall = |a: usize, b: usize| ring_edges.contains(&(a.min(b), a.max(b)));
@@ -480,7 +480,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     // over water, and not through the town. `gate_of[i]` is the gate for road end i (roads
     // that find none share the nearest).
     // (183: as they came in when the ward edit was made, kept with it.)
-    let heading_of: Vec<Option<P>> = match headings.filter(|h| h.len() == ends.len()) {
+    let mut heading_of: Vec<Option<P>> = match headings.filter(|h| h.len() == ends.len()) {
         Some(h) => h.to_vec(),
         None => ends.iter().map(|(e, _)| site.road_heading(*e)).collect(),
     };
@@ -588,6 +588,20 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
             .filter(|e| e.0 != v && e.1 != v)
             .any(|&(a, b)| curve.windows(2).any(|w| x(w[0], w[1], mesh.pos[a], mesh.pos[b])))
     };
+    // (0.68 cities) A castrum's gates: where its two main streets meet the wall.
+    let axis_gates: Vec<usize> = if castrum {
+        let u = [libm::cos(axis), libm::sin(axis)];
+        let across = [-u[1], u[0]];
+        [u, across, mul(u, -1.0), mul(across, -1.0)]
+            .into_iter()
+            .filter_map(|d| {
+                let e = [-d[1], d[0]];
+                ring.iter().copied().filter(|&v| !pinned[v] && dot(mesh.pos[v], d) > 0.0 && dot(mesh.pos[v], e).abs() < 0.2 * spacing).max_by(|&a, &b| dot(mesh.pos[a], d).total_cmp(&dot(mesh.pos[b], d)).then(b.cmp(&a)))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut gates: Vec<usize> = Vec::new();
     let mut gate_of: Vec<Option<usize>> = Vec::new();
     for (k, (e, _)) in ends.iter().enumerate() {
@@ -630,6 +644,10 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
                 }
             }
         }
+        // (A castrum's roads come round to its own four gates first.)
+        if options.iter().any(|o| axis_gates.contains(&o.1)) {
+            options.retain(|o| axis_gates.contains(&o.1));
+        }
         let pick = options.iter().min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).map(|o| o.1);
         match pick {
             Some(g) => {
@@ -645,6 +663,33 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
             gate_of[k] = gates.iter().copied().min_by(|&p, &q| dist(mesh.pos[p], *e).total_cmp(&dist(mesh.pos[q], *e)));
         }
     }
+    // (A castrum's gate no road comes to stands all the same, a track going out from it to the nearest road it can
+    // reach round the walls on dry ground; else it opens on the fields.)
+    let by_road: Vec<P> = if axis_gates.iter().any(|g| !gates.contains(g)) { roads_round(site, 2.4 * r) } else { Vec::new() };
+    for &g in &axis_gates {
+        let p = mesh.pos[g];
+        let dry = |a: P, b: P| (0..=4).all(|k| !site.wet_or_near(lerp(a, b, k as f64 / 4.0), 20.0) && !site.over_cliff(lerp(a, b, k as f64 / 4.0)));
+        // (Straight there, or bowed out to either side round a corner of the walls.)
+        let way = |e: P| -> Option<(f64, Option<P>)> {
+            let into = geom::unit(sub(p, e));
+            let bow = |c: f64, s: f64| Some([into[0] * c - into[1] * s, into[1] * c + into[0] * s]);
+            [None, bow(0.8, 0.6), bow(0.8, -0.6), bow(0.45, 0.893), bow(0.45, -0.893)].into_iter().find_map(|h| {
+                let c = approach_curve(e, p, h);
+                let clear = c.windows(2).all(|w| (dist(w[1], p) < 40.0 || (!in_town(w[1]) && !in_town(lerp(w[0], w[1], 0.5)))) && dry(w[0], w[1]));
+                clear.then(|| (c.windows(2).map(|w| dist(w[0], w[1])).sum(), h))
+            })
+        };
+        let near = by_road.iter().copied().filter(|&e| (120.0..2.2 * r).contains(&dist(e, p)) && !in_town(e));
+        let found = near.filter_map(|e| way(e).map(|(l, h)| (l, e, h))).min_by(|a, b| a.0.total_cmp(&b.0));
+        if !gates.contains(&g) && !ring_nb.get(&g).is_some_and(|nb| nb.iter().any(|x| gates.contains(x))) {
+            gates.push(g);
+            if let Some((_, e, heading)) = found {
+                gate_of.push(Some(g));
+                ends.push((e, 2));
+                heading_of.push(heading);
+            }
+        }
+    }
     // A gate sits in a straight run of wall: flatten its corner.
     for &g in &gates {
         if let Some(nb) = ring_nb.get(&g)
@@ -656,7 +701,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     }
     // Round the wall: three smoothing passes (gates, water and river corners stay put; 161: one
     // pass round a town with a planned quarter, its blocks kept near square).
-    let wall_passes = if laid >= super::planning::MIXED { 1 } else { 3 };
+    let wall_passes = if castrum { 0 } else if laid >= super::planning::MIXED { 1 } else { 3 };
     for (chain, closed) in &chains {
         mesh.smooth_chain(&vf, chain, *closed, &|v| gates.contains(&v) || pinned[v], wall_passes);
     }
@@ -818,7 +863,11 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     // (Spoke ends taken by an earlier gate: another gate shares one only if it has no other.)
     let mut taken: Vec<usize> = Vec::new();
     if let Some(pz) = plaza {
-        let targets: std::collections::BTreeSet<(i64, i64)> = mesh.faces[pz].iter().map(|&v| (v as i64, 0)).collect();
+        let mut targets: std::collections::BTreeSet<(i64, i64)> = mesh.faces[pz].iter().map(|&v| (v as i64, 0)).collect();
+        // (A castrum's run on past the market to where they cross, its corner.)
+        if let Some(&x) = mesh.faces[pz].iter().min_by(|&&a, &&b| len(mesh.pos[a]).total_cmp(&len(mesh.pos[b]))).filter(|&&x| castrum && len(mesh.pos[x]) < 0.3 * spacing) {
+            targets = [(x as i64, 0)].into_iter().collect();
+        }
         for &g in &gates {
             let start = (g as i64, 0);
             // (In a walled town: the first step is the spoke for which the street, its length
@@ -891,6 +940,9 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         .iter()
         .enumerate()
         .map(|(pi, p)| {
+            if castrum && axis_gates.contains(&p[0]) {
+                return super::HIGH_STREET_FT;
+            }
             if pattern != super::pattern::Pattern::Linear {
                 return super::MAIN_STREET_FT;
             }
@@ -1304,15 +1356,38 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         });
     }
     // Shanty towns and farmland round the town (`shanty::grow`).
-    shanty::grow(&cells, &wet, n_inner, pseed, spacing, r_out, &gate_pts, &usable, &neighbors, &mut ward);
+    shanty::grow(&cells, &wet, n_inner, pseed, spacing, r_out, &gate_pts, &usable, &neighbors, castrum, &mut ward);
 
     // District groups (`groups::merge`).
+    // (On culs-de-sac each patch is its own: its shut sides join it to its neighbours instead.)
+    let culs = if pattern == super::pattern::Pattern::CulDeSac {
+        let mine = |i: usize| usable(i) && culs::houses(ward[i]) && Some(i) != great && Some(i) != tree;
+        let free = |i: usize, e: usize| {
+            let nb = cells[i].labels[e];
+            let (a, b) = edge_v(i, e);
+            nb >= 0
+                && mine(i)
+                && mine(nb as usize)
+                && !main_edge(a, b)
+                && !is_river_edge(a, b)
+                && !old_wall.on(a, b)
+                && !canals.on(a, b)
+                && !shore_sides.contains(&(a.min(b), a.max(b)))
+        };
+        culs::plan(&mesh, n_inner, pseed, &free, &main_edge)
+    } else {
+        Default::default()
+    };
     // (The great temple's patch keeps to itself.)
     let mut alone = ward.clone();
     for g in great.into_iter().chain(tree) {
         alone[g] = None;
     }
-    let (base_seed, group) = groups::merge(&cells, &alone, &wet, n_inner, pseed, &edge_v, &|a: usize, b: usize| main_edge(a, b) || old_wall.on(a, b) || canals.on(a, b));
+    let (base_seed, mut group) = groups::merge(&cells, &alone, &wet, n_inner, pseed, &edge_v, &|a: usize, b: usize| main_edge(a, b) || old_wall.on(a, b) || canals.on(a, b));
+    // (A castrum's blocks each have their streets round them.)
+    if castrum || pattern == super::pattern::Pattern::CulDeSac {
+        group[..n_inner].fill(usize::MAX);
+    }
 
     // Named districts.
     let crossings: Vec<P> = bridged.iter().map(|&((_, v, _), _)| mesh.pos[v]).collect();
@@ -1390,6 +1465,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         great,
         old_wall,
         canals,
+        culs,
         twins,
         fort: known == Some(Signature::BridgeFort),
         lattice,
@@ -1400,6 +1476,19 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     // Its other open spaces, on the plan as it stands.
     (plan.squares, plan.closes) = squares::plan(&plan, site, s.tier);
     plan
+}
+
+/// Points every 40 ft or so along the roads of the network within `reach` of the town's middle (local ft).
+fn roads_round(site: &Site, reach: f64) -> Vec<P> {
+    let c = site.center;
+    let mut out = Vec::new();
+    for (ri, k) in site.t0.roads.segments_near([c[0] - reach, c[1] - reach, c[0] + reach, c[1] + reach], 0.0) {
+        let rc = &site.t0.roads.roads[ri as usize];
+        let k = k as usize;
+        let m = ((rc.s[k + 1] - rc.s[k]) / 40.0).ceil().clamp(1.0, 400.0) as usize;
+        out.extend((0..=m).map(|j| sub(rc.eval(k, j as f64 / m as f64, 5.0, site.t0.cell_ft).p, c)).filter(|p| len(*p) < reach));
+    }
+    out
 }
 
 /// Links across the river channel: per vertex in it, the pair of its neighbours on the two banks
