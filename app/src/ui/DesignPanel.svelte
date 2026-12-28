@@ -1,8 +1,8 @@
 <script lang="ts">
   // Edit › Rooms: tools for the map (rooms, corridors, rock, doors, props, the way down; in a
   // building rooms, wall lines, walls taken away, doors, furniture, the stairs), the room chosen
-  // (what it is, its name, a raised floor, the boss chamber, props), the site's levels and what
-  // is wrong with it (folded away), and undo, redo and Save (only once nothing breaks the rules
+  // (what it is, its name, a raised floor, the boss chamber, props), what is wrong with the site (a fold
+  // only there while something is), its levels (folded away), and undo, redo and Save (only once nothing breaks the rules
   // a site keeps) pinned at the bottom. Props are chosen in the item picker: a building's furniture
   // and indoor props or a site's props, in groups, and the pictures uploaded in Objects. A
   // building's storeys are added or taken away here too (the building follows on Save), and its
@@ -340,11 +340,20 @@
       </section>
     {/if}
 
-    <details class="ws-group" open={remembered('design.site', !!blocking)} ontoggle={(e) => remember('design.site', e.currentTarget.open)}>
-      <summary>
-        <span class="ws-grow">{building ? 'Building' : 'Site'}</span>
-        {#if problems.length}<span class="badge" class:blocking={blocking > 0}>{problems.length} {problems.length === 1 ? 'problem' : 'problems'}</span>{:else}<span class="ok">keeps every rule</span>{/if}
-      </summary>
+    {#if problems.length}
+      <details class="ws-group" open={remembered('design.problems', true)} ontoggle={(e) => remember('design.problems', e.currentTarget.open)}>
+        <summary><span class="badge" class:blocking={blocking > 0}>{problems.length} {problems.length === 1 ? 'problem' : 'problems'}</span></summary>
+        <div class="ws-group-body">
+          <ul class="problems">
+            {#each problems as p, i (i)}
+              <li class:blocking={p.blocking}><button onclick={() => onProblem(p.level, p.at)} title="Show where">{p.blocking ? '✕' : '!'} {cap(p.text)}</button></li>
+            {/each}
+          </ul>
+        </div>
+      </details>
+    {/if}
+    <details class="ws-group" open={remembered('design.site', false)} ontoggle={(e) => remember('design.site', e.currentTarget.open)}>
+      <summary>{building ? 'Building' : 'Site'}</summary>
       <div class="ws-group-body">
         <div class="ws-row wrap">
           {#if !building}
@@ -364,13 +373,6 @@
             <button class="ws-btn" onclick={() => designer.setCellars(now.cellars + 1)} disabled={now.cellars >= (catalog?.building.max_cellars ?? 3)}>Add a level below</button>
             <button class="ws-btn" class:danger={sure === 'cellar'} onclick={() => twice('cellar', () => designer.setCellars(now.cellars - 1))} disabled={now.cellars < 1}>{sure === 'cellar' ? 'Fill it in?' : 'Fill in the deepest'}</button>
           </div>
-        {/if}
-        {#if problems.length}
-          <ul class="problems">
-            {#each problems as p, i (i)}
-              <li class:blocking={p.blocking}><button onclick={() => onProblem(p.level, p.at)}>{p.blocking ? '✕' : '!'} {cap(p.text)}</button></li>
-            {/each}
-          </ul>
         {/if}
       </div>
     </details>
@@ -452,17 +454,10 @@
     background: var(--sunk);
   }
   .badge {
-    font-weight: normal;
-    font-size: 11px;
     color: var(--warn);
   }
   .badge.blocking {
     color: var(--danger);
-  }
-  .ok {
-    font-weight: normal;
-    font-size: 11px;
-    color: var(--ok);
   }
   .problems {
     list-style: none;
@@ -482,7 +477,8 @@
   .problems .blocking button {
     color: var(--danger);
   }
-  .problems button:hover {
+  .problems button:hover,
+  .problems button:focus-visible {
     text-decoration: underline;
   }
   .foot {
