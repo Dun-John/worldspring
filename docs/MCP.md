@@ -948,7 +948,7 @@ More: `get {view: "design"}` below.
 | `relax` | object |  |
 | `reset` | `all` \| `corners` \| `patches` \| `squares` \| `walls` |  |
 | `roofs` | array of `{district, material}` | The roof most of a district's homes and shops have, given alone: landmarks keep theirs and nothing moves |
-| `signature` | `auto` \| `none` \| `canals` \| `terraces` \| `bridge_fort` \| `twins` \| `old_wall` \| `citadel` \| `procession` \| `ruins` \| `foreigners` \| `great_tree` | What it is known for, given alone; "auto" for its own. Refused where its land does not allow it, naming those it does. Lays the town out anew: the changes made inside it are set aside |
+| `signature` | `auto` \| `none` \| `canals` \| `terraces` \| `bridge_fort` \| `twins` \| `old_wall` \| `citadel` \| `procession` \| `ruins` \| `foreigners` \| `great_tree` \| `quarry` | What it is known for, given alone; "auto" for its own. Refused where its land does not allow it, naming those it does. Lays the town out anew: the changes made inside it are set aside |
 | `squares` | array |  |
 | `walls` | `auto` or boolean or object | true, false or "auto" (as generated), or {built, gates_add, gates_remove (corners), towers_add ([corner, next corner, f 0.05-0.95] or a corner), towers_remove (corner or t:<layout>:<n>)} |
 
@@ -3160,8 +3160,9 @@ doesn't lay its streets out anew. Villages and towns laid out by hand have none.
 `signature` sets what a town or city is known for, the one idea its plan is built round: `canals`, `terraces` (up
 its hillside), `bridge_fort` (a fort on its bridge), `twins` (two towns, one on each bank), `old_wall` (an older
 wall and its gates inside it), `citadel` (on a crag over the lower town), `procession` (a processional way to a
-great temple), `ruins` (a quarter in ruins, walled off), `foreigners` (a quarter built another people's way) or
-`great_tree` (a quarter under a tree as big as a castle; cities only). Every city has one of its own and about a
+great temple), `ruins` (a quarter in ruins, walled off), `foreigners` (a quarter built another people's way),
+`great_tree` (a quarter under a tree as big as a castle; cities only) or `quarry` (grown round the stepped pit its stone
+came from, a ramp winding down to its floor and two mines; cities only). Every city has one of its own and about a
 third of the towns (`known_for` in `get`); `"auto"` (the default) is that one, `"none"` nothing. It takes only what
 its land allows: another is refused with the ones it could be. Given alone (with `id`, `dry_run`); the town is laid
 out anew, with the ground under it, and the changes made inside it are set aside; no other town changes. The reply:

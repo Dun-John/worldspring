@@ -14,6 +14,7 @@
 
 use super::crags::Crag;
 use super::knolls::Knoll;
+use super::quarry::Quarry;
 use super::shelves::Shelves;
 use crate::World;
 use crate::core::hash::FastMap;
@@ -241,7 +242,7 @@ impl<'a> Drawn<'a> {
 /// The bluffs settled so far, by lattice cell, and the towns' own (each a function of the
 /// generated world alone).
 #[derive(Default)]
-pub struct Settled(std::sync::Mutex<FastMap<(i32, i32), Option<Bluff>>>, std::sync::OnceLock<Vec<TownCliff>>, std::sync::OnceLock<Vec<Crag>>, std::sync::OnceLock<Vec<Knoll>>, std::sync::OnceLock<Vec<Shelves>>);
+pub struct Settled(std::sync::Mutex<FastMap<(i32, i32), Option<Bluff>>>, std::sync::OnceLock<Vec<TownCliff>>, std::sync::OnceLock<Vec<Crag>>, std::sync::OnceLock<Vec<Knoll>>, std::sync::OnceLock<Vec<Shelves>>, std::sync::OnceLock<Vec<Quarry>>);
 
 /// A copy starts empty: what is kept here is worked out again from the world as it is asked for.
 impl Clone for Settled {
@@ -251,9 +252,9 @@ impl Clone for Settled {
 }
 
 impl Settled {
-    /// Forgets the citadels' rock and the terraced cities' shelves: other cities have them now.
+    /// Forgets the citadels' rock, the terraced cities' shelves and the quarries: other cities have them now.
     pub(crate) fn forget_cities(&mut self) {
-        (self.3, self.4) = Default::default();
+        (self.3, self.4, self.5) = Default::default();
     }
 
     /// The lone castles' rock (`crags::all`), made by `make` the first time.
@@ -270,6 +271,11 @@ impl Settled {
     pub(super) fn shelves(&self, make: impl FnOnce() -> Vec<Shelves>) -> &[Shelves] {
         self.4.get_or_init(make)
     }
+
+    /// The quarry cities' pits (`quarry::all`), likewise.
+    pub(super) fn quarries(&self, make: impl FnOnce() -> Vec<Quarry>) -> &[Quarry] {
+        self.5.get_or_init(make)
+    }
 }
 
 /// The hills over a stretch of country: the bluffs, and the lone castles' rock.
@@ -279,11 +285,12 @@ pub struct Hills {
     pub crags: Vec<Crag>,
     pub knolls: Vec<Knoll>,
     pub shelves: Vec<Shelves>,
+    pub quarries: Vec<Quarry>,
 }
 
 /// The bluffs (`in_rect`) and the lone castles' rock that reach into `rect`, with samples `s` ft apart.
 pub fn hills(world: &World, t0: &T0, rect: [f64; 4], s: f64) -> Hills {
-    let mut out = Hills { bluffs: in_rect(world, t0, rect, s), crags: super::crags::all(world, t0).iter().filter(|c| c.meets(rect, s)).cloned().collect(), knolls: super::knolls::all(world, t0).iter().filter(|k| k.meets(rect, s)).cloned().collect(), shelves: super::shelves::all(world, t0).iter().filter(|k| k.meets(rect, s)).cloned().collect() };
+    let mut out = Hills { bluffs: in_rect(world, t0, rect, s), crags: super::crags::all(world, t0).iter().filter(|c| c.meets(rect, s)).cloned().collect(), knolls: super::knolls::all(world, t0).iter().filter(|k| k.meets(rect, s)).cloned().collect(), shelves: super::shelves::all(world, t0).iter().filter(|k| k.meets(rect, s)).cloned().collect(), quarries: super::quarry::all(world, t0).iter().filter(|k| k.meets(rect, s)).cloned().collect() };
     out.bluffs.extend(out.crags.iter().filter_map(|c| c.bank.clone()));
     out
 }
@@ -341,6 +348,7 @@ impl Over {
     /// Their height over the ground at (x, y), as the finest terrain has it (ft).
     pub fn at(&self, x: f64, y: f64) -> f64 {
         self.0.bluffs.iter().map(|b| b.height(x, y)).chain(self.0.crags.iter().map(|c| c.height(x, y))).fold(0.0, f64::max) + self.0.knolls.iter().map(|k| k.height(x, y)).sum::<f64>() + self.0.shelves.iter().map(|k| k.height(x, y)).sum::<f64>()
+            - self.0.quarries.iter().map(|q| q.depth(x, y)).sum::<f64>()
     }
 }
 
@@ -503,6 +511,11 @@ pub fn heights(hills: &Hills, origin: [f64; 2], s: f64, w: usize, is: std::ops::
     for k in &hills.shelves {
         if let Some(mut d) = super::shelves::Cut::new(k, s) {
             lay(k.at, k.reach() + 3.0 * s, true, &mut |x, y| d.at(x, y));
+        }
+    }
+    for k in &hills.quarries {
+        if let Some(mut d) = super::quarry::Dug::new(k, s) {
+            lay(k.at, super::quarry::REACH_FT + 3.0 * s, true, &mut |x, y| d.at(x, y));
         }
     }
     out

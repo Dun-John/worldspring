@@ -137,6 +137,11 @@ pub(crate) fn ties(l: &Layout, kind: usize, sx: i64, sy: i64) -> (Vec<usize>, bo
 /// The pocket section (`sx`, `sy`) of layout `l` rolls, if any: a hash of the section alone (its own stream), so the
 /// section's tunnels and draws stay as they were.
 pub fn pocket_of(world: &World, t0: &T0, l: &Layout, sx: i64, sy: i64) -> Option<PocketChoice> {
+    // (0.68 cities: none hidden in the rock a quarry took away.)
+    let mid = mul(add([sx as f64, sy as f64], [0.5, 0.5]), super::SEWER_SECTION_FT);
+    if crate::lod::quarry::of_town(world, t0, l.index as usize).is_some_and(|q| town::geom::dist(q.at, mid) < crate::lod::quarry::REACH_FT) {
+        return None;
+    }
     let h = hash3(world.stream("under.pocket"), town::rng_key(t0, l.index as usize), sx, sy);
     if unit(h) >= POCKET_SHARE {
         return None;

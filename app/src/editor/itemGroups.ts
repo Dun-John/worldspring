@@ -9,7 +9,7 @@ import { BACKED, ON_WALL, SCATTERED, sharedKind } from '../render/InteriorLayer'
 export const BATTLE_GROUPS: [string, number[]][] = [
   ['Trees', [1, 2, 162, 160, 3, 4, 5, 163, 161, 6, 7, 171, 175]],
   ['Plants', [8, 9, 10, 11, 15, 16, 17, 18, 19]],
-  ['Rocks', [12, 13, 14, 20, 21, 22, 23, 24]],
+  ['Rocks', [12, 13, 14, 132, 20, 21, 22, 23, 24]],
   ['Hazards', [25, 26, 27, 28, 29, 30, 31, 32]],
   ['Props', [33, 34, 35, 38, 131, 40, 41]],
   ['Camp', [42, 43, 44, 45]],

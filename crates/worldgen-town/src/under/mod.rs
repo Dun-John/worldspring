@@ -213,7 +213,8 @@ pub fn drain_grates(t0: &T0, l: &Layout, origin: P) -> Vec<(P, P)> {
 /// run far enough into (never under a tower or in a gate's passage, nor by a palace's
 /// forecourt), catacomb stairs in each graveyard and beside each mausoleum and catacomb house.
 /// (`_seed`: none of it drawn at random since Roadmap 7, 193.)
-pub fn city_entrances(l: &Layout, t0: &T0, _seed: u64) -> Vec<Entrance> {
+/// (0.68 cities) And a quarry's tunnels, their mouths in its walls.
+pub fn city_entrances(l: &Layout, t0: &T0, _seed: u64, quarry: Option<&crate::lod::quarry::Quarry>) -> Vec<Entrance> {
     let mut out = Vec::new();
     let segs = street_segments(l);
     // Clear of the towers and the gatehouses between them (a gate's passage reaches 26 ft from
@@ -303,6 +304,7 @@ pub fn city_entrances(l: &Layout, t0: &T0, _seed: u64) -> Vec<Entrance> {
             }
         }
     }
+    out.extend(quarry.into_iter().flat_map(|q| q.mouths()).map(|(at, dir)| Entrance { at, dir, kind: UnderKind::Mine, id: 0 }));
     out
 }
 

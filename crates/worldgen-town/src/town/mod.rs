@@ -452,7 +452,9 @@ pub fn block_ground(l: &Layout, rect: [f64; 4]) -> impl Iterator<Item = (&Vec<P>
         (poly.len() >= 3 && c[0] >= rect[0] && c[0] < rect[2] && c[1] >= rect[1] && c[1] < rect[3]).then_some(c)
     };
     // (A market's houses stand on its own patch, which has no block.)
-    let markets = l.districts.iter().zip(&l.district_wards).filter(move |(d, w)| **w == Ward::Plaza as u8 && here(d).is_some()).map(|(d, _)| (d, 2));
+    // (A quarry's yard is trodden stone dust.)
+    let pit = l.plazas.iter().find(|p| p.kind == PlazaKind::Quarry).map(|p| geom::centroid(&p.pts));
+    let markets = l.districts.iter().zip(&l.district_wards).filter(move |(d, w)| **w == Ward::Plaza as u8 && here(d).is_some()).map(move |(d, _)| (d, if pit.is_some_and(|c| geom::contains(d, c)) { 3 } else { 2 }));
     let blocks = l.blocks.iter().filter_map(move |bl| {
         let c = here(bl)?;
         let k = (0..boxes.len()).find(|&k| {
@@ -520,6 +522,8 @@ pub enum PlazaKind {
     ClothMarket,
     /// A city's parade ground by its castle or barracks: open, flagpoles along its edge.
     ParadeGround,
+    /// (0.68 cities) A quarry city's pit (`lod::quarry`) and the yard along its rim.
+    Quarry,
 }
 
 impl PlazaKind {
@@ -556,6 +560,7 @@ impl PlazaKind {
             PlazaKind::FishMarket => "fish_market",
             PlazaKind::ClothMarket => "cloth_market",
             PlazaKind::ParadeGround => "parade_ground",
+            PlazaKind::Quarry => "quarry",
         }
     }
 }
@@ -886,6 +891,8 @@ pub(crate) struct Site<'a> {
     knoll: Option<(P, f64)>,
     /// (0.68 cities) The great tree in it (`lod::great_tree`), its place and roots in world ft.
     tree: Option<&'a crate::lod::great_tree::GreatTree>,
+    /// (0.68 cities) The pit it is built round (`lod::quarry`), in world ft.
+    quarry: Option<&'a crate::lod::quarry::Quarry>,
     /// The way down that rock's gentle side.
     knoll_way: P,
     /// The shelves it is built up on, terraced (`lod::shelves`).
@@ -986,15 +993,16 @@ impl<'a> Site<'a> {
         let knoll_way = crate::lod::knolls::all(world, t0).iter().find(|k| dist([t0.settlements[k.town].x, t0.settlements[k.town].y], center) < 1.0).map_or([0.0, 0.0], |k| k.way);
         let shelves = crate::lod::shelves::all(world, t0).iter().find(|k| dist(k.at, center) < 1.0);
         let tree = crate::lod::great_tree::all(world, t0).iter().find(|k| dist([t0.settlements[k.town].x, t0.settlements[k.town].y], center) < 1.0);
-        Site { knoll, tree, knoll_way, shelves, t0, center, plan, lakeside, river, river_grid, river_max_hw, roads: std::cell::OnceCell::new(), reach: layout_reach, sea, over: crate::lod::bluffs::Over::rect(world, t0, [center[0] - e, center[1] - e, center[0] + e, center[1] + e]), cliff }
+        let quarry = crate::lod::quarry::all(world, t0).iter().find(|k| dist([t0.settlements[k.town].x, t0.settlements[k.town].y], center) < 1.0);
+        Site { knoll, tree, quarry, knoll_way, shelves, t0, center, plan, lakeside, river, river_grid, river_max_hw, roads: std::cell::OnceCell::new(), reach: layout_reach, sea, over: crate::lod::bluffs::Over::rect(world, t0, [center[0] - e, center[1] - e, center[0] + e, center[1] + e]), cliff }
     }
 }
 
 impl Site<'_> {
-    /// What has a patch to itself: its middle (local) and out to its edge (ft): a citadel's rock, or a great tree's
-    /// roots.
+    /// What has a patch to itself: its middle (local) and out to its edge (ft): a citadel's rock, a great tree's
+    /// roots, or a quarry.
     fn set_apart(&self) -> Option<(P, f64)> {
-        self.knoll.or_else(|| self.tree.map(|t| (sub(t.at, self.center), crate::lod::great_tree::REACH_FT)))
+        self.knoll.or_else(|| self.tree.map(|t| (sub(t.at, self.center), crate::lod::great_tree::REACH_FT))).or_else(|| self.quarry.map(|q| (sub(q.at, self.center), crate::lod::quarry::REACH_FT)))
     }
     /// How far `p` is uphill of the middle of the nearest bank between a terraced town's shelves (ft).
     fn bank_at(&self, p: P) -> Option<f64> {
@@ -1524,7 +1532,7 @@ fn generate_in(world: &World, t0: &T0, index: usize, s: &Settlement, edit: Optio
     cemetery::raise(&site, &mut l, edit.map(|_| generated_layout(world, t0, index)).as_deref());
     // Sewers and catacombs under cities.
     if s.tier >= Tier::City {
-        l.entrances = crate::under::city_entrances(&l, t0, s.seed);
+        l.entrances = crate::under::city_entrances(&l, t0, s.seed, site.quarry);
     }
     // R5 M20: the houses on a lined bridge, after every other building (an edited town with the
     // same lined bridge keeps them as generated, ids and all).
@@ -1667,6 +1675,8 @@ struct TownPlan {
     twins: twins::Plan,
     /// (0.68 cities) Its canals, along sides that are streets no longer.
     canals: canal::Plan,
+    /// (0.68 cities) The patch its quarry lies in (`lod::quarry`).
+    quarry: Option<usize>,
     /// (0.68 cities) On culs-de-sac: its lanes, and the sides shut between them.
     culs: culs::Plan,
     lattice: Vec<bool>,

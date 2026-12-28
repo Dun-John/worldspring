@@ -124,6 +124,14 @@ const CROP_RGB: [number, number, number][] = [
   [0.66, 0.54, 0.4],
   [0.57, 0.67, 0.46],
 ];
+/** A quarry from its rim's ledge down to its floor, then its ramps. */
+const QUARRY_RGB: [number, number, number][] = [
+  [0.76, 0.73, 0.65],
+  [0.68, 0.65, 0.57],
+  [0.6, 0.57, 0.5],
+  [0.52, 0.49, 0.43],
+  [0.72, 0.62, 0.46],
+];
 /** A field barn's roof: thatch, shingles, stone slates, tiles (`town::farmyard::Farmyard::look`). */
 const BARN_RGB: [number, number, number][] = [
   [0.71, 0.6, 0.4],
@@ -535,7 +543,7 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       if (faces) tris += faces.length - Math.max(0, polys.starts[i + 1] - polys.starts[i] - 2);
     }
   }
-  const outlined = (kind: number) => kind === 0 || kind === 3 || kind === 4 || kind === 5 || kind === 6 || kind === 7 || kind === 9 || kind === 13 || kind === 14 || kind === 15 || kind === 23 || kind === 24 || kind === 25 || kind === 26 || kind === 27 || kind === 29 || kind === 32 || kind === 33 || kind === 44 || kind === 45 || kind === 46 || kind === TOWER_KIND;
+  const outlined = (kind: number) => kind === 0 || kind === 3 || kind === 4 || kind === 5 || kind === 6 || kind === 7 || kind === 9 || kind === 13 || kind === 14 || kind === 15 || kind === 23 || kind === 24 || kind === 25 || kind === 26 || kind === 27 || kind === 29 || kind === 32 || kind === 33 || kind === 44 || kind === 45 || kind === 46 || kind === 47 || kind === TOWER_KIND;
   let fill: SiteFill | null = null;
   let yard: SiteFill | null = null;
   if (n) {
@@ -629,6 +637,8 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       // paving stone.
       else if (kind === 44) rgb = [0.6, 0.57, 0.5];
       else if (kind === 45) rgb = [0.74, 0.71, 0.64];
+      // (0.68 cities) A quarry (47): its ledges' stone, darker the deeper, and its ramps' earth (4).
+      else if (kind === 47) rgb = QUARRY_RGB[ward] ?? QUARRY_RGB[0];
       // (A metropolis's lined bridge (46): the street's paving (`tileroad.frag` PAVED), carried over the water.)
       else if (kind === 46) rgb = [0.62, 0.58, 0.52];
       // v63 countryside: a village's headstones and a churchyard's low wall (`town::village::plan_polys`;

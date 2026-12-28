@@ -937,7 +937,7 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
     l.bbox = if bb[0] <= bb[2] { bb } else { [origin[0], origin[1], origin[0], origin[1]] };
     // Sewers and catacombs under cities, from its streets as laid by hand.
     if tier >= Tier::City {
-        l.entrances = crate::under::city_entrances(&l, t0, s.seed);
+        l.entrances = crate::under::city_entrances(&l, t0, s.seed, crate::lod::quarry::of_town(world, t0, index));
     }
     l.number_entrances();
     Some(HandBuilt { layout: l, blocks: out, problems })

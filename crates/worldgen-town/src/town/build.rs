@@ -859,6 +859,7 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 let fill = match w {
                     // A market square: a monument (by roll in `fill_block`), and what it is for.
                     // (Built on along some sides, by roll: `squares::market_open`.)
+                    _ if plan.quarry == Some(i) => Fill::Square(PlazaKind::Quarry),
                     Ward::Plaza => {
                         let (dp, rng) = lots_of(i, Ward::Merchant, false);
                         Fill::Market { kind: plan.main_kind(i, s.tier >= Tier::City), dp, rng }

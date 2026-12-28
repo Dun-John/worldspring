@@ -245,6 +245,7 @@ fn made(t0: &T0, l: &Layout, fixed: &FastMap<String, String>) -> Vec<Place> {
             PlazaKind::LivestockMarket => if souk { &["the Beast Souk"] } else { &["Cattle Market", "Beast Market", "Sheep Market"] },
             PlazaKind::ClothMarket => if souk { &["the Cloth Souk"] } else { &["Cloth Hall Square", "Drapers' Square", "Clothmarket"] },
             PlazaKind::ParadeGround => if souk { &["the Grand Court"] } else { &["the Parade", "Muster Square", "Parade Square"] },
+            PlazaKind::Quarry => if souk { &["the Mason's Pit", "the Stone Well", "the Sunken Quarry"] } else { &["the Old Quarry", "the Delve", "the Stonepit", "Mason's Deep"] },
             _ => &[],
         };
         let id = if rank < 2 { format!("sq:{li}:p{n}") } else { format!("sq:{li}:{n}") };
@@ -267,7 +268,10 @@ fn made(t0: &T0, l: &Layout, fixed: &FastMap<String, String>) -> Vec<Place> {
             }
             1 => {
                 let mut c: Vec<String> = Vec::new();
-                if civic {
+                if p.kind == PlazaKind::Quarry {
+                    c.push(pick(trade, t).to_string());
+                    c.extend(trade.iter().map(|x| x.to_string()));
+                } else if civic {
                     c.push(pick(&OTHER_CIVIC, t).to_string());
                 } else {
                     if !trade.is_empty() {

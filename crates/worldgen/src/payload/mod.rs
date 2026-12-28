@@ -518,6 +518,25 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
             // (A castle's bailey is its block's, not paved.)
             for p in l.plazas.iter().filter(|p| l.tier != crate::t0::settle::Tier::Village && !p.kind.is_lawn() && p.kind != crate::town::PlazaKind::Bailey) {
                 // (R5 item 123: a steppe town's squares are trodden dirt, as its yurts' ground.)
+                // (0.68 cities) A quarry's pit, ring in ring, each face a step deeper, its ramps down them; its yard is
+                // its block's ground.
+                if p.kind == crate::town::PlazaKind::Quarry {
+                    if let Some(q) = crate::lod::quarry::of_town(world, t0, l.index as usize) {
+                        let b = crate::town::geom::bbox(&q.ring(0));
+                        whole.set(Some(b[2] >= ox && b[0] < ox + size && b[3] >= oy && b[1] < oy + size));
+                        for k in 0..crate::lod::quarry::FACES {
+                            push(&q.ring(k), 47 | (k as u32) << 8);
+                        }
+                        for r in &q.ramps {
+                            let [a, e] = q.ramp_line(r);
+                            let u = crate::town::geom::unit(crate::town::geom::sub(e, a));
+                            let n = [-5.5 * u[1], 5.5 * u[0]];
+                            push(&[[a[0] + n[0], a[1] + n[1]], [e[0] + n[0], e[1] + n[1]], [e[0] - n[0], e[1] - n[1]], [a[0] - n[0], a[1] - n[1]]], 47 | 4 << 8);
+                        }
+                        whole.set(None);
+                    }
+                    continue;
+                }
                 let code = if crate::town::yurts::dirt_squares(&l) { 8 } else { 1 };
                 let pts = crate::town::harbour::plaza_pts(world, l, p);
                 // (Roadmap 7: a standing quay front's paving, a long thin strip along the shore, in

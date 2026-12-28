@@ -182,7 +182,7 @@ mod stairs;
 mod streets;
 
 fn main() {
-    const MODES: [&str; 43] = ["signatures", "forts", "signed", "streets", "arenas", "squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
+    const MODES: [&str; 44] = ["signatures", "quarries", "forts", "signed", "streets", "arenas", "squares", "stairs", "wings", "wedges", "planning", "patterns", "streetsin", "slums", "hand", "same", "fills", "harbours", "horseparks", "steppe", "castlepieces", "wallgates", "handwalls", "districts", "places", "walls", "yurts", "villages", "castles", "reach", "interiors", "hub", "halls", "palaces", "temples", "civic", "inns", "editor", "under", "hash", "piers", "cemeteries", "all", "rows"];
     let args = common::args();
     let keeps = args.pos.iter().any(|a| a == "--keeps");
     let mut modes: Vec<&str> = args.pos.iter().filter_map(|a| MODES.iter().find(|m| **m == a.as_str()).copied()).collect();
@@ -229,6 +229,18 @@ fn main() {
             }
             world = World::new(file).unwrap();
         }
+        // (Dev: `TC_SIGNATURE=<canals|quarry|...>` makes every city known for that, where its land lets it.)
+        if let Some(sig) = std::env::var("TC_SIGNATURE").ok().and_then(|v| worldgen::lod::signature::Signature::parse(&v)) {
+            use worldgen::lod::signature;
+            let t0 = T0::generate(&world);
+            let mut file = world.file.clone();
+            for li in (0..t0.settlements.len()).filter(|&li| t0.settlements[li].tier >= worldgen::t0::settle::Tier::City) {
+                if signature::can(&world, &t0, li, &signature::land(&world, &t0, li), sig) {
+                    file.edits.signatures.insert(li.to_string(), sig.name().to_string());
+                }
+            }
+            world = World::new(file).unwrap();
+        }
         // (Dev: `TC_RUGGED=<0-3>` sets the world's ruggedness, to tell what rough ground does.)
         if let Some(v) = std::env::var("TC_RUGGED").ok().and_then(|v| v.parse::<f64>().ok()) {
             let mut file = world.file.clone();
@@ -270,6 +282,7 @@ fn main() {
                 "wedges" => wedges::wedges(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "signatures" => patterns::signatures(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "forts" => patterns::forts(&mut ctx, &mut r),
+                "quarries" => patterns::quarries(&mut ctx, &mut r),
                 "signed" => patterns::signed(&ctx.ex.world, &ctx.ex.t0, &mut r),
                 "wings" => wedges::wings(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),
                 "stairs" => stairs::stairs_check(&ctx.ex.world, &ctx.ex.t0, &label, &mut r),

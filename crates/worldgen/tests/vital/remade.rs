@@ -632,8 +632,8 @@ fn a_signature_chosen_by_hand_changes_one_town() {
     let mut ex = executor(World::new(file.clone()).unwrap());
     let own = signature::own(&ex.world, &ex.t0).to_vec();
     let allowed = |ex: &Executor, i: usize, s: Signature| signature::can(&ex.world, &ex.t0, i, &signature::land(&ex.world, &ex.t0, i), s);
-    // The one that raises the ground, and the tree, each on a city that has another by itself.
-    for sig in [Signature::Citadel, Signature::GreatTree] {
+    // The one that raises the ground, the one that digs it out, and the tree, each on a city that has another by itself.
+    for sig in [Signature::Citadel, Signature::Quarry, Signature::GreatTree] {
         let Some(li) = (0..ex.t0.settlements.len()).find(|&i| ex.t0.settlements[i].tier == Tier::City && own[i] != Some(sig) && allowed(&ex, i, sig)) else { panic!("no city could have {}", sig.name()) };
         let s = &ex.t0.settlements[li];
         let g = &ex.world.geom;
@@ -658,7 +658,7 @@ fn a_signature_chosen_by_hand_changes_one_town() {
         ex.apply_edits();
         let now = look(&mut ex);
         assert!(now.1 != before.1, "{}: the town is as it was", sig.name());
-        assert!(sig != Signature::Citadel || now.0 != before.0, "no crag under the citadel");
+        assert!(sig == Signature::GreatTree || now.0 != before.0, "{}: the ground is as it was", sig.name());
         for (i, s) in signature::all(&ex.world, &ex.t0).iter().enumerate() {
             assert!(*s == if i == li { Some(sig) } else { own[i] }, "layout {i} is known for something else");
         }

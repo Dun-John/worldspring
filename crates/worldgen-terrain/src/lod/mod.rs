@@ -3,6 +3,7 @@ pub mod crags;
 pub mod great_tree;
 pub mod knolls;
 pub mod shelves;
+pub mod quarry;
 pub mod plan_ground;
 pub mod relief;
 pub mod rivers;

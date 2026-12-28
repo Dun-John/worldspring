@@ -117,6 +117,8 @@ pub enum Kind {
     Hens = 130,
     /// Among the crops (`battlemap::farm`).
     Scarecrow = 131,
+    /// Squared blocks in a quarry (`battlemap::quarry`).
+    CutStone = 132,
     // R5 M20: a harbour's (`town::harbour`).
     Rowboat = 140,
     FishingBoat = 141,
@@ -293,7 +295,7 @@ const KINDS: [Kind; 63] = [
 ];
 
 /// Kinds past `CATALOG`, with explicit ids (each lane's range, `docs/lane-common.md`).
-static MORE: [&[(Kind, KindInfo)]; 10] = [
+static MORE: [&[(Kind, KindInfo)]; 11] = [
     // v63 castles
     &kitchen::KINDS,
     // R5 towns
@@ -311,6 +313,8 @@ static MORE: [&[(Kind, KindInfo)]; 10] = [
     &HOUSE,
     // Farms' stock
     &FARM,
+    // A quarry's
+    &QUARRY,
 ];
 
 /// Farm stock (0.68): a pig and a goat about 4 ft long; a few hens and their cock pecking about, in no one's way;
@@ -321,6 +325,9 @@ const FARM: [(Kind, KindInfo); 4] = [
     (Kind::Hens, k(Kind::Hens, "hens", 0.6, false, false, 0, false, 0.0, false)),
     (Kind::Scarecrow, k(Kind::Scarecrow, "scarecrow", 0.25, true, false, 1, false, 6.0, true)),
 ];
+
+/// A quarry's squared blocks (0.68 cities), some 6 ft long and waist high.
+const QUARRY: [(Kind, KindInfo); 1] = [(Kind::CutStone, k(Kind::CutStone, "cut stone", 0.66, true, false, 2, false, 4.0, true))];
 
 /// What stands by houses' walls and in their gardens (`battlemap::cover::place_town_props`): ids
 /// 118-127, at their true size (a square 5 ft): a 3 ft water butt, a 2 1/2 ft half-barrel of flowers,

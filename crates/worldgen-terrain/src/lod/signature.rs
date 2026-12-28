@@ -34,9 +34,11 @@ pub enum Signature {
     Foreigners,
     /// A quarter under a tree as big as a castle (`great_tree`): one a world at most.
     GreatTree,
+    /// Round the stepped pit its stone came out of (`quarry`).
+    Quarry,
 }
 
-pub const ALL: [Signature; 10] = [
+pub const ALL: [Signature; 11] = [
     Signature::Canals,
     Signature::Terraces,
     Signature::BridgeFort,
@@ -47,10 +49,11 @@ pub const ALL: [Signature; 10] = [
     Signature::Ruins,
     Signature::Foreigners,
     Signature::GreatTree,
+    Signature::Quarry,
 ];
 
 /// Their names, in `ALL`'s order: as an edit keeps them.
-pub const NAMES: [&str; 10] = ["canals", "terraces", "bridge_fort", "twins", "old_wall", "citadel", "procession", "ruins", "foreigners", "great_tree"];
+pub const NAMES: [&str; 11] = ["canals", "terraces", "bridge_fort", "twins", "old_wall", "citadel", "procession", "ruins", "foreigners", "great_tree", "quarry"];
 
 impl Signature {
     pub fn name(self) -> &'static str {
@@ -65,7 +68,7 @@ impl Signature {
         match self {
             Signature::Foreigners => format!("{} of two peoples", if tier >= Tier::City { "City" } else { "Town" }),
             Signature::Twins => format!("Twin {place}"),
-            _ => format!("{} {place}", ["Canal", "Terraced", "Bridge", "Twin", "Old-wall", "Citadel", "Temple", "Half-ruined", "", "Great-tree"][self as usize]),
+            _ => format!("{} {place}", ["Canal", "Terraced", "Bridge", "Twin", "Old-wall", "Citadel", "Temple", "Half-ruined", "", "Great-tree", "Quarry"][self as usize]),
         }
     }
 }
@@ -187,6 +190,8 @@ pub fn suits(world: &World, t0: &T0, k: usize, land: &Land, sig: Signature) -> O
         Signature::Ruins => Some(0.4),
         Signature::Foreigners => (city || trade).then_some(if trade || s.coastal { 0.7 } else { 0.3 }),
         Signature::GreatTree => (city && world.params().great_trees).then(|| super::great_tree::suits(world, t0, k)).flatten(),
+        // (On level dry ground well over the water; most of all where the land is worked for its ore.)
+        Signature::Quarry => (city && super::quarry::place(world, t0, k).is_some()).then_some(if s.reason == Reason::Ore { 0.95 } else if land.span >= 25.0 { 0.6 } else { 0.5 }),
     }
 }
 

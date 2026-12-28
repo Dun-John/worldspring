@@ -208,6 +208,35 @@ pub(crate) fn signatures(world: &World, t0: &T0, label: &str, r: &mut Report) {
                 }
             }
         }
+        if *sig == signature::Signature::Quarry {
+            use worldgen::lod::quarry::{DEPTH_FT, FACES, of_town};
+            use worldgen::town::geom::{centroid, contains, dist, lerp};
+            let l = worldgen::town::layout(world, t0, k);
+            match of_town(world, t0, k) {
+                None => r.tally("NO QUARRY", 1),
+                Some(q) => {
+                    let rim = q.ring(0);
+                    let yard = l.plazas.iter().find(|p| p.kind == worldgen::town::PlazaKind::Quarry);
+                    let clear = yard.map_or(-1.0, |y| if rim.iter().all(|p| contains(&y.pts, *p)) { rim.iter().flat_map(|p| (0..y.pts.len()).map(move |e| worldgen::town::geom::seg_dist(*p, y.pts[e], y.pts[(e + 1) % y.pts.len()]))).fold(f64::MAX, f64::min) } else { -1.0 });
+                    if clear < 0.0 {
+                        let near = |v: &[Vec<[f64; 2]>]| v.iter().flatten().map(|p| dist(*p, q.at)).fold(f64::MAX, f64::min);
+                        let river = worldgen::lod::rivers::pieces(&t0.rivers, [q.at[0] - 900.0, q.at[1] - 900.0, q.at[0] + 900.0, q.at[1] + 900.0], &|w| 0.5 * w, 80.0, t0.cell_ft).iter().flat_map(|p| p.pts.iter().map(|x| dist(x.p, q.at) - 0.5 * x.w).collect::<Vec<_>>()).fold(f64::MAX, f64::min);
+                        say!("      quarry off its square: {:?} from its middle, {:.2} r out, its yard's corners {:.0?}, rim {:.0?}, walls {:.0} ft off, river {river:.0}", yard.map(|y| dist(centroid(&y.pts), q.at).round()), dist(q.at, l.center) / worldgen::t0::radii::urban_radius(s.tier, s.population), yard.map(|y| y.pts.iter().map(|p| dist(*p, q.at)).collect::<Vec<_>>()), rim.map(|p| dist(p, q.at)), near(&l.walls));
+                    }
+                    let on = |p: &[[f64; 2]], round: bool| (0..p.len() - !round as usize).any(|e| (0..8).any(|j| q.inside(0, lerp(p[e], p[(e + 1) % p.len()], j as f64 / 8.0)).0 > 0.0));
+                    let houses = l.buildings.iter().filter(|b| on(&b.poly, true)).count();
+                    let walls = l.walls.iter().filter(|w| w.len() > 1 && on(w, false)).count();
+                    let ways = l.roads.iter().filter(|w| w.0.len() > 1 && on(&w.0, false)).count();
+                    let floor = q.depth(q.at[0], q.at[1]);
+                    let mouths = l.entrances.iter().filter(|e| e.kind == worldgen::under::UnderKind::Mine).count();
+                    let ledges: Vec<f64> = (1..FACES).map(|f| q.edge[f].iter().copied().fold(f64::MAX, f64::min)).collect();
+                    // (Down each ramp from end to end: no step near as steep as a face, 1.2.)
+                    let steep = q.ramps.iter().map(|m| { let [a, b] = q.ramp_line(m); let n = 40; (0..n).map(|j| { let (p, z) = (lerp(a, b, j as f64 / n as f64), lerp(a, b, (j + 1) as f64 / n as f64)); (q.depth(p[0], p[1]) - q.depth(z[0], z[1])).abs() / dist(p, z) }).fold(0.0, f64::max) }).fold(0.0, f64::max);
+                    say!("      quarry fx {:.6} fy {:.6}, {:.0} ft from the middle, {floor:.0} ft deep, ledges out to {ledges:.0?}, rim clear of the streets by {clear:.0} ft, {houses} houses, {walls} walls and {ways} ways over it, {mouths} mouths, steepest ramp {steep:.2}, {} buildings; {:?}", q.at[0] / world.geom.map_w_ft, q.at[1] / world.geom.map_h_ft, dist(q.at, l.center), l.buildings.len(), yard.map(|y| centroid(&y.pts)));
+                    r.tally(if clear < 0.0 || houses + walls + ways > 0 || mouths != 2 || (floor - DEPTH_FT).abs() > 0.5 || steep > 0.8 { "QUARRY GONE WRONG" } else { "quarries dug" }, 1);
+                }
+            }
+        }
         if *sig == signature::Signature::Terraces {
             let l = worldgen::town::layout(world, t0, k);
             match worldgen::lod::shelves::of_town(world, t0, k) {
@@ -409,5 +438,52 @@ pub(crate) fn forts(ctx: &mut Ctx, r: &mut Report) {
             }
             r.tally(if wet.is_empty() && step <= 3.0 && shut == 0 { "forts sound" } else { "FORT UNSOUND" }, 1);
         }
+    }
+}
+
+/// (0.68 cities) Each quarry walked on its battlemap, square to square (none over 4 ft up or down, none blocked): from
+/// the yard along its rim to every ledge, its floor and the tunnels' mouths; and what stands in it.
+pub(crate) fn quarries(ctx: &mut Ctx, r: &mut Report) {
+    use worldgen::lod::quarry::{FACES, all};
+    let size = ctx.ex.world.geom.tile_size_ft(ctx.ex.world.geom.max_level);
+    for q in all(&ctx.ex.world, &ctx.ex.t0).to_vec() {
+        let e = 180.0;
+        let w = ctx.window([q.at[0] - e, q.at[1] - e, q.at[0] + e, q.at[1] + e]);
+        let h: Vec<f64> = (0..w.nx * w.ny)
+            .map(|k| {
+                let p = w.centre(k);
+                let c = ctx.chunk((p[0] / size) as u32, (p[1] / size) as u32);
+                let at = |v: f64| ((v / size).fract() * SQ as f64) as usize;
+                c.height[at(p[1]) * SQ + at(p[0])] as f64
+            })
+            .collect();
+        let near = |k: usize| dist(w.centre(k), q.at) < e;
+        let mut seen: Vec<bool> = (0..h.len()).map(|k| near(k) && q.inside(0, w.centre(k)).0 < -5.0 && !w.block[k]).collect();
+        let mut open: Vec<usize> = (0..h.len()).filter(|&k| seen[k]).collect();
+        while let Some(k) = open.pop() {
+            let (i, j) = (k % w.nx, k / w.nx);
+            for (a, b) in [(i.wrapping_sub(1), j), (i + 1, j), (i, j.wrapping_sub(1)), (i, j + 1)] {
+                if a < w.nx && b < w.ny {
+                    let n = b * w.nx + a;
+                    if !seen[n] && near(n) && !w.block[n] && (h[n] - h[k]).abs() < 4.0 {
+                        seen[n] = true;
+                        open.push(n);
+                    }
+                }
+            }
+        }
+        // (Each level's squares well off its faces, and how many of them the walk got to.)
+        let level = |f: usize| {
+            let on: Vec<usize> = (0..h.len()).filter(|&k| !w.block[k] && q.inside(f, w.centre(k)).0 > 8.0 && (f + 1 == FACES || q.inside(f + 1, w.centre(k)).0 < -4.0)).collect();
+            (on.iter().filter(|&&k| seen[k]).count(), on.len())
+        };
+        let levels: Vec<(usize, usize)> = (0..FACES).map(level).collect();
+        let mouths = q.mouths().iter().filter(|m| w.index(sub(m.0, mul(m.1, 7.0))).is_some_and(|k| seen[k])).count();
+        let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+        for (_, n) in w.objects.iter().filter(|o| q.inside(0, o.0).0 > -14.0) {
+            *kinds.entry(n.clone()).or_default() += 1;
+        }
+        say!("    L{} quarry fx {:.6} fy {:.6}: ledges and floor reached {levels:?}, {mouths} mouths; {kinds:?}", q.town, q.at[0] / ctx.ex.world.geom.map_w_ft, q.at[1] / ctx.ex.world.geom.map_h_ft);
+        r.tally(if mouths == 2 && levels.iter().all(|l| l.0 * 10 > l.1 * 9) { "quarries walked down" } else { "QUARRY WITH NO WAY DOWN" }, 1);
     }
 }

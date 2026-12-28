@@ -74,6 +74,7 @@ mod plaza;
 mod cover;
 // Roadmap 7 (170): cliff faces and their scree.
 mod cliff;
+mod quarry;
 mod pack;
 mod hand_steps;
 mod micro_relief;
@@ -327,6 +328,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // (And the land at a lone castle's middle: its yards are all of one ground, whatever borders cross them.)
     let mut yard_land: Option<Biome> = None;
     // A bailey's dressing (`dress_bailey`: world ft, rotation, kind, look, scale).
+    // (0.68 cities: the quarries in reach, each with its yard's outline.)
+    let mut pits: Vec<(&crate::lod::quarry::Quarry, Vec<[f64; 2]>)> = Vec::new();
     let mut bailey_props: Vec<([f64; 2], f32, Kind, u8, f32)> = Vec::new();
     let mut bailey_ways: Vec<([f64; 2], [f64; 2])> = Vec::new();
     // A lone castle's ways through its yards, stone-paved (empty: none here).
@@ -582,6 +585,13 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             // (P2 160: a quay plaza over a front that gave way to hand work is its strip again.)
             let p_cow = crate::town::harbour::plaza_pts(world, &l, pl);
             let p = &*p_cow;
+            // (0.68 cities: a quarry's ground is its own, `quarry::mark`.)
+            if pl.kind == K::Quarry {
+                if overlaps(bbox(p)) && let Some(q) = crate::lod::quarry::of_town(world, t0, l.index as usize) {
+                    pits.push((q, p.to_vec()));
+                }
+                continue;
+            }
             // A town's green and a temple's close are lawns; a village's green keeps the ground
             // round it as it is.
             let lawn = pl.kind.is_lawn() && l.tier >= crate::t0::settle::Tier::Town;
@@ -2029,6 +2039,27 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
         }
     }
+    // (0.68 cities) A quarry's pit: its stone, its ramps, and the yard along its rim (`quarry`).
+    let mut pit_h: Vec<u8> = Vec::new();
+    for (q, yard) in &pits {
+        let (i0, j0, i1, j1) = range(bbox(yard));
+        if i1 < 0.0 || j1 < 0.0 {
+            continue;
+        }
+        pit_h.resize(HS * HS, 0);
+        for j in j0..=j1 as usize {
+            for i in i0..=i1 as usize {
+                let h = j * HS + i;
+                let m = quarry::mark(q, yard, center(i, j));
+                if m == 0 || bld_h[h] != 0 || road_h[h] != 0 || urb_h[h] != 0 {
+                    continue;
+                }
+                pit_h[h] = m;
+                ward_h[h] = if m == quarry::YARD { quarry::YARD_WARD } else { 0 };
+            }
+        }
+    }
+    let pit = |k: usize| pit_h.get((k / SQ + 1) * HS + k % SQ + 1).copied().unwrap_or(0);
     let on_root = |k: usize| root_h.get((k / SQ + 1) * HS + k % SQ + 1).copied().unwrap_or(0);
     // (0.68 cities) A town's ground between its streets and its houses, and how far inside a street's band
     // each square lies (`town_ground`).
@@ -2073,7 +2104,11 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     crate::town::rural::shapes(&rural, ox, oy, &mut shapes);
     // The wild's game trails (biome dressing): drawn in the road coverage on dry open ground, off roads,
     // buildings, settlements and fields.
-    let trails = trails::trails(t0, seed, gsx, gsy);
+    let mut trails = trails::trails(t0, seed, gsx, gsy);
+    // (0.68 cities: none across a quarry.)
+    for (d, _) in trails.dist.iter_mut().zip(&pit_h).filter(|(_, m)| **m != 0) {
+        *d = f32::MAX;
+    }
     let green_at = |h: usize| {
         let c = [ox + ((h % HS) as f64 - 0.5) * SQUARE_FT, oy + ((h / HS) as f64 - 0.5) * SQUARE_FT];
         green_paths.iter().map(|&(half, a, b)| half - crate::town::geom::seg_dist(c, a, b)).fold(f64::MIN, f64::max)
@@ -2210,6 +2245,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 URBAN_PARK if park_ix[(k / SQ + 1) * HS + k % SQ + 1] != 0 => {
                     chunk.surface[k] = surface_for(park_biomes[park_ix[(k / SQ + 1) * HS + k % SQ + 1] as usize - 1], slope[k]);
                 }
+                0 if pit(k) >= quarry::STONE => chunk.surface[k] = if pit(k) == quarry::RAMP { Surface::Dirt } else { Surface::Rock },
                 // (R5 M20: an islet drawn by hand is bare rock, gravel at its rim.)
                 0 => match look_h.get((k / SQ + 1) * HS + k % SQ + 1) {
                     Some(crate::ground::Look::Rock { rim: false }) => chunk.surface[k] = Surface::Rock,
@@ -2543,7 +2579,20 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     let on_sheet = |p: [f64; 2]| near_falls.iter().any(|f| crate::lod::rivers::sheet_zone(f, p));
     // Nothing generated stands on a cliff face (item 170): what did moves off it, and the guarantee
     // keeps off it (filling any gap the move left).
-    let faces = cliff::marks(&chunk, &cliff_pad, &sidx);
+    let mut faces = cliff::marks(&chunk, &cliff_pad, &sidx);
+    // (A quarry's ledges are worked clean, but for its own rubble.)
+    if !pit_h.is_empty() {
+        chunk.objects.retain(|o| pit((o.y.max(0.0) as usize).min(SQ - 1) * SQ + (o.x.max(0.0) as usize).min(SQ - 1)) == 0);
+        quarry::swept(&mut faces, &pit);
+        for (q, yard) in &pits {
+            for (p, rot, kind, variant) in quarry::dress(q, yard, seed) {
+                let (x, y) = ((p[0] - ox) / SQUARE_FT, (p[1] - oy) / SQUARE_FT);
+                if x >= 0.0 && y >= 0.0 && x < SQ as f64 && y < SQ as f64 && pit(y as usize * SQ + x as usize) != 0 {
+                    chunk.objects.push(Object { kind, variant, x: x as f32, y: y as f32, rot, scale: 1.0, sprite: 0, turned: false });
+                }
+            }
+        }
+    }
     cliff::clear_faces(&mut chunk, &faces);
     if !near_falls.is_empty() {
         chunk.objects.retain(|o| !on_sheet([ox + o.x as f64 * SQUARE_FT, oy + o.y as f64 * SQUARE_FT]));
@@ -2580,6 +2629,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 || churchyard.get(k).is_some_and(|&y| y)
                 || court_h[(y as usize + 1) * HS + x as usize + 1]
                 || on_root(k) != 0
+                || pit(k) == quarry::RAMP
                 || chunk.urban[k] == URBAN_PATH
                 || chunk.surface[k] == Surface::Stairs
                 || bastion_tops.iter().any(|q| crate::town::geom::contains(q, p))
@@ -2645,11 +2695,12 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // moves nothing elsewhere) and plateaus get no knolls (`shaped`: empty when nothing is). Nor
     // does a cell that water drawn by hand reaches: its dry squares are not the ground's as
     // generated, so its draw would set the knoll elsewhere, out on the ground round the water.
-    let shaped: Vec<bool> = if shaper.is_some() {
+    // (Nor does a quarry.)
+    let shaped: Vec<bool> = if shaper.is_some() || !pit_h.is_empty() {
         (0..n)
             .map(|k| {
                 let h = (k / SQ + 1) * HS + k % SQ + 1;
-                plat_w[h] >= 0.5 || by_hand_water.get(h).is_some_and(|&w| w)
+                plat_w.get(h).is_some_and(|&w| w >= 0.5) || pit(k) != 0 || by_hand_water.get(h).is_some_and(|&w| w)
             })
             .collect()
     } else {
@@ -2681,6 +2732,14 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     // (Not behind a waterfall's sheet.)
     let lodge: Vec<bool> = faces.iter().enumerate().map(|(k, &m)| cliff::keep_clear(m) && !on_sheet([ox + ((k % SQ) as f64 + 0.5) * SQUARE_FT, oy + ((k / SQ) as f64 + 0.5) * SQUARE_FT])).collect();
     enforce(&mut chunk, &biome, seed, gsx, gsy, sea, &shaped, &keep_off, &lodge, &park, &bailey, tier_here.unwrap_or(crate::t0::settle::Tier::Town));
+    // (0.68 cities: rubble for cover in a quarry, not bushes.)
+    if !pit_h.is_empty() {
+        for o in chunk.objects.iter_mut().filter(|o| o.kind == Kind::Bush) {
+            if pit((o.y.max(0.0) as usize).min(SQ - 1) * SQ + (o.x.max(0.0) as usize).min(SQ - 1)) != 0 {
+                o.kind = Kind::RockPile;
+            }
+        }
+    }
     // R5 towns (114): a steppe town's stone daises (its squares', a horse park's, the guarantee's
     // there) are banks of earth trodden by hooves (`PlazaFeature::Mound`).
     if steppe_any && steppe_all {
@@ -2833,7 +2892,10 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         }
     }
     // Cliff faces and scree (item 170) as the ground ended (`edges` below).
-    let cliffs = cliff::marks(&chunk, &cliff_pad, &sidx);
+    let mut cliffs = cliff::marks(&chunk, &cliff_pad, &sidx);
+    if !pit_h.is_empty() {
+        quarry::swept(&mut cliffs, &pit);
+    }
     apply_edits(&mut chunk, &world.file.edits, ox, oy);
     compute_edges(&mut chunk);
     crate::town::rural::mark(&rural, ox, oy, &mut chunk.edges);

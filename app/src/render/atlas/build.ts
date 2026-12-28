@@ -12,7 +12,7 @@ import { baobab, birch, fir, treeFern } from './dressing';
 import { ancientOak, beastSkeleton, corpseFlower, fairyRing, hollowOak, hunterHide, idolHead, mossBoulder, nurseLog, termiteMound, warren, wateringHole } from './finds';
 import { antlerPile, avalancheDebris, desertShrub, drownedStatue, frozenChest, giantRibcage, hoodoo, lilyRaft, oasis, petrifiedTree, prayerCairn, warpedStones } from './finds2b';
 import { bones, fallenLog, stump } from './wood';
-import { boulderStone, rockPile, scree, smallRocks } from './stones';
+import { boulderStone, cutStone, rockPile, scree, smallRocks } from './stones';
 import { barrels, cart, crates, haystack, headstone, marketStall, statue, well } from './yard';
 import { INK, rng } from './common';
 import { bedroll, campfire, firewood, tents } from './camp';
@@ -167,6 +167,8 @@ const DRAW: Record<number, Draw> = {
   129: goat,
   130: hens,
   131: scarecrow,
+  // 0.68 cities: a quarry's blocks (`stones.ts`).
+  132: cutStone,
   // Roadmap 5 harbours (M20).
   140: rowboat,
   141: fishingBoat,

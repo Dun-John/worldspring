@@ -706,18 +706,33 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         mesh.smooth_chain(&vf, chain, *closed, &|v| gates.contains(&v) || pinned[v], wall_passes);
     }
     // (0.68 cities) A citadel's rock: the patch its middle is in drawn in or out round its foot, for the castle.
-    // (A great tree's likewise, round its roots.)
+    // (A great tree's likewise, round its roots, and a quarry's round its rim.)
     let apart: Option<usize> = site.set_apart().and_then(|(at, foot)| {
-        let i = (0..n_inner).filter(|&i| usable(i) && contains(&mesh.face_pts(i), at)).find(|&i| !(rhombus && i == 0) && !mesh.faces[i].iter().any(|v| gates.contains(v)))?;
-        for v in mesh.faces[i].clone() {
-            if !pinned[v] && !ring.contains(&v) {
-                let out = geom::unit(sub(mesh.pos[v], at));
-                mesh.try_move(&vf, v, add(at, mul(out, foot + 14.0)));
+        let i = (0..n_inner).filter(|&i| usable(i) && contains(&mesh.face_pts(i), at)).find(|&i| !(rhombus && i == 0) && (site.quarry.is_some() || !mesh.faces[i].iter().any(|v| gates.contains(v))))?;
+        let corners = mesh.faces[i].clone();
+        let free = |v: usize| !pinned[v] && !ring.contains(&v) && !gates.contains(&v);
+        let mut way: Vec<P> = corners.iter().map(|&v| geom::unit(sub(mesh.pos[v], at))).collect();
+        // (A quarry's evened out round it: each free corner toward halfway between its neighbours.)
+        for _ in 0..if site.quarry.is_some() { 6 } else { 0 } {
+            for (k, &v) in corners.iter().enumerate() {
+                let n = way.len();
+                let mid = add(way[(k + 1) % n], way[(k + n - 1) % n]);
+                if free(v) && dot(mid, way[k]) > 0.2 {
+                    way[k] = geom::unit(add(mul(way[k], 0.5), mul(geom::unit(mid), 0.5)));
+                }
+            }
+        }
+        for (k, &v) in corners.iter().enumerate() {
+            if free(v) {
+                // (A quarry's rim is wide: the corners of a long side stand further out, so it passes clear of it.)
+                let long = |j: usize| (foot - 6.0) / crate::core::sqrt(0.5 * (1.0 + dot(way[k], way[j]))).max(0.7);
+                let far = if site.quarry.is_some() { long((k + 1) % way.len()).max(long((k + way.len() - 1) % way.len())) } else { 0.0 };
+                mesh.try_move(&vf, v, add(at, mul(way[k], far.max(foot + 14.0))));
             }
         }
         Some(i)
     });
-    let (rock, tree) = if site.knoll.is_some() { (apart, None) } else { (None, apart) };
+    let (rock, lone) = if site.knoll.is_some() { (apart, None) } else { (None, apart) };
     // Citadel: the highest city patch with room for a castle, inside the town (a full curtain of
     // its own) or on its wall (sharing the city wall; `WALL_BIAS_FT`), not by the market square nor
     // at a gate; reshaped toward a regular polygon.
@@ -754,7 +769,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
             (site.height(sites[i]) + f.iter().map(|&v| site.height(mesh.pos[v])).sum::<f64>()) / (f.len() + 1) as f64
         };
         let candidates: Vec<usize> =
-            (0..n_inner).filter(|&i| usable(i) && Some(i) != tree && (rock == Some(i) || wall_side(i) || inside(i)) && (rock == Some(i) || !plaza_face.is_some_and(|pz| next_to(i, pz))) && !mesh.faces[i].iter().any(|v| gates.contains(v)) && roomy(i)).collect();
+            (0..n_inner).filter(|&i| usable(i) && Some(i) != lone && (rock == Some(i) || wall_side(i) || inside(i)) && (rock == Some(i) || !plaza_face.is_some_and(|pz| next_to(i, pz))) && !mesh.faces[i].iter().any(|v| gates.contains(v)) && roomy(i)).collect();
         // (171: a spur, knoll or hill top: how far the patch stands over its foot, a ring
         // `SPUR_OUT_FT` beyond its corners (beyond the wall too; two in three of it dry). Where one
         // above the town stands `SPUR_MIN_FT` or more over it, its height over its foot counts
@@ -800,7 +815,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     // never the castle's nor one beside it).
     let plaza = plaza_face.or_else(|| {
         (0..n_inner)
-            .filter(|&i| usable(i) && Some(i) != tree && !castle_face.is_some_and(|cf| next_to(i, cf)))
+            .filter(|&i| usable(i) && Some(i) != lone && !castle_face.is_some_and(|cf| next_to(i, cf)))
             .min_by(|&a, &b| len(sites[a]).total_cmp(&len(sites[b])))
     });
     debug_assert!(castle_face.is_none() || castle_face != plaza, "the castle is never on the market square");
@@ -1004,7 +1019,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     // Curve the main streets: the patches along them bend with them.
     let mut keep_v: Vec<usize> = plaza.map(|pz| mesh.faces[pz].clone()).unwrap_or_default();
     keep_v.extend(twins.market.iter().flat_map(|&m| mesh.faces[m].iter().copied()));
-    for f in castle_face.into_iter().chain(tree) {
+    for f in castle_face.into_iter().chain(lone) {
         keep_v.extend(mesh.faces[f].iter().copied());
     }
     // A walled town's spoke is squared to the wall. First the gate is slid along the straight line
@@ -1206,9 +1221,15 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
             ward[t] = Some(Ward::Temple);
         }
     }
-    // (Homes under the great tree.)
-    if let Some(t) = tree {
-        ward[t] = Some(Ward::Common);
+    // (Homes under the great tree. A quarry is an open ground of its own, `main_kind`, with the masons' yards by it.)
+    let quarry = lone.filter(|_| site.quarry.is_some());
+    if let Some(t) = lone {
+        ward[t] = Some(if quarry.is_some() { Ward::Plaza } else { Ward::Common });
+    }
+    if let Some(q) = quarry {
+        for j in neighbors(q).into_iter().filter(|&j| usable(j) && ward[j].is_none() && Some(j) != castle_face).take(3).collect::<Vec<_>>() {
+            ward[j] = Some(Ward::Craft);
+        }
     }
     let great = procession.and_then(|p| p.1);
     if let Some(g) = great {
@@ -1281,7 +1302,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         let grade = || site.dry_grade(&inset(&cells[i].pts, &vec![7.0; cells[i].pts.len()]));
         if usable(i)
             && !matches!(ward[i], Some(Ward::Plaza | Ward::Castle))
-            && Some(i) != tree
+            && Some(i) != lone
             && park_refused[i].is_none()
             && (0.18..=0.4).contains(&grade())
             && site.river_share(&cells[i].pts) <= 0.15
@@ -1361,7 +1382,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     // District groups (`groups::merge`).
     // (On culs-de-sac each patch is its own: its shut sides join it to its neighbours instead.)
     let culs = if pattern == super::pattern::Pattern::CulDeSac {
-        let mine = |i: usize| usable(i) && culs::houses(ward[i]) && Some(i) != great && Some(i) != tree;
+        let mine = |i: usize| usable(i) && culs::houses(ward[i]) && Some(i) != great && Some(i) != lone;
         let free = |i: usize, e: usize| {
             let nb = cells[i].labels[e];
             let (a, b) = edge_v(i, e);
@@ -1380,7 +1401,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
     };
     // (The great temple's patch keeps to itself.)
     let mut alone = ward.clone();
-    for g in great.into_iter().chain(tree) {
+    for g in great.into_iter().chain(lone) {
         alone[g] = None;
     }
     let (base_seed, mut group) = groups::merge(&cells, &alone, &wet, n_inner, pseed, &edge_v, &|a: usize, b: usize| main_edge(a, b) || old_wall.on(a, b) || canals.on(a, b));
@@ -1465,6 +1486,7 @@ pub(super) fn plan_town(site: &Site, s: &Settlement, r: f64, road_ends: &[(P, u8
         great,
         old_wall,
         canals,
+        quarry,
         culs,
         twins,
         fort: known == Some(Signature::BridgeFort),

@@ -57,7 +57,11 @@ impl super::TownPlan {
     /// the water, a livestock market in one amid its farms, a city's cloth market or, with a castle
     /// or barracks (most often by it), its parade ground, or its civic square; else by `square_kind` (roll 44). From the plan alone.
     /// (0.68 cities) The far market of two towns always a market, for another trade than the main one (`twins`).
+    /// (0.68 cities) A quarry city's pit is a ground of its own.
     pub(super) fn main_kind(&self, i: usize, city: bool) -> PlazaKind {
+        if self.quarry == Some(i) {
+            return PlazaKind::Quarry;
+        }
         if self.twins.market == Some(i) {
             use PlazaKind as K;
             let main = self.plaza.map(|pz| self.main_kind(pz, city));
@@ -117,6 +121,15 @@ pub(super) fn fill_block(site: &Site, block: &[P], streets: Vec<(P, f64)>, fill:
     lay_fill(site, block, streets, fill, roll, spot, l, plots);
     // (0.68 cities) What a great tree stands on gives way to it.
     super::great_tree::give_way(site, block, first, alleys, l);
+    // (Nor does a house stand over a quarry's edge.)
+    if let Some(q) = site.quarry {
+        let over = |b: &Building| (0..b.poly.len()).any(|k| (0..4).any(|j| q.inside(0, site.world(lerp(b.poly[k], b.poly[(k + 1) % b.poly.len()], j as f64 / 4.0))).0 > -4.0));
+        let mut k = 0;
+        l.buildings.retain(|b| {
+            k += 1;
+            k <= first || !over(b)
+        });
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -133,7 +146,9 @@ fn lay_fill(site: &Site, block: &[P], streets: Vec<(P, f64)>, fill: Fill, roll: 
     };
     match fill {
         Fill::Square(kind) => {
-            monument(block, roll, l);
+            if kind != PlazaKind::Quarry {
+                monument(block, roll, l);
+            }
             l.plazas.push(Plaza { pts: block.to_vec(), kind, spot })
         }
         Fill::Market { kind, mut dp, mut rng } => match squares::market_open(block, &streets, l.tier, roll(46), roll(47)) {

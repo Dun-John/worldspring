@@ -44,8 +44,8 @@ Edit starts on Select (`A`). Click anything on the map to see what it is, or dra
 lanes, paths and fences, generated or your own, one at a time or everything in the box.
 
 A town's card also sets its culture, how planned its streets are, its street pattern and what it is known for: a
-canal city, a terraced one, a citadel over the lower town, a ruined quarter, a great tree and so on. It lists only
-what the town's land allows. The town is laid out anew when you change one of these, and no other town changes.
+canal city, a terraced one, a citadel over the lower town, a ruined quarter, a stepped quarry, a great tree and so on.
+It lists only what the town's land allows. The town is laid out anew when you change one of these, and no other town changes.
 
 A district's card picks the roof most of its houses have: thatch, slate, clay tile and so on. Its landmarks keep
 their own.
