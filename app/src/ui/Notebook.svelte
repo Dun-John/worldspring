@@ -11,12 +11,14 @@
 <script lang="ts">
   // The DM's notebook: NPCs (who they are, how they feel about the players, where they are) and
   // plot points tied to places and NPCs (notes on places are in the Gazetteer). Agents read and
-  // write the same entries through mapd. Fields save when they lose focus.
+  // write the same entries through mapd. Fields save when they lose focus, or the entry is left.
+  import { onDestroy, untrack } from 'svelte';
   import { PLOT_STATUSES, STANCES, type Npc, type PlaceInfo, type Plot, type PlotStatus, type Stance } from '../gen/protocol';
   import { assetUrl, putAsset } from '../world/assets';
   import { listedName, unnamed } from './gazetteer';
   import { blankNpc, blankPlot, newNoteId } from './notes';
   import type { NotesTab } from './shell/layout.svelte';
+  import { Typed } from './typed';
   import Icon from './Icon.svelte';
 
   type Tab = 'npcs' | 'plots';
@@ -64,6 +66,7 @@
   let lastTab = '';
   $effect(() => {
     void focus.seq;
+    untrack(typed.flush);
     current = focus.id;
     confirmDelete = false;
     more = false;
@@ -129,8 +132,11 @@
   });
 
   function open(t: Tab, id: string) {
-    if (t !== tab) return onFocus(t, id);
-    current = id;
+    if (t !== tab) {
+      typed.flush();
+      return onFocus(t, id);
+    }
+    show(id);
     confirmDelete = false;
     more = false;
   }
@@ -139,7 +145,7 @@
     const id = newNoteId(tab === 'npcs' ? 'n' : 'p');
     if (tab === 'npcs') onNpc(id, { ...blankNpc(), ...(hereOnly && here ? { location: { id: here.id, ...(here.level !== undefined ? { level: here.level } : {}) } } : {}) }, 'create_npc');
     else onPlot(id, { ...blankPlot(), anchors: hereOnly && here ? [here.id] : [] }, 'create_plot');
-    current = id;
+    show(id);
   }
 
   const npc = $derived(tab === 'npcs' && current ? npcs[current] : undefined);
@@ -161,19 +167,38 @@
     hadAny = anyFilled;
   });
 
-  function setNpc(patch: Partial<Npc>, tool = 'update_npc') {
-    if (!current || !npc) return;
-    const next = { ...$state.snapshot(npc), ...patch } as Npc;
-    if (!next.name.trim()) return;
-    onNpc(current, next, tool);
+  // (By id, not the entry open: what was typed can be saved once another one shows.)
+  function saveNpc(id: string, patch: (n: Npc) => Partial<Npc>, tool = 'update_npc') {
+    const was = npcs[id];
+    if (!was) return;
+    const n = $state.snapshot(was) as Npc;
+    const next = { ...n, ...patch(n) };
+    if (next.name.trim()) onNpc(id, next, tool);
   }
+  const setNpc = (patch: Partial<Npc>, tool?: string) => current && saveNpc(current, () => patch, tool);
 
-  function setPlot(patch: Partial<Plot>) {
-    if (!current || !plot) return;
-    const next = { ...$state.snapshot(plot), ...patch } as Plot;
-    if (!next.title.trim()) return;
-    onPlot(current, next, 'update_plot');
+  function savePlot(id: string, patch: (p: Plot) => Partial<Plot>) {
+    const was = plots[id];
+    if (!was) return;
+    const p = $state.snapshot(was) as Plot;
+    const next = { ...p, ...patch(p) };
+    if (next.title.trim()) onPlot(id, next, 'update_plot');
   }
+  const setPlot = (patch: Partial<Plot>) => current && savePlot(current, () => patch);
+
+  // Typed text is saved when its field loses focus, and before another entry shows, the panel
+  // shuts, play starts or the page is left.
+  const typed = new Typed();
+  function show(id: string | null) {
+    typed.flush();
+    current = id;
+  }
+  $effect(() => {
+    void playing;
+    untrack(typed.flush);
+  });
+  // (Once the panel is gone: what changes the world must not run while it is being taken down.)
+  onDestroy(() => queueMicrotask(typed.flush));
 
   const val = (e: Event) => (e.currentTarget as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value;
 
@@ -195,6 +220,7 @@
       confirmDelete = true;
       return;
     }
+    typed.drop();
     if (tab === 'npcs') onNpc(current, null, 'delete_npc');
     else onPlot(current, null, 'delete_plot');
     current = null;
@@ -222,109 +248,126 @@
   const otherNpcs = $derived(plot ? Object.entries(npcs).filter(([k]) => !plot.npcs.includes(k)).sort(([, a], [, b]) => a.name.localeCompare(b.name)) : []);
 </script>
 
+<svelte:document onvisibilitychange={() => document.hidden && typed.flush()} />
+
+{#snippet line(value: string, save: (v: string) => void, more: { label?: string; placeholder?: string; title?: boolean } = {})}
+  {@const on = typed.field(save)}
+  <input class="ws-input" class:title={more.title} {value} oninput={on} onchange={on} aria-label={more.label} placeholder={more.placeholder} />
+{/snippet}
+{#snippet lines(rows: number, value: string, save: (v: string) => void, placeholder?: string)}
+  {@const on = typed.field(save)}
+  <textarea class="ws-input grow-text" {rows} {value} oninput={on} onchange={on} {placeholder}></textarea>
+{/snippet}
+
 <div class="notebook">
   {#if npc && current}
     {@const id = current}
-    <div class="ws-row top">
-      <button class="ws-btn quiet back" onclick={() => (current = null)}><Icon name="chevron-left" size={16} /> NPCs</button>
-      <span class="ws-grow"></span>
-      {#if npc.location}<button class="ws-btn" onclick={() => onGo(id)} title="Go to where they are"><Icon name="target" size={16} /> Go to</button>{/if}
-      <div class="more-wrap">
-        <button class="ws-icon-btn" onclick={() => ((more = !more), (confirmDelete = false))} aria-label="More" aria-expanded={more}><Icon name="more" /></button>
-        {#if more}
-          <div class="menu ws-panel" role="menu">
-            {#if playing}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onToken(id))}><Icon name="token" size={16} /> Drop as token</button>{/if}
-            {#if npc.portrait}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), setNpc({ portrait: undefined }))}><Icon name="image" size={16} /> Remove portrait</button>{/if}
-            <button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} role="menuitem" onclick={remove}><Icon name="trash" size={16} /> {confirmDelete ? 'Delete for good?' : 'Delete'}</button>
-          </div>
-        {/if}
+    <!-- (Each entry its own fields: text typed in one is never left standing in the next.) -->
+    {#key id}
+      <div class="ws-row top">
+        <button class="ws-btn quiet back" onclick={() => show(null)}><Icon name="chevron-left" size={16} /> NPCs</button>
+        <span class="ws-grow"></span>
+        {#if npc.location}<button class="ws-btn" onclick={() => onGo(id)} title="Go to where they are"><Icon name="target" size={16} /> Go to</button>{/if}
+        <div class="more-wrap">
+          <button class="ws-icon-btn" onclick={() => ((more = !more), (confirmDelete = false))} aria-label="More" aria-expanded={more}><Icon name="more" /></button>
+          {#if more}
+            <div class="menu ws-panel" role="menu">
+              {#if playing}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onToken(id))}><Icon name="token" size={16} /> Drop as token</button>{/if}
+              {#if npc.portrait}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), setNpc({ portrait: undefined }))}><Icon name="image" size={16} /> Remove portrait</button>{/if}
+              <button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} role="menuitem" onclick={remove}><Icon name="trash" size={16} /> {confirmDelete ? 'Delete for good?' : 'Delete'}</button>
+            </div>
+          {/if}
+        </div>
       </div>
-    </div>
-    <div class="who">
-      <label class="pic" title="Choose a portrait">
-        {#if npc.portrait && pictures[npc.portrait]}<img src={pictures[npc.portrait]} alt="" />{:else}<Icon name="user" size={30} />{/if}
-        <input type="file" accept="image/*" onchange={portrait} hidden />
-      </label>
-      <div class="ws-grow col">
-        <input class="ws-input title" value={npc.name} onchange={(e) => setNpc({ name: val(e).trim() || npc.name })} aria-label="Name" />
-        <select class="ws-input stance" value={npc.attitude.stance} onchange={(e) => setNpc({ attitude: { ...npc.attitude, stance: val(e) as Stance } })} aria-label="Attitude toward the players" style:color={STANCE_COLOR[npc.attitude.stance]}>
-          {#each STANCES as s (s)}<option value={s}>{s}</option>{/each}
-        </select>
+      <div class="who">
+        <label class="pic" title="Choose a portrait">
+          {#if npc.portrait && pictures[npc.portrait]}<img src={pictures[npc.portrait]} alt="" />{:else}<Icon name="user" size={30} />{/if}
+          <input type="file" accept="image/*" onchange={portrait} hidden />
+        </label>
+        <div class="ws-grow col">
+          {@render line(npc.name, (v) => saveNpc(id, (n) => ({ name: v.trim() || n.name })), { label: 'Name', title: true })}
+          <select class="ws-input stance" value={npc.attitude.stance} onchange={(e) => setNpc({ attitude: { ...npc.attitude, stance: val(e) as Stance } })} aria-label="Attitude toward the players" style:color={STANCE_COLOR[npc.attitude.stance]}>
+            {#each STANCES as s (s)}<option value={s}>{s}</option>{/each}
+          </select>
+        </div>
       </div>
-    </div>
-    <label class="ws-field">Attitude toward the players<textarea class="ws-input grow-text" rows="2" value={npc.attitude.text} onchange={(e) => setNpc({ attitude: { ...npc.attitude, text: val(e) } })} placeholder="Why they feel that way; what would change it"></textarea></label>
-    <section>
-      <div class="ws-label">Where</div>
-      <div class="where">{#if npc.location}{placeName(npc.location.id)}{npc.location.level !== undefined ? ` · ${levelName(npc.location.id, npc.location.level) ?? `level ${npc.location.level + 1}`}` : ''}{npc.location.x !== undefined ? ' · placed' : ''}{:else}<span class="ws-muted">Not placed yet</span>{/if}</div>
-      <div class="buttons">
-        {#if here && !samePlace(here.id, npc.location?.id)}<button class="ws-btn" onclick={placeHere} title="Put them in {here.name}"><Icon name="pin" size={16} /> {here.name}</button>{/if}
-        <button class="ws-btn" onclick={() => onPick(id)} title="Click on the map (or inside a building) to put them there"><Icon name="target" size={16} /> Pick on map</button>
-        {#if npc.location}<button class="ws-btn quiet" onclick={unplace}>Clear</button>{/if}
-      </div>
-    </section>
-    <label class="ws-field">Notes (only you see these)<textarea class="ws-input grow-text" rows="3" value={npc.notes} onchange={(e) => setNpc({ notes: val(e) })}></textarea></label>
-    <details class="ws-group" bind:open={restOpen}>
-      <summary>More about them{#if !restOpen && filled.length}<span class="ws-muted rest">{filled.join(', ')}</span>{/if}</summary>
-      <div class="ws-group-body">
-        <label class="ws-field">Status<input class="ws-input" placeholder="Alive, missing…" value={npc.status ?? ''} onchange={(e) => setNpc({ status: val(e).trim() || undefined })} /></label>
-        <label class="ws-field">Goals<textarea class="ws-input grow-text" rows="2" value={npc.goals} onchange={(e) => setNpc({ goals: val(e) })}></textarea></label>
-        <label class="ws-field">Appearance<textarea class="ws-input grow-text" rows="2" value={npc.appearance} onchange={(e) => setNpc({ appearance: val(e) })}></textarea></label>
-        <label class="ws-field">Mannerisms<textarea class="ws-input grow-text" rows="2" value={npc.mannerisms} onchange={(e) => setNpc({ mannerisms: val(e) })}></textarea></label>
-        <label class="ws-field">Tags<input class="ws-input" value={npc.tags.join(', ')} onchange={(e) => setNpc({ tags: tagList(val(e)) })} placeholder="comma, separated" /></label>
-      </div>
-    </details>
-    <section>
-      <div class="ws-label">Plots</div>
-      {#each npcPlots as [k, p] (k)}
-        <button class="item" onclick={() => open('plots', k)}><span class="status {p.status}">{p.status}</span> <span class="name">{p.title}</span></button>
-      {/each}
-      <div class="buttons"><button class="ws-btn" onclick={() => plotWith(id)}><Icon name="plus" size={16} /> Plot with them</button></div>
-    </section>
+      <label class="ws-field">Attitude toward the players{@render lines(2, npc.attitude.text, (v) => saveNpc(id, (n) => ({ attitude: { ...n.attitude, text: v } })), 'Why they feel that way; what would change it')}</label>
+      <section>
+        <div class="ws-label">Where</div>
+        <div class="where">{#if npc.location}{placeName(npc.location.id)}{npc.location.level !== undefined ? ` · ${levelName(npc.location.id, npc.location.level) ?? `level ${npc.location.level + 1}`}` : ''}{npc.location.x !== undefined ? ' · placed' : ''}{:else}<span class="ws-muted">Not placed yet</span>{/if}</div>
+        <div class="buttons">
+          {#if here && !samePlace(here.id, npc.location?.id)}<button class="ws-btn" onclick={placeHere} title="Put them in {here.name}"><Icon name="pin" size={16} /> {here.name}</button>{/if}
+          <button class="ws-btn" onclick={() => onPick(id)} title="Click on the map (or inside a building) to put them there"><Icon name="target" size={16} /> Pick on map</button>
+          {#if npc.location}<button class="ws-btn quiet" onclick={unplace}>Clear</button>{/if}
+        </div>
+      </section>
+      <label class="ws-field">Notes (only you see these){@render lines(3, npc.notes, (v) => saveNpc(id, () => ({ notes: v })))}</label>
+      <details class="ws-group" bind:open={restOpen}>
+        <summary>More about them{#if !restOpen && filled.length}<span class="ws-muted rest">{filled.join(', ')}</span>{/if}</summary>
+        <div class="ws-group-body">
+          <label class="ws-field">Status{@render line(npc.status ?? '', (v) => saveNpc(id, () => ({ status: v.trim() || undefined })), { placeholder: 'Alive, missing…' })}</label>
+          <label class="ws-field">Goals{@render lines(2, npc.goals, (v) => saveNpc(id, () => ({ goals: v })))}</label>
+          <label class="ws-field">Appearance{@render lines(2, npc.appearance, (v) => saveNpc(id, () => ({ appearance: v })))}</label>
+          <label class="ws-field">Mannerisms{@render lines(2, npc.mannerisms, (v) => saveNpc(id, () => ({ mannerisms: v })))}</label>
+          <label class="ws-field">Tags{@render line(npc.tags.join(', '), (v) => saveNpc(id, () => ({ tags: tagList(v) })), { placeholder: 'comma, separated' })}</label>
+        </div>
+      </details>
+      <section>
+        <div class="ws-label">Plots</div>
+        {#each npcPlots as [k, p] (k)}
+          <button class="item" onclick={() => open('plots', k)}><span class="status {p.status}">{p.status}</span> <span class="name">{p.title}</span></button>
+        {/each}
+        <div class="buttons"><button class="ws-btn" onclick={() => plotWith(id)}><Icon name="plus" size={16} /> Plot with them</button></div>
+      </section>
+    {/key}
   {:else if plot && current}
-    <div class="ws-row top">
-      <button class="ws-btn quiet back" onclick={() => (current = null)}><Icon name="chevron-left" size={16} /> Plots</button>
-      <span class="ws-grow"></span>
-      <button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} onclick={remove}><Icon name="trash" size={16} /> {confirmDelete ? 'Delete for good?' : 'Delete'}</button>
-    </div>
-    <input class="ws-input title" value={plot.title} onchange={(e) => setPlot({ title: val(e).trim() || plot.title })} aria-label="Title" />
-    <div class="ws-seg" role="radiogroup" aria-label="Status">
-      {#each PLOT_STATUSES as s (s)}<button class:on={plot.status === s} onclick={() => setPlot({ status: s })}>{s.charAt(0).toUpperCase() + s.slice(1)}</button>{/each}
-    </div>
-    <label class="ws-field">What is going on<textarea class="ws-input grow-text" rows="5" value={plot.text} onchange={(e) => setPlot({ text: val(e) })}></textarea></label>
-    <section>
-      <div class="ws-label">Places</div>
-      <div class="chips">
-        {#each plot.anchors as a (a)}
-          <span class="ws-chip"><button class="link" onclick={() => onGo(a)} title="Go there">{placeName(a)}</button><button class="x" onclick={() => setPlot({ anchors: plot.anchors.filter((x) => x !== a) })} aria-label="Remove {placeName(a)}"><Icon name="x" size={12} /></button></span>
-        {/each}
-        {#if here && !plot.anchors.some((a) => samePlace(a, here.id))}<button class="ws-chip add" onclick={() => setPlot({ anchors: [...plot.anchors, here.id] })}><Icon name="plus" size={12} /> {here.name}</button>{/if}
+    {@const id = current}
+    {#key id}
+      <div class="ws-row top">
+        <button class="ws-btn quiet back" onclick={() => show(null)}><Icon name="chevron-left" size={16} /> Plots</button>
+        <span class="ws-grow"></span>
+        <button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} onclick={remove}><Icon name="trash" size={16} /> {confirmDelete ? 'Delete for good?' : 'Delete'}</button>
       </div>
-      {#if !here && !plot.anchors.length}<div class="ws-muted">Select a place on the map to tie this to it.</div>{/if}
-    </section>
-    <section>
-      <div class="ws-label">NPCs</div>
-      <div class="chips">
-        {#each plot.npcs as k (k)}
-          <span class="ws-chip"><button class="link" onclick={() => open('npcs', k)}>{npcs[k]?.name ?? k}</button><button class="x" onclick={() => setPlot({ npcs: plot.npcs.filter((x) => x !== k) })} aria-label="Remove"><Icon name="x" size={12} /></button></span>
-        {/each}
+      {@render line(plot.title, (v) => savePlot(id, (p) => ({ title: v.trim() || p.title })), { label: 'Title', title: true })}
+      <div class="ws-seg" role="radiogroup" aria-label="Status">
+        {#each PLOT_STATUSES as s (s)}<button class:on={plot.status === s} onclick={() => setPlot({ status: s })}>{s.charAt(0).toUpperCase() + s.slice(1)}</button>{/each}
       </div>
-      {#if otherNpcs.length}
-        <select
-          class="ws-input"
-          value=""
-          onchange={(e) => {
-            const k = val(e);
-            if (k) setPlot({ npcs: [...plot.npcs, k] });
-            (e.currentTarget as HTMLSelectElement).value = '';
-          }}
-          aria-label="Add an NPC"
-        >
-          <option value="">+ Add an NPC…</option>
-          {#each otherNpcs as [k, n] (k)}<option value={k}>{n.name}</option>{/each}
-        </select>
-      {/if}
-    </section>
-    <label class="ws-field">Tags<input class="ws-input" value={plot.tags.join(', ')} onchange={(e) => setPlot({ tags: tagList(val(e)) })} placeholder="comma, separated" /></label>
+      <label class="ws-field">What is going on{@render lines(5, plot.text, (v) => savePlot(id, () => ({ text: v })))}</label>
+      <section>
+        <div class="ws-label">Places</div>
+        <div class="chips">
+          {#each plot.anchors as a (a)}
+            <span class="ws-chip"><button class="link" onclick={() => onGo(a)} title="Go there">{placeName(a)}</button><button class="x" onclick={() => setPlot({ anchors: plot.anchors.filter((x) => x !== a) })} aria-label="Remove {placeName(a)}"><Icon name="x" size={12} /></button></span>
+          {/each}
+          {#if here && !plot.anchors.some((a) => samePlace(a, here.id))}<button class="ws-chip add" onclick={() => setPlot({ anchors: [...plot.anchors, here.id] })}><Icon name="plus" size={12} /> {here.name}</button>{/if}
+        </div>
+        {#if !here && !plot.anchors.length}<div class="ws-muted">Select a place on the map to tie this to it.</div>{/if}
+      </section>
+      <section>
+        <div class="ws-label">NPCs</div>
+        <div class="chips">
+          {#each plot.npcs as k (k)}
+            <span class="ws-chip"><button class="link" onclick={() => open('npcs', k)}>{npcs[k]?.name ?? k}</button><button class="x" onclick={() => setPlot({ npcs: plot.npcs.filter((x) => x !== k) })} aria-label="Remove"><Icon name="x" size={12} /></button></span>
+          {/each}
+        </div>
+        {#if otherNpcs.length}
+          <select
+            class="ws-input"
+            value=""
+            onchange={(e) => {
+              const k = val(e);
+              if (k) setPlot({ npcs: [...plot.npcs, k] });
+              (e.currentTarget as HTMLSelectElement).value = '';
+            }}
+            aria-label="Add an NPC"
+          >
+            <option value="">+ Add an NPC…</option>
+            {#each otherNpcs as [k, n] (k)}<option value={k}>{n.name}</option>{/each}
+          </select>
+        {/if}
+      </section>
+      <label class="ws-field">Tags{@render line(plot.tags.join(', '), (v) => savePlot(id, () => ({ tags: tagList(v) })), { placeholder: 'comma, separated' })}</label>
+    {/key}
   {:else}
     <div class="ws-row">
       <input class="ws-input ws-grow" type="search" placeholder={tab === 'npcs' ? 'Find NPCs…' : 'Find plots…'} bind:value={q} aria-label="Search the notebook" />
