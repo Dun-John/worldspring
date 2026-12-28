@@ -341,7 +341,8 @@
     {/if}
 
     {#if problems.length}
-      <details class="ws-group" open={remembered('design.problems', true)} ontoggle={(e) => remember('design.problems', e.currentTarget.open)}>
+      <!-- (Always opened for one that keeps the design from being saved, whatever was chosen before.) -->
+      <details class="ws-group" open={blocking > 0 || remembered('design.problems', true)} ontoggle={(e) => !blocking && remember('design.problems', e.currentTarget.open)}>
         <summary><span class="badge" class:blocking={blocking > 0}>{problems.length} {problems.length === 1 ? 'problem' : 'problems'}</span></summary>
         <div class="ws-group-body">
           <ul class="problems">

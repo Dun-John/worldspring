@@ -38,8 +38,8 @@
     onHexes: (on: boolean) => void;
     /** The world's hex grid changed (null: back to the default). */
     onHexGrid: (grid: Hex | null) => void;
-    /** The weather as set (while playing, the session's). */
-    weather: { settings: WeatherSettings; set: (change: Partial<WeatherSettings>) => void };
+    /** The weather as set: a session's while one is `live` (whichever section is open), else your own. */
+    weather: { live: boolean; settings: WeatherSettings; set: (change: Partial<WeatherSettings>) => void };
     onZoom: (d: number) => void;
     onWhole: () => void;
     onUndo: () => void;
@@ -70,12 +70,13 @@
     pop?.querySelector<HTMLElement>(to ? '[data-back]' : `[data-settings=${from}]`)?.focus();
   }
 
-  // Switched on again, the weather is as it last was: set by hand, or random.
+  // Switched on again, the weather is as it last was: set by hand, or random (a session's and your own apart).
+  const byHand = $derived(weather.live ? 'weather.byHand.play' : 'weather.byHand');
   const mode = $derived(weather.settings.mode);
   $effect(() => {
-    if (mode !== 'off') remember('weather.byHand', mode === 'manual');
+    if (mode !== 'off') remember(byHand, mode === 'manual');
   });
-  const weatherOn = (on: boolean) => weather.set({ mode: !on ? 'off' : remembered('weather.byHand', false) ? 'manual' : 'random' });
+  const weatherOn = (on: boolean) => weather.set({ mode: !on ? 'off' : remembered(byHand, false) ? 'manual' : 'random' });
 
   // Its height, for what hangs down the right side above it (Play's menus).
   let height = $state(0);
@@ -117,7 +118,7 @@
               <HexSettings {hexes} {onHexGrid} fold={false} />
               {#if playing}<button class="ws-link" onclick={() => ((shell.playMenu = 'grid'), (shell.menu = null))}>What the players see</button>{/if}
             {:else}
-              {#if playing}<span class="ws-muted">The players see this weather too.</span>{/if}
+              {#if weather.live}<span class="ws-muted">The players see this weather too.</span>{/if}
               <WeatherControls settings={weather.settings} onChange={weather.set} onRoll={() => weatherStore.onRoll()} shown={weatherStore.shown} climate={weatherStore.climate} />
             {/if}
           </div>
@@ -165,7 +166,7 @@
           <div class="row">
             <label class="main" for="layer-weather">
               <Icon name="cloud" />
-              <span class="text">Weather<span class="ws-muted">{mode === 'off' ? 'Clear skies' : mode === 'manual' ? 'Set by hand' : 'Random, to fit the place'}{playing ? ' · the players see it too' : ''}</span></span>
+              <span class="text">Weather<span class="ws-muted">{mode === 'off' ? 'Clear skies' : mode === 'manual' ? 'Set by hand' : 'Random, to fit the place'}{weather.live ? ' · the players see it too' : ''}</span></span>
             </label>
             {@render settings('weather', 'Weather settings')}
             <input id="layer-weather" type="checkbox" class="ws-switch" checked={mode !== 'off'} onchange={(e) => weatherOn(e.currentTarget.checked)} />

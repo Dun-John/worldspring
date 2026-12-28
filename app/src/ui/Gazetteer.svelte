@@ -84,7 +84,7 @@
     { key: 'settlements', label: 'Settlements', kinds: SETTLEMENT_KINDS },
     { key: 'sites', label: 'Sites', kinds: SITE_KINDS },
   ];
-  const STRIP = [...TABS.map(({ key, label }) => ({ key, label })), { key: 'notes', label: 'Notes' }];
+  const STRIP = [...TABS.map(({ key, label }) => ({ key, label })), { key: 'notes', label: 'With notes' }];
   let strip = $state<HTMLElement>();
   function tabKey(e: KeyboardEvent) {
     const i = STRIP.findIndex((t) => t.key === tab);
