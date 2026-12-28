@@ -16,10 +16,35 @@ export function belowKind(c: Pick<Created, 'kind' | 'under'>): string | null {
   return c.kind === 'ruin' ? null : underOf(c);
 }
 
+/** A footprint's middle (by area, as the generator's `geom::centroid`). */
+export function middleOf(poly: [number, number][]): [number, number] {
+  const o = poly[0];
+  let [a, x, y] = [0, 0, 0];
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    const [px, py, qx, qy] = [p[0] - o[0], p[1] - o[1], q[0] - o[0], q[1] - o[1]];
+    const f = px * qy - py * qx;
+    [a, x, y] = [a + f, x + (px + qx) * f, y + (py + qy) * f];
+  });
+  if (Math.abs(a) < 2e-9) return [0, 1].map((k) => poly.reduce((s, p) => s + p[k], 0) / poly.length) as [number, number];
+  return [o[0] + x / (3 * a), o[1] + y / (3 * a)];
+}
+
+/** `created` with the entrances in building `bid` moved to its new middle (mapd's `follow_middle`). */
+export function followMiddle(created: Created[], bid: string, [x, y]: [number, number]): Created[] {
+  return created.map((c) => (c.kind === 'entrance' && !c.removed && c.in_building === bid && Math.hypot(c.x - x, c.y - y) > 0.5 ? { ...c, x, y } : c));
+}
+
 /** The block on a building's card: the sites beneath it, and what can be added. */
 export interface Below {
   /** The building (`b:<layout>:<n>`): the block starts afresh for another. */
   host: string;
+  /** The entrance whose card this is (that card has its own Go down). */
+  self: string | null;
+  /** The building was taken away: its sites are left without it. */
+  gone: boolean;
+  /** Why it can take nothing, where that is known without asking (a ruin). */
+  refused: string | null;
   sites: { id: string; name: string; under: string; way: Way }[];
   /** Why nothing can go beneath it (null: something can). */
   check: () => Promise<string | null>;
@@ -41,6 +66,8 @@ export interface BeneathHost {
 }
 
 type Host = { id: string; name: string; at: [number, number] };
+
+const RUINED = 'A ruined building has no cellar for a way down';
 
 const LOST = 'The map could not answer: try again';
 
@@ -64,7 +91,8 @@ function cellarRoom(d: SiteDesign, it: Interior): boolean | null {
   return lv.cells.some((c, k) => c >= 0 && !taken.has(k));
 }
 
-export function beneathTools(host: BeneathHost) {
+/** `way`: the way down last chosen (Places or a card), which a site added from a card takes. */
+export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: Way) => void }) {
   const gen = () => host.view.gen;
   const created = () => host.edits.created ?? [];
   const live = (id: string) => created().find((c) => c.id === id && !c.removed && c.kind === 'entrance');
@@ -92,20 +120,29 @@ export function beneathTools(host: BeneathHost) {
   async function hitOf(bid: string): Promise<BuildingHit | null> {
     const p = await gen().place(bid);
     if (!p) return null;
-    for (const r of [0, 13, 18, 26, 40])
-      for (let k = 0; k < (r ? 8 : 1); k++) {
-        const hit = await gen().query(p.x + r * Math.cos((k * Math.PI) / 4), p.y + r * Math.sin((k * Math.PI) / 4));
+    for (const r of [0, 12.2, 14, 18, 26, 40])
+      for (let k = 0; k < (r ? 16 : 1); k++) {
+        const hit = await gen().query(p.x + r * Math.cos((k * Math.PI) / 8), p.y + r * Math.sin((k * Math.PI) / 8));
         if (hit?.kind === 'building' && hit.id === bid) return hit;
       }
     return null;
+  }
+
+  /** What is at a world point, a building rather than the way down marked at its middle. */
+  async function queryPast(x: number, y: number) {
+    const hit = await gen().query(x, y);
+    const over = hit?.kind === 'building' ? hostOf(hit.id) : null;
+    return over ? ((await hitOf(over)) ?? hit) : hit;
   }
 
   /** Whether building `bid` can take a way down: it, or why not. */
   async function canHost(bid: string): Promise<Host | { error: string }> {
     const p = await gen().place(bid);
     if (!p) return { error: 'That building is no longer there' };
-    const name = p.name ?? 'This building';
-    const no = (why: string) => ({ error: `${name} ${why}` });
+    // (An unnamed one goes by its trade or kind, in small letters: "the tenement".)
+    const name = !p.name ? 'This building' : /^[a-z]/.test(p.name) ? `the ${p.name}` : p.name;
+    const ruined = /^ruined/i.test(p.name ?? '');
+    const no = (why: string) => ({ error: ruined ? RUINED : `${name} ${why}` });
     const drawn = host.drawnBuilding(bid);
     const ruin = (drawn?.structure ?? host.edits.buildings?.[bid]?.structure) === 'ruin';
     if (ruin) return no('is a ruin: it has no cellar for a way down');
@@ -188,19 +225,31 @@ export function beneathTools(host: BeneathHost) {
     if (!bid) return null;
     const sites = inside(bid).map((c) => ({ id: c.id, name: host.edits.renames?.[c.id] ?? c.name, under: underOf(c) ?? 'dungeon', way: c.way === 'trapdoor' ? ('trapdoor' as const) : ('stairs' as const) }));
     if (!changes && !sites.length) return null;
+    // (The created site whose layout the building is: a building drawn by hand, or a site's.)
+    const list = created();
+    const own = list.length ? list[Number(bid.split(':')[1]) - host.layoutIndexOf(list[0].id)] : undefined;
+    const gone = !!own?.removed || !!host.edits.buildings?.[bid]?.removed;
+    const structure = own && host.drawnBuilding(bid) ? own.structure : host.edits.buildings?.[bid]?.structure;
+    const ruin = structure === 'ruin' || (sel.kind === 'building' && sel.hit.id === bid && /^ruined/i.test(sel.hit.function));
     return {
       host: bid,
+      self: sel.kind === 'feature' && live(id) ? id : null,
+      gone,
+      refused: ruin ? RUINED : null,
       sites,
       check: async () => {
         const h = await canHost(bid);
         return 'error' in h ? sentence(h.error) : null;
       },
-      onAdd: async (under) => void (await addBelow({ kind: 'entrance', under }, bid, 'stairs')),
+      onAdd: async (under) => void (await addBelow({ kind: 'entrance', under }, bid, way.get())),
       onDown: (cid) => {
         const li = host.layoutIndexOf(cid);
         if (li >= 0) void host.view.enterBuilding(`u:${li}:0`);
       },
-      onWay: (cid, way) => live(cid) && changed(cid, { way }, 'update_feature'),
+      onWay: (cid, w) => {
+        way.set(w);
+        if (live(cid)) changed(cid, { way: w }, 'update_feature');
+      },
       onRemove: (cid) => live(cid) && changed(cid, { removed: true }, 'delete_feature'),
     };
   }
@@ -219,5 +268,5 @@ export function beneathTools(host: BeneathHost) {
     return s;
   }
 
-  return { buildingAt, hostOf, hitOf, addBelow, belowCard, said };
+  return { buildingAt, hostOf, hitOf, queryPast, addBelow, belowCard, said };
 }

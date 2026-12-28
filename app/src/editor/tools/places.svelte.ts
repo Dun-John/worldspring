@@ -81,7 +81,7 @@ export function placeTools(host: PlacesHost) {
   /** What is being placed can go beneath a building clicked on, and the way down there. */
   let placeBelow = $state(false);
   let placeWay = $state<Way>('stairs');
-  const below = beneathTools(host);
+  const below = beneathTools(host, { get: () => placeWay, set: (w) => (placeWay = w) });
 
   /** While placing: why the spot under the pointer won't do for a village or town, or the building under it and
    * whether a site can go beneath (null: nothing to say). */
@@ -153,6 +153,8 @@ export function placeTools(host: PlacesHost) {
   let addedDone = $state.raw<Added | null>(null);
 
   function armPlace(c: SiteChoice, label = 'site', move: string | null = null) {
+    // (Armed anew as the choice changes: the sheet stays as the user has it.)
+    const again = placeArmed;
     disarmPlace();
     placedName = null;
     placeLabel = label;
@@ -188,7 +190,7 @@ export function placeTools(host: PlacesHost) {
     };
     placeTool = tool;
     placeArmed = true;
-    if (shell.phone) shell.snap = 'peek';
+    if (shell.phone && !again) shell.snap = 'peek';
     host.syncTool();
   }
 

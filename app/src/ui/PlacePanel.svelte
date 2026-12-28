@@ -27,6 +27,7 @@
   // and theme, or a site on the surface), then Place on map waits for a click there. A
   // settlement is a pin in the sketch: the world is remade round it, so its tiles say so, and
   // they wait while a session is played.
+  import { untrack } from 'svelte';
   import { SITE_SIZES, THEMES, type SiteSize } from '../gen/protocol';
   import { PIN_KINDS } from '../editor/sketcher';
   import Icon from './Icon.svelte';
@@ -121,6 +122,20 @@
     theme = '';
   }
 
+  // (A kind or option picked while armed: what is armed follows, so the click makes what the
+  // panel says.)
+  let armedAs: string | undefined;
+  $effect(() => {
+    const now = JSON.stringify([pick, ruinUnder, size, levels, theme, name, livesBy, wards]);
+    untrack(() => {
+      if (armedAs !== undefined && now !== armedAs && armed) {
+        if (tier && playing && !instant) onCancel();
+        else place();
+      }
+      armedAs = now;
+    });
+  });
+
   function place() {
     if (tier) {
       if (playing && !instant) return;
@@ -183,7 +198,7 @@
       {/if}
     {/each}
     {#if memory.touched}
-      <div class="ws-hint">{choice.look}{beneath ? '. On a building, it goes beneath it, reached from the cellar' : ''}</div>
+      <div class="ws-hint">{choice.look}</div>
     {/if}
     {#snippet economy()}
     {#if tier}
@@ -244,13 +259,13 @@
         </div>
       {/if}
       {#if beneath}
-        <div class="ws-field">
-          Way down, in a building
-          <div class="ws-seg">
+        <details class="under">
+          <summary>Under a building: stairs or trapdoor</summary>
+          <div class="ws-seg" role="group" aria-label="Way down, in a building">
             <button aria-pressed={way === 'stairs'} onclick={() => (way = 'stairs')}>Stairs</button>
             <button aria-pressed={way === 'trapdoor'} onclick={() => (way = 'trapdoor')}>Trapdoor</button>
           </div>
-        </div>
+        </details>
       {/if}
     {/snippet}
     <!-- (The kind and its size show; economy, district names, levels and the name fold.) -->
@@ -278,7 +293,8 @@
   <div class="foot">
   {#if armed}
     <div class="armed">
-      <span class="ws-grow">{note ?? (beneath ? `Click open ground for the ${choice.label.toLowerCase()}, or a building to put it beneath` : `Click on the map to place the ${choice.label.toLowerCase()}`)}</span>
+      <!-- (Beneath a building, the banner over the map says what the pointer is on.) -->
+      <span class="ws-grow">{(beneath ? null : note) ?? `Click on the map to place the ${choice.label.toLowerCase()}`}</span>
       <button class="ws-btn" onclick={() => ((memory.touched = false), onCancel())}>Cancel</button>
     </div>
   {:else}
@@ -337,6 +353,14 @@
   }
   .scroll > :global(*) {
     flex: none;
+  }
+  .under summary {
+    cursor: pointer;
+    color: var(--ink-2);
+    font-size: 12px;
+  }
+  .under .ws-seg {
+    margin-top: 4px;
   }
   .foot {
     flex: none;

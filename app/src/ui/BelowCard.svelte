@@ -5,7 +5,7 @@
   import { kindIcon } from './gazetteer';
   import Icon from './Icon.svelte';
 
-  let { host, sites, check, onAdd, onDown, onWay, onRemove, play = false }: Below & { play?: boolean } = $props();
+  let { host, self, gone, refused, sites, check, onAdd, onDown, onWay, onRemove, play = false }: Below & { play?: boolean } = $props();
 
   let adding = $state(false);
   /** Why nothing can go beneath it (undefined: not asked yet). */
@@ -47,10 +47,11 @@
 
 <div class="below">
   <div class="line">
-    <span class="ws-label grow">Below this building</span>
-    {#if !play && free.length}<button class="ws-chip" aria-expanded={adding} onclick={open} title="A site underground, reached from its cellar"><Icon name={adding ? 'x' : 'plus'} size={12} /> {adding ? 'Cancel' : 'Add below'}</button>{/if}
+    <span class="ws-label grow">{gone ? 'Its building is gone' : 'Below this building'}</span>
+    {#if !play && !gone && free.length}<button class="ws-chip" disabled={!!refused} aria-expanded={adding} onclick={open} title={refused ?? 'A site underground, reached from its cellar'}><Icon name={adding ? 'x' : 'plus'} size={12} /> {adding ? 'Cancel' : 'Add below'}</button>{/if}
   </div>
-  {#if adding && !play}
+  {#if refused && !play && !gone}<div class="muted">{refused}</div>{/if}
+  {#if adding && !play && !gone && !refused}
     {#if why === undefined}
       <div class="muted">Looking at its cellar…</div>
     {:else if why}
@@ -66,14 +67,18 @@
       <div class="line">
         <Icon name={kindIcon(s.under)} size={14} />
         <span class="grow name"><b>{s.name}</b> <span class="muted">{label(s.under)}</span></span>
-        <button class="ws-btn" onclick={() => onDown(s.id)} title="Into {s.name}"><Icon name="stairs" size={16} /> Go down</button>
+        {#if s.id !== self}<button class="ws-btn" onclick={() => onDown(s.id)} title="Into {s.name}"><Icon name="stairs" size={16} /> Go down</button>{/if}
       </div>
       {#if !play}
         <div class="line">
-          <div class="ws-seg grow" role="group" aria-label="Way down to {s.name}">
-            <button aria-pressed={s.way === 'stairs'} onclick={() => s.way !== 'stairs' && onWay(s.id, 'stairs')}>Stairs</button>
-            <button aria-pressed={s.way === 'trapdoor'} onclick={() => s.way !== 'trapdoor' && onWay(s.id, 'trapdoor')}>Trapdoor</button>
-          </div>
+          {#if gone}
+            <span class="grow"></span>
+          {:else}
+            <div class="ws-seg grow" role="group" aria-label="Way down to {s.name}">
+              <button aria-pressed={s.way === 'stairs'} onclick={() => s.way !== 'stairs' && onWay(s.id, 'stairs')}>Stairs</button>
+              <button aria-pressed={s.way === 'trapdoor'} onclick={() => s.way !== 'trapdoor' && onWay(s.id, 'trapdoor')}>Trapdoor</button>
+            </div>
+          {/if}
           <button class="ws-btn" class:quiet={sure !== s.id} class:danger={sure === s.id} onclick={() => (sure === s.id ? ((sure = null), onRemove(s.id)) : (sure = s.id))} onblur={() => (sure = null)} title="Take it away (Undo brings it back)"
             ><Icon name="trash" size={16} /> {sure === s.id ? 'Remove it?' : 'Remove'}</button
           >

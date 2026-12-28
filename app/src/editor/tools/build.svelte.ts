@@ -1,6 +1,7 @@
 // Edit › Build: the eleven modes' tools (buildings, castles and walls, crossings, water, roads,
 // harbours, clearing, Stamp, Row and Plot), the menus' state, the worker ops they call and their
 // undo steps. App keeps `syncTool()` / `go()` and calls `armBuild` / `disarmBuild`.
+import { followMiddle, middleOf } from './beneath';
 import type { BuildingEdit, BuildingFuncs, PieceEdit, Created, Edits, Tint } from '../../gen/protocol';
 import { TINT_MATERIAL, WHARF_WIDTH } from '../../gen/protocol';
 import { BuildTool, buildOptions, defaultBuild, settingsOf, type BuildSettings, type BuildShape, type Pt } from '../build';
@@ -34,6 +35,8 @@ export interface BuildHost {
   drawnBuilding(id: string): Created | null;
   drawnBuildingId(cid: string): string;
   fitDesign(bid: string, floors: number): Promise<{ designs: Edits['designs']; aside: string }>;
+  /** What is at a world point, seeing past the mark of a way down to the building it is in. */
+  queryPast(x: number, y: number): ReturnType<import('../../gen/client').GenClient['query']>;
 }
 
 export function buildTools(app: BuildHost) {
@@ -267,7 +270,9 @@ export function buildTools(app: BuildHost) {
       if (r.edit) all[id] = r.edit;
       else delete all[id];
     }
-    const created = 'piece' in r ? withPiece(r.piece) : app.edits.created;
+    let created = 'piece' in r ? withPiece(r.piece) : app.edits.created;
+    // (A new footprint: the ways down beneath it go to its new middle, in the same step.)
+    if (poly && created) created = followMiddle(created, id, middleOf(('edit' in r && r.edit?.poly) || poly));
     const renamesNext = name && !piece ? { ...(app.edits.renames ?? {}), [id]: name } : app.edits.renames;
     // Its inside designed by hand: new storeys follow (in the same step); a new footprint sets
     // the design aside (it comes back with the footprint).
@@ -285,7 +290,7 @@ export function buildTools(app: BuildHost) {
     const fp = 'edit' in r ? r.edit?.poly : undefined;
     const at = 'piece' in r ? r.piece.edit?.at : r.edit?.at;
     const c = fp?.length ? fp.reduce((a, p) => [a[0] + p[0] / fp.length, a[1] + p[1] / fp.length], [0, 0]) : at ? at : null;
-    const hit = c && (await app.view.gen.query(c[0], c[1]));
+    const hit = c && (await app.queryPast(c[0], c[1]));
     if (hit?.kind !== 'building' || hit.id !== id) return;
     if (buildEditing === id && genEditing) genEditing = { ...genEditing, name: hitName(hit, app.edits.renames ?? {}) };
     if (s?.kind === 'building' && s.hit.id === id && app.selection === s) app.selection = { kind: 'building', hit };
@@ -328,7 +333,7 @@ export function buildTools(app: BuildHost) {
               app.applyEdits({ ...app.edits, buildings: rest }, { tool: 'restore_building', id }, 'user');
             }
             if (buildEditing === id) ((buildEditing = null), (genEditing = null));
-            void app.view.gen.query(hit.x, hit.y).then((h) => {
+            void app.queryPast(hit.x, hit.y).then((h) => {
               if (h?.kind === 'building' && app.selection?.kind === 'building' && app.selection.hit.id === id) app.selection = { kind: 'building', hit: h };
             });
           }
@@ -357,7 +362,8 @@ export function buildTools(app: BuildHost) {
     const name = build.name.trim();
     if (editing) {
       const c: Created = { id: editing.id, kind: 'building', x: spot.x, y: spot.y, name: name || editing.name, poly, ...opts };
-      const created = (app.edits.created ?? []).map((x) => (x.id === c.id ? c : x));
+      // (The ways down beneath it go to its new middle, in the same step.)
+      const created = followMiddle((app.edits.created ?? []).map((x) => (x.id === c.id ? c : x)), app.drawnBuildingId(c.id), [spot.x, spot.y]);
       app.applyEdits({ ...app.edits, created }, { tool: 'update_building', id: c.id, name: c.name }, 'user');
       if (app.edits.designs?.[app.drawnBuildingId(c.id)]) app.toast('Its inside, designed by hand, no longer fits: set aside');
       return void reselect(c);
@@ -393,7 +399,7 @@ export function buildTools(app: BuildHost) {
   async function reselect(c: Created) {
     const s = app.selection;
     if (s?.kind !== 'building' || app.drawnBuilding(s.hit.id)?.id !== c.id) return;
-    const hit = await app.view.gen.query(c.x, c.y);
+    const hit = await app.queryPast(c.x, c.y);
     if (hit?.kind === 'building' && app.selection === s) app.selection = { kind: 'building', hit };
   }
 
