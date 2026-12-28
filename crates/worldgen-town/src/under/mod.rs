@@ -874,6 +874,10 @@ fn site(
         p.ramp_ledges(ny);
         arrive = p.down.or(arrive);
         plans.push(p);
+        // (Under a city's sewers the draws start anew: a pocket up there, its furniture drawn too, moves nothing below.)
+        if kind == UnderKind::Sewer && d == 0 {
+            *rng = Pcg32::new(hash3(caves, 1, 0, 0x5e3e), 11);
+        }
     }
     let levels: Vec<Level> = plans
         .into_iter()

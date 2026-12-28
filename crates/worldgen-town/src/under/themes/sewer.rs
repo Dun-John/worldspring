@@ -221,18 +221,6 @@ pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate:
             p.cells[k] = -1;
         }
     }
-    // A pocket in the rock between the runs (before the way down, which stays on a run), and the cellar of a
-    // building over it that fits it coming down into it rather than the tunnel.
-    let (sx, sy) = ((origin[0] / s_ft).round() as i64, (origin[1] / s_ft).round() as i64);
-    let mut tied: Option<(usize, i16)> = None;
-    if let Some(c) = pocket {
-        let mut wet_at = |k: usize| *is_wet[k].get_or_insert_with(|| wet(t0, centre(k)));
-        if let Some(main) = crate::under::pockets::place(&mut p, nx, ny, c, tunnel, &mut wet_at, crate::under::pocket_id(l.index as usize, sx, sy)) {
-            let (bs, _) = crate::under::pockets::ties(l, c.kind, sx, sy);
-            tied = bs.iter().find_map(|&bi| joins.iter().position(|j| j.1.to == format!("b:{}:{bi}", l.index))).map(|j| (j, main));
-        }
-    }
-    let in_pocket = |p: &Plan, k: usize| p.pocket.is_some_and(|(first, _)| p.cells[k] >= first);
     // The drain shaft down: the farthest run from the grate, clear of the section's edge.
     if !last {
         let inner = |k: usize| (3..nx - 3).contains(&(k % nx)) && (3..ny - 3).contains(&(k / nx));
@@ -245,6 +233,26 @@ pub(crate) fn sewer(t0: &T0, l: &Layout, origin: P, nx: usize, ny: usize, grate:
         // A scrap of tunnel too small for a shaft: no sewer section here.
         p.down?;
     }
+    // A pocket in the rock between the runs (after the way down, so the level under it is the same
+    // with a pocket or without), and the cellar of a building over it that fits it coming down into it
+    // rather than the tunnel.
+    let (sx, sy) = ((origin[0] / s_ft).round() as i64, (origin[1] / s_ft).round() as i64);
+    let mut tied: Option<(usize, i16)> = None;
+    if let Some(c) = pocket {
+        // (Its door keeps off the shaft.)
+        if let Some(k) = p.down {
+            p.taken[k] = true;
+        }
+        let mut wet_at = |k: usize| *is_wet[k].get_or_insert_with(|| wet(t0, centre(k)));
+        if let Some(main) = crate::under::pockets::place(&mut p, nx, ny, c, tunnel, &mut wet_at, crate::under::pocket_id(l.index as usize, sx, sy)) {
+            let (bs, _) = crate::under::pockets::ties(l, c.kind, sx, sy);
+            tied = bs.iter().find_map(|&bi| joins.iter().position(|j| j.1.to == format!("b:{}:{bi}", l.index))).map(|j| (j, main));
+        }
+        if let Some(k) = p.down {
+            p.taken[k] = false;
+        }
+    }
+    let in_pocket = |p: &Plan, k: usize| p.pocket.is_some_and(|(first, _)| p.cells[k] >= first);
     let keep = |p: &Plan, k: usize| k == p.up || Some(k) == p.down;
     // The outfalls: ways out into the open.
     for o in mouths {
