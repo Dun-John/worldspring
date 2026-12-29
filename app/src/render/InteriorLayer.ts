@@ -1166,8 +1166,9 @@ export class InteriorLayer {
       if (down) arrow(-1);
       g.stroke({ width: 0.09, color: 0xf2e6c8 });
     };
-    if (lv.has_stairs && !stairsCut) drawStairs(g);
+    // (Over a tower's winding stair, whose flight hugs the curved wall the block may stand into.)
     if (!this.underground) drawWinders(g, it, this.level);
+    if (lv.has_stairs && !stairsCut) drawStairs(g);
     if (!this.underground) drawLampFloor(g, it, this.level);
     // Furniture, as sprites from the item atlas (or drawn here without a renderer).
     // (Underground, the shader paints sewage and lava channels.)

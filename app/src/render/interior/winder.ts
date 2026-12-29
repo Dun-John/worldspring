@@ -155,7 +155,10 @@ function flight(run: Sq[], c: Circle, down: boolean, up: boolean): Flight {
   const n = run.length;
   const [lo, hi] = [th[0] - d, th[n - 1] + d];
   if (n < 2) return { th, lo, hi, cuts: [] };
-  const [t0, t1] = [down ? th[0] + d : lo, up ? th[n - 1] - d : hi];
+  // (Two squares with a landing at each end: the steps from the middle of one to the other's, not a lone
+  // tread between them.)
+  const e = n === 2 && down && up ? 0 : d;
+  const [t0, t1] = [down ? th[0] + e : lo, up ? th[n - 1] - e : hi];
   if (t1 - t0 < 1e-3) return { th, lo, hi, cuts: [] };
   // (Each about as deep in a wide tower as in a narrow one, down the flight's middle.)
   const m = Math.max(2, Math.round(((t1 - t0) * (c.r - WIDE / 2)) / TREAD));
@@ -402,6 +405,7 @@ export function drawWinders(g: Graphics, it: Interior, li: number) {
       arcArrow(g, c, ra, mid - span / 2, mid + span / 2);
     }
     // (Where it comes up from the floor below: an arrow from the landing down onto the well's first steps.)
-    if (isDown) arcArrow(g, c, ra, f.th[0] + d * 0.35, f.th[0] - d * (wells.length ? 2 : 0.8));
+    // (From the steps' foot where they start at its middle.)
+    if (isDown) arcArrow(g, c, ra, f.th[0] + d * (n === 2 && isUp ? -0.3 : 0.35), f.th[0] - d * (wells.length ? 2 : n === 2 && isUp ? 1.45 : 0.8));
   }
 }

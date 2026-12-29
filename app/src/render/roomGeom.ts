@@ -334,6 +334,32 @@ export function subtractConvex(subject: Pt[], cut: Pt[]): Pt[][] {
   return out;
 }
 
+/** Convex polygon `p` with box `b`, which stands into it from outside, taken out: its outline going round
+ * the box's sides there (one polygon, no longer convex); null where the box stays clear of it. */
+export function notched(p: Pt[], b: Box): Pt[] | null {
+  const box: Pt[] = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
+  if (Math.abs(area2(clipConvex(p, box))) < 1e-4) return null;
+  // (What is left of its outline outside the box: one run, from where it comes out round to where it goes in.)
+  const left = p.flatMap((a, k) => segOutside(a, p[(k + 1) % p.length], [box]));
+  const same = (u: Pt, v: Pt) => Math.hypot(u[0] - v[0], u[1] - v[1]) < 1e-3;
+  const breaks = left.flatMap((s, k) => (same(left[(k + left.length - 1) % left.length][1], s[0]) ? [] : [k]));
+  if (breaks.length !== 1) return null;
+  const run = [...left.slice(breaks[0]), ...left.slice(0, breaks[0])];
+  // (Back along the box, against its winding, by the corners between: how far round it a point on it is.)
+  const [w, h] = [b[2] - b[0], b[3] - b[1]];
+  const round = (q: Pt) => {
+    const d = [Math.abs(q[1] - b[1]), Math.abs(q[0] - b[2]), Math.abs(q[1] - b[3]), Math.abs(q[0] - b[0])];
+    const side = d.indexOf(Math.min(...d));
+    return [q[0] - b[0], w + q[1] - b[1], w + h + b[2] - q[0], 2 * w + h + b[3] - q[1]][side];
+  };
+  const all = 2 * (w + h);
+  const from = round(run[run.length - 1][1]);
+  const back = (q: Pt) => (((from - round(q)) % all) + all) % all;
+  const to = back(run[0][0]);
+  const corners = box.filter((q) => back(q) > 1e-3 && back(q) < to - 1e-3).sort((u, v) => back(u) - back(v));
+  return dedupe([...run.map((s) => s[0]), run[run.length - 1][1], ...corners]);
+}
+
 /** The part of a polygon on the inner side of the line a→b (left of travel in axes with y up:
  * inside a polygon wound as these are). */
 function clipHalf(poly: Pt[], a: Pt, b: Pt): Pt[] {

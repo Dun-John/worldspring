@@ -491,7 +491,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             let known: Vec<&Level> = on.iter().map(|&li| &levels[li]).collect();
             let door = known.first().and_then(|g| super::winder::doorways(g, nx, ny).into_iter().find(|&k| mask[k]));
             // (Where no winding stair keeps off its doorways, a spiral stair in its middle.)
-            let wind = super::winder::ring_of(&mask, nx, ny).filter(|_| on.len() >= 2).map(|ring| super::winder::plan_ring(ring, &known, 0, on.len(), door, nx, ny)).filter(|w| w.1);
+            let wind = super::winder::ring_of(&mask, nx, ny).filter(|_| on.len() >= 2).map(|ring| super::winder::plan_ring(ring, &known, 0, on.len(), door, Some(stairs), nx, ny)).filter(|w| w.1);
             for (lj, &li) in on.iter().enumerate() {
                 match &wind {
                     Some((w, _)) => w.lay(&mut levels[li], nx, ny, lj),
