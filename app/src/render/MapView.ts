@@ -6,6 +6,8 @@ import { GenClient, type Ready } from '../gen/client';
 import type { KindInfo } from '../gen/client';
 import { type Created, type Edits, type Feature, type GenFall, type GenIslet, type MadeSettlement, type Placed, type GenStats, type Geom, type Interior, type NamedPlaces, type Overlay, type Rect, type TownEdit, type WantTile, type WorldFile, TILE_N, SITE_MIN_LEVEL, halfToFloat, linkSites } from '../gen/protocol';
 import { hillLevel } from '../editor/hill';
+import { layoutsOf } from '../editor/reanchor';
+import { setAside } from '../ui/gazetteer';
 import { BattlemapLayer, dropSharedAtlas, lavaGroundProgram, warmAtlas, type SquareInfo } from './BattlemapLayer';
 import { Camera, flyPath, type CameraState } from './camera';
 import { ItemAtlas } from './itemAtlas';
@@ -1253,6 +1255,7 @@ export class MapView {
    * else the building's own (its interior, as peeked). */
   private async nameWays(it: Interior) {
     if (!/^u:/.test(it.id)) return;
+    InteriorLayer.tops = { ...InteriorLayer.tops, [it.id]: this.topOf(Number(it.id.split(':')[1])) };
     for (const lv of it.levels) {
       for (const k of lv.links ?? []) {
         if (!k.to.startsWith('b:') || InteriorLayer.siteName(k.to)) continue;
@@ -1271,6 +1274,23 @@ export class MapView {
         if (name) InteriorLayer.ways = { ...InteriorLayer.ways, [k.to]: name };
       }
     }
+  }
+
+  /** The place (a settlement, a castle, a ruin…) whose grounds a way up of layout `li` opens in; null for a way underground
+   * that stands in the open, and for a place the players must not learn of. */
+  private topOf(li: number): { id: string; name: string } | null {
+    if (!this.baseOverlay) return null;
+    const { list, first } = layoutsOf(this.baseOverlay);
+    const f = li < first ? list[li] : this.edits.created?.[li - first];
+    if (!f || ['entrance', 'cave', 'mine', 'lava_tube'].includes(f.kind) || ('secret' in f && f.secret) || !f.name?.trim()) return null;
+    return { id: f.id, name: f.name.trim() };
+  }
+
+  /** Whether the created entrance `id` lies beneath a building that stands: its mark is on that building. */
+  isBeneath(id: string): boolean {
+    if (!this.inBuilding.has(id)) return false;
+    const host = this.edits.created?.find((c) => c.id === id)?.in_building;
+    return !!host && !setAside(host) && !this.isGone(host, this.edits);
   }
 
   /** The created id of a building drawn by hand, from its building id (else null). */
@@ -1621,6 +1641,13 @@ export class MapView {
       const ways = (l: Created[]) => JSON.stringify(l.filter((c) => c.kind === 'entrance' && !c.removed && c.in_building === here).map((c) => [c.id, c.under, c.way]));
       if (ways(prev.created ?? []) !== ways(after)) reenter = true;
     }
+    // Inside what was just deleted: back on the map. Beneath a building deleted or brought back: its way up as it is now.
+    if (here && here !== this.designing) {
+      const li = first !== undefined && here.startsWith('u:') ? Number(here.split(':')[1]) - first : -1;
+      const host = after[li]?.in_building;
+      if (this.isGone(here, next) && !this.isGone(here, prev)) this.exitBuilding();
+      else if (host && this.isGone(host, next) !== this.isGone(host, prev)) reenter = true;
+    }
     // Ground shaped by hand (with the world's own islets taken away or brought back: round each
     // one, its edge, `ground::ISLET_EDGE_FT`, and a margin. Where they are is asked for once;
     // before that they are redrawn when it comes, `redrawIslets`).
@@ -1795,7 +1822,25 @@ export class MapView {
     if (fenceIds.length) void this.redrawFences(fenceIds);
     this.pocketsChanged(prev, next);
     if (relink) this.relinkHere();
-    else if (reenter && this.interior) void this.enterBuilding(this.interior.interior.id, { level: this.interior.currentLevel });
+    else if (reenter) void this.reopenHere();
+  }
+
+  /** The building or site open, shown as it is now; left for the map when it is there no more. */
+  private async reopenHere() {
+    if (!this.interior) return;
+    const [id, level] = [this.interior.interior.id, this.interior.currentLevel];
+    if (!(await this.enterBuilding(id, { level })) && this.interior?.interior.id === id) this.exitBuilding();
+  }
+
+  /** Whether the building or site `id` is gone from `next`: deleted, or what it is part of was (put down by hand) or
+   * is not there yet (undone). */
+  private isGone(id: string, next: Edits): boolean {
+    if (next.buildings?.[id]?.removed) return true;
+    const m = /^[btuyk]:(\d+):/.exec(id);
+    const first = this.overlay?.first_created;
+    if (!m || first === undefined || Number(m[1]) < first) return false;
+    const c = next.created?.[Number(m[1]) - first];
+    return !c || !!c.removed;
   }
 
   /** The overland bridge marks (static in the overlay) asked again, less the stretches taken off, when `ids` hold a world road. */

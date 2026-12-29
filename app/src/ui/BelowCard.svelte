@@ -1,12 +1,13 @@
 <script lang="ts">
   // On a building's card: the sites underground reached from its cellar (go down, stairs or a
   // trapdoor, delete) and Add below, with the kinds it can take or why it takes none.
+  import { untrack } from 'svelte';
   import { BELOW_KINDS, type Below } from '../editor/tools/beneath';
   import { kindIcon } from './gazetteer';
   import { radios } from './roving';
   import Icon from './Icon.svelte';
 
-  let { host, self, at, hostName, onHost, gone, refused, sites, check, onAdd, onDown, onWay, onRemove, play = false }: Below & { play?: boolean } = $props();
+  let { host, self, at, hostName, onHost, gone, refused: ruined, askFirst, sites, check, onAdd, onDown, onWay, onRemove, play = false }: Below & { play?: boolean } = $props();
 
   let adding = $state(false);
   /** Why nothing can go beneath it (undefined: not asked yet). */
@@ -21,6 +22,18 @@
     why = undefined;
     sure = null;
   });
+  // (Asked anew as the changes made do: the keep may be put back whole.)
+  $effect(() => {
+    void check;
+    untrack(() => askFirst && !play && !gone && void ask());
+  });
+
+  async function ask() {
+    const asked = host;
+    const w = await check();
+    if (asked === host) why = w;
+  }
+  const refused = $derived(ruined ?? (askFirst && why ? why : null));
 
   /** The building's name, on the card of a site beneath it (null: not known, or not named). */
   let asked = $state<string | null>(null);
@@ -37,10 +50,8 @@
   async function open() {
     adding = !adding;
     if (!adding) return;
-    const asked = host;
     why = undefined;
-    const w = await check();
-    if (asked === host) why = w;
+    await ask();
   }
 
   async function add(k: string) {

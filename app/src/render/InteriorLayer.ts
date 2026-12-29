@@ -264,6 +264,9 @@ export class InteriorLayer {
   /** Other sites' names by id, for the ways to them (a dungeon's from its entrance, a building's); set by `MapView`.
    * The renames (`names`) come first. */
   static ways: Record<string, string> = {};
+  /** The place each site underground opened comes up in (a castle, a town), by the site's id: the place's id (for its
+   * rename) and name; none for one that comes up in the open. Set by `MapView`. */
+  static tops: Record<string, { id: string; name: string } | null> = {};
   /** The renderer furniture and props are drawn into the item atlas with (`MapView`, the gallery);
    * without one they are drawn as vector paths. */
   static renderer: Renderer | null = null;
@@ -852,7 +855,7 @@ export class InteriorLayer {
     const item = itemAt(lv, i, j);
     let object: SquareInfo['object'] = null;
     if (item) {
-      const linked = lv.links?.some((k) => k.x === i && k.y === j);
+      const linked = lv.links?.some((k) => k.x === i && k.y === j) || ['exit', 'outfall', 'up', 'down'].includes(item.kind);
       const notes = [item.blocks_move ? 'blocks movement' : 'passable', item.height_ft >= 5 ? `${item.height_ft} ft tall` : '', item.hazard ?? '', linked ? 'double-click to follow' : ''].filter(Boolean).join(' · ');
       object = { name: this.itemName(item), cover: COVER[item.cover], notes };
     } else if (onStairs) {
@@ -2679,7 +2682,7 @@ export class InteriorLayer {
     }
   }
 
-  /** Labels for the ways to other sites on `lv` ("Down to Undermountain", "Up to The Lucky Shield") and, in a
+  /** Labels for the ways to other sites on `lv` ("Down to Undermountain", "Up to The Lucky Shield", "Up to Pendor Castle") and, in a
    * cellar with such a way, for its stairs up ("Up to the ground floor"), so the two read apart; each with the
    * squares its drawing covers. `marks`: every way, link and stair block drawn on `lv`, for the labels to keep
    * nearer their own. Placed each frame by `placeWays`. */
@@ -2703,6 +2706,14 @@ export class InteriorLayer {
       add(named ? `${this.underground ? 'Up' : 'Down'} to ${named}` : cap(f.name), [f.x + 0.5 - h, f.y + 0.5 - h, f.x + 0.5 + h, f.y + 0.5 + h]);
     }
     const ways = this.waySpots.length;
+    // The stairs out of a site underground, up to the place it lies beneath.
+    if (/^u:/.test(this.shown.id)) {
+      const top = InteriorLayer.tops[this.shown.id];
+      for (const f of lv.furniture) {
+        if (f.kind !== 'exit' || lv.links?.some((k) => k.x === f.x && k.y === f.y) || (this.style.player && this.hiddenHazard(f, this.level))) continue;
+        add(`Up to ${top ? (InteriorLayer.names[top.id] ?? top.name) : 'the surface'}`, [f.x, f.y, f.x + f.w, f.y + f.h]);
+      }
+    }
     // (Not a hidden stair the players haven't found.)
     const unfound = (k: LevelLink) => this.style.player && lv.furniture.some((f) => f.x === k.x && f.y === k.y && this.hiddenHazard(f, this.level));
     for (const k of lv.links ?? []) if (k.far && !unfound(k)) add(this.linkText(k), [k.x, k.y, k.x + 1, k.y + 1]);

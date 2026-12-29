@@ -127,10 +127,12 @@ export function endHexStroke(ctl: PlayController) {
 /**
  * Players' window: labels of businesses and places of interest show only while the DM shows
  * place pins, and then only where the players can see (in sight with line of sight on; else
- * revealed under fog; else anywhere).
+ * revealed under fog; else anywhere). A site reached from inside a building never: its mark would
+ * give it away on the roof.
  */
 export function conceal(ctl: PlayController, f: Feature, path?: [number, number][], area = false): boolean {
   if (f.secret && !ctl.secretShown(f)) return true;
+  if (ctl.view.isBeneath(f.id)) return true;
   if (ctl.on && ctl.state.hexMode === 'crawl' && hexHidden(ctl, f, path, area)) return true;
   if (!POI_KINDS.has(f.kind) && !f.id.startsWith('c:')) return false;
   if (!ctl.dmPlaces) return true;

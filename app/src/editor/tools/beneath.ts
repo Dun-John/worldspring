@@ -51,6 +51,8 @@ export interface Below {
   gone: boolean;
   /** Why it can take nothing, where that is known without asking (a ruin). */
   refused: string | null;
+  /** Ask `check` before Add below is pressed: it may well be refused. */
+  askFirst: boolean;
   sites: { id: string; name: string; under: string; way: Way }[];
   /** Why nothing can go beneath it (null: something can). */
   check: () => Promise<string | null>;
@@ -93,14 +95,19 @@ export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: 
     return t.id.startsWith('c:') ? `b:${host.layoutIndexOf(t.id)}:0` : t.id;
   }
 
-  /** The building an entrance is in, by its created id or its site's (`u:<layout>:0`); null for any other. */
-  function hostOf(id: string): string | null {
+  /** The created entrance of an id: its own (`c:<n>`) or its site's (`u:<layout>:0`). */
+  function entranceOf(id: string): Created | null {
     const m = /^u:(\d+):/.exec(id);
     const list = created();
     // (The created sites' layouts follow on from the first one's.)
     const c = m ? (list.length ? list[Number(m[1]) - host.layoutIndexOf(list[0].id)] : undefined) : live(id);
-    return c?.kind === 'entrance' && !c.removed ? (c.in_building ?? null) : null;
+    return c?.kind === 'entrance' && !c.removed ? c : null;
   }
+
+  /** The building an entrance is in, by its created id or its site's; null for any other. */
+  const hostOf = (id: string): string | null => entranceOf(id)?.in_building ?? null;
+  /** An entrance's created id, by its site's; null for any other. */
+  const siteOf = (id: string): string | null => entranceOf(id)?.id ?? null;
 
   /** Building `bid` as the map gives it when clicked. An entrance beneath it is marked at its middle and answers there first,
    * so it is asked for past that mark (12 ft); null when it is too small for that, or gone. */
@@ -212,9 +219,11 @@ export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: 
         return n ? n.replace(/^[a-z]/, (l) => `the ${l}`) : null;
       },
       onHost: () => void hitOf(bid).then((hit) => (hit ? host.select({ kind: 'building', hit }) : host.toast(LOST))),
-      self: sel.kind === 'feature' && live(id) ? id : null,
+      self: siteOf(id),
       gone,
       refused: ruin ? RUINED : null,
+      // (A castle's keep may stand in ruins, which its card doesn't say.)
+      askFirst: sel.kind === 'building' && /castle|keep/i.test(sel.hit.function),
       sites,
       check: async () => {
         const h = await canHost(bid);

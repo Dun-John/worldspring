@@ -3053,7 +3053,11 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     }
     const hit = await P.below.queryPast(x, y);
     if (seq !== selectSeq) return;
-    if (hit?.kind === 'building') selection = { kind: 'building', hit };
+    // (A way down put there by hand, in the open: its own card, as from its label.)
+    const site = hit?.kind === 'building' ? P.below.siteOf(hit.id) : null;
+    const made = site && overlay?.features.find((g) => g.id === site);
+    if (made) selection = { kind: 'feature', feature: made };
+    else if (hit?.kind === 'building') selection = { kind: 'building', hit };
     else if (hit?.kind === 'district') selection = { kind: 'district', hit };
     else if (hit?.kind === 'settlement' && overlay) {
       const feature = settlementAt(overlay, hit.x, hit.y);
