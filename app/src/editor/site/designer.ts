@@ -29,6 +29,7 @@ import { FINGER_PX, WheelTurn, type BarAt, type HandState, type HeldView, type P
 import { lockColor } from '../../render/InteriorLayer';
 import type { DesignMode, DesignSettings } from './settings';
 import { setLanding, addLevel, addProp, addRoom, BOSS, cycleDoor, cycleOuterDoor, decode, doorPlace, type Edge, fits, isBuilding, type Item, mergeRooms, moveProp, paint, paintTerrain, propAt, rectSquares, removeLevel, setStairs, setWayDown, splitRooms, storeysOf, cellarsOf, belowGround, wallLine, WAYS } from './model';
+import { sentence } from '../../ui/gazetteer';
 
 export type { DesignMode, DesignSettings } from './settings';
 
@@ -107,7 +108,7 @@ export class SiteDesigner implements PointerTool, Placer {
   async open(): Promise<boolean> {
     const reply = await this.view.gen.design(this.id);
     if ('error' in reply) {
-      this.host.hint(reply.error);
+      this.host.hint(sentence(reply.error));
       return false;
     }
     this.saved = JSON.stringify(reply.design);
@@ -204,7 +205,7 @@ export class SiteDesigner implements PointerTool, Placer {
       const next = plain(this.draft);
       if (f(next) === false) return;
       const reply = await this.ask(next, action);
-      if ('error' in reply) return this.host.hint(reply.error);
+      if ('error' in reply) return this.host.hint(sentence(reply.error));
       this.past.push(this.draft);
       if (this.past.length > 200) this.past.shift();
       this.future = [];
@@ -226,7 +227,7 @@ export class SiteDesigner implements PointerTool, Placer {
       const d = from.pop();
       if (!d || !this.draft) return;
       const reply = await this.ask(d);
-      if ('error' in reply) return this.host.hint(reply.error);
+      if ('error' in reply) return this.host.hint(sentence(reply.error));
       to.push(this.draft);
       await this.take(reply.design, reply.problems, reply.interior);
     });
@@ -297,7 +298,7 @@ export class SiteDesigner implements PointerTool, Placer {
         next.levels[li] = plain(base);
         const reply = await this.ask(next, { shape: { level: li, room: ri, shape: code } });
         if ('error' in reply) {
-          refusal ||= reply.error;
+          refusal ||= sentence(reply.error);
           continue;
         }
         this.past.push(this.draft);
@@ -308,7 +309,7 @@ export class SiteDesigner implements PointerTool, Placer {
         const now = reply.design.levels[li].items;
         const gone = base.items.filter((f) => !now.some((o) => o.kind === f.kind && o.x === f.x && o.y === f.y));
         await this.take(reply.design, reply.problems, reply.interior);
-        if (gone.length) this.host.hint(`Taken away as the room was fitted to its shape: ${gone.map((f) => `${this.host.piece(f.kind)?.name ?? f.kind} at ${f.x},${f.y}`).join(', ')}`);
+        if (gone.length) this.host.hint(`Deleted as the room was fitted to its shape: ${[...new Set(gone.map((f) => this.host.piece(f.kind)?.name ?? f.kind.replace(/_/g, ' ')))].join(', ')}`);
         return;
       }
       this.host.hint(refusal);

@@ -1,12 +1,14 @@
 <script lang="ts">
   // World › Generate: the seed, then the settings in groups (the first open, the rest folded
-  // as this viewer left them), and Generate pinned at the bottom. Edits stay in the draft
+  // as this viewer left them; those few people touch last, under Advanced), and Generate pinned at
+  // the bottom. Edits stay in the draft
   // until generated; the sketch preview follows them.
   import type { WorldFile, WorldParams } from '../../gen/protocol';
   import { DEFAULT_PARAMS, TUNABLE_BIOMES, randomSeed } from '../../world/world';
   import Icon from '../Icon.svelte';
   import { remember, remembered } from '../shell/layout.svelte';
   import type { WorldDraft } from './draft.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     draft: WorldDraft;
@@ -35,7 +37,17 @@
   /** [key, label, min, max, step, format] */
   type Slider = [Num, string, number, number, number, (v: number) => string];
   const times = (v: number) => (Math.abs(v - 1) < 1e-6 ? 'Normal' : `×${v.toFixed(v * 10 === Math.round(v * 10) ? 1 : 2)}`);
-  const GROUPS: { key: string; label: string; open: boolean; sliders: Slider[]; wind?: boolean; roads?: boolean; relief?: boolean }[] = [
+  interface Group {
+    key: string;
+    label: string;
+    open: boolean;
+    sliders: Slider[];
+    wind?: boolean;
+    roads?: boolean;
+    tree?: boolean;
+    relief?: boolean;
+  }
+  const GROUPS: Group[] = [
     {
       key: 'size',
       label: 'Size & land',
@@ -55,8 +67,6 @@
         ['ruggedness', 'Ruggedness', 0.1, 2.5, 0.05, times],
         ['procedural_mountains', 'Generated mountains', 0, 1, 0.05, (v) => (v >= 0.999 ? 'All' : v <= 0.001 ? 'None' : `${Math.round(v * 100)}%`)],
         ['max_elev_ft', 'Highest peaks', 4000, 25000, 500, (v) => `${v.toLocaleString()} ft`],
-        ['erosion', 'Erosion (age)', 0, 2, 0.05, times],
-        ['plate_count', 'Tectonic plates', 4, 40, 1, (v) => `${v}`],
         ['volcanoes', 'Volcanoes', 0, 12, 1, (v) => (v ? `${v}` : 'None')],
       ],
     },
@@ -69,8 +79,6 @@
         ['temp_offset_c', 'Temperature', -15, 15, 0.5, (v) => (v ? `${v > 0 ? '+' : ''}${v} °C` : 'Normal')],
         ['moisture', 'Moisture', 0.2, 3, 0.05, times],
         ['river_density', 'Rivers', 0.25, 4, 0.05, times],
-        ['lat_top', 'Latitude, north edge', -80, 80, 1, (v) => `${v}°`],
-        ['lat_bottom', 'Latitude, south edge', -80, 80, 1, (v) => `${v}°`],
       ],
     },
     {
@@ -78,12 +86,25 @@
       label: 'People & places',
       open: false,
       roads: true,
+      tree: true,
       sliders: [
         ['settlement_density', 'Settlements', 0, 3, 0.05, (v) => (v ? times(v) : 'None')],
         ['poi_density', 'Ruins & sites', 0, 3, 0.05, (v) => (v ? times(v) : 'None')],
       ],
     },
   ];
+  /** Shown last, after the biomes. */
+  const ADVANCED: Group = {
+    key: 'advanced',
+    label: 'Advanced',
+    open: false,
+    sliders: [
+      ['plate_count', 'Tectonic plates', 4, 40, 1, (v) => `${v}`],
+      ['erosion', 'Erosion (age)', 0, 2, 0.05, times],
+      ['lat_top', 'Latitude, north edge', -80, 80, 1, (v) => `${v}°`],
+      ['lat_bottom', 'Latitude, south edge', -80, 80, 1, (v) => `${v}°`],
+    ],
+  };
   /** What a setting means where its label doesn't say it all. Mountains, rivers and volcanoes
    * keep their size in miles, so a small map is a region of a world, not a small continent. */
   const TIPS: Partial<Record<Num, string>> = {
@@ -104,13 +125,14 @@
   const generated = $derived(p.generated_roads !== false);
   const legacyRelief = $derived(p.legacy_relief === true);
   const greatTrees = $derived(p.great_trees !== false);
-  const changedIn = (g: (typeof GROUPS)[number]) =>
-    g.sliders.filter(([k]) => isChanged(k) && !moot(k)).length + (g.wind && p.wind !== DEFAULT_PARAMS.wind ? 1 : 0) + (g.roads && !generated ? 1 : 0) + (g.roads && !greatTrees ? 1 : 0) + (g.relief && legacyRelief ? 1 : 0);
-  function reset(g: (typeof GROUPS)[number]) {
+  const changedIn = (g: Group) =>
+    g.sliders.filter(([k]) => isChanged(k) && !moot(k)).length + (g.wind && p.wind !== DEFAULT_PARAMS.wind ? 1 : 0) + (g.roads && !generated ? 1 : 0) + (g.tree && !greatTrees ? 1 : 0) + (g.relief && legacyRelief ? 1 : 0);
+  function reset(g: Group) {
     const next = { ...draft.p };
     for (const [k] of g.sliders) (next as Record<string, unknown>)[k] = DEFAULT_PARAMS[k];
     if (g.wind) next.wind = DEFAULT_PARAMS.wind;
-    if (g.roads) next.generated_roads = next.great_trees = true;
+    if (g.roads) next.generated_roads = true;
+    if (g.tree) next.great_trees = true;
     if (g.relief) next.legacy_relief = false;
     draft.p = next;
   }
@@ -144,13 +166,13 @@
   <div class="ws-muted">{pending && !busy ? 'Settings changed: not generated yet.' : status}</div>
   {#if resized}<div class="ws-hint">The sketch stretches with the map.</div>{/if}
 
-  {#each GROUPS as g (g.key)}
+  {#snippet group(g: Group)}
     {@const n = changedIn(g)}
     <details class="ws-group" open={remembered(`gen.${g.key}`, g.open)} ontoggle={(e) => remember(`gen.${g.key}`, e.currentTarget.open)}>
       <summary>
         <span class="ws-grow">{g.label}</span>
         {#if n}<span class="count">{n} changed</span>
-          <button class="ws-icon-btn small" title="Back to the defaults" aria-label="Reset {g.label}" onclick={(e) => (e.preventDefault(), reset(g))}><Icon name="reset" size={14} /></button>{/if}
+          <button class="ws-icon-btn small" title="Defaults: puts these back to their starting values" aria-label="{g.label}: defaults" onclick={(e) => (e.preventDefault(), reset(g))}><Icon name="reset" size={14} /></button>{/if}
       </summary>
       <div class="ws-group-body">
         {#each g.sliders as [key, label, min, max, step, fmt] (key)}
@@ -163,51 +185,54 @@
           {#if key === 'poi_density' && p.poi_density <= 0}<div class="ws-hint">Places you add in Edit › Places still appear.</div>{/if}
         {/each}
         {#if g.relief}
-          <div class="ws-field" title="The small rises and dips of the ground on battlemaps">
+          <div class="ws-field">
             Local relief
-            <div class="ws-seg">
-              <button class:on={!legacyRelief} onclick={() => (draft.p.legacy_relief = false)}>Rolling</button>
-              <button class:on={legacyRelief} onclick={() => (draft.p.legacy_relief = true)}>Classic knolls</button>
+            <div class="ws-seg" role="radiogroup" use:radios aria-label="Local relief" aria-describedby="gen-relief">
+              <button role="radio" aria-checked={!legacyRelief} onclick={() => (draft.p.legacy_relief = false)}>Rolling</button>
+              <button role="radio" aria-checked={legacyRelief} onclick={() => (draft.p.legacy_relief = true)}>Classic knolls</button>
             </div>
+            <div class="ws-hint" id="gen-relief">The small rises and dips on battlemaps. Classic knolls scatters separate mounds and hollows, as older worlds had, instead of rolling ground.</div>
+          </div>
+        {/if}
+        {#if g.tree}
+          <div class="ws-field">
+            Great tree
+            <div class="ws-seg" role="radiogroup" use:radios aria-label="Great tree" aria-describedby="gen-tree">
+              <button role="radio" aria-checked={greatTrees} onclick={() => (draft.p.great_trees = true)}>In one city</button>
+              <button role="radio" aria-checked={!greatTrees} onclick={() => (draft.p.great_trees = false)}>None</button>
+            </div>
+            <div class="ws-hint" id="gen-tree">A tree as big as a castle in one of the world's cities, with houses among its roots.</div>
           </div>
         {/if}
         {#if g.roads}
           <div class="ws-field">
             Roads
-            <div class="ws-seg">
-              <button class:on={generated} onclick={() => (draft.p.generated_roads = true)}>Generated</button>
-              <button class:on={!generated} onclick={() => (draft.p.generated_roads = false)}>Only drawn</button>
+            <div class="ws-seg" role="radiogroup" use:radios aria-label="Roads">
+              <button role="radio" aria-checked={generated} onclick={() => (draft.p.generated_roads = true)}>Generated</button>
+              <button role="radio" aria-checked={!generated} onclick={() => (draft.p.generated_roads = false)}>Only drawn</button>
             </div>
           </div>
           {#if !generated}<div class="ws-hint">
               Only roads you draw in Sketch › Road appear, with short spurs to towns beside them{roads ? ` (${roads} drawn)` : ': none drawn yet'}. Settlements are placed without regard to roads, so drawing one never moves a town.
             </div>{/if}
         {/if}
-        {#if g.roads}
-          <div class="ws-field" title="A tree as big as a castle in one of the world's cities, houses among its roots">
-            Great tree
-            <div class="ws-seg">
-              <button class:on={greatTrees} onclick={() => (draft.p.great_trees = true)}>In one city</button>
-              <button class:on={!greatTrees} onclick={() => (draft.p.great_trees = false)}>None</button>
-            </div>
-          </div>
-        {/if}
         {#if g.wind}
           <div class="ws-field">
             Winds
-            <div class="ws-seg">
-              {#each WINDS as [w, label] (w)}<button class:on={p.wind === w} onclick={() => (draft.p.wind = w)}>{label}</button>{/each}
+            <div class="ws-seg" role="radiogroup" use:radios aria-label="Winds">
+              {#each WINDS as [w, label] (w)}<button role="radio" aria-checked={p.wind === w} onclick={() => (draft.p.wind = w)}>{label}</button>{/each}
             </div>
           </div>
         {/if}
       </div>
     </details>
-  {/each}
+  {/snippet}
+  {#each GROUPS as g (g.key)}{@render group(g)}{/each}
   <details class="ws-group" open={remembered('gen.biomes', false)} ontoggle={(e) => remember('gen.biomes', e.currentTarget.open)}>
     <summary>
       <span class="ws-grow">Biome mix</span>
       {#if biomesChanged}<span class="count">{biomesChanged} changed</span>
-        <button class="ws-icon-btn small" title="Back to the defaults" aria-label="Reset the biome mix" onclick={(e) => (e.preventDefault(), (draft.p.biome_weights = {}))}><Icon name="reset" size={14} /></button>{/if}
+        <button class="ws-icon-btn small" title="Defaults: puts these back to their starting values" aria-label="Biome mix: defaults" onclick={(e) => (e.preventDefault(), (draft.p.biome_weights = {}))}><Icon name="reset" size={14} /></button>{/if}
     </summary>
     <div class="ws-group-body">
       <div class="ws-hint">How common each biome is.{paintedBiomes ? ' Areas painted in the sketch keep theirs.' : ''}</div>
@@ -220,9 +245,10 @@
       {/each}
     </div>
   </details>
+  {@render group(ADVANCED)}
 
   <div class="foot">
-    <button class="ws-btn quiet" onclick={() => (draft.p = { ...DEFAULT_PARAMS, biome_weights: {} })} title="Every setting back to its default">Defaults</button>
+    <button class="ws-btn quiet" onclick={() => (draft.p = { ...DEFAULT_PARAMS, biome_weights: {} })} title="Puts every setting back to its starting value">Defaults</button>
     <button class="ws-btn primary ws-grow" onclick={onGenerate} disabled={busy} title={seconds ? `Takes about ${seconds} s` : undefined}>{sketching ? 'Generate from sketch' : 'Generate world'}</button>
   </div>
 </div>

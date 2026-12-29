@@ -374,7 +374,7 @@ export class ScatterTool implements PointerTool, Placer {
       else this.under = this.index.at(this.host.edits().objects, x, y, PICK_FT);
       if (!this.pickUnder()) {
         const hit = this.host.objectAt(x, y);
-        this.host.hint(hit ? 'Only objects put down by hand can be picked up (Erase takes this one away)' : 'Choose what to put down, or click one you put down to pick it up');
+        this.host.hint(hit ? 'Only objects put down by hand can be picked up (Erase deletes this one)' : 'Choose what to put down, or click one you put down to pick it up');
       }
     }
     this.refresh();
@@ -396,7 +396,7 @@ export class ScatterTool implements PointerTool, Placer {
     const id = this.index.at(objects, x, y, Math.max(PICK_FT, FINGER_PX / this.host.ppf()));
     const o = id && objects?.[id];
     if (!id || !o) {
-      this.host.hint(this.host.objectAt(x, y) ? 'Only objects put down by hand can be picked up (Erase takes this one away)' : 'Choose what to put down, or tap one you put down to pick it up');
+      this.host.hint(this.host.objectAt(x, y) ? 'Only objects put down by hand can be picked up (Erase deletes this one)' : 'Choose what to put down, or tap one you put down to pick it up');
       return true;
     }
     this.holding = { id, from: o, now: { ...o } };
@@ -600,7 +600,7 @@ export class ScatterTool implements PointerTool, Placer {
     const id = this.index.at(e.objects, x, y, PICK_FT);
     if (id) return this.host.commit({ [id]: null }, {}, { tool: 'remove_objects', count: 1 });
     const hit = this.host.objectAt(x, y);
-    if (!hit) return this.host.hint('Nothing there to take away');
+    if (!hit) return this.host.hint('Nothing there to delete');
     if (typeof hit.kind === 'string') return;
     this.host.commit({}, { [newObjectId('x')]: { x: hit.x, y: hit.y, kind: hit.kind } }, { tool: 'remove_objects', count: 1, name: builtinKind(catalog, hit.kind)?.name });
   }

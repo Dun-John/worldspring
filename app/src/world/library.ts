@@ -68,9 +68,13 @@ function openFiles(): Promise<IDBDatabase> {
 export async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
   const d = await open();
   return new Promise((resolve, reject) => {
-    const req = fn(d.transaction(store, mode).objectStore(store));
-    req.onsuccess = () => resolve(req.result);
+    const t = d.transaction(store, mode);
+    const req = fn(t.objectStore(store));
     req.onerror = () => reject(req.error);
+    // (A write is only kept once its transaction is done: a full disk can still undo it after the request.)
+    if (mode === 'readonly') req.onsuccess = () => resolve(req.result);
+    else t.oncomplete = () => resolve(req.result);
+    t.onabort = () => reject(t.error ?? new Error('Nothing was saved'));
   });
 }
 
@@ -159,10 +163,17 @@ export async function listWorlds(): Promise<SavedWorld[]> {
   }
 }
 
-export async function saveWorld(name: string, file: WorldFile): Promise<void> {
+export async function saveWorld(name: string, file: WorldFile): Promise<string> {
   askPersist();
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   await tx('readwrite', (s) => s.put({ id, name, file, savedAt: Date.now() } satisfies SavedWorld));
+  return id;
+}
+
+/** Give a saved world another name (its place in the list, by when it was saved, stays). */
+export async function renameWorld(id: string, name: string): Promise<void> {
+  const w = await tx<SavedWorld | undefined>('readonly', (s) => s.get(id) as IDBRequest<SavedWorld | undefined>);
+  if (w) await tx('readwrite', (s) => s.put({ ...w, name }));
 }
 
 export async function deleteWorld(id: string): Promise<void> {

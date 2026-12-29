@@ -1,24 +1,27 @@
 <script lang="ts">
-  // The ☰ menu: the world, its library and files, resetting a play session (while one is on), the account (on a site that serves rooms), the
+  // The ☰ menu: a new world, the saved ones (World › Library), downloading this one, resetting a play session (while one is on), the account (on a site that serves rooms), the
   // keyboard shortcuts, the tool hints, the Discord and
   // the look and the performance stats. Everything else lives in the sections.
   import { onMount } from 'svelte';
   import type { WorldFile } from '../../gen/protocol';
   import { online, probeOnline } from '../../online/online.svelte';
-  import { download } from '../../world/world';
   import Icon from '../Icon.svelte';
   import { theme, type ThemePref } from '../theme.svelte';
   import { shell } from './layout.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     world: WorldFile;
     onNewWorld: () => void;
-    onLibrary: () => void;
+    /** World › Library: saving this world, and opening another. */
+    onWorlds: () => void;
+    /** Download this world's file. */
+    onDownload: () => void;
     /** Clear the play session's tokens, shapes, fog and explored hexes (null: no session on). */
     onResetSession: (() => void) | null;
     onClose: () => void;
   }
-  let { world, onNewWorld, onLibrary, onResetSession, onClose }: Props = $props();
+  let { world, onNewWorld, onWorlds, onDownload, onResetSession, onClose }: Props = $props();
   /** Reset the session asks once more before it clears. */
   let confirmReset = $state(false);
 
@@ -49,19 +52,19 @@
   </div>
     <div class="blk">This world</div>
     <button role="menuitem" onclick={() => act(onNewWorld)}><Icon name="globe" /> New world<span class="sub">seed and settings</span></button>
-    <button role="menuitem" onclick={() => act(onLibrary)}><Icon name="folder" /> Library<span class="sub">saved worlds, open a file</span></button>
-    <button role="menuitem" onclick={() => act(() => download(world, `world-${world.seed}`))}><Icon name="download" /> Download this world</button>
+    <button role="menuitem" onclick={() => act(onWorlds)}><Icon name="folder" /> Open or save worlds…</button>
+    <button role="menuitem" onclick={() => act(onDownload)}><Icon name="download" /> Download this world</button>
     {#if onResetSession}
       {#if confirmReset}
         <div class="confirm" role="alertdialog">
           <span>Clear every token, shape, fog and explored hex?</span>
           <div class="btns">
-            <button class="ws-btn danger" onclick={() => act(onResetSession)}>Reset</button>
+            <button class="ws-btn danger" onclick={() => act(onResetSession)}>Clear</button>
             <button class="ws-btn" onclick={() => (confirmReset = false)}>Cancel</button>
           </div>
         </div>
       {:else}
-        <button role="menuitem" class="danger" onclick={() => (confirmReset = true)} title="Remove every token, shape, fog and explored hex for this world"><Icon name="rotate-cw" /> Reset the session…</button>
+        <button role="menuitem" class="danger" onclick={() => (confirmReset = true)} title="Clear every token, shape, fog and explored hex for this world"><Icon name="rotate-cw" /> Clear the session…</button>
       {/if}
     {/if}
     {#if online.config}
@@ -75,7 +78,7 @@
     <div class="blk">Display</div>
     <div class="look">
       <Icon name="moon" /> Look
-      <div class="ws-seg" role="radiogroup" aria-label="Look">
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Look">
         {#each LOOKS as [v, label, tip] (v)}
           <button role="radio" aria-checked={theme.pref === v} class:on={theme.pref === v} title={tip} onclick={() => theme.set(v)}>{label}</button>
         {/each}

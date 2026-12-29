@@ -1,8 +1,10 @@
 <script lang="ts">
   // A note's text and tags (on a place, a room or a point in one): the quick picks as chips that
   // toggle, the other tags as a comma field. Text tagged read-aloud is boxed, to be read out.
-  // Saves on change (the text when it loses focus).
+  // Saves on change (the text at a pause in typing and when it loses focus). `onSave` must hold on
+  // its own to the note it is about: it can run once another one shows.
   import Icon from './Icon.svelte';
+  import { typed } from './typed';
   import { QUICK_TAGS, canonTags } from './notes';
 
   interface Props {
@@ -24,6 +26,15 @@
 
   const text = () => area?.value ?? note?.text ?? '';
   const tagList = (s: string) => [...new Set(s.split(',').map((t) => t.trim()).filter(Boolean))];
+  // (Each with the note and tags it was typed under.)
+  const saveText = $derived.by(() => {
+    const [save, now] = [onSave, tags];
+    return (v: string) => save(v, now);
+  });
+  const saveFree = $derived.by(() => {
+    const [save, kept, was] = [onSave, tags.filter((t) => quick.has(t)), note?.text ?? ''];
+    return (v: string) => save(was, canonTags([...kept, ...tagList(v)]));
+  });
   function toggle(t: string) {
     onSave(text(), tags.includes(t) ? tags.filter((x) => x !== t) : canonTags([...tags, t]));
   }
@@ -32,14 +43,14 @@
 <div class="note-ed">
   {#if label}<span class="ws-label">{label}</span>{/if}
   {#if aloud}<span class="aloud-head"><Icon name="chat" size={12} /> Read aloud</span>{/if}
-  <textarea bind:this={area} class="ws-input" class:aloud {placeholder} value={note?.text ?? ''} onchange={(e) => onSave(e.currentTarget.value, tags)} aria-label="Note"></textarea>
+  <textarea bind:this={area} class="ws-input" class:aloud {placeholder} use:typed={{ value: note?.text ?? '', save: saveText }} aria-label="Note"></textarea>
   <div class="chips" role="group" aria-label="Quick tags">
     {#each QUICK_TAGS as q (q.tag)}
       <button class="ws-chip" aria-pressed={tags.includes(q.tag)} onclick={() => toggle(q.tag)} title={tags.includes(q.tag) ? `Untag ${q.label.toLowerCase()}` : `Tag it ${q.label.toLowerCase()}`}><Icon name={q.icon} size={12} /> {q.label}</button>
     {/each}
   </div>
   {#if tagsAlways || note?.text || tags.length}
-    <input class="ws-input" placeholder="Other tags, comma separated" value={free.join(', ')} onchange={(e) => onSave(text(), canonTags([...tags.filter((t) => quick.has(t)), ...tagList(e.currentTarget.value)]))} aria-label="Tags" />
+    <input class="ws-input" placeholder="Other tags, comma separated" use:typed={{ value: free.join(', '), save: saveFree }} aria-label="Tags" />
   {/if}
 </div>
 

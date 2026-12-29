@@ -179,7 +179,7 @@
         <div class="ws-opt">
           <span class="dot" class:on={s.online || live.has(s.id)} title={s.online || live.has(s.id) ? 'Connected' : 'Not connected'}></span>
           <span class="ws-opt-text" title={s.name}>{s.name}</span>
-          <button class="ws-btn" onclick={() => (ask = { kind: 'kick', id: s.id, label: s.name })} disabled={busy} title="Remove this player">Kick</button>
+          <button class="ws-btn" onclick={() => (ask = { kind: 'kick', id: s.id, label: s.name })} disabled={busy} title="Remove this player">Remove</button>
         </div>
       {:else}
         <div class="ws-hint">No one has joined yet. Send them the invite link.</div>

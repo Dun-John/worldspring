@@ -7,7 +7,8 @@
   import { changedHill, maxPeak, maxRadius, profilePeak } from '../editor/hill';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons';
-  import { foldOpen, setFold, shell } from './shell/layout.svelte';
+  import { foldOpen, setFold, shell, tapped } from './shell/layout.svelte';
+  import { radios } from './roving';
 
   interface Props {
     settings: GroundSettings;
@@ -31,10 +32,10 @@
     { key: 'raise', label: 'Raise', icon: 'raise', kbd: 'Q', hint: 'Brush over the ground to lift it, at most by the height below however often you go over it.' },
     { key: 'lower', label: 'Lower', icon: 'lower', kbd: 'W', hint: 'Brush over the ground to sink it. Dry ground never sinks under the water beside it.' },
     { key: 'smooth', label: 'Smooth', icon: 'relax', kbd: 'E', hint: 'Brush over bumps and steps to ease them toward the ground round them.' },
-    { key: 'restore', label: 'Put back', icon: 'reset', kbd: 'R', hint: 'Brush to take brushed changes back toward the ground as generated (plateaus stay).' },
+    { key: 'restore', label: 'As generated', icon: 'reset', kbd: 'R', hint: 'Brush over changed ground to put back what the generator made (plateaus stay).' },
     { key: 'plateau', label: 'Plateau', icon: 'plateau', kbd: 'L', hint: 'Drag a loop round the ground: inside it becomes flat at the level shown. Start on a plateau to extend it.' },
     { key: 'hill', label: 'Hill', icon: 'mountain', kbd: 'H', hint: 'Drag out from a hill’s middle to its foot (a ridge: along its crest). It rises from the ground with natural slopes to the height below (a big one, miles across, may rise to 2,000 ft). Works on the map’s finest four levels too.' },
-    { key: 'select', label: 'Choose', icon: 'pointer', kbd: 'V', hint: 'Click a plateau, pit or hill to change it, or take it away.' },
+    { key: 'select', label: 'Choose', icon: 'pointer', kbd: 'V', hint: 'Click a plateau, pit or hill to change it, or delete it.' },
   ];
   const PROFILES: { key: HillProfile; label: string; title: string }[] = [
     { key: 'round', label: 'Round', title: 'A round hill: smooth slopes all round' },
@@ -78,9 +79,9 @@
 </script>
 
 <div class="ground">
-  <div class="ws-seg modes" role="radiogroup" aria-label="Tool">
+  <div class="ws-seg modes" role="radiogroup" use:radios aria-label="Tool">
     {#each MODES as m (m.key)}
-      <button class:on={settings.mode === m.key} aria-pressed={settings.mode === m.key} onclick={() => (settings.mode = m.key)} title="{m.label}{m.key === 'restore' ? ' (was Restore)' : ''} ({m.kbd})"><Icon name={m.icon} size={16} />{m.label}</button>
+      <button class:on={settings.mode === m.key} role="radio" aria-checked={settings.mode === m.key} onclick={() => (settings.mode = m.key)} title="{m.label} ({m.kbd})"><Icon name={m.icon} size={16} />{m.label}</button>
     {/each}
   </div>
   {#if inside}
@@ -92,26 +93,26 @@
     </div>
   {/if}
   {#if !peek}
-    <div class="ws-hint">{hint}</div>
+    <div class="ws-hint">{tapped(hint)}</div>
     {#if brush}
+      <label class="ws-slider">
+        <span>Radius</span><output>{settings.radius} ft</output>
+        <input type="range" min="5" max="60" step="2.5" bind:value={settings.radius} />
+      </label>
+      {#if settings.mode === 'raise' || settings.mode === 'lower'}
+        <label class="ws-slider">
+          <span>Height</span><output>{settings.height} ft{settings.height === 5 ? ' · a tier' : ''}</output>
+          <input type="range" min="1" max="20" step="1" bind:value={settings.height} />
+        </label>
+      {:else}
+        <label class="ws-slider">
+          <span>Strength</span><output>{Math.round(settings.strength * 100)}%</output>
+          <input type="range" min="0.1" max="1" step="0.05" bind:value={settings.strength} />
+        </label>
+      {/if}
       <details class="ws-group" open={foldOpen('ground')} ontoggle={(e) => setFold('ground', e.currentTarget.open)}>
         <summary>More options</summary>
         <div class="ws-group-body">
-          <label class="ws-slider">
-            <span>Radius</span><output>{settings.radius} ft</output>
-            <input type="range" min="5" max="60" step="2.5" bind:value={settings.radius} />
-          </label>
-          {#if settings.mode === 'raise' || settings.mode === 'lower'}
-            <label class="ws-slider">
-              <span>Height</span><output>{settings.height} ft{settings.height === 5 ? ' · a tier' : ''}</output>
-              <input type="range" min="1" max="20" step="1" bind:value={settings.height} />
-            </label>
-          {:else}
-            <label class="ws-slider">
-              <span>Strength</span><output>{Math.round(settings.strength * 100)}%</output>
-              <input type="range" min="0.1" max="1" step="0.05" bind:value={settings.strength} />
-            </label>
-          {/if}
           <label class="ws-slider">
             <span>Hardness</span><output>{settings.hardness < 0.25 ? 'soft' : settings.hardness > 0.75 ? 'hard' : 'medium'}</output>
             <input type="range" min="0" max="1" step="0.05" bind:value={settings.hardness} />
@@ -119,13 +120,13 @@
         </div>
       </details>
     {:else if settings.mode === 'plateau'}
+      <label class="ws-slider">
+        <span>{settings.offset < 0 ? 'Dug below the ground' : 'Above the ground'}</span><output>{signed(settings.offset)}</output>
+        <input type="range" min="-40" max="40" step="1" bind:value={settings.offset} />
+      </label>
       <details class="ws-group" open={foldOpen('ground')} ontoggle={(e) => setFold('ground', e.currentTarget.open)}>
         <summary>More options</summary>
         <div class="ws-group-body">
-          <label class="ws-slider">
-            <span>{settings.offset < 0 ? 'Dug below the ground' : 'Above the ground'}</span><output>{signed(settings.offset)}</output>
-            <input type="range" min="-40" max="40" step="1" bind:value={settings.offset} />
-          </label>
           <label class="ws-slider">
             <span>Edge</span><output>{edgeLabel(settings.edge)}</output>
             <input type="range" min="0" max="60" step="5" bind:value={settings.edge} />
@@ -133,11 +134,12 @@
         </div>
       </details>
     {:else if settings.mode === 'hill'}
-      <div class="ws-seg" role="radiogroup" aria-label="Profile">
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Profile">
         {#each PROFILES as h (h.key)}
-          <button class:on={settings.hillProfile === h.key} aria-pressed={settings.hillProfile === h.key} onclick={() => (settings.hillProfile = h.key)} title={h.title}>{h.label}</button>
+          <button class:on={settings.hillProfile === h.key} role="radio" aria-checked={settings.hillProfile === h.key} onclick={() => (settings.hillProfile = h.key)} title={h.title}>{h.label}</button>
         {/each}
       </div>
+      <div class="ws-hint">{PROFILES.find((h) => h.key === settings.hillProfile)?.title}.</div>
       <label class="ws-slider">
         <span>Height</span><output>{settings.hillPeak.toLocaleString('en')} ft{settings.hillPeak > 300 ? ' (if big enough)' : ''}</output>
         <input type="range" min="10" max={profilePeak(settings.hillProfile)} step="10" bind:value={settings.hillPeak} />
@@ -176,7 +178,7 @@
           <input type="range" min="10" max={hill.hill ? maxPeak(hill.hill.profile, hill.hill.rx, hill.hill.ry) : 300} step="10" value={hill.level} onchange={(e) => changeHill({ peak: Number(e.currentTarget.value) })} />
         </label>
         <div class="row">
-          <button class="ws-btn" onclick={onRemove} title="Take it away (Delete)"><Icon name="trash" size={16} /> Take away</button>
+          <button class="ws-btn" onclick={onRemove} title="Delete it (Del)"><Icon name="trash" size={16} /> Delete</button>
         </div>
       </section>
     {:else if selected}
@@ -209,7 +211,7 @@
           </label>
         {/if}
         <div class="row">
-          <button class="ws-btn" onclick={onRemove} title="Take it away (Delete)"><Icon name="trash" size={16} /> Take away</button>
+          <button class="ws-btn" onclick={onRemove} title="Delete it (Del)"><Icon name="trash" size={16} /> Delete</button>
         </div>
       </section>
     {/if}
@@ -260,5 +262,8 @@
     gap: 0;
     padding: 4px 1px;
     font-size: 11px;
+    /* (A name of two words takes two lines.) */
+    line-height: 1.2;
+    white-space: normal;
   }
 </style>

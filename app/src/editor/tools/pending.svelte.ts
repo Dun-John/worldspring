@@ -13,7 +13,7 @@ import { PIN_KINDS, pinStroke, type PinTier } from '../sketcher';
 import type { Carried } from '../../play/carry';
 import type { Change } from '../../sync/mapd';
 import type { Step } from '../../sync/history';
-import { sentence, SETTLEMENT_KINDS, type Selection } from '../../ui/gazetteer';
+import { plainWords, sentence, SETTLEMENT_KINDS, type Selection } from '../../ui/gazetteer';
 import type { AsideGroup } from '../../world/setaside';
 import type { PlaceTools } from './places.svelte';
 
@@ -259,7 +259,7 @@ export function pendingTools(host: PendingHost) {
       if ('error' in r) return { error: sentence(r.error) };
       if (!('edits' in r) || r.unchanged || !r.edits) return { unchanged: true };
       const n = r.set_aside ?? 0;
-      return { edits: r.edits, change: { tool: 'update_settlement', id, name, planning: to === undefined ? 'as rolled' : `${to}`, set_aside: n }, set_aside: n, by: r.set_aside_by ?? {}, count };
+      return { edits: r.edits, change: { tool: 'update_settlement', id, name, planning: to === undefined ? 'as generated' : `${to}`, set_aside: n }, set_aside: n, by: r.set_aside_by ?? {}, count };
     }
     if (ask.pattern !== undefined) {
       const li = host.layoutIndexOf(id);
@@ -433,7 +433,7 @@ export function pendingTools(host: PendingHost) {
     const out = await host.view.gen.fenceChange({ ids: row.ids, op: 'restore' });
     if (!out) return host.toast('The map could not answer: try again');
     if ('error' in out) return host.toast(sentence(out.error));
-    if (!out.done.length) return host.toast(`Not brought back: ${[...new Set(out.refused.map((r) => r.why))].join('; ')}`);
+    if (!out.done.length) return host.toast(`Not put back: ${[...new Set(out.refused.map((r) => r.why))].join('; ')}`);
     host.applyEdits(withFence($state.snapshot(host.edits) as Edits, out), { tool: 'remove_fences', restore: true, ids: row.ids }, 'user');
   }
 
@@ -443,7 +443,7 @@ export function pendingTools(host: PendingHost) {
     const name = host.nameOf(id);
     const r = await host.view.gen.restoreMade(id, $state.snapshot(host.edits) as Edits);
     if (!r) return host.toast('The map could not answer: try again');
-    if ('error' in r) return host.toast(`Can’t restore ${name}: ${r.error}`);
+    if ('error' in r) return host.toast(`Can’t restore ${name}: ${plainWords(r.error)}`);
     host.applyEdits(r.edits, { tool: 'restore_feature', id, name, brought_back: r.back }, 'user');
   }
 
@@ -520,7 +520,6 @@ export function pendingTools(host: PendingHost) {
       planning: cardPlanning?.id === f.id && !f.id.startsWith('c:') ? cardPlanning.p : null,
       pattern: cardPattern?.id === f.id && !f.id.startsWith('c:') ? cardPattern.p : null,
       signature: cardSignature?.id === f.id && !f.id.startsWith('c:') ? cardSignature.s : null,
-      name: c?.name ?? f.name,
       plan: (a: SettleAsk) => planSettlement(f.id, a),
       apply: applySettlement,
       onMove: c ? () => startMove(f.id) : fx?.pin != null ? () => startPinMove(f.id) : undefined,
@@ -542,12 +541,12 @@ export function pendingTools(host: PendingHost) {
         portOk: fx.port_ok,
         fishingOk: fx.fishing_ok,
         waiting: w ? waitWords(base, w.pin) : null,
+        changed: w ? { tier: (w.pin.tier ?? fx.tier) !== base.tier, livesBy: (w.pin.kind ?? '') !== base.kind, capital: !!w.pin.capital !== base.capital } : null,
         byPin: fx.pin !== null,
       },
       wait: (a: WaitAsk) => waitChange(id, a),
       onCancel: w ? () => putWaiting(id, null, `${name}: change cancelled`) : undefined,
       onSketch: fx.pin !== null ? () => showInSketch(fx) : undefined,
-      onRemake: w ? () => void remakeWaiting() : undefined,
     };
   }
 

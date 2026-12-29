@@ -2,6 +2,7 @@
 // `under::pockets`): kind, hidden, deep site (floors, theme), reroll, go to it, open its deep site. Each change is one
 // `applyEdits` step (undo, redo, mapd); a change of kind, depth, floors or theme drops the deep site's saved design.
 import type { Edits, PocketEdit, PocketInfo } from '../../gen/protocol';
+import { sentence } from '../../ui/gazetteer';
 
 /** What the pocket card needs from the app. */
 export interface PocketHost {
@@ -36,7 +37,7 @@ export function pocketTools(host: PocketHost) {
     if (s !== seq) return;
     if ('error' in got) {
       info = null;
-      error = got.error;
+      error = sentence(got.error);
     } else {
       info = got;
       error = '';

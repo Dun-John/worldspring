@@ -102,7 +102,7 @@ export function quickTools(app: BuildHost, host: QuickHost) {
     }
     tool.ghost = { poly: r.poly, facing: r.facing, ok: true };
     tool.gone = r.removed.map((b) => b.at);
-    quick = { can: true, text: `${r.name}${r.removed.length ? `: ${plural(r.removed.length, 'building')} taken away` : ''}${r.moved_ft > 5 ? `, ${Math.round(r.moved_ft)} ft from the click` : ''}`, removed: r.removed.length };
+    quick = { can: true, text: `${r.name}${r.removed.length ? `: ${plural(r.removed.length, 'building')} deleted` : ''}${r.moved_ft > 5 ? `, ${Math.round(r.moved_ft)} ft from the click` : ''}`, removed: r.removed.length };
     if (place) void stampPlace([x, y]);
   }
 
@@ -165,7 +165,7 @@ export function quickTools(app: BuildHost, host: QuickHost) {
       const parts = [`${plural(fresh, 'building')} in ${Math.round(r.length_ft)} ft`];
       if (r.refused_count) parts.push(`${r.refused_count} would not fit (${r.refused[0].why})`);
       const gone = r.removed.length + (r.road && !r.road.kept ? r.road.removed.length : 0);
-      if (gone) parts.push(`${plural(gone, 'building')} taken away`);
+      if (gone) parts.push(`${plural(gone, 'building')} deleted`);
       if (r.road) parts.push(r.road.kept ? 'the road is here already' : r.road.as === 'street' ? 'with a street' : 'with a road');
       quick = { can: done && (fresh > 0 || newRoad), text: fresh || newRoad ? parts.join('; ') : 'All of these are here already', removed: gone };
       if (!done && fresh) quick.text += ' · press Enter to finish';
@@ -271,7 +271,7 @@ export function quickTools(app: BuildHost, host: QuickHost) {
       const buildings = { ...(app.edits.buildings ?? {}) };
       for (const b of removed) buildings[b.id] = { at: b.at, removed: true };
       app.applyEdits({ ...app.edits, created: [...(app.edits.created ?? []), c], ...(removed.length ? { buildings } : {}) }, { tool: 'create_parcel', id: c.id, name: c.name }, 'user');
-      app.toast(`Plot made${removed.length ? `; ${plural(removed.length, 'building')} taken away for it` : ''}`);
+      app.toast(`Plot made${removed.length ? `; ${plural(removed.length, 'building')} deleted for it` : ''}`);
     }
     tool.reset();
     quick = { can: false, text: '' };

@@ -7,6 +7,7 @@
   import { LINK_WAYS, type LinkEdit } from '../gen/protocol';
   import Icon from './Icon.svelte';
   import { WAY_ICONS } from './icons';
+  import { radios } from './roving';
 
   interface Props {
     /** The place and level in view ("" on the surface). */
@@ -38,9 +39,9 @@
 <div class="links">
   <div class="ws-row">
     {#if onRooms}<button class="ws-btn quiet" onclick={onRooms} title="Back to the rooms (J)"><Icon name="room" size={16} /> Rooms</button>{/if}
-    <b class="grow">Ways across</b>
+    <b class="grow">Stairs &amp; passages</b>
   </div>
-  <div class="ws-seg tight" role="radiogroup" aria-label="Way">
+  <div class="ws-seg tight" role="radiogroup" use:radios={{ hold: true }} aria-label="Way">
     {#each LINK_WAYS as w (w)}
       <button class:on={(chosen?.link.way ?? way) === w} role="radio" aria-checked={(chosen?.link.way ?? way) === w} title={cap(w)} onclick={() => (chosen ? onChange(chosen.id, { way: w }) : (way = w))}><Icon name={WAY_ICONS[w]} size={16} /><span class="w">{cap(w)}</span></button>
     {/each}
@@ -58,7 +59,7 @@
         <div class="ws-row">
           <button class="ws-btn quiet" onclick={() => onPick(null)}>Done</button>
           <span class="grow"></span>
-          <button class="ws-btn danger" onclick={() => onRemove(c.id)} title="Take it away (Delete)"><Icon name="trash" size={16} /> Take away</button>
+          <button class="ws-btn danger" onclick={() => onRemove(c.id)} title="Delete it (Del)"><Icon name="trash" size={16} /> Delete</button>
         </div>
       </section>
     {:else}

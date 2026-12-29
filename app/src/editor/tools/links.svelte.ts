@@ -109,7 +109,7 @@ export function linkTools(host: LinkHost) {
       const it = await host.view.gen.interior(site);
       if (!it?.levels[level]?.links?.some((k) => k.id === id)) off.push(endName(e.level));
     }
-    if (host.edits.links?.[id] === l && off.length) linkNote = `No way across shows at ${off.join(' or ')}: that square has stairs, a way on, a hazard or another way across. Take it away and pick another square.`;
+    if (host.edits.links?.[id] === l && off.length) linkNote = `No way across shows at ${off.join(' or ')}: that square has stairs, a way on, a hazard or another way across. Delete it and pick another square.`;
   }
 
   function changeLink(id: string, patch: { way?: string; name?: string }) {

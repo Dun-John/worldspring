@@ -1,5 +1,6 @@
 // The world's undo history (the steps `App.applyEdits` records), with counts and labels the
 // undo and redo buttons can follow.
+import type { EditOp } from '../../sync/ops';
 import type { Step } from '../../sync/history';
 
 const LIMIT = 100;
@@ -36,6 +37,24 @@ export class UndoHistory {
     if (this.done.length > LIMIT) this.done.shift();
     this.undone.length = 0;
     this.version++;
+  }
+
+  /** A save of the same stretch of typing as the last step joins it (undone in one go); false if
+   * it is another, or something else changed the same entries in between. */
+  extend(step: Step): boolean {
+    const last = this.done.at(-1);
+    if (!step.typing || last?.typing !== step.typing) return false;
+    const key = (o: EditOp) => `${o.field}\n${o.key}`;
+    const left = new Map(last.ops.map((o) => [key(o), JSON.stringify(o)]));
+    const made = new Set(left.keys());
+    if (step.inverse.some((o) => made.has(key(o)) && left.get(key(o)) !== JSON.stringify(o))) return false;
+    const now = new Set(step.ops.map(key));
+    last.ops = [...last.ops.filter((o) => !now.has(key(o))), ...step.ops];
+    last.inverse = [...last.inverse, ...step.inverse.filter((o) => !made.has(key(o)))];
+    last.label = step.label;
+    this.undone.length = 0;
+    this.version++;
+    return true;
   }
 
   /** Take `step` (else the last) off to undo it; null if it isn't in the history. */

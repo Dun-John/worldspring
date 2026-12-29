@@ -133,7 +133,7 @@ export function pasteAtPointer(ctl: PlayController) {
 export function removeSelected(ctl: PlayController) {
   const gone = [...ctl.selection].flatMap((id) => ctl.state.tokens[id] ?? []);
   for (const t of gone) ctl.dispatch({ t: 'untoken', id: t.id });
-  if (gone.length) ctl.onUndoable(gone.length === 1 ? 'Token removed' : `${gone.length} tokens removed`, () => gone.forEach((token) => ctl.dispatch({ t: 'token', token })));
+  if (gone.length) ctl.onUndoable(gone.length === 1 ? 'Token deleted' : `${gone.length} tokens deleted`, () => gone.forEach((token) => ctl.dispatch({ t: 'token', token })));
 }
 
 /** An NPC from the notebook (`npc`) as a token here, hidden from the players (with their

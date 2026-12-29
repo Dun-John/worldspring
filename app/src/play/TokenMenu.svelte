@@ -12,6 +12,7 @@
   import Icon from '../ui/Icon.svelte';
   import { WAY_ICONS } from '../ui/icons';
   import { listSeats, type SeatInfo } from '../online/online.svelte';
+  import { radios } from '../ui/roving';
 
   interface Props {
     play: PlayController;
@@ -193,15 +194,15 @@
   {#if !one}
     <b class="count">{tokens.length} tokens</b>
   {/if}
-  <div class="ws-seg tight" role="radiogroup" aria-label="Role">
+  <div class="ws-seg tight" role="radiogroup" use:radios={{ hold: true }} aria-label="Role">
     {#each ROLES as [k, label] (k)}<button class:on={role === k} role="radio" aria-checked={role === k} onclick={() => setRole(k)}>{label}</button>{/each}
   </div>
   {#if one}
     {@const t = one}
     {#if t.kind === 'character'}
-      <div class="swatches" role="group" aria-label="Colour">
+      <div class="swatches" role="radiogroup" use:radios={{ hold: true }} aria-label="Colour">
         {#each TOKEN_COLORS as c, i (c)}
-          <button class="sw" class:on={t.color === c} style:background={hex(c)} aria-pressed={t.color === c} aria-label="Colour {i + 1}" onclick={() => play.updateToken(t.id, { color: c })}></button>
+          <button class="sw" class:on={t.color === c} style:background={hex(c)} role="radio" aria-checked={t.color === c} aria-label="Colour {i + 1}" onclick={() => play.updateToken(t.id, { color: c })}></button>
         {/each}
       </div>
     {/if}
@@ -313,7 +314,7 @@
     {/if}
     <span class="ws-grow"></span>
     <button class="ws-icon-btn" role="menuitem" title={`Duplicate${kbd(' (Ctrl+D)')}`} aria-label="Duplicate" onclick={duplicate}><Icon name="copy" size={18} /></button>
-    <button class="ws-icon-btn bad" role="menuitem" title={one ? 'Remove (Delete)' : `Remove ${tokens.length} tokens (Delete)`} aria-label={one ? 'Remove' : `Remove ${tokens.length} tokens`} onclick={remove}><Icon name="trash" size={18} /></button>
+    <button class="ws-icon-btn bad" role="menuitem" title={one ? 'Delete (Del)' : `Delete ${tokens.length} tokens (Del)`} aria-label={one ? 'Delete' : `Delete ${tokens.length} tokens`} onclick={remove}><Icon name="trash" size={18} /></button>
   </div>
 </div>
 

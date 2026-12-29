@@ -63,14 +63,22 @@ export const weatherStore = new WeatherStore();
 /** Asks the climate at a point (`GenClient.climate`). */
 export type AskClimate = (x: number, y: number) => Promise<Climate | null>;
 
+/** Asked again after no answer to use, and after one that never came (ms). */
+const ASK_AGAIN_MS = 1000;
+const ASK_LOST_MS = 15_000;
+
 /**
  * Makes settings the weather shown at the view. `tick` is cheap (called every frame): it asks for
  * the climate only when the view's region changes, and draws the next weather only when a step
  * of the pace has passed (or `roll`).
  */
 export class WeatherDriver {
+  /** The region the climate is of. */
   private region: [number, number] | null = null;
-  private asking = false;
+  /** When the climate was last asked for, and which ask is waited for (0: none). */
+  private askedAt = -Infinity;
+  private asking = 0;
+  private asks = 0;
   private climate: Climate | null = null;
   private current: { kind: WeatherKind; strength: number } | null = null;
   private step = -1;
@@ -95,6 +103,8 @@ export class WeatherDriver {
   /** A new world: forget the place. */
   reset() {
     [this.region, this.climate, this.current, this.step] = [null, null, null, -1];
+    // (An answer about the world before is not this one's.)
+    [this.asking, this.askedAt] = [0, -Infinity];
   }
 
   tick(s: WeatherSettings, cx: number, cy: number, now = Date.now()): Weather | null {
@@ -105,20 +115,23 @@ export class WeatherDriver {
       this.seedAt = this.seed();
     }
     const region = regionOf(cx, cy);
-    if (!this.asking && (!this.region || region[0] !== this.region[0] || region[1] !== this.region[1])) {
-      this.asking = true;
-      this.region = region;
+    const since = now - this.askedAt;
+    // (The region counts as known only once its climate has come: there is none to give while the
+    // world is being made, and an answer can fail or never come. Then it is asked again.)
+    if ((!this.region || region[0] !== this.region[0] || region[1] !== this.region[1]) && (this.asking ? since > ASK_LOST_MS : since > ASK_AGAIN_MS || since < 0)) {
+      const n = (this.asking = ++this.asks);
+      this.askedAt = now;
       void this.ask(cx, cy)
+        .catch(() => null)
         .then((c) => {
-          if (c && this.region && this.region[0] === region[0] && this.region[1] === region[1]) {
-            // (Another region's weather drifts on from the weather here: no jump to a new kind
-            // unless the step draws one.)
-            this.climate = c;
-            this.step = -1;
-          }
-        })
-        .catch(() => {})
-        .finally(() => (this.asking = false));
+          if (this.asking !== n) return;
+          this.asking = 0;
+          if (!c) return;
+          // (Another region's weather drifts on from the weather here: no jump to a new kind
+          // unless the step draws one.)
+          [this.region, this.climate, this.step] = [region, c, -1];
+          this.askedAt = -Infinity;
+        });
     }
     const wind = this.climate?.wind ?? [1, 0];
     if (s.mode === 'manual') return { kind: s.kind, strength: s.strength, wind };

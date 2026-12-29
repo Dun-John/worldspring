@@ -253,7 +253,7 @@ export function placeTools(host: PlacesHost) {
    * settlement's card and in Undo). */
   function offerTakeBack(a: Added) {
     if (added) host.dismiss(added.toast);
-    added = { ...a, toast: host.toast(a.text, undefined, { ms: 30_000, action: { label: 'Take back', run: () => takeBack() } }) };
+    added = { ...a, toast: host.toast(a.text, undefined, { ms: 30_000, action: { label: 'Delete', run: () => takeBack() } }) };
   }
 
   /** Add a settlement at (x, y): a pin in the sketch with the options chosen, and the world
@@ -359,7 +359,7 @@ export function placeTools(host: PlacesHost) {
     const a = r.a;
     const moved = () => {
       clearAdded();
-      host.toast(a?.changes ? 'The world has changed since: make the changes again on the settlements’ cards' : 'The world has changed since: erase the settlement in World › Sketch');
+      host.toast(a?.changes ? 'The world has changed since: make the changes again on the settlements’ cards' : 'The world has changed since: delete the settlement in World › Sketch');
     };
     if (a && !isAddedWorld(a)) return moved();
     if (!host.worldShown) return;
@@ -384,7 +384,7 @@ export function placeTools(host: PlacesHost) {
     if (!(await host.generate(back, { confirmed: true, quiet: true, gone }))) return;
     const restore = untouched && host.editCount - n0 === host.remapCount;
     const m = restore ? null : (host.lastFollowed as Followed | null);
-    if (restore) host.applyEdits(a!.editsBefore!, { tool: 'reanchor', label: `Took back ${r.name}` }, 'user', { record: false, quiet: true });
+    if (restore) host.applyEdits(a!.editsBefore!, { tool: 'reanchor', label: `Deleted ${r.name}` }, 'user', { record: false, quiet: true });
     // (Changes that waited for the remake taken back wait again.)
     if (a?.changes) host.waitAgain(a.changes);
     const count = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'}`;
@@ -395,7 +395,7 @@ export function placeTools(host: PlacesHost) {
       ? ''
       : `${what ? ` Set aside in Notes, as “Deleted: ${r.name}”: ${what}.` : ''}${m?.kept ? ` Kept ${count(m.kept)} with the remade world.` : ''}${m?.parked ? ` ${count(m.parked)} set aside: their places came out differently.` : ''}${a?.parked ? ` ${count(a.parked)} set aside when it was added stay aside: others were made since.` : ''}`;
     const played = host.playSaid(host.lastCarried);
-    host.toast(`${a && !r.card ? 'Took back' : 'Deleted'} ${r.name}.${said}${played ? ` ${played}` : ''}`, undefined, said || played ? { ms: 12_000 } : {});
+    host.toast(`Deleted ${r.name}.${said}${played ? ` ${played}` : ''}`, undefined, said || played ? { ms: 12_000 } : {});
   }
 
   /** Take back the settlement last added (`confirm`: always asked, as from Undo). */

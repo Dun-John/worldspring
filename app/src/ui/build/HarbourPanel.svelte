@@ -1,10 +1,12 @@
 <script lang="ts">
   // Build › Harbour: islets, quays, piers and breakwaters; click one put down to pick it.
+  import { tapped } from '../shell/layout.svelte';
   import { WHARF_WIDTH, type WharfKind } from '../../gen/protocol';
   import { ISLET_RADIUS, ISLET_RISE, PIER_SPACING, SHORE_WIDTH, type HarbourSettings, type HarbourKind } from '../../editor/harbour';
   import type { IconName } from '../icons';
   import ToolPanel from './ToolPanel.svelte';
   import IsletList, { type Islet } from '../IsletList.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     harbour: HarbourSettings;
@@ -36,16 +38,16 @@
   const wharfRange = $derived(harbour.kind === 'islet' ? null : harbour.kind === 'quay' ? SHORE_WIDTH : WHARF_WIDTH[harbour.kind]);
 </script>
 
-{#snippet changing()}Picked the <b>{harbourPicked}</b>{/snippet}
+{#snippet changing()}Changing the <b>{harbourPicked}</b>{/snippet}
 
 <ToolPanel title="Harbour" {near} {peek} zoomText="put one down" {onZoomIn} changing={harbourPicked ? changing : undefined} onRemove={onHarbourRemove} {onDone}>
-  <div class="ws-seg" role="radiogroup" aria-label="Harbour">
+  <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Harbour">
     {#each HARBOUR as h (h.key)}
-      <button class:on={harbour.kind === h.key} aria-pressed={harbour.kind === h.key} onclick={() => harbourKind(h.key)} title={h.label}>{h.label}</button>
+      <button class:on={harbour.kind === h.key} role="radio" aria-checked={harbour.kind === h.key} onclick={() => harbourKind(h.key)} title={h.label}>{h.label}</button>
     {/each}
   </div>
   {#snippet hint()}
-    <div class="ws-hint">{HARBOUR.find((h) => h.key === harbour.kind)?.look}</div>
+    <div class="ws-hint">{tapped(HARBOUR.find((h) => h.key === harbour.kind)?.look ?? '')}</div>
   {/snippet}
   {#snippet more()}
     {#if harbour.kind === 'islet'}
@@ -72,9 +74,9 @@
         {/if}
       {/if}
       {#if harbour.kind === 'pier' || harbour.kind === 'quay'}
-        <div class="ws-seg" role="radiogroup" aria-label="Built of">
-          <button class:on={harbour.material === 'timber'} aria-pressed={harbour.material === 'timber'} onclick={() => (harbour = { ...harbour, material: 'timber' })}>Timber</button>
-          <button class:on={harbour.material === 'stone'} aria-pressed={harbour.material === 'stone'} onclick={() => (harbour = { ...harbour, material: 'stone' })}>Stone</button>
+        <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Built of">
+          <button class:on={harbour.material === 'timber'} role="radio" aria-checked={harbour.material === 'timber'} onclick={() => (harbour = { ...harbour, material: 'timber' })}>Timber</button>
+          <button class:on={harbour.material === 'stone'} role="radio" aria-checked={harbour.material === 'stone'} onclick={() => (harbour = { ...harbour, material: 'stone' })}>Stone</button>
         </div>
       {/if}
       {#if harbour.kind === 'breakwater'}

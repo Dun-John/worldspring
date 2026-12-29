@@ -229,7 +229,8 @@ body {
   background: var(--btn-hover);
 }
 .ws-icon-btn.on,
-.ws-icon-btn[aria-pressed='true'] {
+.ws-icon-btn[aria-pressed='true'],
+.ws-icon-btn[aria-checked='true'] {
   background: var(--accent);
   color: var(--accent-ink);
 }
@@ -262,11 +263,12 @@ body {
 .ws-seg > button:first-child {
   border-left: none;
 }
-.ws-seg > button:hover:not(:disabled, .on, [aria-pressed='true'], [aria-selected='true']) {
+.ws-seg > button:hover:not(:disabled, .on, [aria-pressed='true'], [aria-checked='true'], [aria-selected='true']) {
   background: var(--btn-hover);
 }
 .ws-seg > button.on,
 .ws-seg > button[aria-pressed='true'],
+.ws-seg > button[aria-checked='true'],
 .ws-seg > button[aria-selected='true'] {
   background: var(--accent);
   color: var(--accent-ink);
@@ -315,7 +317,8 @@ body {
 
 /* R8 frame: Dock tab strips, Play and Sketch tool rows share the group row's metrics; the
  * hint under a strip is always shown; pressed buttons read like selected tabs. */
-.ws-strip > button[aria-pressed='true'] {
+.ws-strip > button[aria-pressed='true'],
+.ws-strip > button[aria-checked='true'] {
   color: var(--ink);
   font-weight: bold;
   border-bottom-color: var(--accent);
@@ -392,7 +395,8 @@ textarea.ws-input {
   background: var(--btn-hover);
 }
 .ws-chip.on,
-.ws-chip[aria-pressed='true'] {
+.ws-chip[aria-pressed='true'],
+.ws-chip[aria-checked='true'] {
   background: var(--accent);
   border-color: var(--line);
   color: var(--accent-ink);
@@ -515,12 +519,18 @@ input[type='radio'] {
 
 .ws-btn:focus-visible,
 .ws-icon-btn:focus-visible,
-.ws-seg > button:focus-visible,
 .ws-chip:focus-visible,
 .ws-input:focus-visible,
 input[type='checkbox'].ws-switch:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 1px;
+}
+/* (Inside its own segment, in its text's colour: the group clips what stands out, and a chosen one is
+   gold itself.) */
+.ws-seg > button:focus-visible,
+.ws-strip > button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
 }
 
 /* Shared form pieces (panels used to carry their own copies). `.ws-slider`: a labelled range

@@ -12,7 +12,7 @@
   /** One of the world's own settlements, or one made by a pin, as its pin would have it (with the
    * change waiting for a remake, if any): tier, its economy (a pin kind, '' from its land),
    * capital, whether a port or fishing village may stand there, and the change waiting in words. */
-  export type SettleOwn = { tier: string; livesBy: string; capital: boolean; portOk: boolean; fishingOk: boolean; waiting: string | null; byPin: boolean };
+  export type SettleOwn = { tier: string; livesBy: string; capital: boolean; portOk: boolean; fishingOk: boolean; waiting: string | null; byPin: boolean; changed: { tier: boolean; livesBy: boolean; capital: boolean } | null };
   /** A change to one of those: it waits for a remake. */
   export type WaitAsk = { tier?: 'village' | 'town' | 'city' | 'metropolis'; lives_by?: string; capital?: boolean };
 
@@ -21,15 +21,20 @@
 </script>
 
 <script lang="ts">
-  // A settlement card's Settlement block: its culture, changed at once for every settlement; tier,
-  // its economy and name for a village or town added by hand (at once, laid out anew); what
-  // the world's own and pin-made ones: tier, living and capital through their pin, waiting for a
-  // remake (the Dock's bar makes them all at once). A line says what a change
-  // sets aside before it is made; it is asked only when something would be.
+  // A settlement card's own settings, on two of its tabs. Overview: culture, what it is known for,
+  // its size and economy, the capital; Layout: how planned its streets are and their pattern.
+  // Culture, streets and what it is known for change at once, as does everything on a village or
+  // town added by hand; the others' size, economy and capital go through their pin and wait for a
+  // remake (the bar makes them all at once). A line says what a change sets aside before it is made;
+  // it is asked only when something would be.
   import { PIN_KINDS } from '../editor/sketcher';
+  import { tick } from 'svelte';
   import Icon from './Icon.svelte';
+  import { radios } from './roving';
 
   interface Props {
+    /** The tab shown (what is asked on one waits there while the other is looked at). */
+    part: 'overview' | 'layout' | null;
     /** Added by hand at once (`c:`): tier, living and name change here too. */
     made: boolean;
     /** Its tier (`village` … `metropolis`). */
@@ -45,37 +50,50 @@
     pattern?: PatternNow | null;
     /** What it is known for, and could be (null: as for `planning`). */
     signature?: SignatureNow | null;
-    /** The name it was given (added by hand). */
-    name: string;
     plan: (ask: SettleAsk) => Promise<SettlePlan>;
     apply: (p: Extract<SettlePlan, { edits: Edits }>) => void;
-    /** Move it (added by hand, or its pin): the next click puts it there. */
-    onMove?: () => void;
     /** The world's own or pin-made: as its pin would have it (null: not known yet). */
     own?: SettleOwn | null;
     /** Change its pin (waits for a remake): an error in words, else null. */
     wait?: (ask: WaitAsk) => Promise<string | null>;
     /** Drop the change waiting. */
     onCancel?: () => void;
-    /** Made by a pin: show it in World › Sketch. */
-    onSketch?: () => void;
-    /** Remake the world with every change waiting. */
-    onRemake?: () => void;
+    /** Out: the tab a change waits for Apply on, for its mark. */
+    waitingOn?: 'overview' | 'layout' | null;
   }
-  let { made, tier, livesBy, capital, culture, planning = null, pattern = null, signature = null, name, plan, apply, onMove, own = null, wait, onCancel, onSketch, onRemake }: Props = $props();
+  let { part, made, tier, livesBy, capital, culture, planning = null, pattern = null, signature = null, plan, apply, own = null, wait, onCancel, waitingOn = $bindable(null) }: Props = $props();
 
-  /** A change worked out that sets something aside, waiting for Apply (raw: its edits are the
-   * world's, plain data to clone and save). */
-  let pending = $state.raw<{ what: string; p: Extract<SettlePlan, { edits: Edits }> } | null>(null);
-  let note = $state<string | null>(null);
+  type Key = 'culture' | 'signature' | 'economy' | 'size' | 'planning' | 'pattern' | 'pin';
+  /** A change worked out that sets something aside, waiting for Apply under its control (raw: its
+   * edits are the world's, plain data to clone and save). */
+  let pending = $state.raw<{ part: 'overview' | 'layout'; key: Key; what: string; p: Extract<SettlePlan, { edits: Edits }> } | null>(null);
+  let note = $state<{ key: Key; text: string } | null>(null);
+  /** What was chosen in a control, shown there while it is worked out, waits for Apply or is being
+   * made (until the town as it is now says the same). */
+  let asked = $state.raw<{ key: Key; value: string | number } | null>(null);
+  let making = $state.raw<{ key: Key; from: string } | null>(null);
+  $effect(() => {
+    waitingOn = pending?.part ?? null;
+  });
   let busy = $state(false);
-  /** The Streets slider while it is dragged (changed on release). */
+  /** The planning slider while it is dragged (changed on release). */
   let dragging = $state<number | null>(null);
 
   /** Inland livings (a village or town added by hand stands away from the shore). */
   const INLAND = PIN_KINDS.filter(([k]) => k && k !== 'port' && k !== 'fishing') as [string, string][];
   const livingWord = (k: string | null) => (k ? (PIN_KINDS.find(([x]) => x === k)?.[1] ?? k.replace(/_/g, ' ')) : 'from its land');
+  /** Each pattern in a line, shown for the one chosen. */
+  const PATTERN_LOOK: Record<string, string> = {
+    grid: 'Straight streets in blocks, turned to the chief road.',
+    rings: 'Ring streets round the middle, with lanes between them.',
+    radial: 'Main streets fanning out from the market square.',
+    linear: 'One long high street with back lanes.',
+    castrum: 'A square town on two streets that cross in the middle.',
+    culdesac: 'Few through streets; the rest are lanes ending in courts.',
+  };
   const patternName = (p: string) => (p === 'culdesac' ? 'Cul-de-sac' : cap(p));
+  /** The generated economy in words ("river town"), from its description ("river town metropolis"). */
+  const landWord = $derived((livesBy ?? '').replace(/\s*\b(village|town|city|metropolis)( \(.*\))?$/, '').trim());
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
   /** What a change sets aside, in words ("4 building changes and its streets re-planned"). */
@@ -97,22 +115,49 @@
     return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
   }
 
-  /** Work `ask` out; made at once unless it sets something aside (then asked, with the line). */
-  async function change(ask: SettleAsk, how: string) {
-    if (busy) return;
+  /** A setting as it is now, to tell when a change has come through. */
+  const stamp = (k: Key) => JSON.stringify(k === 'culture' ? culture : k === 'signature' ? signature : k === 'economy' ? livesBy : k === 'size' ? tier : k === 'planning' ? planning : pattern);
+  /** What a control shows: what was chosen in it, else `now`. */
+  const chosen = <T extends string | number>(k: Key, now: T): T => (asked?.key === k ? (asked.value as T) : now);
+  $effect(() => {
+    if (making && stamp(making.key) !== making.from) asked = making = null;
+  });
+  const drop = () => (pending = asked = making = null);
+  const an = (words: string) => `${/^[aeiou]/i.test(words) ? 'an' : 'a'} ${words}`;
+
+  function make(key: Key, p: Extract<SettlePlan, { edits: Edits }>) {
     pending = null;
+    making = { key, from: stamp(key) };
+    apply(p);
+    // (Refused after all, or the map doesn't answer: the control goes back to how things are.)
+    const mine = asked;
+    setTimeout(() => asked === mine && (asked = making = null), 4000);
+  }
+
+  /** Work `ask` out (`value` chosen in the control `key`); made at once unless it sets something
+   * aside (then asked under the control: `how` says what it will do). */
+  async function change(key: Key, value: string | number, ask: SettleAsk, how: string) {
+    if (busy) return;
+    const on = key === 'planning' || key === 'pattern' ? 'layout' : 'overview';
+    pending = making = null;
     note = null;
+    asked = { key, value };
     busy = true;
+    // (Shown first, so that going back to the old value is a change too.)
+    await tick();
     const p = await plan(ask);
     busy = false;
     if ('error' in p) {
-      note = p.error;
-      return;
+      note = { key, text: p.error };
+      return drop();
     }
-    if ('unchanged' in p) return;
-    if (p.set_aside > 0) pending = { what: `${how} Its name, notes, NPCs and plots stay; set aside (in Notes › Gazetteer): ${asideWords(p.by)}.`, p };
-    else apply(p);
+    if ('unchanged' in p) return drop();
+    if (p.set_aside > 0) pending = { part: on, key, what: `${how} Its name, notes, NPCs and plots stay. This will be set aside (in Notes › Gazetteer): ${asideWords(p.by)}.`, p };
+    else make(key, p);
   }
+
+  /** The question comes into view under its control. */
+  const reveal = (el: HTMLElement) => el.scrollIntoView({ block: 'nearest' });
 
   /** A change waiting for a remake: its pin changed, or why not. */
   async function waitFor(ask: WaitAsk) {
@@ -121,7 +166,7 @@
     busy = true;
     const e = await wait(ask);
     busy = false;
-    if (e) note = e;
+    if (e) note = { key: 'pin', text: e };
   }
 
   const TIERS = ['village', 'town', 'city', 'metropolis'] as const;
@@ -130,211 +175,203 @@
 
 </script>
 
-<div class="settle">
-  <div class="ws-label">Settlement{#if own?.waiting}<span class="pend" title="Changed: it waits for a remake of the world">pending</span>{/if}</div>
-  <label class="row">
-    <span class="key">Culture</span>
-    <select
-      class="ws-input"
-      value={culture ?? -1}
-      disabled={culture === null || busy}
-      onchange={(e) => {
-        const to = Number(e.currentTarget.value);
-        e.currentTarget.value = String(culture ?? -1);
-        void change({ culture: to }, `Laid out anew in the ${CULTURES[to]} culture.`);
-      }}
-    >
-      {#if culture === null}<option value={-1}>…</option>{/if}
-      {#each CULTURES as c, i (c)}<option value={i}>{c}</option>{/each}
-    </select>
-  </label>
-  {#if planning}
-    {@const v = Math.round(planning.value * 100)}
-    <div class="row">
-      <span class="key" title="How regular its streets are: grown with the town, or planned out in blocks">Streets</span>
+{#snippet later(on: boolean | undefined)}{#if on}<span class="pend" title="Changed: it waits for a remake of the world">pending</span>{/if}{/snippet}
+
+<!-- Under the control `key`: why its change can't be made, or what it will do and set aside. -->
+{#snippet after(key: Key)}
+  {#if note?.key === key}<div class="note bad" role="alert" use:reveal>{note.text}</div>{/if}
+  {#if pending?.key === key}
+    {@const q = pending}
+    <div class="note" role="status" use:reveal>
+      <span>{q.what}</span>
+      <span class="btns">
+        <button class="ws-btn quiet" onclick={drop}>Cancel</button>
+        <button class="ws-btn primary" onclick={() => make(key, q.p)}>Apply</button>
+      </span>
+    </div>
+  {/if}
+{/snippet}
+
+{#if part === 'overview'}
+  <div class="settle">
+    <label class="row">
+      <span class="key">Culture</span>
+      <select
+        class="ws-input"
+        value={chosen('culture', culture ?? -1)}
+        disabled={culture === null || busy}
+        onchange={(e) => {
+          const to = Number(e.currentTarget.value);
+          void change('culture', to, { culture: to }, `Will lay the ${tier} out anew in the ${CULTURES[to]} culture.`);
+        }}
+      >
+        {#if culture === null}<option value={-1}>…</option>{/if}
+        {#each CULTURES as c, i (c)}<option value={i}>{c}</option>{/each}
+      </select>
+    </label>
+    {@render after('culture')}
+    {#if signature}
+      <label class="row">
+        <span class="key">Known for</span>
+        <select
+          class="ws-input"
+          value={chosen('signature', signature.set ?? 'auto')}
+          disabled={busy}
+          onchange={(e) => {
+            const to = e.currentTarget.value;
+            const label = signature.can.find((s) => s.name === to)?.label;
+            void change('signature', to, { signature: to }, to === 'auto' ? `Will lay the ${tier} out anew as it was generated.` : to === 'none' ? `Will lay the ${tier} out anew, known for nothing in particular.` : `Will lay the ${tier} out anew as ${an((label ?? to).toLowerCase())}.`);
+          }}
+        >
+          <option value="auto">Auto ({signature.own?.label ?? 'nothing in particular'})</option>
+          <option value="none">Nothing in particular</option>
+          {#each signature.can as s (s.name)}<option value={s.name}>{s.label}</option>{/each}
+        </select>
+      </label>
+      <div class="ws-hint">What the town is built round, of what its land allows.</div>
+      {@render after('signature')}
+    {/if}
+    {#if made}
+      <label class="row">
+        <span class="key">Economy</span>
+        <select
+          class="ws-input"
+          value={chosen('economy', livesBy ?? '')}
+          disabled={busy}
+          onchange={(e) => {
+            const to = e.currentTarget.value;
+            void change('economy', to, { lives_by: to }, `Will lay the ${tier} out anew, with ${livingWord(to).toLowerCase()} for its economy.`);
+          }}
+        >
+          {#if !livesBy}<option value="">From its land</option>{/if}
+          {#each INLAND as [k, label] (k)}<option value={k}>{label}</option>{/each}
+        </select>
+      </label>
+      {@render after('economy')}
+      <div class="row">
+        <span class="key">Size</span>
+        <div class="ws-seg ws-grow" role="radiogroup" use:radios={{ hold: true }} aria-label="Size">
+          {#each ['village', 'town'] as t (t)}
+            <button role="radio" aria-checked={chosen('size', tier) === t} class:on={chosen('size', tier) === t} disabled={busy} onclick={() => (tier === t ? drop() : void change('size', t, { tier: t as 'village' | 'town' }, `Will lay it out anew as a ${t}.`))}>{cap(t)}</button>
+          {/each}
+        </div>
+      </div>
+      {@render after('size')}
+    {:else if own}
+      <!-- (These three are its pin's: the world is remade with them.) -->
+      <div class="later" role="group" aria-label="Changed by a remake of the world">
+        <div class="ws-label">Changed by a remake</div>
+        <label class="row">
+          <span class="key">Economy{@render later(own.changed?.livesBy)}</span>
+          <select
+            class="ws-input"
+            value={own.livesBy}
+            disabled={busy}
+            onchange={(e) => {
+              const to = e.currentTarget.value;
+              e.currentTarget.value = own.livesBy;
+              void waitFor({ lives_by: to });
+            }}
+          >
+            {#each PIN_KINDS as [k, label] (k)}
+              {@const why = notHere(k)}
+              <option value={k} disabled={!!why}>{label}{why ? ` (${why})` : !k && landWord && !own.livesBy ? ` (${landWord})` : ''}</option>
+            {/each}
+          </select>
+        </label>
+        <div class="row stack">
+          <span class="key">Size{@render later(own.changed?.tier)}</span>
+          <div class="ws-seg four" role="radiogroup" use:radios={{ hold: true }} aria-label="Size">
+            {#each TIERS as t (t)}
+              <button role="radio" aria-checked={own.tier === t} class:on={own.tier === t} disabled={busy} onclick={() => own.tier !== t && void waitFor({ tier: t })}>{cap(t)}</button>
+            {/each}
+          </div>
+        </div>
+        <label class="row">
+          <span class="ws-grow">The realm’s capital{@render later(own.changed?.capital)}</span>
+          <input
+            type="checkbox"
+            class="ws-switch"
+            checked={own.capital}
+            disabled={busy}
+            onchange={(e) => {
+              const to = e.currentTarget.checked;
+              e.currentTarget.checked = own.capital;
+              void waitFor({ capital: to });
+            }}
+          />
+        </label>
+        {@render after('pin')}
+        {#if own.waiting}
+          <div class="row note-row" role="status">
+            <span class="ws-grow">Waits for a remake: {own.waiting}</span>
+            {#if onCancel}<button class="ws-btn quiet" onclick={onCancel} title="Cancel this change: it stays as it is">Cancel</button>{/if}
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <div class="row"><span class="key">Economy</span><span>{cap(landWord || 'from its land')}</span></div>
+      <div class="row"><span class="key">Size</span><span>{cap(tier)}</span></div>
+      <div class="row"><span class="key">Capital</span><span>{capital ? 'The realm’s capital' : 'No'}</span></div>
+    {/if}
+  </div>
+{:else if part === 'layout' && planning}
+  {@const v = Math.round(planning.value * 100)}
+  {@const askedPlan = chosen<string | number>('planning', v)}
+  {@const shownPlan = dragging ?? (typeof askedPlan === 'number' ? askedPlan : v)}
+  <div class="settle">
+    <div class="ws-field">
+      <div class="row">
+        <span class="ws-grow" id="planned-label">How planned the streets are</span>
+        {#if planning.set}<button class="ws-btn quiet" disabled={busy} title="Puts back how planned the generator made them" onclick={() => void change('planning', 'auto', { planning: 'auto' }, 'Will plan its streets as they were generated.')}><Icon name="reset" size={14} /> As generated</button>{/if}
+      </div>
       <input
         type="range"
         min="0"
         max="100"
         step="1"
-        aria-label="Streets, grown to planned"
-        value={dragging ?? v}
+        aria-labelledby="planned-label"
+        aria-valuetext="{shownPlan}% planned"
+        value={shownPlan}
         disabled={busy}
         oninput={(e) => (dragging = Number(e.currentTarget.value))}
         onchange={(e) => {
           const to = Number(e.currentTarget.value);
           dragging = null;
-          e.currentTarget.value = String(v);
-          if (to !== v) void change({ planning: to }, `Streets planned ${to < 30 ? 'as grown' : to < 70 ? 'in part' : 'throughout'} (${to}).`);
+          if (to !== v) void change('planning', to, { planning: to }, `Will lay its streets out anew, ${to < 30 ? 'grown over time' : to < 70 ? 'planned in part' : 'planned throughout'} (${to}%).`);
+          else drop();
         }}
       />
-      <span class="val">{dragging ?? v}</span>
+      <div class="ends" aria-hidden="true"><span>Grown over time</span><span>Planned in blocks</span></div>
     </div>
-    <div class="row muted">
-      <span class="grow">Grown ↔ planned: {planning.set ? 'set by you' : 'rolled'}{planning.set ? ` (rolled ${Math.round(planning.rolled * 100)})` : ''}</span>
-      <button class="ws-btn quiet" disabled={!planning.set || busy} title="Go back to the rolled value" onclick={() => void change({ planning: 'auto' }, 'Streets planned as rolled.')}>Auto</button>
-    </div>
+    {@render after('planning')}
     {#if pattern}
       <label class="row">
-        <span class="key" title="How its streets are laid out. Castrum is a square town on two crossing streets; cul-de-sac has lanes ending in courts">Pattern</span>
+        <span class="key">Pattern</span>
         <select
           class="ws-input"
           aria-label="Street pattern"
-          value={pattern.set ?? 'auto'}
+          value={chosen('pattern', pattern.set ?? 'auto')}
           disabled={busy}
           onchange={(e) => {
             const to = e.currentTarget.value;
-            e.currentTarget.value = pattern.set ?? 'auto';
-            void change({ pattern: to }, to === 'auto' ? 'Street pattern chosen as generated.' : `Streets laid out as ${patternName(to).toLowerCase()}.`);
+            void change('pattern', to, { pattern: to }, to === 'auto' ? 'Will lay its streets out anew in the pattern its land picks.' : `Will lay its streets out anew in the ${patternName(to).toLowerCase()} pattern.`);
           }}
         >
           <option value="auto">{pattern.auto ? `Auto (${patternName(pattern.pattern).toLowerCase()})` : 'Auto'}</option>
           {#each STREET_PATTERNS as p (p)}<option value={p}>{patternName(p)}</option>{/each}
         </select>
       </label>
+      {@const look = PATTERN_LOOK[String(chosen('pattern', pattern.set ?? 'auto'))] ?? (pattern.auto ? PATTERN_LOOK[pattern.pattern] : undefined)}
+      {#if look}<div class="ws-hint">{look}</div>{/if}
+      {@render after('pattern')}
     {/if}
-  {/if}
-  {#if signature}
-    <label class="row">
-      <span class="key" title="The one idea the town is built round. Only what its land allows is listed">Known for</span>
-      <select
-        class="ws-input"
-        aria-label="Known for"
-        value={signature.set ?? 'auto'}
-        disabled={busy}
-        onchange={(e) => {
-          const to = e.currentTarget.value;
-          const label = signature.can.find((s) => s.name === to)?.label;
-          e.currentTarget.value = signature.set ?? 'auto';
-          void change({ signature: to }, to === 'auto' ? 'Known for what it was generated with.' : to === 'none' ? 'Known for nothing in particular.' : `Laid out as: ${label}.`);
-        }}
-      >
-        <option value="auto">Auto ({signature.own?.label ?? 'nothing in particular'})</option>
-        <option value="none">Nothing in particular</option>
-        {#each signature.can as s (s.name)}<option value={s.name}>{s.label}</option>{/each}
-      </select>
-    </label>
-  {/if}
-  {#if made}
-    <div class="row">
-      <span class="key">Tier</span>
-      <div class="ws-seg" role="radiogroup" aria-label="Tier">
-        {#each ['village', 'town'] as t (t)}
-          <button role="radio" aria-checked={tier === t} class:on={tier === t} disabled={busy} onclick={() => tier !== t && void change({ tier: t as 'village' | 'town' }, `Laid out anew as a ${t}.`)}>{cap(t)}</button>
-        {/each}
-      </div>
-    </div>
-    <label class="row">
-      <span class="key">Economy</span>
-      <select
-        class="ws-input"
-        value={livesBy ?? ''}
-        disabled={busy}
-        onchange={(e) => {
-          const to = e.currentTarget.value;
-          e.currentTarget.value = livesBy ?? '';
-          void change({ lives_by: to }, `Laid out anew, with ${livingWord(to).toLowerCase()} for its economy.`);
-        }}
-      >
-        {#if !livesBy}<option value="">From its land</option>{/if}
-        {#each INLAND as [k, label] (k)}<option value={k}>{label}</option>{/each}
-      </select>
-    </label>
-    {#if onMove}
-      <div class="row">
-        <span class="key"></span>
-        <button class="ws-btn" onclick={onMove} title="Click the map where it goes: it keeps its name, notes, NPCs and plots; the changes made inside it are set aside"><Icon name="move" size={16} /> Move</button>
-      </div>
-    {/if}
-    <div class="muted">Added by hand: every change here is made at once (Undo puts it back).</div>
-  {:else if own}
-    <div class="row stack">
-      <span class="key">Tier</span>
-      <div class="ws-seg four" role="radiogroup" aria-label="Tier">
-        {#each TIERS as t (t)}
-          <button role="radio" aria-checked={own.tier === t} class:on={own.tier === t} disabled={busy} onclick={() => own.tier !== t && void waitFor({ tier: t })}>{cap(t)}</button>
-        {/each}
-      </div>
-    </div>
-    <label class="row">
-      <span class="key">Economy</span>
-      <select
-        class="ws-input"
-        value={own.livesBy}
-        disabled={busy}
-        onchange={(e) => {
-          const to = e.currentTarget.value;
-          e.currentTarget.value = own.livesBy;
-          void waitFor({ lives_by: to });
-        }}
-      >
-        {#each PIN_KINDS as [k, label] (k)}
-          {@const why = notHere(k)}
-          <option value={k} disabled={!!why}>{label}{why ? ` (${why})` : ''}</option>
-        {/each}
-      </select>
-    </label>
-    {#if !own.portOk}<div class="muted">{own.fishingOk ? 'A port needs a sea or lake shore: this one is inland (fishing works on its river).' : 'Port and Fishing need a sea or lake shore (fishing a river too): this one has neither.'}</div>{/if}
-    <label class="row">
-      <span class="key">Capital</span>
-      <span class="grow">The realm’s capital</span>
-      <input
-        type="checkbox"
-        class="ws-switch"
-        checked={own.capital}
-        disabled={busy}
-        onchange={(e) => {
-          const to = e.currentTarget.checked;
-          e.currentTarget.checked = own.capital;
-          void waitFor({ capital: to });
-        }}
-      />
-    </label>
-    {#if own.byPin}
-      <div class="row">
-        <span class="key"></span>
-        {#if onMove}<button class="ws-btn" onclick={onMove} title="Click the map where its pin goes: it waits for a remake"><Icon name="move" size={16} /> Move</button>{/if}
-        {#if onSketch}<button class="ws-btn" onclick={onSketch} title="Open World › Sketch at its pin"><Icon name="sketch" size={16} /> Show in Sketch</button>{/if}
-      </div>
-    {/if}
-    {#if own.waiting}
-      <div class="note">
-        <span>Pending: waits for a remake ({own.waiting}). The bar above remakes the world.</span>
-        <span class="btns">
-          {#if onCancel}<button class="ws-btn quiet" onclick={onCancel} title="Drop this change: it stays as it is">Cancel</button>{/if}
-        </span>
-      </div>
-    {/if}
-    <div class="muted">{own.byPin ? 'Added by a pin in the sketch' : 'Generated with the world'}: culture changes at once; tier, economy and capital wait for a remake.</div>
-  {:else}
-    <div class="row"><span class="key">Tier</span><span>{cap(tier)}</span></div>
-    <div class="row"><span class="key">Economy</span><span>{cap(livesBy ?? 'its land')}</span></div>
-    <div class="row"><span class="key">Capital</span><span>{capital ? 'The realm’s capital' : 'No'}</span></div>
-  {/if}
-  {#if note}<div class="note bad">{note}</div>{/if}
-  {#if pending}
-    {@const q = pending}
-    <div class="note">
-      <span>{q.what}</span>
-      <span class="btns">
-        <button class="ws-btn quiet" onclick={() => (pending = null)}>Cancel</button>
-        <button
-          class="ws-btn primary"
-          onclick={() => {
-            const p = q.p;
-            pending = null;
-            apply(p);
-          }}>Apply</button
-        >
-      </span>
-    </div>
-  {/if}
-</div>
+  </div>
+{/if}
 
 <style>
-  .settle {
-    padding-top: 6px;
-    border-top: 1px solid var(--line-faint);
+  .settle,
+  .later {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -346,21 +383,30 @@
     min-height: var(--tap);
   }
   .key {
-    flex: 0 0 64px;
+    flex: none;
+    min-width: 64px;
     color: var(--ink-2);
   }
-  .row select,
-  .row input {
+  .row select {
     flex: 1;
     min-width: 0;
   }
-  .val {
-    flex: 0 0 28px;
-    text-align: right;
-    color: var(--ink-2);
+  .later {
+    margin-top: 4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line-faint);
   }
-  .grow {
-    flex: 1;
+  .ends {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--ink-3);
+  }
+  .note-row {
+    padding-left: 8px;
+    border-radius: var(--radius-sm);
+    background: var(--btn-hover);
+    font-size: 12px;
   }
   .pend {
     margin-left: 6px;
@@ -371,10 +417,6 @@
     font-size: 11px;
     text-transform: none;
     letter-spacing: 0;
-  }
-  .muted {
-    color: var(--ink-3);
-    font-size: 12px;
   }
   .note {
     display: flex;

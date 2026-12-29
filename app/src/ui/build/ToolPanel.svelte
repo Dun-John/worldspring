@@ -1,7 +1,8 @@
 <script lang="ts">
   // The frame every Build tool's panel shares: what is being changed (Done, Remove), the tool's
-  // strip, "Zoom in" while too far out, the one-line hint, its options (a "More options" fold, shut at first and as last left for this tool, the hint last in it, the
-  // strip's one-line hint saying what to do first), and the place / start-over line.
+  // strip, "Zoom in" while too far out, what the tool is mostly used for (`main`), its other options (a
+  // "More options" fold, shut at first and as last left for this tool, the hint last in it; the hint
+  // alone when there are none), what finishes a change (`finish`), and the place / start-over line.
   import type { Snippet } from 'svelte';
   import Icon from '../Icon.svelte';
   import { shell } from '../shell/layout.svelte';
@@ -28,7 +29,11 @@
     hint?: Snippet;
     /** The hint while folded down. */
     peekHint?: Snippet;
+    /** The options changed most, always in view. */
+    main?: Snippet;
     more?: Snippet;
+    /** Under the fold: what takes the change (Save changes). */
+    finish?: Snippet;
     /** A start-over line (`startExtra` before its button). */
     startOver?: boolean;
     startExtra?: Snippet;
@@ -39,7 +44,7 @@
     onPlace?: () => void;
   }
 
-  let { title, near, peek = false, zoomText = 'draw', onZoomIn, changing, onRemove, onDone, children, always, hint, peekHint, more, startOver = false, startExtra, onDrop, quick, place, onPlace }: Props = $props();
+  let { title, near, peek = false, zoomText = 'draw', onZoomIn, changing, onRemove, onDone, children, always, hint, peekHint, main, more, finish, startOver = false, startExtra, onDrop, quick, place, onPlace }: Props = $props();
 
   const key = $derived(`ws-fold:tool:${shell.toolNow() ?? title}`);
   function readOpen(k: string): boolean {
@@ -64,7 +69,7 @@
 {#if changing}
   <div class="editing">
     <span class="ws-grow">{@render changing()}</span>
-    {#if onRemove}<button class="ws-btn" onclick={onRemove} title="Take it away"><Icon name="trash" size={16} /> Remove</button>{/if}
+    {#if onRemove}<button class="ws-btn" onclick={onRemove} title="Delete it"><Icon name="trash" size={16} /> Delete</button>{/if}
     <button class="ws-btn" onclick={onDone}>Done</button>
   </div>
 {/if}
@@ -81,13 +86,17 @@
   <!-- (Place stays in reach with the sheet down.) -->
   {#if place && quick && onPlace}<QuickLine {quick} action={place} {onPlace} />{/if}
 {:else}
-  {#if more || hint}
+  {@render main?.()}
+  {#if more}
     <details class="more" {open} ontoggle={toggled}>
       <summary>More options</summary>
-      {@render more?.()}
+      {@render more()}
       {@render hint?.()}
     </details>
+  {:else}
+    {@render hint?.()}
   {/if}
+  {@render finish?.()}
   {#if startOver}
     <div class="ws-seg">
       {@render startExtra?.()}

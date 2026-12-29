@@ -28,7 +28,7 @@
   <div class="ws-group-body">
     <div class="ws-row">
       <label class="ws-btn ws-grow filebtn"><Icon name="image" size={16} /> {u.image ? 'Replace…' : 'Choose a picture…'}<input type="file" accept="image/*" hidden onchange={pickImage} /></label>
-      {#if u.image}<button class="ws-btn" onclick={() => u.remove()}>Remove</button>{/if}
+      {#if u.image}<button class="ws-btn" onclick={() => u.remove()}>Delete</button>{/if}
     </div>
     {#if !u.image}
       <div class="ws-muted">Or drop a picture on the map. It lies over the town to lay its streets on, for this session only: it is never saved or shown to the players.</div>

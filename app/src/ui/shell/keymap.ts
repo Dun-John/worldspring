@@ -180,16 +180,16 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
   out.push({ keys: ['Delete'], label: 'Delete what Select has open', group: 'Select', when: edit('build'), run: () => k.selectDelete() });
   out.push(
     { keys: ['Enter'], label: 'Finish the polygon, castle, wall, fence, row or plot', group: 'Drawing', when: () => edit('build')() && k.building(), run: () => k.buildFinish() },
-    { keys: ['Backspace'], label: 'Take a corner back', group: 'Drawing', when: () => edit('build')() && k.building(), run: () => k.buildBack() },
+    { keys: ['Backspace'], label: 'Undo the last corner', group: 'Drawing', when: () => edit('build')() && k.building(), run: () => k.buildBack() },
   );
   const town: [string, TownMode, string][] = [
-    ['V', 'select', 'Choose a patch, drag a corner'],
-    ['Q', 'displace', 'Push (Displace)'],
-    ['L', 'liquify', 'Smudge (Liquify)'],
-    ['O', 'bloat', 'Grow (Bloat)'],
-    ['I', 'pinch', 'Shrink (Pinch)'],
-    ['R', 'relax', 'Soften (Relax)'],
-    ['E', 'equalize', 'Even out (Equalize)'],
+    ['V', 'select', 'Choose an area, drag a corner'],
+    ['Q', 'displace', 'Push'],
+    ['L', 'liquify', 'Smudge'],
+    ['O', 'bloat', 'Grow'],
+    ['I', 'pinch', 'Shrink'],
+    ['R', 'relax', 'Soften'],
+    ['E', 'equalize', 'Even out'],
   ];
   // (Town wall has no brushes, nor a hand town's streets and areas; Streets no wall drawing.)
   const walls = () => k.editTool() === 'townwall';
@@ -197,11 +197,11 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
   const hand = () => edit('town')() && k.townHand();
   out.push(
     { keys: ['N'], label: 'Draw a street (laid out by hand)', group: 'Streets', when: () => hand() && !walls(), run: () => k.townMode('street') },
-    { keys: ['A'], label: 'Paint an area open or paved (laid out by hand)', group: 'Streets', when: () => hand() && !walls(), run: () => k.townMode('area') },
+    { keys: ['A'], label: 'Paint open ground or paving (laid out by hand)', group: 'Streets', when: () => hand() && !walls(), run: () => k.townMode('area') },
     { keys: ['W'], label: 'Draw the town wall (laid out by hand)', group: 'Streets', when: () => hand() && k.editTool() !== 'streets', run: () => k.townMode('wall') },
-    { keys: ['Enter'], label: 'End the street, area or wall being drawn', group: 'Streets', when: hand, run: () => k.townStreetFinish() },
-    { keys: ['Backspace'], label: 'Take a point back, else take the street, area or wall chosen away', group: 'Streets', when: hand, run: () => k.townStreetBack() || k.townStreetDelete() },
-    { keys: ['Delete'], label: 'Take the street, area or wall chosen away', group: 'Streets', when: hand, run: () => k.townStreetDelete() },
+    { keys: ['Enter'], label: 'End the street, open ground or wall being drawn', group: 'Streets', when: hand, run: () => k.townStreetFinish() },
+    { keys: ['Backspace'], label: 'Undo the last point, else delete the street, open ground or wall chosen', group: 'Streets', when: hand, run: () => k.townStreetBack() || k.townStreetDelete() },
+    { keys: ['Delete'], label: 'Delete the street, open ground or wall chosen', group: 'Streets', when: hand, run: () => k.townStreetDelete() },
   );
   out.push(
     { keys: [']'], label: 'Bigger brush', group: 'Streets', repeat: true, when: () => edit('town')() && !k.inside(), run: () => k.townBrush(1) },
@@ -211,7 +211,7 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
     ['Q', 'raise', 'Raise'],
     ['W', 'lower', 'Lower'],
     ['E', 'smooth', 'Smooth'],
-    ['R', 'restore', 'Put back (Restore)'],
+    ['R', 'restore', 'As generated (puts the ground back)'],
     ['L', 'plateau', 'Plateau (drag a loop)'],
     ['H', 'hill', 'Hill (drag out its footprint)'],
     ['V', 'select', 'Choose a plateau'],
@@ -220,7 +220,7 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
   out.push(
     { keys: [']'], label: 'Wider brush', group: 'Ground', repeat: true, when: () => edit('ground')() && !k.inside(), run: () => k.groundBrush(1) },
     { keys: ['['], label: 'Narrower brush', group: 'Ground', repeat: true, when: () => edit('ground')() && !k.inside(), run: () => k.groundBrush(-1) },
-    { keys: ['Delete', 'Backspace'], label: 'Take away the chosen plateau', group: 'Ground', when: edit('ground'), run: () => k.groundRemove() },
+    { keys: ['Delete', 'Backspace'], label: 'Delete the chosen plateau', group: 'Ground', when: edit('ground'), run: () => k.groundRemove() },
   );
   const modes: [string, ScatterMode, string][] = [
     ['Q', 'place', 'Place'],
@@ -247,7 +247,7 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
     { keys: [','], label: 'Turn a little anticlockwise', group: 'Placing', repeat: true, when: placing, run: on((p) => p.turn(-1, true)) },
     { keys: ['Z'], label: 'Turn by itself again (at random; inside, as it stands)', group: 'Placing', when: placing, run: on((p) => p.turnReset()) },
     { keys: ['Enter'], label: 'Put the piece held down', group: 'Placing', when: placing, run: on((p) => p.putDown()) },
-    { keys: ['Delete', 'Backspace'], label: 'Take away the piece held or pointed at', group: 'Placing', when: placing, run: on((p) => p.remove()) },
+    { keys: ['Delete', 'Backspace'], label: 'Delete the piece held or pointed at', group: 'Placing', when: placing, run: on((p) => p.remove()) },
   );
   const design: [string | string[], DesignMode, string][] = [
     ['V', 'select', 'Choose a room'],
@@ -260,15 +260,15 @@ export function buildKeymap(k: KeyContext): Shortcut[] {
     [['F', 'Q'], 'prop', 'Props (in a building: furniture)'],
     ['W', 'stairs', 'Way down (in a building: the stairs)'],
     ['L', 'wall', 'Wall line (in a building)'],
-    ['E', 'merge', 'Take a wall away (in a building)'],
+    ['E', 'merge', 'Delete a wall (in a building)'],
     ['Y', 'landing', 'Where the stairs come out on this level'],
   ];
   const designing = () => edit('design')() && k.designing();
   for (const [key, m, label] of design) out.push({ keys: typeof key === 'string' ? [key] : key, label, group: 'Rooms', when: designing, run: () => k.designMode(m) });
-  out.push({ keys: ['Delete', 'Backspace'], label: 'Take the stair or passage chosen away', group: 'Stairs & passages', when: () => edit('design')() && k.linking(), run: () => k.linkRemove() });
+  out.push({ keys: ['Delete', 'Backspace'], label: 'Delete the stair or passage chosen', group: 'Stairs & passages', when: () => edit('design')() && k.linking(), run: () => k.linkRemove() });
   out.push({ keys: ['Ctrl+S'], label: 'Save the design', group: 'Rooms', inInputs: true, when: designing, run: () => k.saveDesign() });
   for (const t of PLAY_TOOLS) out.push({ keys: [t.kbd], label: t.label, group: 'Play', when: playKeys, run: () => k.playTool(t.key) });
-  out.push({ keys: ['Delete', 'Backspace'], label: 'Remove the selected tokens', group: 'Play', when: () => playKeys() && k.tokensSelected(), run: () => k.removeTokens() });
+  out.push({ keys: ['Delete', 'Backspace'], label: 'Delete the selected tokens', group: 'Play', when: () => playKeys() && k.tokensSelected(), run: () => k.removeTokens() });
   out.push({ keys: ['N'], label: 'New token at the pointer', group: 'Play', when: playKeys, run: () => k.newToken() });
   out.push({ keys: ['Ctrl+D'], label: 'Duplicate the selected tokens', group: 'Play', when: () => playKeys() && k.tokensSelected(), run: () => k.duplicateTokens() });
   out.push({ keys: ['Ctrl+C'], label: 'Copy the selected tokens', group: 'Play', when: () => playKeys() && k.tokensSelected(), run: () => k.copyTokens() });

@@ -44,6 +44,9 @@ export interface Ask {
 
 const PHONE ='(max-width: 720px) and (min-height: 501px)';
 const SHORT = '(max-height: 500px)';
+/** A window too low for the dock to end above the map's buttons: it runs down beside them. */
+const LOW = '(max-height: 820px)';
+const TOUCH = '(pointer: coarse)';
 
 /** A setting this viewer's browser keeps (null when unset or unreadable). */
 export function stored(key: string): string | null {
@@ -87,6 +90,9 @@ class Shell {
   ask = $state.raw<Ask | null>(null);
   phone = $state(false);
   short = $state(false);
+  low = $state(false);
+  /** Worked with fingers: hints say "tap" (`tapped`). */
+  touch = $state(false);
   /** Where the dock begins (px): the phone's sheet's top, and the right dock's left edge (the
    * window's edges while there is none), for what floats over the map beside it. */
   sheetTop = $state(Infinity);
@@ -107,16 +113,24 @@ class Shell {
     if (typeof window === 'undefined') return;
     const phone = matchMedia(PHONE);
     const short = matchMedia(SHORT);
+    const low = matchMedia(LOW);
+    const touch = matchMedia(TOUCH);
     const apply = () => {
       this.phone = phone.matches;
       this.short = short.matches;
+      this.low = low.matches;
+      this.touch = touch.matches || this.phone;
       document.documentElement.dataset.layout = this.phone ? 'phone' : 'wide';
       if (this.short) document.documentElement.dataset.short = '';
       else delete document.documentElement.dataset.short;
+      if (low.matches) document.documentElement.dataset.low = '';
+      else delete document.documentElement.dataset.low;
     };
     apply();
     phone.addEventListener('change', apply);
     short.addEventListener('change', apply);
+    low.addEventListener('change', apply);
+    touch.addEventListener('change', apply);
   }
 
   /** The tool has made a change: its one-line hint is shown no more (only as its tooltip). */
@@ -150,6 +164,12 @@ export const shell = new Shell();
 
 /** A key hint for a title (" (Esc)"): none on a phone, where there is no keyboard. */
 export const kbd = (hint: string) => (shell.phone ? '' : hint);
+
+/** A hint in the words for this screen: "Click" and "Double-click" are "Tap" and "Double-tap" where it is touched. */
+export const tapped = (text: string): string =>
+  !shell.touch
+    ? text
+    : text.replace(/\bclick or tap\b/gi, (m) => (m[0] === 'C' ? 'Tap' : 'tap')).replace(/\b(c)lick(s|ed|ing)?\b/gi, (_, c: string, end = '') => `${c === 'C' ? 'Tap' : 'tap'}${end === 'ed' || end === 'ing' ? 'p' : ''}${end}`);
 
 /** Groups a panel keeps open or shut, as this viewer left them. */
 export function remembered(key: string, fallback: boolean): boolean {

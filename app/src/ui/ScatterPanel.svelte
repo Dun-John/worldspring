@@ -16,7 +16,8 @@
   import type { IconName } from './icons';
   import InHand from './InHand.svelte';
   import ItemPicker, { type PickItem } from './ItemPicker.svelte';
-  import { foldOpen, setFold, shell } from './shell/layout.svelte';
+  import { foldOpen, setFold, shell, tapped } from './shell/layout.svelte';
+  import { radios } from './roving';
 
   interface Props {
     settings: ScatterSettings;
@@ -49,9 +50,9 @@
   let { settings = $bindable(), catalog, sprites, placed, thumbs, picture, peek = false, onUpload, onSprite, inside, onRooms, held, onTurn, onAuto, onEmpty, onSize }: Props = $props();
 
   const MODES: [ScatterMode, string, IconName, string, string][] = [
-    ['place', 'Place', 'stamp', 'Q', 'Click on the battlemap to put the chosen object down (again and again, even on top of others); T, Shift+T or Shift+wheel turn it, Z turns it at random again. To move one you put down, empty the hand (Esc or ×) and click it; Delete takes the one under the pointer away. On a touch screen, tap to move the ghost, then ✓.'],
+    ['place', 'Place', 'stamp', 'Q', 'Click on the battlemap to put the chosen object down (again and again, even on top of others); T, Shift+T or Shift+wheel turn it, Z turns it at random again. To move one you put down, empty the hand (Esc or ×) and click it; Del deletes the one under the pointer. On a touch screen, tap to move the ghost, then ✓.'],
     ['brush', 'Brush', 'brush', 'W', 'Drag on the battlemap to scatter the chosen kinds (choose several).'],
-    ['erase', 'Erase', 'eraser', 'E', 'Click an object to take it away, or drag to clear an area.'],
+    ['erase', 'Erase', 'eraser', 'E', 'Click an object to delete it, or drag to delete all you pass over.'],
   ];
   const COVER = ['None', 'Half', 'Three-quarters', 'Full'];
 
@@ -169,7 +170,7 @@
 
 {#if form && !peek}
   <div class="scatter">
-    <button class="ws-btn quiet back" onclick={closeForm}><Icon name="chevron-left" size={16} /> Objects</button>
+    <button class="ws-btn quiet back" onclick={closeForm}><Icon name="chevron-left" size={16} /> Props</button>
     <div class="formhead">
       {#if form.preview}<img src={form.preview} alt="" />{/if}
       <div>
@@ -184,8 +185,8 @@
     </div>
     <div class="ws-field">
       Cover
-      <div class="ws-seg">
-        {#each COVER as c, i (c)}<button class:on={form.meta.cover === i} onclick={() => form && (form.meta.cover = i)}>{c === 'Three-quarters' ? '¾' : c}</button>{/each}
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Cover">
+        {#each COVER as c, i (c)}<button class:on={form.meta.cover === i} role="radio" aria-checked={form.meta.cover === i} onclick={() => form && (form.meta.cover = i)}>{c === 'Three-quarters' ? '¾' : c}</button>{/each}
       </div>
     </div>
     <label class="switch"><span class="ws-grow">Blocks movement</span><input type="checkbox" class="ws-switch" bind:checked={form.meta.blocks_move} /></label>
@@ -199,9 +200,9 @@
   </div>
 {:else}
   <div class="scatter">
-    <div class="ws-seg" role="radiogroup" aria-label="Mode">
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Mode">
       {#each MODES as [m, label, ic, key] (m)}
-        <button class:on={settings.mode === m} aria-pressed={settings.mode === m} title="{label} ({key})" onclick={() => setMode(m)}><Icon name={ic} size={16} />{label}</button>
+        <button class:on={settings.mode === m} role="radio" aria-checked={settings.mode === m} title="{label} ({key})" onclick={() => setMode(m)}><Icon name={ic} size={16} />{label}</button>
       {/each}
     </div>
     {#if inside}
@@ -239,14 +240,14 @@
     {:else if settings.kinds.length}
       <div class="chosen">
         {#each settings.kinds as k (k)}
-          <span class="ws-chip on">{nameOf(k)}<button class="x" onclick={() => (settings.kinds = settings.kinds.filter((x) => x !== k))} aria-label="Drop {nameOf(k)}"><Icon name="x" size={12} /></button></span>
+          <span class="ws-chip on">{nameOf(k)}<button class="x" onclick={() => (settings.kinds = settings.kinds.filter((x) => x !== k))} aria-label="Remove {nameOf(k)} from the mix"><Icon name="x" size={12} /></button></span>
         {/each}
       </div>
     {:else if settings.mode !== 'erase' && !inside}
-      <div class="ws-hint">Choose what to put down below{settings.mode === 'place' ? ', or click one you put down to pick it up' : ''}.</div>
+      <div class="ws-hint">Choose what to put down below{settings.mode === 'place' ? tapped(', or click one you put down to pick it up') : ''}.</div>
     {/if}
     {#if !peek}
-      <div class="ws-hint">{MODES.find((m) => m[0] === settings.mode)?.[4]}</div>
+      <div class="ws-hint">{tapped(MODES.find((m) => m[0] === settings.mode)?.[4] ?? '')}</div>
       <!-- (The tool's "More options", remembered as the other tools' are.) -->
       <details class="ws-group" open={foldOpen('trees')} ontoggle={(e) => setFold('trees', e.currentTarget.open)}>
         <summary>More options</summary>

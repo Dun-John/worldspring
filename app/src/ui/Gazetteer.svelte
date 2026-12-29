@@ -4,12 +4,16 @@
   // districts, businesses, towers and ways underground (its layout is generated then), a settlement
   // also onto the places standing in it, a building or site onto its levels and rooms. A place's
   // page holds its name (the players see it), whether its label is hidden, and its note (only the
-  // DM sees it).
+  // DM sees it). The places with notes are a tab of their own; what was deleted or set aside is
+  // folded at the foot of the list.
+  import { tapped } from './shell/layout.svelte';
   import { tick, untrack } from 'svelte';
   import type { Feature, NameEntry, PlaceInfo } from '../gen/protocol';
   import { kindIcon, kindLabel, listedName, SETTLEMENT_KINDS, SITE_KINDS, unnamed } from './gazetteer';
   import Icon from './Icon.svelte';
   import NoteEditor from './NoteEditor.svelte';
+  import { tabs } from './roving';
+  import { dropTyped } from './typed';
   import type { Here } from './Notebook.svelte';
   import type { AsideEntry, AsideGroup } from '../world/setaside';
 
@@ -83,6 +87,7 @@
     { key: 'settlements', label: 'Settlements', kinds: SETTLEMENT_KINDS },
     { key: 'sites', label: 'Sites', kinds: SITE_KINDS },
   ];
+  const STRIP = [...TABS.map(({ key, label }) => ({ key, label })), { key: 'notes', label: 'With notes' }];
   /** What a layout's names are grouped under. */
   const CHILD_GROUPS: [string, string][] = [
     ['district', 'Districts'],
@@ -102,15 +107,15 @@
   let failed = $state<Record<string, boolean>>({});
   let editing = $state<string | null>(null);
   let draft = $state('');
-  /** Only the places with notes, as one list. */
-  let withNotes = $state(false);
-  /** Only what is kept on places no longer on the map. */
+  /** The places with notes, as one list. */
+  const withNotes = $derived(tab === 'notes');
+  /** The fold of what is kept on places no longer on the map. */
   let showAside = $state(false);
   /** Removed roads listed before "Show all" (a whole city taken away lists over a thousand). */
   const ROAD_ROWS = 40;
   let allRoads = $state(false);
   const asideN = $derived(aside.reduce((n, g) => n + g.entries.length, 0) + removed.length + removedRoads.length + changedFences.length);
-  // (Nothing left to show: back to the names.)
+  // (Nothing left to show: shut the next time there is.)
   $effect(() => {
     if (!asideN && showAside) showAside = false;
   });
@@ -140,12 +145,13 @@
   });
 
   let listEl = $state<HTMLElement | null>(null);
+  /** How tall the search and tabs are: rows scrolled to stop under them. */
+  let findH = $state(0);
   /** Show a settlement's or site's row in the list: its tab and kind open, the row opened (a
    * settlement's places too), scrolled to and marked for a moment. */
   async function reveal(id: string) {
     const f = featureById.get(id);
     if (!f) return;
-    withNotes = false;
     q = '';
     if (hiddenSet.has(id)) showHidden = true;
     tab = SETTLEMENT_KINDS.includes(f.kind) ? 'settlements' : SITE_KINDS.includes(f.kind) ? 'sites' : TABS.find((t) => t.kinds.includes(f.kind))?.key ?? 'land';
@@ -211,10 +217,11 @@
     confirmDelete = false;
   }
 
-  function setNote(id: string, text: string, tags: string[]) {
+  // (By id: what was typed can be saved once another page shows.)
+  const setNote = (id: string) => (text: string, tags: string[]) => {
     if (!text.trim() && !tags.length) onNote(id, null, placeName(id));
     else onNote(id, { text, ...(tags.length ? { tags } : {}), ...(notes[noteKey(id)]?.at ? { at: notes[noteKey(id)].at } : {}) }, placeName(id));
-  }
+  };
 
   /** The page's name field: an empty name or the generated one goes back to it. */
   function setName(id: string, value: string) {
@@ -229,7 +236,8 @@
 
   /** The tab's features by kind, in the tab's kind order (unknown kinds go with the land). */
   const groups = $derived.by(() => {
-    const t = TABS.find((x) => x.key === tab)!;
+    const t = TABS.find((x) => x.key === tab);
+    if (!t) return [];
     const known = new Set(TABS.flatMap((x) => x.kinds));
     const by = new Map<string, Feature[]>();
     for (const f of features) {
@@ -359,7 +367,7 @@
     <button class="name" class:renamed={id in renames} onclick={() => edit(id, generated)} title="Rename">{renames[id] ?? shown}</button>
     {#if id in renames}
       <span class="muted was" title="The generated name">{shown}</span>
-      <button class="icon" onclick={() => onRename(id, '')} title="Back to “{shown}”" aria-label="Reset the name">↺</button>
+      <button class="icon" onclick={() => onRename(id, '')} title="As generated: puts back “{shown}”" aria-label="Name as generated"><Icon name="reset" size={13} /></button>
     {/if}
     {#if hiddenSet.has(noteKey(id))}<span class="mark" title="Hidden on both maps and in search"><Icon name="eye-off" size={13} /></span>{/if}
   {/if}
@@ -370,12 +378,12 @@
   {@const noted = noteKey(id) in notes}
   <span class="acts">
     <button class="icon note" class:has={noted} onclick={() => openPage(id, generated)} title={noted ? 'Its note (only you see it)' : 'Write a note (only you see it)'} aria-label={noted ? 'Its note' : 'Write a note'}><Icon name="note" size={14} /></button>
-    <button class="icon go" onclick={() => onGo(id)} title={enter ? 'Go inside' : 'Go to'} aria-label={enter ? 'Go inside' : 'Go to'}>➜</button>
+    <button class="icon go" onclick={() => onGo(id)} title={enter ? 'Go inside' : 'Go to'} aria-label={enter ? 'Go inside' : 'Go to'}><Icon name={enter ? 'enter' : 'target'} size={14} /></button>
   </span>
 {/snippet}
 
 {#snippet caret(id: string, open: boolean, onclick: () => void)}
-  <button class="icon caret" {onclick} aria-expanded={open} aria-label={open ? 'Shut' : 'Open'}>{open ? '▾' : '▸'}</button>
+  <button class="icon caret" {onclick} aria-expanded={open} aria-label={open ? 'Shut' : 'Open'}><Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} /></button>
 {/snippet}
 
 <!-- A building's or site's levels and their rooms (the row `key`'s). -->
@@ -393,12 +401,12 @@
         <div class="row">
           {#if l.rooms.length}{@render caret(l.level.id, lopen || (!!needle && rooms.length > 0), () => (opened[l.level.id] = !lopen))}{:else}<span class="pad"></span>{/if}
           {@render name(l.level.id, l.level.generated)}
-          {@render acts(l.level.id, l.level.generated)}
+          {@render acts(l.level.id, l.level.generated, true)}
         </div>
         {#if lopen || (needle && rooms.length)}
           <ul>
             {#each rooms as r (r.e.id)}
-              <li><div class="row"><span class="pad"></span>{@render name(r.e.id, r.e.generated, r.label)}{@render acts(r.e.id, r.e.generated)}</div></li>
+              <li><div class="row"><span class="pad"></span>{@render name(r.e.id, r.e.generated, r.label)}{@render acts(r.e.id, r.e.generated, true)}</div></li>
             {/each}
           </ul>
         {/if}
@@ -492,7 +500,7 @@
   {/if}
 {/snippet}
 
-<aside class="gazetteer" aria-label="Gazetteer">
+<aside class="gazetteer" aria-label="Gazetteer" style:--find-h="{findH}px">
   {#if current}
     <!-- A place's page: its name (the players see it), its label hidden or shown, its note. -->
     {@const id = current}
@@ -502,7 +510,7 @@
       <button class="ws-btn quiet back" onclick={() => (current = null)}><Icon name="chevron-left" size={16} /> Gazetteer</button>
       <span class="ws-grow"></span>
       <button class="ws-btn" onclick={() => onShow(id)}><Icon name="target" size={16} /> Show on map</button>
-      {#if note}<button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} onclick={() => (confirmDelete ? ((confirmDelete = false), onNote(id, null, placeName(id))) : (confirmDelete = true))} title="Delete the note">{#if confirmDelete}Delete the note?{:else}<Icon name="trash" size={16} />{/if}</button>{/if}
+      {#if note}<button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} onclick={() => (confirmDelete ? ((confirmDelete = false), dropTyped(), onNote(id, null, placeName(id))) : (confirmDelete = true))} title="Delete the note">{#if confirmDelete}Delete the note?{:else}<Icon name="trash" size={16} />{/if}</button>{/if}
     </div>
     <label class="ws-field">
       Name · the players see it
@@ -517,7 +525,7 @@
       />
     </label>
     {#if id in renames}
-      <div class="was-line"><span class="ws-muted">Generated: {generated}</span><button class="ws-btn quiet" onclick={() => onRename(id, '')}><Icon name="reset" size={14} /> Back to it</button></div>
+      <div class="was-line"><span class="ws-muted">Was {generated}</span><button class="ws-btn quiet" onclick={() => onRename(id, '')} title="Puts back the name the generator gave it"><Icon name="reset" size={14} /> As generated</button></div>
     {/if}
     {#if featureById.has(id)}
       <label class="ws-switchrow">
@@ -525,128 +533,139 @@
         <input type="checkbox" class="ws-switch" checked={hiddenSet.has(id)} onchange={(e) => onHide(id, e.currentTarget.checked)} />
       </label>
     {/if}
-    <NoteEditor {note} label="Note · only you see it" placeholder="Lore, hooks, secrets…" tagsAlways onSave={(text, tags) => setNote(id, text, tags)} />
+    {#key id}
+      <NoteEditor {note} label="Note · only you see it" placeholder="Lore, hooks, secrets…" tagsAlways onSave={setNote(id)} />
+    {/key}
   {:else}
-    {#if !withNotes && !showAside}
-      <div class="ws-seg" role="tablist">
-        {#each TABS as t (t.key)}
-          <button role="tab" aria-selected={tab === t.key} class:on={tab === t.key} onclick={() => (tab = t.key)}>{t.label}</button>
+    <!-- (Stays put while the list scrolls under it.) -->
+    <div class="find" bind:clientHeight={findH}>
+      <div class="ws-seg" role="tablist" aria-label="What to list" use:tabs>
+        {#each STRIP as t (t.key)}
+          <button role="tab" id="gaz-tab-{t.key}" aria-selected={tab === t.key} aria-controls="gaz-tabpanel" class:on={tab === t.key} onclick={() => (tab = t.key)}>{t.label}</button>
         {/each}
       </div>
-    {/if}
-    {#if !showAside}<input class="ws-input" type="search" placeholder={withNotes ? 'Find notes…' : 'Find a name or note…'} bind:value={q} aria-label="Find a name or note" />{/if}
-    <div class="bar">
-      <button class="ws-chip" class:on={withNotes} aria-pressed={withNotes} onclick={() => ((withNotes = !withNotes), (showAside = false))} title="Only the places you wrote notes on"><Icon name="note" size={12} /> With notes ({Object.keys(notes).length})</button>
-      {#if asideN}<button class="ws-chip" class:on={showAside} aria-pressed={showAside} onclick={() => ((showAside = !showAside), (withNotes = false))} title="Places deleted, and what you made on places no longer on the map">Deleted &amp; set aside ({asideN})</button>{/if}
-      {#if !withNotes && !showAside}<button class="ws-chip" class:on={showHidden} aria-pressed={showHidden} onclick={() => (showHidden = !showHidden)} title="Names hidden from both maps">Show hidden</button>{/if}
-      {#if here}<button class="ws-chip here" onclick={() => openPage(here.id)} title="{here.name}: its name and your note on it"><Icon name="pin" size={12} /> <span>{here.name}</span></button>{/if}
+      <input class="ws-input" type="search" placeholder={withNotes ? 'Find notes…' : 'Find a name or note…'} bind:value={q} aria-label={withNotes ? 'Find notes' : 'Find a name or note'} />
+      {#if here || (!withNotes && (hidden.length || showHidden))}
+        <div class="bar">
+          {#if here}<button class="ws-chip here" onclick={() => openPage(here.id)} title="{here.name}: its name and your note on it"><Icon name="pin" size={12} /> <span>{here.name}</span></button>{/if}
+          {#if !withNotes && (hidden.length || showHidden)}<button class="ws-chip" class:on={showHidden} aria-pressed={showHidden} onclick={() => (showHidden = !showHidden)} title="Names hidden from both maps"><Icon name="eye-off" size={12} /> Show hidden</button>{/if}
+        </div>
+      {/if}
     </div>
-    {#if showAside}
-      {#if removed.length}
-        <div class="ws-label">Deleted settlements</div>
-        <ul class="list aside">
-          {#each removed as r (r.id)}
-            <li class="row">
-              <span class="ws-grow what" title={r.what}><b>{r.name}</b> <span class="muted">{r.what}</span></span>
-              <button class="ws-btn quiet" onclick={() => onRestoreRemoved(r.id)} title="Put it back where it was, with what was set aside when it was deleted"><Icon name="reset" size={14} /> Restore</button>
+    <div class="hint">{tapped(withNotes ? 'Click a place for its name and note' : 'Click a name to rename it')}: the players see names, never notes.</div>
+    <div class="panel" role="tabpanel" id="gaz-tabpanel" aria-labelledby="gaz-tab-{tab}">
+      {#if withNotes}
+        <ul class="list notes">
+          {#each noteList as [k, n] (k)}
+            <li>
+              <button class="noted" onclick={() => openPage(k)}>
+                <span class="nname">{placeName(k)}</span>
+                <span class="muted snippet">{n.text}{(n.tags ?? []).length ? ` · ${(n.tags ?? []).join(', ')}` : ''}</span>
+              </button>
             </li>
+          {:else}
+            <li class="muted">{Object.keys(notes).length ? 'No notes match.' : 'No notes yet. Choose a place and write on its card, or on its row here.'}</li>
           {/each}
         </ul>
-      {/if}
-      {#if removedRoads.length}
-        <div class="ws-label">Removed roads</div>
-        <ul class="list aside">
-          {#each allRoads ? removedRoads : removedRoads.slice(0, ROAD_ROWS) as r (r.id)}
-            {@const place = r.at && ['street', 'lane', 'path'].includes(r.what) ? `in ${r.at}` : r.at}
-            {@const words = r.found ? [r.name ? r.what : null, place].filter(Boolean).join(' · ') : 'no longer found'}
-            <li class="row">
-              <span class="ws-grow what" title={words}><b>{r.name ?? (r.found ? r.what : 'A road')}</b> <span class="muted">{words}</span></span>
-              {#if r.found}
-                <button class="ws-btn quiet" onclick={() => onBringBack(r.id)} title="Put the road back where it was"><Icon name="reset" size={14} /> Bring back</button>
-              {:else}
-                <button class="ws-btn quiet" onclick={() => onBringBack(r.id)} title="Take it off this list: the road it was on has changed"><Icon name="trash" size={14} /> Forget</button>
+      {:else}
+        <ul class="list" bind:this={listEl}>
+          {#each groups as g (g.kind)}
+            {@const open = isOpen(`kind/${g.kind}`, g.rows.length)}
+            <li>
+              <div class="row head">
+                {@render caret(`kind/${g.kind}`, open, () => toggle(`kind/${g.kind}`, g.rows.length))}
+                <span class="group">{kindLabel(g.kind)}</span>
+                <span class="muted">{g.rows.length}</span>
+              </div>
+              {#if open}
+                <ul>
+                  {#each g.rows as f (f.id)}
+                    <li>{@render place(f)}</li>
+                  {/each}
+                </ul>
               {/if}
             </li>
-          {/each}
-          {#if !allRoads && removedRoads.length > ROAD_ROWS}
-            <li class="row"><span class="ws-grow muted">{removedRoads.length - ROAD_ROWS} more</span><button class="ws-btn quiet" onclick={() => (allRoads = true)}>Show all</button></li>
-          {/if}
-        </ul>
-      {/if}
-      {#if changedFences.length}
-        <div class="ws-label">Fences changed</div>
-        <ul class="list aside">
-          {#each changedFences as c (c.town)}
-            <li class="row">
-              <span class="ws-grow what"><b>Fences changed in {c.name ?? 'a town'}</b> <span class="muted">{c.ids.length}{c.found ? '' : ' · no longer found'}</span></span>
-              {#if c.found}
-                <button class="ws-btn quiet" onclick={() => onBringBackFences(c.town)} title="Put every changed fence and hedge of this town back as it was"><Icon name="reset" size={14} /> Bring back</button>
-              {:else}
-                <button class="ws-btn quiet" onclick={() => onBringBackFences(c.town)} title="Take it off this list: the town has changed"><Icon name="trash" size={14} /> Forget</button>
-              {/if}
-            </li>
+          {:else}
+            <li class="muted">{needle ? 'No names match.' : 'Nothing here.'}</li>
           {/each}
         </ul>
       {/if}
-      {#if aside.length}<div class="hint">Made on towns and sites that came out differently or were taken away: kept in the world, shown nowhere on the map. Delete what you no longer need (Undo brings it back).</div>{/if}
-      <ul class="list aside">
-        {#each aside as g, i (g.key)}
-          {@const name = asideName(g, i)}
-          <li>
-            <div class="row head">
-              <span class="group ws-grow">{name}</span>
-              <button class="ws-btn quiet" onclick={() => onForget(g.entries, `Deleted what was set aside on ${name}`)} title="Delete everything kept on this place">Delete all</button>
-            </div>
-            <ul>
-              {#each g.entries as x (`${x.field}|${x.key}|${x.id}`)}
-                <li class="row">
-                  <span class="ws-grow what">{asideWhat(x)}</span>
-                  <button class="ws-icon-btn" onclick={() => onForget([x], `Deleted: ${asideWhat(x)}`)} title="Delete" aria-label="Delete"><Icon name="trash" size={14} /></button>
-                </li>
-              {/each}
-            </ul>
-          </li>
-        {/each}
-      </ul>
-    {:else}
-    <div class="hint">{withNotes ? 'Click a place for its name and note' : 'Click a name to rename it'}: the players see names, never notes.</div>
-    {/if}
-    {#if showAside}
-      <!-- (Listed above.) -->{:else if withNotes}
-      <ul class="list notes">
-        {#each noteList as [k, n] (k)}
-          <li>
-            <button class="noted" onclick={() => openPage(k)}>
-              <span class="nname">{placeName(k)}</span>
-              <span class="muted snippet">{n.text}{(n.tags ?? []).length ? ` · ${(n.tags ?? []).join(', ')}` : ''}</span>
-            </button>
-          </li>
-        {:else}
-          <li class="muted">{Object.keys(notes).length ? 'No notes match.' : 'No notes yet. Choose a place and write on its card, or on its row here.'}</li>
-        {/each}
-      </ul>
-    {:else}
-      <ul class="list" bind:this={listEl}>
-        {#each groups as g (g.kind)}
-          {@const open = isOpen(`kind/${g.kind}`, g.rows.length)}
-          <li>
-            <div class="row head">
-              {@render caret(`kind/${g.kind}`, open, () => toggle(`kind/${g.kind}`, g.rows.length))}
-              <span class="group">{kindLabel(g.kind)}</span>
-              <span class="muted">{g.rows.length}</span>
-            </div>
-            {#if open}
-              <ul>
-                {#each g.rows as f (f.id)}
-                  <li>{@render place(f)}</li>
+    </div>
+    {#if asideN}
+      <!-- (Places deleted, and what was made on places no longer on the map.) -->
+      <details class="ws-group" bind:open={showAside}>
+        <summary>Deleted &amp; set aside <span class="muted count">{asideN}</span></summary>
+        <div class="ws-group-body">
+          {#if showAside}
+            {#if removed.length}
+              <div class="ws-label">Deleted settlements</div>
+              <ul class="list aside">
+                {#each removed as r (r.id)}
+                  <li class="row">
+                    <span class="ws-grow what" title={r.what}><b>{r.name}</b> <span class="muted">{r.what}</span></span>
+                    <button class="ws-btn quiet" onclick={() => onRestoreRemoved(r.id)} title="Puts it back where it was, with what was set aside when it was deleted"><Icon name="reset" size={14} /> Restore</button>
+                  </li>
                 {/each}
               </ul>
             {/if}
-          </li>
-        {:else}
-          <li class="muted">{needle ? 'No names match.' : 'Nothing here.'}</li>
-        {/each}
-      </ul>
+            {#if removedRoads.length}
+              <div class="ws-label">Deleted roads</div>
+              <ul class="list aside">
+                {#each allRoads ? removedRoads : removedRoads.slice(0, ROAD_ROWS) as r (r.id)}
+                  {@const place = r.at && ['street', 'lane', 'path'].includes(r.what) ? `in ${r.at}` : r.at}
+                  {@const words = r.found ? [r.name ? r.what : null, place].filter(Boolean).join(' · ') : 'no longer found'}
+                  <li class="row">
+                    <span class="ws-grow what" title={words}><b>{r.name ?? (r.found ? r.what : 'A road')}</b> <span class="muted">{words}</span></span>
+                    {#if r.found}
+                      <button class="ws-btn quiet" onclick={() => onBringBack(r.id)} title="Puts the road back where it was"><Icon name="reset" size={14} /> Restore</button>
+                    {:else}
+                      <button class="ws-btn quiet" onclick={() => onBringBack(r.id)} title="Take it off this list: the road it was on has changed"><Icon name="trash" size={14} /> Forget</button>
+                    {/if}
+                  </li>
+                {/each}
+                {#if !allRoads && removedRoads.length > ROAD_ROWS}
+                  <li class="row"><span class="ws-grow muted">{removedRoads.length - ROAD_ROWS} more</span><button class="ws-btn quiet" onclick={() => (allRoads = true)}>Show all</button></li>
+                {/if}
+              </ul>
+            {/if}
+            {#if changedFences.length}
+              <div class="ws-label">Fences changed</div>
+              <ul class="list aside">
+                {#each changedFences as c (c.town)}
+                  <li class="row">
+                    <span class="ws-grow what"><b>Fences changed in {c.name ?? 'a town'}</b> <span class="muted">{c.ids.length}{c.found ? '' : ' · no longer found'}</span></span>
+                    {#if c.found}
+                      <button class="ws-btn quiet" onclick={() => onBringBackFences(c.town)} title="Puts back every fence and hedge of this town that you changed or deleted"><Icon name="reset" size={14} /> As generated</button>
+                    {:else}
+                      <button class="ws-btn quiet" onclick={() => onBringBackFences(c.town)} title="Take it off this list: the town has changed"><Icon name="trash" size={14} /> Forget</button>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if aside.length}<div class="hint">Made on towns and sites that came out differently or were deleted: kept in the world, shown nowhere on the map. Delete what you no longer need (Undo brings it back).</div>{/if}
+            <ul class="list aside">
+              {#each aside as g, i (g.key)}
+                {@const name = asideName(g, i)}
+                <li>
+                  <div class="row head">
+                    <span class="group ws-grow">{name}</span>
+                    <button class="ws-btn quiet" onclick={() => onForget(g.entries, `Deleted what was set aside on ${name}`)} title="Delete everything kept on this place">Delete all</button>
+                  </div>
+                  <ul>
+                    {#each g.entries as x (`${x.field}|${x.key}|${x.id}`)}
+                      <li class="row">
+                        <span class="ws-grow what">{asideWhat(x)}</span>
+                        <button class="ws-icon-btn" onclick={() => onForget([x], `Deleted: ${asideWhat(x)}`)} title="Delete" aria-label="Delete"><Icon name="trash" size={14} /></button>
+                      </li>
+                    {/each}
+                  </ul>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      </details>
     {/if}
   {/if}
 </aside>
@@ -667,6 +686,23 @@
     gap: 5px;
     color: var(--ink);
     font: 13px/1.4 var(--font);
+  }
+  /* (Over the panel body's own padding, so nothing shows round it as the list goes under.) */
+  .find {
+    position: sticky;
+    top: -10px;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: -10px -10px 0;
+    padding: 10px 10px 5px;
+    background: var(--paper-solid);
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .panel .row,
+  .panel button {
+    scroll-margin-top: var(--find-h, 0px);
   }
   input.edit {
     box-sizing: border-box;
@@ -742,7 +778,9 @@
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
+    justify-content: center;
     width: 100%;
+    min-height: var(--row-h);
     padding: 3px 6px;
     border-radius: 3px;
     cursor: pointer;
@@ -798,20 +836,33 @@
     overflow-y: auto;
     min-height: 0;
   }
+  /* (Close rows for a mouse; as big as every other control on touch screens and phones.) */
+  .gazetteer {
+    --row-h: 0px;
+    --row-line: 1.4;
+    --row-align: baseline;
+    --caret-w: 12px;
+  }
   @media (pointer: coarse) {
-    .row {
-      min-height: 40px;
-      align-items: center;
+    .gazetteer {
+      --row-h: var(--tap);
+      --row-line: var(--tap);
+      --row-align: center;
+      --caret-w: 30px;
     }
-    .icon {
-      padding: 8px;
-    }
+  }
+  :global(:root[data-layout='phone']) .gazetteer {
+    --row-h: var(--tap);
+    --row-line: var(--tap);
+    --row-align: center;
+    --caret-w: 30px;
   }
   .row {
     display: flex;
-    align-items: baseline;
+    align-items: var(--row-align);
     gap: 4px;
     min-width: 0;
+    min-height: var(--row-h);
     border-radius: 3px;
   }
   .row:hover {
@@ -864,6 +915,7 @@
   }
   .name {
     all: unset;
+    line-height: var(--row-line);
     cursor: text;
     min-width: 0;
     overflow: hidden;
@@ -895,19 +947,38 @@
   .icon {
     all: unset;
     cursor: pointer;
-    padding: 0 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: center;
+    box-sizing: border-box;
+    min-width: var(--row-h);
+    min-height: var(--row-h);
+    padding: 2px 3px;
+    border-radius: 3px;
     color: var(--ink-warm);
     flex: none;
+  }
+  .icon:focus-visible {
+    outline: 2px solid var(--gold);
   }
   .icon:hover {
     color: var(--ink);
   }
   .caret,
   .pad {
-    width: 12px;
+    width: var(--caret-w);
+    min-width: var(--caret-w);
     flex: none;
-    text-align: center;
-    padding: 0;
+    padding: 2px 0;
+  }
+  .panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .count {
+    font-weight: normal;
   }
   .muted {
     color: var(--ink-3);

@@ -4,6 +4,7 @@
   // its note, and for a room the notes put down in it and a new one; a point's moved or deleted.
   import Icon from './Icon.svelte';
   import NoteEditor from './NoteEditor.svelte';
+  import { dropTyped } from './typed';
   import { quickTag, QUICK_TAGS } from './notes';
 
   type Note = { text: string; tags?: string[]; at?: [number, number] };
@@ -16,7 +17,8 @@
     note?: Note;
     /** A room: the point notes in it. */
     points?: [string, Note][];
-    onSave: (note: Note | null) => void;
+    /** Keep a room's or point's note (by id: what was typed can be saved once another one shows). */
+    onSave: (id: string, note: Note | null) => void;
     /** A room: rename it (an empty name: back to the generated one). */
     onRename?: (name: string) => void;
     /** A room: put a note down at a point in it (a click). */
@@ -48,12 +50,12 @@
     if (n && n !== path?.room) onRename?.(n);
     editing = false;
   }
-  function save(text: string, tags: string[]) {
+  const saver = (to: string, was?: Note) => (text: string, tags: string[]) => {
     // (A point keeps its spot, its note emptied or not: Delete takes it away.)
-    if (!point && !text.trim() && !tags.length) return note && onSave(null);
-    if (text === (note?.text ?? '') && JSON.stringify(tags) === JSON.stringify(note?.tags ?? [])) return;
-    onSave({ text, ...(tags.length ? { tags } : {}), ...(note?.at ? { at: note.at } : {}) });
-  }
+    if (!to.startsWith('m:') && !text.trim() && !tags.length) return was && onSave(to, null);
+    if (text === (was?.text ?? '') && JSON.stringify(tags) === JSON.stringify(was?.tags ?? [])) return;
+    onSave(to, { text, ...(tags.length ? { tags } : {}), ...(was?.at ? { at: was.at } : {}) });
+  };
   const iconOf = (n: Note) => QUICK_TAGS.find((q) => q.tag === quickTag(n.tags))?.icon ?? 'note';
   const firstLine = (n: Note) => n.text.split('\n')[0].slice(0, 80) || (n.tags ?? []).join(', ') || 'Empty note';
 </script>
@@ -75,12 +77,14 @@
     <button class="ws-btn" onclick={onGo}><Icon name="target" size={16} /> Go to</button>
     {#if onAddPoint}<button class="ws-btn" onclick={onAddPoint} title="Then click where in the room"><Icon name="pin" size={16} /> Add a note at a point</button>{/if}
     {#if onMove}<button class="ws-btn" onclick={onMove} title="Then click where it goes"><Icon name="move" size={16} /> Move</button>{/if}
-    {#if onDelete}<button class="ws-btn" class:danger={confirmDelete} onclick={() => (confirmDelete ? onDelete() : (confirmDelete = true))} onblur={() => (confirmDelete = false)} title="Take the note away"><Icon name="trash" size={16} /> {confirmDelete ? 'Delete it?' : 'Delete'}</button>{/if}
+    {#if onDelete}<button class="ws-btn" class:danger={confirmDelete} onclick={() => (confirmDelete ? (dropTyped(), onDelete()) : (confirmDelete = true))} onblur={() => (confirmDelete = false)} title="Delete the note"><Icon name="trash" size={16} /> {confirmDelete ? 'Delete it?' : 'Delete'}</button>{/if}
   </div>
   {#if !peek}
     {#if path}<div class="muted">in {cap(path.site)}</div>{/if}
     <div class="note">
-      <NoteEditor {note} onSave={save} placeholder={point ? 'What is here: treasure, a trap, words to read aloud…' : 'Notes on the room: who, what, read-aloud…'} />
+      {#key id}
+        <NoteEditor {note} onSave={saver(id, note)} placeholder={point ? 'What is here: treasure, a trap, words to read aloud…' : 'Notes on the room: who, what, read-aloud…'} />
+      {/key}
     </div>
     {#if !point}
       <div class="here">

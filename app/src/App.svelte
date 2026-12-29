@@ -29,13 +29,14 @@
   import Icon from './ui/Icon.svelte';
   import Readout from './ui/shell/Readout.svelte';
   import DevStats from './ui/shell/DevStats.svelte';
-  import { SECTIONS, shell, store, stored, type Ask, type NotesTab, type Remake, type Section } from './ui/shell/layout.svelte';
+  import { SECTIONS, shell, store, stored, tapped, type Ask, type NotesTab, type Remake, type Section } from './ui/shell/layout.svelte';
   import EditStrip from './ui/shell/EditStrip.svelte';
   import PlayToolbar from './ui/shell/PlayToolbar.svelte';
   import PlayBar, { type PlayMenu } from './ui/shell/PlayBar.svelte';
-  import { TOOL, toolOf, type ToolKey } from './ui/shell/editTools';
+  import { GROUPS, TOOL, toolOf, type ToolKey } from './ui/shell/editTools';
   import Confirm from './ui/shell/Confirm.svelte';
   import { UndoHistory } from './ui/shell/history.svelte';
+  import { typingNow } from './ui/typed';
   import FloorSelector from './ui/FloorSelector.svelte';
   import MovesMenu from './ui/MovesMenu.svelte';
   import type { Move } from './render/InteriorLayer';
@@ -205,6 +206,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   // else as set here (Layers › Weather). The readout follows what is shown.
   const weatherDriver = new WeatherDriver((x, y) => view.gen.climate(x, y), () => view.worldSeed);
   weatherStore.onRoll = () => weatherDriver.roll();
+  // (Asked for every frame, inside and underground too, where it isn't drawn: the readout and the
+  // players' windows keep up with what is set there.)
   view.weatherAt = (cx, cy) => {
     const w = playOn ? play.weatherNow(cx, cy, weatherDriver) : weatherDriver.tick(weatherStore.settings, cx, cy);
     const was = weatherStore.shown;
@@ -381,7 +384,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   /** Play's place card opened up by its Details button (folded again for the next place). */
   let cardOpen = $state(false);
   $effect(() => {
-    void selection;
+    void selectedId;
     cardOpen = false;
   });
 
@@ -507,7 +510,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   const undoHistory = new UndoHistory();
   const toastList = new ToastList();
   const toasts = $derived(toastList.list);
-  const toast = toastList.push;
+  const toast: typeof toastList.push = (text, ...rest) => toastList.push(tapped(text), ...rest);
   const dismiss = toastList.dismiss;
 
   /** A city's names with the sewer pockets set by hand among its underground places (read off the edits: no section is laid out). */
@@ -526,7 +529,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   function nameOf(id: string): string {
     if (removedKind(id)) return listedName(id, renames, () => unnamed(id));
     const f = overlay?.features.find((g) => g.id === id);
-    return f?.name ?? renames[id] ?? edits.created?.find((c) => c.id === id)?.name ?? unnamed(id);
+    return renames[id] ?? f?.name ?? edits.created?.find((c) => c.id === id)?.name ?? unnamed(id);
   }
 
   /**
@@ -551,18 +554,21 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     // (A building drawn by hand just taken away: its card goes with it.)
     if (sel?.kind === 'building' && drawnPair(sel.hit.id)?.entry.removed) selection = null;
     saveUrl();
-    changed();
+    const typing = typingNow();
+    const step: Step = { label: describe(change, author, nameOf), author, ops, inverse: opts.record === false ? [] : diffEdits(next, before), ...(typing ? { typing } : {}) };
+    // (More of one stretch of typing: the same step, nothing said again.)
+    const more = opts.record !== false && undoHistory.extend(step);
+    changed(more ? 0 : 1);
     // (The tool's first change puts its one-line hint away.)
     if (author === 'user' && editTool) shell.markUsed(editTool);
     if (opts.send !== false) sync.ops(ops, change);
-    const label = describe(change, author, nameOf);
+    if (more) return;
     if (opts.record === false) {
-      if (!opts.quiet) toast(label);
+      if (!opts.quiet) toast(step.label);
       return;
     }
-    const step: Step = { label, author, ops, inverse: diffEdits(next, before) };
     undoHistory.push(step);
-    toast(label, () => undo(step));
+    toast(step.label, () => undo(step));
   }
 
   /** `next` with the values `ops` set made plain data (a value from a component may be a state
@@ -823,6 +829,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     const key = editsKey(world);
     const u = noteChanges(key, count);
     unexportedCount = u.n;
+    // (Started over, or all of it undone: nothing to keep.)
+    if (!changeList(world.edits).length) return;
     if (sync.keeps || benchRunning || savesToAccount() || reminded.has(key) || (u.n < REMIND_CHANGES && Date.now() - u.since < REMIND_AFTER_MS)) return;
     reminded.add(key);
     toast('Your changes to this world are kept only in this browser: download the world file to keep a copy', undefined, { sticky: true, action: { label: 'Download', run: () => void downloadWorld() } });
@@ -1094,7 +1102,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
    * mapd remade it (an agent's sketch change): mapd's copy of its edits, which followed their
    * places there as they do here, is the one kept; `exact`: the world shown with the sketch and
    * edits given, the account's copy merged here: made anew round them, the edits not moved). */
-  type GenerateOptions = { keepSketch?: boolean; from?: Source | null; confirmed?: boolean; quiet?: boolean; gone?: Gone[]; upgrade?: Upgrade | null; remade?: boolean; exact?: boolean };
+  type GenerateOptions = { keepSketch?: boolean; from?: Source | null; confirmed?: boolean; quiet?: boolean; gone?: Gone[]; upgrade?: Upgrade | null; remade?: boolean; exact?: boolean; name?: string };
 
   /**
    * Generate `w`. `keepSketch`: with the sketch being drawn (or else the world's), stretched
@@ -1130,7 +1138,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     // (Generated from sketch mode, the sketch carried: the trace picture stays with it; see below.)
     const fromSketch = sketchOn && keepSketch;
     if (sketchOn) leaveSketch();
-    shell.tabs.world = 'generate';
+    // (Opened from the Library, it stays there.)
+    if (shell.tabs.world !== 'library') shell.tabs.world = 'generate';
     // (The world being left keeps its last changes.)
     if (savePending()) flushSave();
     busy = true;
@@ -1266,14 +1275,14 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     if (replaced) {
       // One step, so Undo brings back the changes this browser had; not when the sketch was
       // redrawn: those name places by the other sketch's numbers.
-      const label = changeList(kept).length ? `Opened the changes the ${from === 'link' ? 'link' : from === 'library' ? 'saved world' : 'file'} brought` : 'Opened the world without changes';
+      const label = o.name ? `Opened “${o.name}”${changeList(kept).length ? ' with its changes' : ', without changes'}` : changeList(kept).length ? `Opened the changes the ${from === 'link' ? 'link' : from === 'library' ? 'saved world' : 'file'} brought` : 'Opened the world without changes';
       if (redrawn) toast(label);
       else {
         const step: Step = { label, author: 'user', ops: diffEdits(mine, kept), inverse: diffEdits(kept, mine) };
         undoHistory.push(step);
         toast(label, () => undo(step));
       }
-    }
+    } else if (o.name) toast(`Opened “${o.name}”`);
     if (redrawn) changed();
     const m = moved as Followed | null;
     if (m) {
@@ -1637,31 +1646,121 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     openTool('select');
   }
 
-  /** Select's card on a town, district or street: the town chosen and opened in Streets
-   * (with the district or street chosen there once its plan is read) or in Town wall. */
-  function openTown(t: Thing, tool: 'streets' | 'townwall') {
+  /** A district or street's town chosen and opened in Streets, with it chosen there once the
+   * town's plan is read. */
+  function openTown(t: Pick<Thing, 'kind' | 'id' | 'town' | 'bbox'>) {
     const id = t.kind === 'settlement' ? t.id : t.town;
     const f = id ? overlay?.features.find((g) => g.id === id) : undefined;
     if (!f) return void toast('Its town is not on the map');
     const m = t.id ? /^(?:d|ts|tr):(\d+):/.exec(t.id) : null;
     const li = m ? Number(m[1]) : layoutIndexOf(f.id);
     void choose({ kind: 'feature', feature: f }, false);
-    if (!openTool(tool)) return;
+    shell.card = false;
+    if (!openTool('streets')) return;
     if (t.kind !== 'settlement') {
       const [x0, y0, x1, y1] = t.bbox;
       T.focusOn(li, [(x0 + x1) / 2, (y0 + y1) / 2], t.kind === 'district' ? (t.id ?? undefined) : undefined);
     }
   }
 
-  /** Select's Info: the card a click outside Edit gives for `t`. */
-  async function thingInfo(t: Thing) {
+  /** Whether a district's town can be opened in Streets, for the district's card. */
+  function districtStreets(li: number) {
+    const f = layoutFeature(li);
+    return f && T.streetsCard(f)?.ok ? { ok: true, why: 'Change it on the map, in Edit › Streets' } : null;
+  }
+
+  /** What a town's card shows on Layout and Districts, and does with it. */
+  function townCard(f: Feature) {
+    const town = T.planCard(f);
+    return {
+      layout: {
+        town,
+        onChange: (req: TownRequest, what: string) => void T.townChange(req, what),
+        onStreets: () => T.openStreets(f),
+        onWalls: () => T.openStreets(f, 'walls'),
+        onLayOut: () => void T.layOutByHand(f),
+        onBack: () => (T.streetBackAsk = true),
+      },
+      districts: {
+        town,
+        names: renames,
+        hiddenIds: edits.hidden ?? [],
+        onRename: rename,
+        onHide: N.setHidden,
+        // (With Streets open its first patch is picked there, to change; else its own card shows.)
+        onShow: (id: string, patch?: number) => {
+          if (!townOn || T.townPart !== 'streets' || patch === undefined) return void showPlace(id);
+          T.townPatch = patch;
+          T.townCorner = null;
+          shell.card = false;
+        },
+        onBlock: (b: number) => T.pickBlock(f, b),
+        onNew: () => T.askDistrict(f),
+      },
+    };
+  }
+
+  /** Streets' Settings: its town's card on Layout (the panel put away where they don't fit together). */
+  function townSettings() {
+    const f = layoutFeature(T.townIndex);
+    if (!f) return;
+    T.setCardTab(f.id, 'layout');
+    void choose({ kind: 'feature', feature: f }, false);
+    if (shell.phone) [shell.card, shell.snap] = [true, 'half'];
+    else if (shell.short) go(null);
+  }
+
+  /** The building or district `id` at its place `p`. A building can stand where a district is named:
+   * then the district is told by its place alone (its kind not known: a plain district). */
+  async function hitOf(id: string, p: { x: number; y: number; name?: string | null }, size_ft = 1500) {
+    const hit = await view.gen.query(p.x, p.y);
+    if (hit && hit.kind !== 'settlement' && hit.id === id) return hit;
+    // (A way down beneath a building answers at its middle.)
+    if (!id.startsWith('d:')) return id.startsWith('b:') ? P.below.hitOf(id) : null;
+    return { kind: 'district' as const, id, settlement: Number(id.split(':')[1]), name: p.name ?? '', district_kind: 'residential', x: p.x, y: p.y, size_ft };
+  }
+
+  /** The card a click outside Edit gives for `t`, opened (false: it has none). */
+  async function thingCard(t: Thing): Promise<boolean> {
+    const seq = ++selectSeq;
     const f = t.id ? overlay?.features.find((g) => g.id === t.id) : undefined;
-    if (f) return void choose({ kind: 'feature', feature: f }, false);
-    const [x0, y0, x1, y1] = t.bbox;
-    const hit = await view.gen.query((x0 + x1) / 2, (y0 + y1) / 2);
-    if (hit?.kind === 'building') selection = { kind: 'building', hit };
-    else if (hit?.kind === 'district') selection = { kind: 'district', hit };
-    else toast('Nothing more to show on it');
+    let s: Selection | null = null;
+    if (f) {
+      const hit = await drawnHit(f.id);
+      s = hit ? { kind: 'building', hit } : { kind: 'feature', feature: f };
+    } else if (t.id) {
+      const [x0, y0, x1, y1] = t.bbox;
+      const p = (/^[bd]:/.test(t.id) && (await view.gen.place(t.id))) || { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+      const hit = await hitOf(t.id, { name: t.name, ...p }, Math.max(x1 - x0, y1 - y0));
+      if (hit) s = hit.kind === 'building' ? { kind: 'building', hit } : { kind: 'district', hit };
+    }
+    // (Something else chosen meanwhile wins.)
+    if (seq !== selectSeq) return true;
+    if (!s) return false;
+    selection = s;
+    if (shell.phone) shell.card = true;
+    return true;
+  }
+
+  /** The card's X: its place let go, in Select too. */
+  function closeCard() {
+    selection = null;
+    if (Sel.tool && Sel.purpose === 'all') Sel.clear();
+  }
+
+  /** The card's Edit from Select: the building tool opened first, and its Done goes back to Select. */
+  function editFromSelect<T extends object>(actions: T): T {
+    const edit = (actions as { onEdit?: () => void }).onEdit;
+    if (!edit || !Sel.tool) return actions;
+    return {
+      ...actions,
+      onEdit: () => {
+        shell.card = false;
+        B.setBuildMode('building');
+        edit();
+        backToSelect = true;
+      },
+    };
   }
 
   /** Ask before work would be dropped (or a world remade); `proceed` carries on once it is dealt
@@ -1712,10 +1811,17 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     shell.tabs.world = 'generate';
   }
 
+  /** World › Library, opened up. */
+  function showLibrary() {
+    go('world', 'library');
+    shell.collapsed = false;
+    if (shell.phone && shell.snap === 'peek') shell.snap = 'half';
+  }
+
   /** Open a world (saved or from a file); new sketch strokes are asked about first. */
-  function openWorld(w: WorldFile, from: Source) {
-    if (sketchDirty()) return ask('sketch', () => void generate(w, { from }), false);
-    void generate(w, { from });
+  function openWorld(w: WorldFile, from: Source, name?: string) {
+    if (sketchDirty()) return ask('sketch', () => void generate(w, { from, name }), false);
+    void generate(w, { from, name });
   }
 
   // The room server's worlds (World › Library, hosting) read and open this tab's world through these.
@@ -1781,7 +1887,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   const noteSheet = $derived(shell.phone && !!noteSel && !selection && (!shell.section || shell.card));
   // A new place chosen on a phone comes up as a strip (name and actions) over the map.
   $effect(() => {
-    if (!selection) shell.card = false;
+    if (selectedId === null) shell.card = false;
     else if (untrack(() => shell.phone && !shell.section)) shell.snap = 'peek';
   });
 
@@ -1833,6 +1939,12 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     fitDesign: (bid, floors) => D.fitDesign(bid, floors),
   });
 
+  /** A town or place of the map as Select lists it. */
+  function featureThing(f: Feature): Thing {
+    const h = f.extent_ft / 2;
+    return { kind: SETTLEMENT_KINDS.includes(f.kind) ? 'settlement' : 'site', id: f.id, name: renames[f.id] ?? f.name, town: null, removable: f.id.startsWith('c:'), bbox: [f.x - h, f.y - h, f.x + h, f.y + h] };
+  }
+
   const Sel = selectTools({
     view,
     get edits() {
@@ -1850,12 +1962,30 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     go,
     openTool: (k: ToolKey) => openTool(k),
     changedFrom: () => (backToSelect = true),
-    openTown: (t: Thing, tool: 'streets' | 'townwall') => openTown(t, tool),
-    hasStreets: (t: Thing) => {
-      const f = t.kind === 'settlement' && t.id ? overlay?.features.find((g) => g.id === t.id) : undefined;
-      return !!f && !!T.streetsCard(f)?.ok;
+    openTown,
+    info: (t: Thing) => void thingCard(t),
+    hasInfo: (t: Thing) => !!t.id && !!overlay?.features.some((f) => f.id === t.id),
+    openCard: thingCard,
+    closeCard: () => (selectSeq++, (selection = null)),
+    cardOn: (t: Thing) => !!t.id && samePlace(selectedId ?? undefined, t.id),
+    placeAt: async (p, far) => {
+      if (view.interior) return null;
+      let f = view.labels?.hit(...view.cam.worldToScreen(p[0], p[1])) ?? null;
+      if (f && !SETTLEMENT_KINDS.includes(f.kind) && layoutIndexOf(f.id) < 0) f = null;
+      if (!f && far && overlay) {
+        const hit = await view.gen.query(p[0], p[1]);
+        if (hit?.kind === 'settlement') f = settlementAt(overlay, hit.x, hit.y);
+      }
+      return f && featureThing(f);
     },
-    info: (t: Thing) => void thingInfo(t),
+    cardThing: () => {
+      const s = selection;
+      if (!s) return null;
+      if (s.kind === 'feature') return featureThing(s.feature);
+      const h = s.hit.size_ft / 2;
+      return { kind: s.kind, id: s.hit.id, name: renames[s.hit.id] ?? s.hit.name ?? null, town: null, removable: false, bbox: [s.hit.x - h, s.hit.y - h, s.hit.x + h, s.hit.y + h] };
+    },
+    deletesFromCard: (id: string) => !!P.unsettleAction(id),
     editPocket: (t: Thing) => {
       const b = t.bbox;
       view.flyTo({ cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, zoom: view.cam.zoom });
@@ -1986,6 +2116,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     applyEdits,
     syncTool,
     drawnBuilding,
+    framePlan,
     flyToSize,
   });
 
@@ -2095,6 +2226,12 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   const editTool = $derived<ToolKey | null>(
     shell.section === 'edit' ? toolOf({ tab: shell.tabs.edit, buildMode: B.buildMode, townPart: T.townPart, selectPurpose: Sel.purpose, linkOn: L.linkOn }) : null,
   );
+  /** Edit's header: the tool open, or the group looked at while its own is another. */
+  const editTitle = $derived.by(() => {
+    if (!editTool || editTool === 'select') return 'Edit';
+    const { group, label } = TOOL[editTool];
+    return group === shell.group ? label : (GROUPS.find((g) => g.key === shell.group)?.label ?? label);
+  });
   shell.toolNow = () => editTool;
   $effect(() => {
     const g = editTool && TOOL[editTool].group;
@@ -2424,6 +2561,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       .map((f) => ({ id: f.id, name: renames[f.id] ?? f.name, kind: f.kind, what: siteWhat(f) }));
   });
 
+  /** The place selected, by id: its card shown anew after a change is still the same place's. */
   const selectedId = $derived(selection ? (selection.kind === 'feature' ? selection.feature.id : selection.hit.id) : null);
   const npcsHere = $derived.by<[string, Npc][]>(() => {
     if (!selectedId) return [];
@@ -2465,8 +2603,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     }
     if (/^[bd]:/.test(id)) {
       const p = await view.gen.place(id);
-      const hit = id.startsWith('b:') ? await P.below.hitOf(id) : p ? await view.gen.query(p.x, p.y) : null;
-      if (hit && (hit.kind === 'building' || hit.kind === 'district') && hit.id === id) {
+      const hit = p ? await hitOf(id, p) : null;
+      if (hit) {
         if (view.interior) view.exitBuilding();
         return select(hit.kind === 'building' ? { kind: 'building', hit } : { kind: 'district', hit });
       }
@@ -2568,7 +2706,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     let place = n ? n.location : { id };
     if (!place) return;
     if (setAside(place.id)) return toast('That place was set aside when the world was remade or upgraded: it is no longer on the map');
-    if (removedKind(place.id)) return toast(`${nameOf(place.id)} ${place.id.startsWith('was:') ? 'came out anew when the world was upgraded' : 'was removed'}: it is no longer on the map`);
+    if (removedKind(place.id)) return toast(`${nameOf(place.id)} ${place.id.startsWith('was:') ? 'came out anew when the world was upgraded' : 'was deleted'}: it is no longer on the map`);
     // (At a building drawn by hand's created id: into it, as at its building id.)
     const pair = drawnPair(place.id);
     if (pair && place.id === pair.c && !pair.entry.removed && pair.entry.structure !== 'ruin') place = { ...place, id: pair.b };
@@ -2762,20 +2900,83 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   const clampZoom = (z: number) => Math.max(view.cam.minZoom, Math.min(view.cam.maxZoom, z));
 
   /** Fly to frame `size` ft round a point in the part of the map the UI leaves open (beside the
-   * place card and the dock, above a phone's sheet and tab bar). */
-  function flyToSize(x: number, y: number, size: number) {
+   * place card and the dock, above a phone's sheet and tab bar), at `minPpf` px per ft or closer. */
+  function flyToSize(x: number, y: number, size: number, minPpf = 0) {
+    const { W, H, left, top, w, h } = freeMap();
+    const zoom = clampZoom(Math.max(zoomFor(size, w, h), minPpf > 0 ? Math.log2(minPpf) : -Infinity));
+    const ppf = 2 ** zoom;
+    view.flyTo({ cx: x + (W / 2 - (left + w / 2)) / ppf, cy: y + (H / 2 - (top + h / 2)) / ppf, zoom });
+  }
+
+  /** The part of the map the UI leaves open (screen px); `beside`: beside the map's buttons and the floors too. */
+  function freeMap(beside = false) {
     const [W, H] = [view.cam.width, view.cam.height];
     const css = getComputedStyle(document.documentElement);
     const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
     const left = !shell.phone && selection ? 324 : 0;
-    const right = px('--dock-w');
+    let right = px('--dock-w');
     const top = px('--top-h') + 12;
-    const bottom = px('--sheet-h') + px('--tabbar-h');
+    let bottom = px('--sheet-h') + px('--tabbar-h');
+    if (beside) {
+      const controls = document.querySelector('[data-map-controls]')?.getBoundingClientRect();
+      if (controls) right = Math.max(right, W - controls.left + 8);
+      // (A row along the bottom where height is short, else in the buttons' column.)
+      const floors = document.querySelector('.floors.row')?.getBoundingClientRect();
+      if (floors) bottom = Math.max(bottom, H - floors.top + 8);
+    }
     const [w, h] = [Math.max(160, W - left - right), Math.max(160, H - top - bottom)];
-    const zoom = clampZoom(zoomFor(size, w, h));
-    const ppf = 2 ** zoom;
-    view.flyTo({ cx: x + (W / 2 - (left + w / 2)) / ppf, cy: y + (H / 2 - (top + h / 2)) / ppf, zoom });
+    return { W, H, left, top, w, h };
   }
+
+  /** The plan in view centred in the open part of the map, zoomed out if it does not fit there (but
+   * its squares are never made too small to work on: a wide site is then centred only). */
+  function framePlan() {
+    const layer = view.interior;
+    if (!layer) return;
+    const it = layer.interior;
+    // (Measured as it lies on the screen: the view may be turned.)
+    const [cos, sin] = [Math.cos(view.cam.turn), Math.sin(view.cam.turn)];
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    it.levels[layer.currentLevel].cells.forEach((c, k) => {
+      if (c < 0) return;
+      const [i, j] = [k % it.nx, Math.floor(k / it.nx)];
+      for (const [x, y] of [layer.toWorld(i, j), layer.toWorld(i + 1, j), layer.toWorld(i, j + 1), layer.toWorld(i + 1, j + 1)].map(([a, b]) => [a * cos - b * sin, a * sin + b * cos])) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+    });
+    if (x0 > x1) return;
+    const { W, H, left, top, w, h } = freeMap(true);
+    const fit = Math.log2(Math.min((w - 24) / (x1 - x0), (h - 24) / (y1 - y0)));
+    const least = Math.log2(PLAN_SQUARE_PX / 5);
+    const zoom = clampZoom(Math.min(view.cam.zoom, Math.max(fit, least)));
+    const ppf = 2 ** zoom;
+    const [x, y] = [(x0 + x1) / 2 + (W / 2 - (left + w / 2)) / ppf, (y0 + y1) / 2 + (H / 2 - (top + h / 2)) / ppf];
+    framed = { cx: x * cos + y * sin, cy: y * cos - x * sin, zoom, w, h };
+    view.flyTo({ cx: framed.cx, cy: framed.cy, zoom });
+  }
+  /** The plan framed anew once the panel or the window has taken more of the map, unless the map was moved since. */
+  $effect(() => {
+    void [shell.snap, shell.collapsed, shell.phone, shell.low, shell.card];
+    if (!D.designer) return void (framed = null);
+    let timer = 0;
+    const again = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const [f, c] = [framed, view.cam];
+        if (!f || Math.abs(c.zoom - f.zoom) > 0.01 || Math.hypot(c.cx - f.cx, c.cy - f.cy) * c.ppf > 4) return;
+        const { w, h } = freeMap(true);
+        if (w < f.w || h < f.h) framePlan();
+      }, 400);
+    };
+    again();
+    window.addEventListener('resize', again);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', again);
+    };
+  });
+  /** Where the plan was last framed, and the room it had (px). */
+  let framed: { cx: number; cy: number; zoom: number; w: number; h: number } | null = null;
+  /** A plan's square (5 ft) is kept this wide when the plan is framed (px). */
+  const PLAN_SQUARE_PX = 16;
 
   function flyToSelection(s: Selection) {
     if (s.kind === 'feature') flyToSize(s.feature.x, s.feature.y, frameSize(s.feature));
@@ -2875,7 +3076,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   // world's history).
   const canUndo = $derived((void D.designVersion, void sketchVersion, void undoHistory.version, D.designer ? D.designer.canUndo : sketchOn ? sketcher.canUndo : undoHistory.canUndo || !!P.added));
   const canRedo = $derived((void D.designVersion, void undoHistory.version, D.designer ? D.designer.canRedo : !sketchOn && undoHistory.canRedo));
-  const undoLabel = $derived(D.designer || sketchOn ? null : (undoHistory.undoLabel ?? (P.added ? `Take back ${P.added.name}` : null)));
+  const undoLabel = $derived(D.designer || sketchOn ? null : (undoHistory.undoLabel ?? (P.added ? `added ${P.added.name}` : null)));
   const redoLabel = $derived(D.designer || sketchOn ? null : undoHistory.redoLabel);
 
   /** The battlemap grid, shown or not (kept by the map across worlds). */
@@ -3011,7 +3212,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       () => (playOn ? play.escape() : false),
       () => !!S.placer()?.escape(),
       () => !!G.groundArmed?.escape(),
-      () => (Sel.tool ? Sel.clear() : false),
+      () => (Sel.tool ? Sel.escape() : false),
       ...B.escapes,
       () => !!T.townTool?.reset(),
       () => !!T.streetTool?.reset(),
@@ -3021,6 +3222,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       () => (sketchOn && underlay.adjust ? ((underlay.adjust = false), true) : false),
       () => (townOn && townUnderlay.adjust ? ((townUnderlay.adjust = false), true) : false),
       () => (T.townMerging ? ((T.townMerging = false), true) : false),
+      () => (T.newDistrict ? ((T.newDistrict = false), true) : false),
       () => (townOn && (T.townPatch !== null || T.townCorner !== null) ? ((T.townPatch = null), (T.townCorner = null), true) : false),
       () => (P.placeArmed ? (P.disarmPlace(), true) : false),
       () => (pickTool ? ((pickTool = null), syncTool(), true) : false),
@@ -3083,7 +3285,13 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       if (!playOn) N.openNote(id);
     };
     view.setRoomNotes(roomNotesOn);
-    view.onOverlay = (o) => (overlay = o);
+    view.onOverlay = (o) => {
+      overlay = o;
+      // (The card of a village or town just added: its people are counted after it is on the map.)
+      const s = selection?.kind === 'feature' && selection.feature.id.startsWith('c:') ? selection.feature : null;
+      const f = s && o?.features.find((g) => g.id === s.id);
+      if (f && f.detail !== s.detail) selection = { kind: 'feature', feature: f };
+    };
     const onKey = createKeyHandler(() => keymap, () => shell.help || shell.account || !!shell.ask || !!versionAsk || !!openAsk || !!restoreAsk);
     window.addEventListener('keydown', onKey);
     // Changes not yet stored are stored before the page goes.
@@ -3157,11 +3365,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     working={busy ? (progress !== null ? `${status} ${Math.round(progress * 100)}%` : status) : null}
     menuOpen={shell.menu === 'main'}
     onMenu={() => (shell.menu = shell.menu === 'main' ? null : 'main')}
-    onLibrary={() => {
-      go('world', 'library');
-      shell.collapsed = false;
-      if (shell.phone && shell.snap === 'peek') shell.snap = 'half';
-    }}
+    onLibrary={showLibrary}
   >
     {#snippet search()}
       {#if overlay}
@@ -3194,7 +3398,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       <MainMenu
         {world}
         onNewWorld={() => go('world', 'generate')}
-        onLibrary={() => go('world', 'library')}
+        onWorlds={showLibrary}
+        onDownload={() => void downloadWorld()}
         onResetSession={playOn ? () => play.resetSession() : null}
         onClose={() => (shell.menu = null)}
       />
@@ -3214,8 +3419,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       waiting={Q.waitBar}
       title="Place"
       icon="pin"
-      onClose={() => ((selection = null), (shell.card = false))}
-      back={shell.section ? { label: SECTIONS.find((s) => s.key === shell.section)?.label ?? 'panel', go: () => (shell.card = false) } : undefined}
+      bare
+      onClose={closeCard}
     >
       {#snippet children(peek)}
         {#if selection}{@render placeCard(selection, true, peek)}{/if}
@@ -3296,7 +3501,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
               </div>
             {/if}
           {:else}
-            <LibraryTab {world} {busy} unexported={unexportedCount} keeps={syncKeeps} onOpen={openWorld} onDownload={() => void downloadWorld()} onCopyLink={() => void copyLink()} onBackup={backupLibrary} onRestore={restoreLibrary} onStartOver={D.startOver} hosting={hostingRoom} onHost={(id) => void hostRoom(id)} {hostBusy} onStopHosting={() => play.leaveRoom()} />
+            <LibraryTab {world} {busy} unexported={unexportedCount} keeps={syncKeeps} onOpen={openWorld} onDownload={() => void downloadWorld()} onCopyLink={() => void copyLink()} onBackup={backupLibrary} onRestore={restoreLibrary} onStartOver={D.startOver} hosting={hostingRoom} onHost={(id) => void hostRoom(id)} {hostBusy} onStopHosting={() => play.leaveRoom()} onSay={(t) => void toast(t)} />
           {/if}
         {/if}
       {/snippet}
@@ -3309,11 +3514,11 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       </button>
     {/snippet}
     {#snippet editStrip(peek: boolean)}
-      <EditStrip tool={editTool} {peek} off={toolsOff} onTool={(t) => void openTool(t)} />
+      <EditStrip tool={editTool} {peek} off={toolsOff} onTool={(t) => void openTool(t)} started={editTool === 'rooms' && (!!D.designer || canDesign || canPocket)} />
     {/snippet}
     <Dock
       waiting={Q.waitBar}
-      title={editTool && editTool !== 'select' ? TOOL[editTool].label : 'Edit'}
+      title={editTitle}
       icon="pencil"
       strip={editStrip}
       actions={selectButton}
@@ -3407,8 +3612,6 @@ import { pocketTools } from './editor/tools/pockets.svelte';
             bind:wallSpacing={T.wallSpacing}
             bind:wallName={T.wallName}
             onStreets={(reqs, what) => void T.streetChanges(reqs, what)}
-            onLayOut={() => void T.streetChange({ op: 'lay_out_by_hand' }, 'lay out')}
-            onBack={() => (T.streetBackAsk = true)}
             onStreet={(req, what) => void T.streetChange(req, what)}
             onStreetFinish={(closed) => T.streetTool?.finish(closed)}
             onStreetBack={() => T.streetTool?.back()}
@@ -3419,10 +3622,9 @@ import { pocketTools } from './editor/tools/pockets.svelte';
             picking={T.townPicking}
             onChangeTown={() => (T.townPicking = !T.townPicking)}
             names={renames}
-            hiddenIds={edits.hidden ?? []}
-            onRename={rename}
-            onHide={N.setHidden}
-            onPatch={(p) => ((T.townPatch = p), (T.townCorner = null))}
+            newDistrict={T.newDistrict}
+            onNewDistrict={(on) => (T.newDistrict = on)}
+            onSettings={townSettings}
             part={T.townPart}
           />{/if}
         {:else if groundOn}
@@ -3618,7 +3820,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
 
   {#if noteSel && !selection && !shell.phone}{@render noteCard(noteSel, false, shell.short && !!shell.section)}{/if}
   {#if shell.phone && noteSel && shell.section && !shell.card}
-    <button class="chip" onclick={() => ((shell.card = true), (shell.snap = 'half'))}><Icon name="note" size={16} /><span>{notePath?.room ?? 'Note'}</span><Icon name="chevron-up" size={16} /></button>
+    <button class="chip" data-chip onclick={() => ((shell.card = true), (shell.snap = 'half'))}><Icon name="note" size={16} /><span>{notePath?.room ?? 'Note'}</span><Icon name="chevron-up" size={16} /></button>
   {/if}
   {#snippet noteCard(id: string, docked: boolean, peek: boolean)}
     <NoteCard
@@ -3628,7 +3830,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       path={notePath}
       note={notes[id]}
       points={N.pointsInRoom}
-      onSave={(n) => N.saveNote(id, n)}
+      onSave={N.saveNote}
       onRename={id.startsWith('r:') ? (name) => rename(id, name) : undefined}
       onAddPoint={id.startsWith('r:') ? () => N.pickNotePoint() : undefined}
       onMove={id.startsWith('m:') ? () => N.pickNotePoint(id) : undefined}
@@ -3643,15 +3845,16 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     {@render placeCard(selection, false, (shell.short && !!shell.section) || (shell.section === 'play' && !cardOpen))}
   {/if}
   {#if shell.phone && selection && shell.section && !shell.card}
-    <button class="chip" onclick={() => ((shell.card = true), (shell.snap = 'half'))}><Icon name="pin" size={16} /><span>{here?.name ?? 'Selected place'}</span><Icon name="chevron-up" size={16} /></button>
+    <button class="chip" data-chip onclick={() => ((shell.card = true), (shell.snap = 'half'))}><Icon name="pin" size={16} /><span>{here?.name ?? 'Selected place'}</span><Icon name="chevron-up" size={16} /></button>
   {/if}
 
   {#snippet placeCard(sel: Selection, docked: boolean, peek: boolean)}
     <InfoPanel
       {docked}
       {peek}
-      play={shell.section === 'play'}
-      onMore={shell.section === 'play' && !(shell.short && !!shell.section) ? () => (cardOpen = true) : undefined}
+      back={docked && shell.section ? { label: SECTIONS.find((s) => s.key === shell.section)?.label ?? 'panel', go: () => (shell.card = false) } : undefined}
+      play={shell.section === 'play' || (playOn && shell.section !== 'edit')}
+      onMore={shell.section === 'play' && !(shell.short && !!shell.section) ? () => (docked ? (shell.snap = 'half') : (cardOpen = true)) : undefined}
       selection={sel}
       {renames}
       notes={placeNotes}
@@ -3674,7 +3877,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       onOpen={openNotebook}
       onAdd={addHere}
       onDown={sel.kind === 'feature' && wildDown?.id === sel.feature.id ? () => void view.enterBuilding(wildDown!.site) : undefined}
-      {...sel.kind === 'feature' && sel.feature.id.startsWith('c:')
+      {...editFromSelect(sel.kind === 'feature' && sel.feature.id.startsWith('c:')
         ? P.createdActions(sel.feature.id)
         : sel.kind === 'building' && drawnBuilding(sel.hit.id)
           ? P.createdActions(sel.hit.id)
@@ -3682,17 +3885,29 @@ import { pocketTools } from './editor/tools/pockets.svelte';
             ? B.generatedActions(sel.hit)
             : sel.kind === 'feature' && SETTLEMENT_KINDS.includes(sel.feature.kind)
               ? { hidden: placeHidden.includes(sel.feature.id), onHide: (hide: boolean) => N.setHidden(sel.feature.id, hide) }
-              : {}}
+              : {})}
       onUnsettle={sel.kind === 'feature' ? P.unsettleAction(sel.feature.id) : undefined}
       settle={sel.kind === 'feature' ? Q.settleCard(sel.feature) : null}
       below={P.below.belowCard(sel, shell.section !== 'play')}
+      tab={sel.kind === 'feature' ? T.cardTab(sel.feature.id) : undefined}
+      onTab={(t) => {
+        if (sel.kind === 'feature') T.setCardTab(sel.feature.id, t);
+        // (Tapped on a phone's strip: the sheet comes up to show it.)
+        if (docked && shell.snap === 'peek') shell.snap = 'half';
+      }}
+      town={sel.kind === 'feature' && T.streetsCard(sel.feature)?.ok ? townCard(sel.feature) : null}
+      wantPlan={T.wantPlan}
       knownFor={sel.kind === 'feature' ? Q.knownFor(sel.feature.id) : null}
       roof={sel.kind === 'district' ? (edits.roofs?.[sel.hit.id] ?? null) : null}
       onRoof={sel.kind === 'district' ? (m) => Q.setRoofs(sel.hit.id, m) : undefined}
-      streets={sel.kind === 'feature' ? T.streetsCard(sel.feature) : undefined}
-      onStreets={sel.kind === 'feature' ? () => T.openStreets(sel.feature) : undefined}
+      streets={sel.kind === 'feature' ? T.streetsCard(sel.feature) : sel.kind === 'district' ? districtStreets(sel.hit.settlement) : undefined}
+      onStreets={sel.kind === 'feature'
+        ? () => T.openStreets(sel.feature)
+        : sel.kind === 'district'
+          ? () => openTown({ kind: 'district', id: sel.hit.id, town: layoutFeature(sel.hit.settlement)?.id ?? null, bbox: [sel.hit.x, sel.hit.y, sel.hit.x, sel.hit.y] })
+          : undefined}
       onFly={() => selection && flyToSelection(selection)}
-      onClose={() => (selection = null)}
+      onClose={closeCard}
       onEnter={async () => {
         if (selection?.kind !== 'building') return false;
         view.lastWay = { at: [selection.hit.x, selection.hit.y], kind: 'enter', t: performance.now() };
@@ -3719,6 +3934,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     hexes={{ on: hexesOn, grid: hexGrid(edits), set: !!edits.hexes?.[HEX_KEY] }}
     onHexes={(on) => view.setHexes(on)}
     onHexGrid={setHexGrid}
+    weather={playOn ? { live: true, settings: (void playVersion, play.weatherSettings), set: (c) => play.setWeather(c) } : { live: false, settings: weatherStore.settings, set: (c) => weatherStore.set(c) }}
     onZoom={zoomStep}
     onWhole={wholeMap}
     onUndo={undoAny}

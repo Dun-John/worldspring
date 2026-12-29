@@ -3,12 +3,14 @@
   // snapped to the 5-ft grid, and say what it is, its storeys, roof shape and material. Each
   // footprint drawn becomes a building. Editing one: change its options, or draw again to move
   // or reshape it.
+  import { tapped } from '../shell/layout.svelte';
   import type { BuildingFuncs } from '../../gen/protocol';
   import type { BuildSettings, BuildShape } from '../../editor/build';
   import Icon from '../Icon.svelte';
   import type { IconName } from '../icons';
   import BuildingOptions from './BuildingOptions.svelte';
   import ToolPanel from './ToolPanel.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     settings: BuildSettings;
@@ -40,15 +42,15 @@
 {#snippet changing()}Editing <b>{editing}</b>{/snippet}
 
 <ToolPanel title="Building" {near} {peek} {onZoomIn} changing={editing ? changing : undefined} {onDone}>
-  <div class="ws-seg" role="radiogroup" aria-label="Shape">
+  <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Shape">
     {#each SHAPES as s (s.key)}
-      <button class:on={settings.shape === s.key} aria-pressed={settings.shape === s.key} onclick={() => shape(s.key)} title="{s.label} ({s.kbd})"><Icon name={s.icon} size={16} />{s.label}</button>
+      <button class:on={settings.shape === s.key} role="radio" aria-checked={settings.shape === s.key} onclick={() => shape(s.key)} title="{s.label} ({s.kbd})"><Icon name={s.icon} size={16} />{s.label}</button>
     {/each}
   </div>
   <!-- (What it is and its storeys show; its roof and the rest fold.) -->
   {#if !peek}<BuildingOptions bind:settings {funcs} {editing} {onSave} part="main" />{/if}
   {#snippet hint()}
-    <div class="ws-hint">{editing ? 'Draw on the map to move or reshape it: ' : ''}{SHAPES.find((s) => s.key === settings.shape)?.hint}</div>
+    <div class="ws-hint">{editing ? 'Draw on the map to move or reshape it: ' : ''}{tapped(SHAPES.find((s) => s.key === settings.shape)?.hint ?? '')}</div>
   {/snippet}
   {#snippet more()}
     <BuildingOptions bind:settings {funcs} {editing} {onSave} part="rest" />

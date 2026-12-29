@@ -1,7 +1,9 @@
 <script lang="ts">
-  // Where the open world's changes are kept (saveStatus.svelte.ts): a line with its button (World ›
-  // Library, Play's Online menu), or, `compact`, a small chip on the map that opens the Library. The
-  // tooltip says what is kept where.
+  // Where the open world's changes are kept (saveStatus.svelte.ts): the line in World › Library
+  // (its Save button is the Library's own; this one only tries a failed save again), one row with
+  // its button (`row`, Play's Online menu), or, `compact`, a small chip on the map that opens the
+  // Library. The tooltip says what is kept where; in the Library the ⓘ
+  // button unfolds it (touch has no tooltips).
   import { account, retrySave, saveToAccount, saveWords } from '../online/saveStatus.svelte';
   import { online } from '../online/online.svelte';
   import Icon from './Icon.svelte';
@@ -13,10 +15,8 @@
     /** One menu row (`.ws-opt`, Play's Online menu): the words left, the button right. */
     row?: boolean;
     onOpen?: () => void;
-    /** "Save to account" (the first time): instead of saving under the default name. */
-    onSave?: () => void;
   }
-  let { compact = false, row = false, onOpen, onSave }: Props = $props();
+  let { compact = false, row = false, onOpen }: Props = $props();
 
   // ("Saved … just now" moves on.)
   let now = $state(Date.now());
@@ -27,14 +27,14 @@
   });
   const words = $derived(saveWords(account.kind, now));
   let note = $state('');
+  /** The tip is unfolded (the Library's line). */
+  let told = $state(false);
   let working = $state(false);
 
   async function act() {
     note = '';
-    if (words.action === 'sign-in') shell.account = true;
-    else if (words.action === 'retry') retrySave();
+    if (words.action === 'retry') retrySave();
     else if (words.action === 'save') {
-      if (onSave) return onSave();
       working = true;
       note = await saveToAccount();
       working = false;
@@ -67,12 +67,12 @@
   <div class="save-status" class:bad={account.kind === 'failed'}>
     <div class="ws-row">
       <span class="what" title={words.tip}><Icon name={words.icon} size={16} /><span>{words.text}</span></span>
-      {#if words.action}
-        <button class="ws-btn" class:primary={words.action !== 'sign-in'} onclick={act} disabled={working}>{working ? 'Saving…' : words.actionLabel}</button>
+      <button class="ws-icon-btn" onclick={() => (told = !told)} aria-expanded={told} aria-label="What is kept where" title={words.tip}><Icon name="info" size={16} /></button>
+      {#if words.action === 'retry'}
+        <button class="ws-btn" onclick={act} disabled={working}>{words.actionLabel}</button>
       {/if}
     </div>
-    <div class="ws-muted tip">{words.tip}</div>
-    {#if note}<div class="note">{note}</div>{/if}
+    {#if told}<div class="ws-muted tip" role="note">{words.tip}</div>{/if}
   </div>
 {/if}
 
@@ -108,10 +108,6 @@
     color: var(--warn);
   }
   .tip {
-    font-size: 12px;
-  }
-  .note {
-    color: var(--danger);
     font-size: 12px;
   }
 </style>

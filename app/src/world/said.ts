@@ -18,7 +18,7 @@ export function upgradeSaid(u: Upgrade, aside: number, edited: boolean): string 
   const play = u.played ? ` Play starts afresh: version ${versionLabel(u.from)} keeps its session.` : '';
   const land = u.reshaped ? ` ${LAND_SAID}` : '';
   if (!u.anew) return `Upgraded from version ${versionLabel(u.from)}: check that your changes still sit where they should.${land}${play}`;
-  const set = aside ? ` ${aside} ${aside === 1 ? 'change' : 'changes'} made on them ${aside === 1 ? 'is' : 'are'} set aside (Notes › Gazetteer › Set aside).` : '';
+  const set = aside ? ` ${aside} ${aside === 1 ? 'change' : 'changes'} made on them ${aside === 1 ? 'is' : 'are'} set aside (Notes › Gazetteer › Deleted & set aside).` : '';
   const stay = edited ? ' Names and notes on coasts, rivers, ranges and forests stay, and so do objects, ground, crossings and towns laid out by hand: check that they still suit the ground.' : '';
   return `Upgraded to version ${versionLabel(GEN_VERSION)}: every town and site came out anew.${land}${set}${stay}${play}`;
 }

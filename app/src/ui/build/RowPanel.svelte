@@ -1,11 +1,13 @@
 <script lang="ts">
   // Build › Row: buildings along a path, facing it, on one side or both.
+  import { tapped } from '../shell/layout.svelte';
   import type { BuildingFuncs } from '../../gen/protocol';
   import type { RowSettings, StampSettings } from '../../editor/quick';
   import type { QuickInfo } from '../BuildPanel.svelte';
   import ToolPanel from './ToolPanel.svelte';
   import { PATH_KINDS, PATH_WIDTH } from '../../editor/paths';
   import { WARDS, categoriesOf, label } from './util';
+  import { radios } from '../roving';
 
   interface Props {
     row: RowSettings;
@@ -36,9 +38,9 @@
 </script>
 
 <ToolPanel title="Row" {near} {peek} {onZoomIn} startOver {onDrop} {quick} place="Place the row" {onPlace}>
-  <div class="ws-seg" role="radiogroup" aria-label="Side">
+  <div class="ws-seg" role="radiogroup" use:radios aria-label="Side">
     {#each SIDES as s (s.key)}
-      <button class:on={row.side === s.key} aria-pressed={row.side === s.key} onclick={() => (row.side = s.key)}>{s.label}</button>
+      <button class:on={row.side === s.key} role="radio" aria-checked={row.side === s.key} onclick={() => (row.side = s.key)}>{s.label}</button>
     {/each}
   </div>
   <label class="switch">
@@ -46,15 +48,15 @@
     <input type="checkbox" class="ws-switch" bind:checked={row.road.on} />
   </label>
   {#if row.road.on}
-    <div class="ws-seg" role="radiogroup" aria-label="Road kind">
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Road kind">
       {#each PATH_KINDS as k (k.key)}
-        <button class:on={row.road.kind === k.key} aria-pressed={row.road.kind === k.key} onclick={() => (row.road = { ...row.road, kind: k.key, width: k.width })}>{k.label}</button>
+        <button class:on={row.road.kind === k.key} role="radio" aria-checked={row.road.kind === k.key} onclick={() => (row.road = { ...row.road, kind: k.key, width: k.width })}>{k.label}</button>
       {/each}
     </div>
     <div class="ws-hint">In a town it becomes one of its streets.</div>
   {/if}
   {#snippet hint()}
-    <div class="ws-hint">Drag along a street, or click each corner and press Enter: buildings line the path, facing it, on the side you choose. Left and right are as you walk along it.</div>
+    <div class="ws-hint">Drag along a street, or {tapped('click')} each corner and press Enter: buildings line the path, facing it, on the side you choose. Left and right are as you walk along it.</div>
   {/snippet}
   {#snippet more()}
     {#if row.road.on}
@@ -64,17 +66,17 @@
       </label>
     {/if}
     <label class="ws-field">
-      Ward
+      Kind of area
       <select class="ws-input" bind:value={row.ward}>
         {#each WARDS as w (w)}<option value={w}>{label(w)}</option>{/each}
       </select>
     </label>
     <div class="ws-field">
-      Kinds
+      Buildings
       <div class="tints">
-        {#if !row.kinds.length}<span class="ws-hint">The ward’s homes and now and then a trade</span>{/if}
+        {#if !row.kinds.length}<span class="ws-hint">The usual homes there, and now and then a trade</span>{/if}
         {#each row.kinds as k (k)}
-          <button class="ws-chip on" onclick={() => (row.kinds = row.kinds.filter((x) => x !== k))} title="Take it out of the mix">{kindName(k)} ×</button>
+          <button class="ws-chip on" onclick={() => (row.kinds = row.kinds.filter((x) => x !== k))} title="Remove it from the mix">{kindName(k)} ×</button>
         {/each}
       </div>
       <select class="ws-input" value="" onchange={(e) => (addKind(e.currentTarget.value), (e.currentTarget.value = ''))} aria-label="Add a kind">
@@ -92,16 +94,16 @@
       </select>
     </div>
     <label class="ws-slider">
-      <span>Depth</span><output>{row.depth ? `${row.depth} ft` : 'By the ward'}</output>
+      <span>Depth</span><output>{row.depth ? `${row.depth} ft` : 'By the area'}</output>
       <input type="range" min="0" max="120" step="5" bind:value={row.depth} />
     </label>
     <label class="ws-slider">
       <span>Gaps</span><output>{Math.round(row.gaps * 100)}%</output>
       <input type="range" min="0" max="0.5" step="0.05" bind:value={row.gaps} />
     </label>
-    <div class="ws-seg" role="radiogroup" aria-label="Facing">
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Facing">
       {#each FACINGS as f (f.label)}
-        <button class:on={stamp.facing === f.deg} aria-pressed={stamp.facing === f.deg} onclick={() => (stamp.facing = f.deg)} title={f.deg == null ? 'Front toward the nearest street' : `Front toward the ${f.label.toLowerCase()}`}>{f.label}</button>
+        <button class:on={stamp.facing === f.deg} role="radio" aria-checked={stamp.facing === f.deg} onclick={() => (stamp.facing = f.deg)} title={f.deg == null ? 'Front toward the nearest street' : `Front toward the ${f.label.toLowerCase()}`}>{f.label}</button>
       {/each}
     </div>
     <label class="switch">

@@ -1,6 +1,8 @@
 <script lang="ts">
   // Edit › Build › Select: what a click found (the top one open: its kind, name and town, Delete
   // and Change), or what a box or lasso holds, counted by kind, with "Delete all that can be".
+  // A town, place, district or building has its own card, which the click opens: here it is only a
+  // row among others found there, with Join and Leave.
   import type { SelectTools } from '../editor/tools/select.svelte';
   import { KIND_WORDS, countOf, foldedWords } from '../editor/select';
   import { FENCE_KINDS } from '../editor/fence';
@@ -8,6 +10,7 @@
   import Icon from './Icon.svelte';
   import ToolPanel from './build/ToolPanel.svelte';
   import { shell } from './shell/layout.svelte';
+  import { radios } from './roving';
 
   interface Props {
     sel: SelectTools;
@@ -31,6 +34,8 @@
   const leavable = $derived(sel.things.filter((t) => sel.leavable(t) && !sel.leaveBlock(t)));
   const partOfTown = $derived(sel.things.filter((t) => sel.joinable(t) || sel.leavable(t)));
   const num = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  /** Whether a click's list has anything the open thing's own card does not. */
+  const listed = $derived(!sel.area && (sel.things.length > 1 || (sel.things.length === 1 && (!sel.carded(sel.things[0]) || sel.joinable(sel.things[0]) || sel.leavable(sel.things[0])))));
   /** A click's list shows this many rows; the rest are folded by kind until asked for. */
   const ROWS = 8;
   let unfolded = $state(false);
@@ -56,7 +61,7 @@
 {/snippet}
 
 {#snippet drag()}
-  <div class="ws-seg" role="radiogroup" aria-label="Drag draws">
+  <div class="ws-seg" role="radiogroup" use:radios aria-label="Drag draws">
     <button class:on={!sel.lasso} role="radio" aria-checked={!sel.lasso} onclick={() => (sel.lasso = false)}>Box</button>
     <button class:on={sel.lasso} role="radio" aria-checked={sel.lasso} onclick={() => (sel.lasso = true)}>Lasso</button>
   </div>
@@ -89,7 +94,7 @@
         {#each sel.counts as c (c.kind)}
           <div class="row">
             <span class="ws-grow">{c.words}</span>
-            {#if c.can < c.n}<span class="ws-muted">{c.can ? `${c.can} can be removed` : "can't be removed yet"}</span>{/if}
+            {#if c.can < c.n}<span class="ws-muted">{c.can ? `${c.can} can be deleted` : "can't be deleted yet"}</span>{/if}
             <!-- (Each kind's own Delete, in place of Build › Clear.) -->
             {#if c.can && sel.counts.length > 1}<button class="ws-btn quiet danger kind-del" disabled={sel.busy} onclick={() => sel.removeKind(c.kind)} title="Delete {countOf(c.kind, c.can)}" aria-label="Delete {countOf(c.kind, c.can)}"><Icon name="trash" size={16} /></button>{/if}
           </div>
@@ -98,9 +103,9 @@
       {#if !members}{@render joinLeave()}{/if}
       <div class="actions">
         <button class="ws-btn danger" disabled={!all.length || sel.busy} onclick={() => void sel.remove(all)}><Icon name="trash" size={16} /> Delete all that can be{all.length ? ` (${all.length})` : ''}</button>
-        <button class="ws-btn" onclick={() => sel.clear()}>Clear</button>
+        <button class="ws-btn" onclick={() => sel.clear()}>Deselect</button>
       </div>
-    {:else if sel.things.length}
+    {:else if listed}
       <div class="sel-list" role="list" aria-label="What is here">
         {#each sel.things.slice(0, limit) as t, k (k)}
           {@const town = sel.townName(t)}
@@ -111,8 +116,10 @@
             </button>
             {#if k === sel.open}
               {@const part = sel.partOf(t)}
+              {@const own = sel.carded(t)}
+              {#if !own || part}
               <div class="body">
-                {#if town}<div class="ws-muted">in {town}</div>{/if}
+                {#if town && !own}<div class="ws-muted">in {town}</div>{/if}
                 {#if part}<div class="ws-muted">{part}</div>{/if}
                 {#if sel.joinable(t) || sel.leavable(t)}
                   {@const block = sel.leaveBlock(t)}
@@ -123,21 +130,17 @@
                   {#if block}<div class="ws-muted">Can't leave: {block.charAt(0).toLowerCase() + block.slice(1)}.</div>{/if}
                   {@render picker()}
                 {/if}
+                {#if !own}
                 <div class="actions">
                   {#if can(t)}
                     <button class="ws-btn danger" disabled={sel.busy} onclick={() => void sel.remove([t])}><Icon name="trash" size={16} /> Delete</button>
                   {:else if t.kind !== 'pocket'}
-                    <span class="ws-muted">can't be removed yet</span>
+                    <span class="ws-muted">can't be deleted yet</span>
                   {/if}
-                  {#if sel.changeable(t)}<button class="ws-btn" onclick={() => void sel.change(t)}><Icon name="pencil" size={16} /> Change</button>{/if}
+                  {#if sel.changeable(t)}<button class="ws-btn" onclick={() => void sel.change(t)}><Icon name="pencil" size={16} /> {t.kind === 'street' || t.kind === 'district' ? 'Change in Streets' : 'Change'}</button>{/if}
                   {#if t.kind === 'pocket' && links.editPocket}<button class="ws-btn" onclick={() => links.editPocket?.(t)} title="Its card in Rooms: kind, hidden, deep site"><Icon name="pencil" size={16} /> Edit pocket</button>{/if}
-                  {#if links.info && t.kind !== 'pocket'}<button class="ws-btn quiet" onclick={() => links.info?.(t)} title="Its card, as a click outside Edit shows it"><Icon name="info" size={16} /> Info</button>{/if}
+                  {#if links.info && links.hasInfo?.(t)}<button class="ws-btn quiet" onclick={() => links.info?.(t)} title="Its card, as a click outside Edit shows it"><Icon name="info" size={16} /> Info</button>{/if}
                 </div>
-                {#if links.openTown && links.hasStreets?.(t)}
-                  <div class="actions">
-                    <button class="ws-btn" onclick={() => links.openTown?.(t, 'streets')} title="Re-plan its streets, wards and lots"><Icon name="wards" size={16} /> Streets</button>
-                    <button class="ws-btn" onclick={() => links.openTown?.(t, 'townwall')} title="Its walls, gates and towers"><Icon name="tower" size={16} /> Town wall</button>
-                  </div>
                 {/if}
                 {#if sel.fenced(t)}
                   <div class="actions">
@@ -151,6 +154,7 @@
                   </div>
                 {/if}
               </div>
+              {/if}
             {/if}
           </div>
         {/each}

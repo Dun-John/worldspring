@@ -2,8 +2,10 @@
   // Build › Fence: a hedge, fence or wall drawn by hand (clicked corner by corner or dragged), a gate put in
   // one that is on the map, or a gap cut through fences with the eraser. Select (A) changes or takes away
   // one already there.
+  import { tapped } from '../shell/layout.svelte';
   import { ERASER_WIDTHS, FENCE_KINDS, type FenceMode, type FenceSettings } from '../../editor/fence';
   import ToolPanel from './ToolPanel.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     fence: FenceSettings;
@@ -27,23 +29,24 @@
 {/snippet}
 
 <ToolPanel title="Fence" {near} {peek} zoomText="draw" {onZoomIn} {peekHint}>
-  <div class="ws-seg" role="radiogroup" aria-label="What to do">
+  <div class="ws-seg" role="radiogroup" use:radios aria-label="What to do">
     {#each MODES as m (m.key)}
-      <button class:on={fence.mode === m.key} aria-pressed={fence.mode === m.key} title={m.title} onclick={() => (fence = { ...fence, mode: m.key })}>{m.label}</button>
+      <button class:on={fence.mode === m.key} role="radio" aria-checked={fence.mode === m.key} title={m.title} onclick={() => (fence = { ...fence, mode: m.key })}>{m.label}</button>
     {/each}
   </div>
   {#if fence.mode === 'draw'}
-    <div class="kinds" role="radiogroup" aria-label="Kind">
+    <div class="kinds" role="radiogroup" use:radios aria-label="Kind">
       {#each FENCE_KINDS as k (k.key)}
         <button class="ws-chip" class:on={fence.kind === k.key} role="radio" aria-checked={fence.kind === k.key} onclick={() => (fence = { ...fence, kind: k.key })}>{k.label}</button>
       {/each}
     </div>
   {/if}
+  {#if !peek}<div class="ws-hint">{fence.mode === 'draw' ? rule : tapped(`${MODES.find((m) => m.key === fence.mode)?.title}.`)}</div>{/if}
   {#snippet more()}
     {#if fence.mode === 'erase'}
-      <div class="ws-seg" role="radiogroup" aria-label="Gap width">
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Gap width">
         {#each ERASER_WIDTHS as w (w)}
-          <button class:on={fence.eraser === w} aria-pressed={fence.eraser === w} onclick={() => (fence = { ...fence, eraser: w })}>{w} ft</button>
+          <button class:on={fence.eraser === w} role="radio" aria-checked={fence.eraser === w} onclick={() => (fence = { ...fence, eraser: w })}>{w} ft</button>
         {/each}
       </div>
     {:else}
@@ -53,9 +56,9 @@
   {#snippet hint()}
     <div class="ws-hint">
       {#if fence.mode === 'draw'}
-        Click its corners, then press Enter or double-click to end it (click the first corner to close it), or press and drag it freehand. {rule} Select (A) changes or takes away a fence that is there.
+        {tapped('Click')} its corners, then press Enter or {tapped('double-click')} to end it ({tapped('click')} the first corner to close it), or press and drag it freehand. Select (A) changes or deletes a fence that is there.
       {:else if fence.mode === 'gate'}
-        Click on any fence or hedge on the map to put a 5 ft gate in it.
+        {tapped('Click')} on any fence or hedge on the map to put a 5 ft gate in it.
       {:else}
         Press and drag over a stretch of fence, hedge or wall to cut a gap in it, as wide as chosen under More options.
       {/if}

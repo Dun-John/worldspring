@@ -1,7 +1,9 @@
 <script lang="ts">
   // Bottom left: the scale bar, and on screens with a pointer, where the cursor is (the square
-  // under it on a battlemap). Panels stacked above it read its height from --readout-h.
+  // under it on a battlemap). Panels stacked above it read its height from --readout-h,
+  // the floors' bar beside it its width from --readout-w.
   import type { HudState } from '../../render/MapView';
+  import { shell } from './layout.svelte';
 
   interface Props {
     hud: HudState;
@@ -14,9 +16,9 @@
 
   const MILE = 5280;
 
-  // Scale bar: the largest 1/2/5 × 10^k length that fits in ~140 px.
+  // Scale bar: the largest 1/2/5 × 10^k length that fits in ~140 px (inside on a phone ~60, and no cursor lines: the floors stand beside it).
   const scale = $derived.by(() => {
-    const maxFt = 140 * hud.ftPerPx;
+    const maxFt = (inside && shell.phone ? 60 : 140) * hud.ftPerPx;
     const useMiles = maxFt >= MILE;
     const unit = useMiles ? MILE : 1;
     const max = maxFt / unit;
@@ -26,17 +28,19 @@
   });
 
   let height = $state(0);
+  let width = $state(0);
   $effect(() => {
     document.documentElement.style.setProperty('--readout-h', `${height}px`);
+    document.documentElement.style.setProperty('--readout-w', `${width}px`);
   });
 
   const fmt = (n: number, d = 0) => n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
 </script>
 
-<div class="readout" data-over-map bind:clientHeight={height}>
+<div class="readout" data-over-map bind:clientHeight={height} bind:offsetWidth={width}>
   <div class="scalebar" style:width="{scale.px}px"></div>
   <div class="mono">{scale.label}</div>
-  {#if hud.cursor && !play}
+  {#if hud.cursor && !play && !(inside && shell.phone)}
     <div class="cursor mono">
       {fmt(hud.cursor.x / MILE, 2)} mi, {fmt(hud.cursor.y / MILE, 2)} mi
       {#if hud.cursor.elev !== null}· {fmt(hud.cursor.elev)} ft{/if}
