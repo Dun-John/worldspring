@@ -1012,7 +1012,7 @@ match req {
         if let Some(f) = fill {
             if let BlockFill::Generated { ward, lots, height, .. } = f {
                 if hand::ward_of(ward).is_none() {
-                    return Err(format!("no ward {ward}"));
+                    return Err(format!("no kind of area {ward}"));
                 }
                 if lots.as_deref().is_some_and(|l| !crate::world::LOT_SIZES.contains(&l)) {
                     return Err(format!("lots: one of {}", crate::world::LOT_SIZES.join(", ")));
@@ -1059,7 +1059,7 @@ match req {
             return Err("side: l or r".into());
         }
         if hand::ward_of(ward).is_none() {
-            return Err(format!("no ward {ward}"));
+            return Err(format!("no kind of area {ward}"));
         }
         if !(10.0..=200.0).contains(depth) {
             return Err("depth: 10 to 200 ft".into());

@@ -81,7 +81,7 @@ async fn family(app: &Shared, id: &str, restore: bool) -> Result<Fam, String> {
         "p" => fam(Run::Notebook, "delete_plot"),
         "m" | "r" => Fam { each: true, ..fam(Run::Notebook, "delete_note") },
         "o" => fam(Run::Scatter, "remove_objects"),
-        "x" => return Err(format!("{id} is a clear (generated objects taken away): restore brings them back")),
+        "x" => return Err(format!("{id} is a clear (generated objects deleted): restore brings them back")),
         "h" | "i" | "g" => fam(Run::Ground, "delete_plateau"),
         "e" => fam(Run::Waters, "delete_water"),
         "q" => fam(Run::Harbour, "remove_wharves"),

@@ -391,7 +391,7 @@ fn way_out(site: &Site, plan: &TownPlan, mesh: &Mesh, v: usize) -> Result<Vec<P>
             }
         }
     }
-    Err("no way out of the wall there: water, the wall or nothing but patch edges further than 2,400 ft lie beyond that corner".into())
+    Err("no way out of the wall there: water, the wall or nothing but area edges further than 2,400 ft lie beyond that corner".into())
 }
 
 /// The gates the town's wall is laid with (the plan's, less those taken out, and those put in

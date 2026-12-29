@@ -606,7 +606,7 @@ pub fn diff(old: &SiteDesign, old_it: &Interior, new: &SiteDesign, new_it: &Inte
     for oi in 0..no {
         let k = key(old, oi);
         if !(0..nn).any(|li| key(new, li) == k) {
-            out.insert(format!("level {k}"), json!("taken away"));
+            out.insert(format!("level {k}"), json!("deleted"));
         }
     }
     Value::Object(out)

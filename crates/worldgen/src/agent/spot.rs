@@ -230,7 +230,7 @@ fn creation_spot_inner(world: &World, t0: &T0, kind: &str, under: Option<&str>, 
                 None => {
                     // Built over: a tower can be a building (its ground cleared), anything else goes outside the built-up area.
                     let far = if farther && !short { farther_clear(world, t0, kind, p) } else { None };
-                    let tower = if kind == "tower" { "; for a tower here, create_building with func wizard_tower and clear: true takes away what is in the way" } else { "" };
+                    let tower = if kind == "tower" { "; for a tower here, create_building with func wizard_tower and clear: true deletes what is in the way" } else { "" };
                     match far {
                         Some(d) if short => format!("{what}; no clear spot within 400 ft, the nearest is {} ft away{tower}", ft(d)),
                         Some(d) => format!("{what}; no clear spot within 400 ft, the nearest is ({}, {}), {} ft away{tower}", crate::core::round(p[0] + d[0]), crate::core::round(p[1] + d[1]), ft(d)),
@@ -709,7 +709,7 @@ fn spot_check(
 
 /// What `clear` says to a footprint over more of the world's buildings than a scan holds.
 pub fn too_many() -> String {
-    format!("that would take away more than {BLOCKER_CAP} of the world's buildings: ask for a smaller footprint")
+    format!("that would delete more than {BLOCKER_CAP} of the world's buildings: ask for a smaller footprint")
 }
 
 /// The name a building put on `poly` gets: its trade's in the nearest settlement's culture, seeded by its id (else what it is: "House").

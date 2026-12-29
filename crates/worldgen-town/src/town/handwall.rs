@@ -52,7 +52,7 @@ pub struct Ring {
 pub fn around_patches(world: &World, t0: &T0, index: usize, patches: &[usize], street_gates: bool) -> Result<Ring, String> {
     let s = super::settlement(t0, index).ok_or("not a settlement")?;
     if s.tier < Tier::Town {
-        return Err("a village has no patches: give the wall's line (pts)".into());
+        return Err("a village has no areas: give the wall's line (pts)".into());
     }
     let plan = super::town_plan(world, t0, index).ok_or("not a town")?;
     let center = [s.x, s.y];
@@ -62,10 +62,10 @@ pub fn around_patches(world: &World, t0: &T0, index: usize, patches: &[usize], s
     let nf = plan.mesh.faces.len();
     let listed = |p: usize| p < nf && plan.mesh.faces[p].len() >= 3 && plan.face_ok[p] && !plan.wet[p] && (p < plan.n_inner || plan.ward[p].is_some() || ward[p].is_some());
     if patches.is_empty() {
-        return Err("around_patches: at least one patch (get_town_plan lists them)".into());
+        return Err("around_patches: at least one area (get_town_plan lists them)".into());
     }
     if let Some(p) = patches.iter().find(|&&p| !listed(p)) {
-        return Err(format!("patch {p} is not one of the town's patches (get_town_plan lists them)"));
+        return Err(format!("area {p} is not one of the town's areas (get_town_plan lists them)"));
     }
     let set: FastSet<usize> = patches.iter().copied().collect();
     let in_set = |f: i32| f >= 0 && set.contains(&(f as usize));
@@ -94,10 +94,10 @@ pub fn around_patches(world: &World, t0: &T0, index: usize, patches: &[usize], s
     if pieces.len() > 1 {
         // (A patch outside the town on its own: it isn't one of the town's.)
         if let Some(p) = pieces.iter().find(|q| q.iter().all(|&f| f >= plan.n_inner)).map(|q| q[0]) {
-            return Err(format!("patch {p} is not one of the town's patches: it lies outside the town (get_town_plan marks the town's in_town)"));
+            return Err(format!("area {p} is not one of the town's areas: it lies outside the town (get_town_plan marks the town's in_town)"));
         }
         let list: Vec<String> = pieces.iter().map(|p| format!("[{}]", p.iter().map(|q| q.to_string()).collect::<Vec<_>>().join(", "))).collect();
-        return Err(format!("those patches are not one piece: {} (a ring goes round one piece: add the patches between them, or make a wall for each)", list.join(" and ")));
+        return Err(format!("those areas are not one piece: {} (a ring goes round one piece: add the areas between them, or make a wall for each)", list.join(" and ")));
     }
     // The sides with a patch of the set on one side only, chained into loops.
     let mut adj: FastMap<usize, Vec<usize>> = FastMap::default();
@@ -126,7 +126,7 @@ pub fn around_patches(world: &World, t0: &T0, index: usize, patches: &[usize], s
     starts.sort_unstable();
     if let Some(&v) = starts.iter().find(|v| adj[*v].len() > 2) {
         let q = world_pt(v);
-        return Err(format!("those patches meet only at corner {v} ({:.0}, {:.0}): a ring can't pass a corner twice; add a patch there or leave one out", q[0], q[1]));
+        return Err(format!("those areas meet only at corner {v} ({:.0}, {:.0}): a ring can't pass a corner twice; add an area there or leave one out", q[0], q[1]));
     }
     let mut used: FastSet<usize> = FastSet::default();
     let mut loops: Vec<Vec<usize>> = Vec::new();
@@ -148,7 +148,7 @@ pub fn around_patches(world: &World, t0: &T0, index: usize, patches: &[usize], s
         loops.push(lp);
     }
     let ring_area = |lp: &[usize]| area(&lp.iter().map(|&v| mesh.pos[v]).collect::<Vec<_>>()).abs();
-    let outer = loops.iter().max_by(|a, b| ring_area(a).total_cmp(&ring_area(b))).cloned().ok_or("those patches have no outline")?;
+    let outer = loops.iter().max_by(|a, b| ring_area(a).total_cmp(&ring_area(b))).cloned().ok_or("those areas have no outline")?;
     let local: Vec<P> = outer.iter().map(|&v| mesh.pos[v]).collect();
     // (Patches inside the ring that were not asked for: the holes of the set.)
     let enclosed: Vec<usize> = (0..nf).filter(|&f| !set.contains(&f) && listed(f) && contains(&local, centroid(&mesh.face_pts(f)))).collect();
@@ -163,7 +163,7 @@ pub fn around_patches(world: &World, t0: &T0, index: usize, patches: &[usize], s
         vs.pop();
     }
     if vs.len() > RING_MAX_CORNERS {
-        return Err(format!("a ring round those patches has {} corners (at most {RING_MAX_CORNERS}): wall fewer patches, or give its line (pts)", vs.len()));
+        return Err(format!("a ring round those areas has {} corners (at most {RING_MAX_CORNERS}): wall fewer areas, or give its line (pts)", vs.len()));
     }
     // Not on the town's own wall where it stands.
     if ch.walls.unwrap_or(plan.walled) {
@@ -179,7 +179,7 @@ pub fn around_patches(world: &World, t0: &T0, index: usize, patches: &[usize], s
             let (a, b) = (vs[i], vs[(i + 1) % vs.len()]);
             if on_wall.contains(&(a.min(b), a.max(b))) {
                 let q = world_pt(a);
-                return Err(format!("the ring's side from corner {a} ({:.0}, {:.0}) to corner {b} runs on the town's own wall: leave out the patches on the town's edge there, or take its walls down (edit_town walls: false)", q[0], q[1]));
+                return Err(format!("the ring's side from corner {a} ({:.0}, {:.0}) to corner {b} runs on the town's own wall: leave out the areas on the town's edge there, or take its walls down (edit_town walls: false)", q[0], q[1]));
             }
         }
     }

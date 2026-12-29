@@ -1690,12 +1690,12 @@ struct TownPlan {
 }
 
 /// Why a patch can't be laid out as a park (generated or set by hand).
-pub(super) const PARK_WET: &str = "too much of that patch is on the water for a park (more than 15%)";
-pub(super) const PARK_SHUT: &str = "no street comes to that patch: a park needs a way in from a street";
+pub(super) const PARK_WET: &str = "too much of that area is on the water for a park (more than 15%)";
+pub(super) const PARK_SHUT: &str = "no street comes to that area: a park needs a way in from a street";
 pub(super) const PARK_OUT: &str = "parks are laid out inside the town";
-pub(super) const PARK_SMALL: &str = "that patch is too small for a park (its block under 9,000 sq ft or 60 ft across)";
-pub(super) const PARK_CLIFF: &str = "a cliff crosses that patch: too steep for a park";
-pub(super) const PARK_SLIVER: &str = "too small for a park once its streets are cut: built on as a common ward's";
+pub(super) const PARK_SMALL: &str = "that area is too small for a park (its block under 9,000 sq ft or 60 ft across)";
+pub(super) const PARK_CLIFF: &str = "a cliff crosses that area: too steep for a park";
+pub(super) const PARK_SLIVER: &str = "too small for a park once its streets are cut: built on as a common area";
 
 impl TownPlan {
     fn usable(&self, i: usize) -> bool {

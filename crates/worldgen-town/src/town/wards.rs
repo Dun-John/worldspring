@@ -113,21 +113,21 @@ pub(super) fn changes(plan: &TownPlan, e: &TownEdit, center: P) -> (Changes, Vec
     for pe in &e.patches {
         let p = pe.p as usize;
         if let Err(why) = patch_here(plan, p, local(pe.at)) {
-            aside.push(format!("patch {p}: {why}"));
+            aside.push(format!("area {p}: {why}"));
             continue;
         }
         match pe.ward.as_deref().map(parse_ward) {
             Some(Ok(w)) => {
                 ch.ward.insert(p, w);
             }
-            Some(Err(why)) => aside.push(format!("patch {p}: {why}")),
+            Some(Err(why)) => aside.push(format!("area {p}: {why}")),
             None => {}
         }
         match pe.lots.as_deref().map(lot_factor) {
             Some(Ok(f)) => {
                 ch.lots.insert(p, f);
             }
-            Some(Err(why)) => aside.push(format!("patch {p}: {why}")),
+            Some(Err(why)) => aside.push(format!("area {p}: {why}")),
             None => {}
         }
         if pe.reroll > 0 {
@@ -143,7 +143,7 @@ pub(super) fn changes(plan: &TownPlan, e: &TownEdit, center: P) -> (Changes, Vec
             Some(Ok(k)) => {
                 ch.park.insert(p, k);
             }
-            Some(Err(why)) => aside.push(format!("patch {p}: {why}")),
+            Some(Err(why)) => aside.push(format!("area {p}: {why}")),
             None => {}
         }
         match pe.district.as_deref().map(|d| if !in_a_district(plan, p, ch.ward.get(&p).copied()) { Err(OUTSIDE_DISTRICT.to_string()) } else { super::districts::parse(plan, d) }) {
@@ -155,7 +155,7 @@ pub(super) fn changes(plan: &TownPlan, e: &TownEdit, center: P) -> (Changes, Vec
                 }
                 ch.district.insert(p, t);
             }
-            Some(Err(why)) => aside.push(format!("patch {p}: {why}")),
+            Some(Err(why)) => aside.push(format!("area {p}: {why}")),
             None => {}
         }
     }
@@ -171,9 +171,9 @@ pub(super) fn changes(plan: &TownPlan, e: &TownEdit, center: P) -> (Changes, Vec
     // Merges once every ward is set (a patch joins a neighbour as that one now is).
     let (ward, _) = ch.wards(plan);
     for (p, q) in merges {
-        match (q < plan.mesh.faces.len()).then(|| merge_ok(plan, &ward, p, q)).unwrap_or_else(|| Err("no such patch".into())) {
+        match (q < plan.mesh.faces.len()).then(|| merge_ok(plan, &ward, p, q)).unwrap_or_else(|| Err("no such area".into())) {
             Ok(()) => ch.merge.push((p, q)),
-            Err(why) => aside.push(format!("patch {p}: {why}")),
+            Err(why) => aside.push(format!("area {p}: {why}")),
         }
     }
     (ch, aside)

@@ -521,7 +521,7 @@ async fn host_building(app: &Shared, rawq: String) -> Result<(String, String, [f
             let l = worldgen::town::layout(w, t0, li);
             let Some(b) = l.building(bi) else {
                 let taken = w.file.edits.buildings.get(&id).is_some_and(|e| e.removed);
-                return Err(if taken { format!("{id} was taken away (restore brings it back)") } else { format!("in_building: no building {id}") });
+                return Err(if taken { format!("{id} was deleted (restore brings it back)") } else { format!("in_building: no building {id}") });
             };
             let name = agent::building_label(w, t0, &id).unwrap_or_else(|| b.label().to_string());
             match b.structure {

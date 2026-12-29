@@ -465,7 +465,7 @@ async fn set_hill(app: &Shared, a: &Value) -> Result<Value, String> {
         if let Some(id) = &id
             && e.plateaus.get(id).is_none_or(|p| p.hill.is_none())
         {
-            return Err(format!("{id} was taken away meanwhile"));
+            return Err(format!("{id} was deleted meanwhile"));
         }
         if !changed && e.plateaus.len() >= ground::MAX_PLATEAUS {
             return Err(format!("a world holds at most {} plateaus and hills", ground::MAX_PLATEAUS));
@@ -552,7 +552,7 @@ async fn restore_islets(app: &Shared, a: &Value) -> Result<Value, String> {
     app.edit("agent", 0, move |e| {
         for (i, id) in ids.iter().enumerate() {
             if !e.hidden.contains(id) {
-                return Err(format!("{}: {id} is not taken away", crate::tools::args::item(single, i)));
+                return Err(format!("{}: {id} is not deleted", crate::tools::args::item(single, i)));
             }
         }
         for id in &ids {

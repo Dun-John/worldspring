@@ -28,7 +28,7 @@ pub(super) fn parse_ward(name: &str) -> Result<Option<Ward>, String> {
         "farm" => Ward::Farm,
         "park" => Ward::Park,
         "empty" => return Ok(None),
-        _ => return Err(format!("ward must be one of {}", TOWN_WARDS.join(", "))),
+        _ => return Err(format!("ward (a kind of area) must be one of {}", TOWN_WARDS.join(", "))),
     }))
 }
 
@@ -77,10 +77,10 @@ pub(super) fn square_here(plan: &TownPlan, v: usize, at: P) -> Result<(), String
 }
 
 /// Why no square opens at corner `v` with these wards.
-const NO_SQUARE: &str = "no square opens there: it needs three streets or more meeting between patches built on lots, inside the walls and off the water";
+const NO_SQUARE: &str = "no square opens there: it needs three streets or more meeting between areas built on lots, inside the walls and off the water";
 
 /// Why a close can't be set on a temple's patch.
-const NO_CLOSE: &str = "no temple stands on that patch to have a close round it";
+const NO_CLOSE: &str = "no temple stands on that area to have a close round it";
 
 /// Why a close can't be set on a temple's patch with a square at a corner.
 const SQUARE_THERE: &str = "a square opens at its corner";
@@ -89,9 +89,9 @@ const SQUARE_THERE: &str = "a square opens at its corner";
 const AT_CLOSE: &str = "a temple's close is at that corner: its houses face the close, not the streets";
 
 /// Why a garden can't be set on a patch.
-const NOT_PARK: &str = "only a park's patch is laid out as a garden: give it the park ward first";
+const NOT_PARK: &str = "only a park's area is laid out as a garden: make it a park first";
 /// Why a patch outside the town's districts (a farm's, open country) takes none.
-pub(super) const OUTSIDE_DISTRICT: &str = "a district holds the town's patches only: this one is open country, in no district";
+pub(super) const OUTSIDE_DISTRICT: &str = "a district holds the town's areas only: this one is open country, in no district";
 
 /// Whether patch `p` is in one of the town's districts as generated (in the town or its sprawl),
 /// or joins one with the ward `w` it is given by hand (R6 P8: built on, not a farm's,
@@ -143,13 +143,13 @@ fn has_temple(world: &World, t0: &T0, plan: &TownPlan, index: usize, p: usize) -
 /// Whether patch `p` is one to set (`at`: its middle as planned, local ft).
 pub(super) fn patch_here(plan: &TownPlan, p: usize, at: P) -> Result<(), String> {
     if p >= plan.mesh.faces.len() || plan.mesh.faces[p].len() < 3 || !plan.face_ok[p] {
-        return Err("no such patch".into());
+        return Err("no such area".into());
     }
     if plan.wet[p] {
-        return Err("that patch is on the water".into());
+        return Err("that area is on the water".into());
     }
     if dist(centroid(&plan.mesh.face_pts(p)), at) > TownEdit::SAME_AT_FT {
-        return Err("the town was laid out anew: that patch is somewhere else now".into());
+        return Err("the town was laid out anew: that area is somewhere else now".into());
     }
     Ok(())
 }
@@ -157,13 +157,13 @@ pub(super) fn patch_here(plan: &TownPlan, p: usize, at: P) -> Result<(), String>
 /// Whether patch `p` can join neighbour `q`'s district (both building on lots, as they will be).
 pub(super) fn merge_ok(plan: &TownPlan, ward: &[Option<Ward>], p: usize, q: usize) -> Result<(), String> {
     if p == q {
-        return Err("a patch can't merge with itself".into());
+        return Err("an area can't merge with itself".into());
     }
     let face = &plan.mesh.faces[p];
     let m = face.len();
-    let Some(e) = (0..m).find(|&e| plan.mesh.labels[p][e] == q as i32) else { return Err(format!("patch {q} is not next to patch {p}")) };
+    let Some(e) = (0..m).find(|&e| plan.mesh.labels[p][e] == q as i32) else { return Err(format!("area {q} is not next to area {p}")) };
     if !groupable(ward[p]) || !groupable(ward[q]) {
-        return Err("only wards built on lots merge (merchant, craft, common, noble, slum, docks, military, temple)".into());
+        return Err("only kinds of area built on lots merge (merchant, craft, common, noble, slum, docks, military, temple)".into());
     }
     if plan.main_edge(face[e], face[(e + 1) % m]) {
         return Err("a main street runs between them".into());
@@ -191,7 +191,7 @@ fn round1(p: P) -> [f64; 2] {
 fn town_of<'a>(t0: &'a T0, world: &World, index: usize) -> Result<(&'a crate::t0::settle::Settlement, Rc<TownPlan>), String> {
     let s = super::super::settlement(t0, index).ok_or("not a settlement")?;
     if s.tier < Tier::Town {
-        return Err("a village has no wards: it grows along its roads".into());
+        return Err("a village has no areas: it grows along its roads".into());
     }
     let plan = super::super::town_plan(world, t0, index).ok_or("not a town")?;
     Ok((s, plan))
@@ -532,7 +532,7 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
             e.walls = None;
             e.wall = Default::default();
         }
-        Some(r) => return Err(format!("reset: all, corners, patches, squares or walls, not {r}")),
+        Some(r) => return Err(format!("reset: all, corners, patches (every area), squares or walls, not {r}")),
     }
     let mut asked: Vec<usize> = Vec::new();
     // Corners one by one.
@@ -566,9 +566,9 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
         for &p in &req.equalize {
             let p = p as usize;
             if p >= plan.mesh.faces.len() {
-                return Err(format!("equalize patch {p}: no such patch"));
+                return Err(format!("equalize area {p}: no such area"));
             }
-            patch_here(&plan, p, centroid(&plan.mesh.face_pts(p))).map_err(|why| format!("equalize patch {p}: {why}"))?;
+            patch_here(&plan, p, centroid(&plan.mesh.face_pts(p))).map_err(|why| format!("equalize area {p}: {why}"))?;
             let before: Vec<P> = mesh.face_pts(p);
             mesh.equalize(&plan.vf, p, &|v| plan.pinned[v], 0.9);
             for (k, &v) in plan.mesh.faces[p].clone().iter().enumerate() {
@@ -608,10 +608,10 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
     for pr in &req.patches {
         let p = pr.patch as usize;
         if p >= plan.mesh.faces.len() {
-            return Err(format!("patch {p}: no such patch"));
+            return Err(format!("area {p}: no such area"));
         }
         let at = centroid(&plan.mesh.face_pts(p));
-        patch_here(&plan, p, at).map_err(|why| format!("patch {p}: {why}"))?;
+        patch_here(&plan, p, at).map_err(|why| format!("area {p}: {why}"))?;
         if pr.as_generated {
             e.patches.retain(|x| x.p as usize != p);
             continue;
@@ -627,13 +627,13 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
         match pr.ward.as_deref() {
             Some("auto") => pe.ward = None,
             Some(w) => {
-                let parsed = parse_ward(w).map_err(|why| format!("patch {p}: {why}"))?;
+                let parsed = parse_ward(w).map_err(|why| format!("area {p}: {why}"))?;
                 // (A park only where one can be laid out: mostly dry, with a way in.)
                 if parsed == Some(Ward::Park)
                     && plan.ward[p] != Some(Ward::Park)
                     && let Some(why) = plan.park_refused[p]
                 {
-                    return Err(format!("patch {p}: {why}"));
+                    return Err(format!("area {p}: {why}"));
                 }
                 pe.ward = (parsed != plan.ward[p]).then(|| w.to_string());
             }
@@ -642,7 +642,7 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
         match pr.lots.as_deref() {
             Some("auto") => pe.lots = None,
             Some(l) => {
-                lot_factor(l).map_err(|why| format!("patch {p}: {why}"))?;
+                lot_factor(l).map_err(|why| format!("area {p}: {why}"))?;
                 pe.lots = Some(l.to_string());
             }
             None => {}
@@ -650,7 +650,7 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
         match &pr.merge_with {
             None => {}
             Some(Value::String(n)) if n == "none" || n == "auto" => pe.merge_with = None,
-            Some(v) => pe.merge_with = Some(v.as_u64().filter(|q| (*q as usize) < plan.mesh.faces.len()).ok_or_else(|| format!("patch {p}: merge_with a neighbouring patch, or \"none\""))? as u32),
+            Some(v) => pe.merge_with = Some(v.as_u64().filter(|q| (*q as usize) < plan.mesh.faces.len()).ok_or_else(|| format!("area {p}: merge_with a neighbouring area, or \"none\""))? as u32),
         }
         if pr.reroll {
             pe.reroll += 1;
@@ -660,28 +660,28 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
             Some(Value::String(a)) if a == "auto" => pe.close = None,
             Some(Value::Bool(on)) => {
                 let w = match pe.ward.as_deref() {
-                    Some(n) => parse_ward(n).map_err(|why| format!("patch {p}: {why}"))?,
+                    Some(n) => parse_ward(n).map_err(|why| format!("area {p}: {why}"))?,
                     None => plan.ward[p],
                 };
                 if *on && w != Some(Ward::Temple) {
-                    return Err(format!("patch {p}: only a temple's patch has a close"));
+                    return Err(format!("area {p}: only a temple's area has a close"));
                 }
                 if *on && !plan.closes.contains(&p) && !has_temple(world, t0, &plan, index, p) {
-                    return Err(format!("patch {p}: {NO_CLOSE}"));
+                    return Err(format!("area {p}: {NO_CLOSE}"));
                 }
                 pe.close = (*on != plan.closes.contains(&p)).then_some(*on);
             }
-            Some(_) => return Err(format!("patch {p}: close: true, false or \"auto\"")),
+            Some(_) => return Err(format!("area {p}: close: true, false or \"auto\"")),
         }
         if let Some(d) = &pr.district {
             let w = match e.patches[k].ward.as_deref() {
-                Some(n) => Some(parse_ward(n).map_err(|why| format!("patch {p}: {why}"))?),
+                Some(n) => Some(parse_ward(n).map_err(|why| format!("area {p}: {why}"))?),
                 None => None,
             };
             if !in_a_district(&plan, p, w) && d.trim() != "auto" {
-                return Err(format!("patch {p}: {OUTSIDE_DISTRICT}"));
+                return Err(format!("area {p}: {OUTSIDE_DISTRICT}"));
             }
-            let mut d = super::super::districts::resolve(world, &plan, index, &mut e, p, d).map_err(|why| format!("patch {p}: {why}"))?;
+            let mut d = super::super::districts::resolve(world, &plan, index, &mut e, p, d).map_err(|why| format!("area {p}: {why}"))?;
             std::mem::swap(&mut e.patches[k].district, &mut d);
         }
         let pe = &mut e.patches[k];
@@ -689,13 +689,13 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
             None => {}
             Some("auto") => pe.park = None,
             Some(k) => {
-                parse_park(k).map_err(|why| format!("patch {p}: {why}"))?;
+                parse_park(k).map_err(|why| format!("area {p}: {why}"))?;
                 let w = match pe.ward.as_deref() {
-                    Some(n) => parse_ward(n).map_err(|why| format!("patch {p}: {why}"))?,
+                    Some(n) => parse_ward(n).map_err(|why| format!("area {p}: {why}"))?,
                     None => plan.ward[p],
                 };
                 if w != Some(Ward::Park) {
-                    return Err(format!("patch {p}: {NOT_PARK}"));
+                    return Err(format!("area {p}: {NOT_PARK}"));
                 }
                 pe.park = Some(k.to_string());
             }
@@ -714,7 +714,7 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
         let (ward, group) = ch.wards(&plan);
         let sq = super::super::squares::spots(&plan, &ch, &ward, &group, &|_| false).0;
         if plan.mesh.faces[pr.patch as usize].iter().any(|u| sq.iter().any(|s| s.0 == *u)) {
-            return Err(format!("patch {}: {SQUARE_THERE}", pr.patch));
+            return Err(format!("area {}: {SQUARE_THERE}", pr.patch));
         }
     }
     // Squares, once every ward is set (one opens only where three streets meet between lots).
@@ -801,7 +801,7 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
     // A close asked for that isn't laid out (no room: `NO_ROOM`) is refused.
     let laid = built_closes(&after, &mesh, center);
     if let Some(pr) = req.patches.iter().find(|pr| matches!(pr.close, Some(Value::Bool(true))) && !laid.contains(&(pr.patch as usize))) {
-        return Err(format!("patch {}: {NO_ROOM}", pr.patch));
+        return Err(format!("area {}: {NO_ROOM}", pr.patch));
     }
     asked.sort();
     asked.dedup();
@@ -875,7 +875,7 @@ pub fn change(world: &World, t0: &T0, index: usize, req: &TownRequest) -> Result
     }
     if !stayed.is_empty() {
         report["corners"]["short"] = json!(stayed.into_iter().take(20).collect::<Vec<_>>());
-        report["corners"]["why"] = json!("a corner goes only as far as keeps every patch round it convex");
+        report["corners"]["why"] = json!("a corner goes only as far as keeps every area round it convex");
     }
     if !lost.is_empty() {
         report["functions_lost"] = json!(lost);
@@ -935,7 +935,7 @@ pub fn set_aside(world: &World, t0: &T0) -> Vec<(String, String)> {
         if s.tier < Tier::Town && streets_only && dist(e.at, [s.x, s.y]) <= TownEdit::SAME_AT_FT {
             continue;
         } else if s.tier < Tier::Town {
-            out.push((k.clone(), if streets_only { "the village was laid out anew (it moved)" } else { "a village has no wards" }.into()));
+            out.push((k.clone(), if streets_only { "the village was laid out anew (it moved)" } else { "a village has no areas" }.into()));
         } else if dist(e.at, [s.x, s.y]) > TownEdit::SAME_AT_FT {
             out.push((k.clone(), "the town was laid out anew (it moved)".into()));
         } else if let Some(plan) = super::super::town_plan(world, t0, index) {

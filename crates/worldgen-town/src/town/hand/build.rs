@@ -600,7 +600,7 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
                     }
                     BlockFill::Generated { ward, lots, height, reroll, close } => {
                         let Some(w) = ward_of(ward) else {
-                            problems.push((format!("{li}/k{id}"), "no such ward"));
+                            problems.push((format!("{li}/k{id}"), "no such kind of area"));
                             break 'fill;
                         };
                         let salt = |h: u64| if *reroll == 0 { h } else { hash3(h, *reroll as i64, 0x7e70, 1) };
@@ -742,7 +742,7 @@ pub fn build_hand(world: &World, t0: &T0, index: usize) -> Option<HandBuilt> {
     }
     for (&r, row) in &recs.rows {
         let (Some(line), Some(w)) = (lines.get(&row.street), ward_of(&row.ward)) else {
-            problems.push((format!("{li}/r{r}"), "no such street or ward"));
+            problems.push((format!("{li}/r{r}"), "no such street or kind of area"));
             continue;
         };
         if r >= MAX_ROWS {

@@ -167,7 +167,7 @@ pub fn not_generated(world: &World, t0: &T0, id: &str) -> String {
 /// ruin has no storeys.
 pub fn piece_edit(world: &World, p: &Piece, change: &BuildingChange, name: Option<&str>) -> Result<Option<CastlePiece>, String> {
     let c = &world.file.edits.created[p.created];
-    let Some(at) = p.at else { return Err(format!("b:{}:{} was taken away from {}: restore it first (restore_building)", p.layout, p.id, p.castle_name)) };
+    let Some(at) = p.at else { return Err(format!("b:{}:{} was deleted from {}: restore it first (restore_building)", p.layout, p.id, p.castle_name)) };
     if change.poly.is_some() {
         return Err(format!("b:{}:{} is {}: its footprint is the castle's (redraw the castle with update_fortification)", p.layout, p.id, p.what()));
     }
@@ -218,7 +218,7 @@ pub fn piece_removal(p: &Piece) -> Result<CastlePiece, String> {
     if p.keep() {
         return Err(format!("b:{}:{} is {}: a castle goes without its keep by update_fortification keep: false", p.layout, p.id, p.what()));
     }
-    let at = p.at.ok_or_else(|| format!("b:{}:{} was taken away already", p.layout, p.id))?;
+    let at = p.at.ok_or_else(|| format!("b:{}:{} was deleted already", p.layout, p.id))?;
     Ok(CastlePiece { edit: BuildingEdit { at, removed: true, ..Default::default() }, name: None })
 }
 
