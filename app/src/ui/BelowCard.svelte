@@ -1,17 +1,18 @@
 <script lang="ts">
   // On a building's card: the sites underground reached from its cellar (go down, stairs or a
-  // trapdoor, take away) and Add below, with the kinds it can take or why it takes none.
+  // trapdoor, delete) and Add below, with the kinds it can take or why it takes none.
   import { BELOW_KINDS, type Below } from '../editor/tools/beneath';
   import { kindIcon } from './gazetteer';
+  import { radios } from './roving';
   import Icon from './Icon.svelte';
 
-  let { host, self, gone, refused, sites, check, onAdd, onDown, onWay, onRemove, play = false }: Below & { play?: boolean } = $props();
+  let { host, self, at, hostName, onHost, gone, refused, sites, check, onAdd, onDown, onWay, onRemove, play = false }: Below & { play?: boolean } = $props();
 
   let adding = $state(false);
   /** Why nothing can go beneath it (undefined: not asked yet). */
   let why = $state<string | null | undefined>(undefined);
   let busy = $state(false);
-  /** The site whose Remove was pressed once. */
+  /** The site whose Delete was pressed once. */
   let sure = $state<string | null>(null);
 
   $effect(() => {
@@ -19,6 +20,14 @@
     adding = false;
     why = undefined;
     sure = null;
+  });
+
+  /** The building's name, on the card of a site beneath it (null: not known, or not named). */
+  let asked = $state<string | null>(null);
+  $effect(() => {
+    const b = host;
+    asked = null;
+    if (self && !at && !gone) void hostName().then((n) => b === host && (asked = n));
   });
 
   const label = (k: string) => k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -47,7 +56,13 @@
 
 <div class="below">
   <div class="line">
-    <span class="ws-label grow">{gone ? 'Its building is gone' : 'Below this building'}</span>
+    {#if gone}
+      <span class="grow muted">{self ? 'Its building is deleted: the way down opens on the ground.' : 'This building is deleted: what was beneath it opens on the ground.'}</span>
+    {:else if self}
+      <span class="grow">Beneath <button class="link" onclick={onHost} title="Show the building">{at ?? asked ?? 'a building'}</button></span>
+    {:else}
+      <span class="ws-label grow">Below this building</span>
+    {/if}
     {#if !play && !gone && free.length}<button class="ws-chip" disabled={!!refused} aria-expanded={adding} onclick={open} title={refused ?? 'A site underground, reached from its cellar'}><Icon name={adding ? 'x' : 'plus'} size={12} /> {adding ? 'Cancel' : 'Add below'}</button>{/if}
   </div>
   {#if refused && !play && !gone}<div class="muted">{refused}</div>{/if}
@@ -69,19 +84,20 @@
         <span class="grow name"><b>{s.name}</b> <span class="muted">{label(s.under)}</span></span>
         {#if s.id !== self}<button class="ws-btn" onclick={() => onDown(s.id)} title="Into {s.name}"><Icon name="stairs" size={16} /> Go down</button>{/if}
       </div>
-      {#if !play}
+      {#if !play && !(gone && s.id === self)}
         <div class="line">
           {#if gone}
             <span class="grow"></span>
           {:else}
-            <div class="ws-seg grow" role="group" aria-label="Way down to {s.name}">
-              <button aria-pressed={s.way === 'stairs'} onclick={() => s.way !== 'stairs' && onWay(s.id, 'stairs')}>Stairs</button>
-              <button aria-pressed={s.way === 'trapdoor'} onclick={() => s.way !== 'trapdoor' && onWay(s.id, 'trapdoor')}>Trapdoor</button>
+            <div class="ws-seg grow" role="radiogroup" use:radios={{ hold: true }} aria-label="Way down to {s.name}">
+              <button role="radio" aria-checked={s.way === 'stairs'} class:on={s.way === 'stairs'} onclick={() => s.way !== 'stairs' && onWay(s.id, 'stairs')}>Stairs</button>
+              <button role="radio" aria-checked={s.way === 'trapdoor'} class:on={s.way === 'trapdoor'} onclick={() => s.way !== 'trapdoor' && onWay(s.id, 'trapdoor')}>Trapdoor</button>
             </div>
           {/if}
-          <button class="ws-btn" class:quiet={sure !== s.id} class:danger={sure === s.id} onclick={() => (sure === s.id ? ((sure = null), onRemove(s.id)) : (sure = s.id))} onblur={() => (sure = null)} title="Take it away (Undo brings it back)"
-            ><Icon name="trash" size={16} /> {sure === s.id ? 'Remove it?' : 'Remove'}</button
-          >
+          <!-- (The site's own card has Delete already.) -->
+          {#if s.id !== self}<button class="ws-btn" class:quiet={sure !== s.id} class:danger={sure === s.id} onclick={() => (sure === s.id ? ((sure = null), onRemove(s.id)) : (sure = s.id))} onblur={() => (sure = null)} title="Delete it (Undo brings it back)"
+            ><Icon name="trash" size={16} /> {sure === s.id ? 'Delete it?' : 'Delete'}</button
+          >{/if}
         </div>
       {/if}
     </div>
@@ -112,6 +128,17 @@
   .grow {
     flex: 1;
     min-width: 0;
+  }
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .name {
     overflow-wrap: anywhere;

@@ -4,8 +4,8 @@
   import type { Way } from '../editor/tools/beneath';
 
   /** What was chosen last, kept when the panel is closed and opened again (and `touched`: the user
-   * has chosen, so a tile looks chosen; else none does). */
-  const memory = $state({ pick: 'dungeon', touched: false });
+   * has chosen, so a tile looks chosen; else none does; `group`: the tiles shown). */
+  const memory = $state({ pick: 'dungeon', touched: false, group: 'Settlements' });
 
   /** A settlement to pin (the world is remade round it): its tier and the pin's options. */
   export interface SettlementChoice {
@@ -23,7 +23,8 @@
 
 <script lang="ts">
   // Edit › Places: what to put on the map (a settlement, a way underground with its size, depth
-  // and theme, or a site on the surface), then Place on map waits for a click there. A
+  // and theme, or a site on the surface), one group of tiles at a time: choosing a tile waits for a
+  // click on the map (Place on map does again). A
   // settlement is a pin in the sketch: the world is remade round it, so its tiles say so, and
   // they wait while a session is played.
   import { untrack } from 'svelte';
@@ -31,6 +32,7 @@
   import { CASTLE_KINDS, RUIN_UNDER } from '../editor/works';
   import { PIN_KINDS } from '../editor/sketcher';
   import Icon from './Icon.svelte';
+  import { radios } from './roving';
   import UnderOptions from './UnderOptions.svelte';
   import MoreFold from './shell/MoreFold.svelte';
   import type { IconName } from './icons';
@@ -40,7 +42,8 @@
     armed: boolean;
     /** Only the chosen site and Place on map (the panel is folded down). */
     peek?: boolean;
-    onPlace: (c: SiteChoice, label: string) => void;
+    /** Wait for the click on the map (`open`: a phone's sheet stays up). */
+    onPlace: (c: SiteChoice, label: string, open: boolean) => void;
     onCancel: () => void;
     /** Open the sketch, where many settlements can be drawn at once. */
     onTowns?: () => void;
@@ -63,9 +66,10 @@
 
   let { armed, peek = false, onPlace, onCancel, onTowns, playing = false, seconds = null, note = null, way = $bindable('stairs'), added = null, onTakeBack, onDone }: Props = $props();
 
-  type Group = 'Settlements' | 'Underground' | 'On the surface';
+  const GROUPS = ['Settlements', 'Underground', 'On the surface'] as const;
+  type Group = (typeof GROUPS)[number];
 
-  const STAIR_LOOK = 'A stair down into the underground; nothing is built above it';
+  const STAIR_LOOK = 'On open ground, a stair down with nothing built above it';
 
   /** The choices: what each makes (`Created` kind, and what lies beneath). */
   const CHOICES: { key: string; label: string; icon: IconName; kind: string; under?: string; tier?: PinTier; group: Group; look: string }[] = [
@@ -80,7 +84,7 @@
     { key: 'mine', label: 'Mine', icon: 'pick', kind: 'mine', group: 'Underground', look: 'A timbered entrance with a miners’ shed' },
     { key: 'lava_tube', label: 'Lava tube', icon: 'flame', kind: 'lava_tube', group: 'Underground', look: 'A skylight into the tube' },
     { key: 'ruin', label: 'Ruin', icon: 'ruin', kind: 'ruin', group: 'On the surface', look: 'Broken walls with a way down, or a whole castle in ruins' },
-    { key: 'tower', label: 'Tower', icon: 'tower', kind: 'tower', group: 'On the surface', look: 'A wizard’s tower' },
+    { key: 'tower', label: 'Wizard’s tower', icon: 'tower', kind: 'tower', group: 'On the surface', look: 'A lone tower, its rooms floor by floor' },
     { key: 'camp', label: 'Camp', icon: 'tent', kind: 'camp', group: 'On the surface', look: 'Tents round a fire' },
     { key: 'waystation', label: 'Roadside inn', icon: 'mug', kind: 'waystation', group: 'On the surface', look: 'An inn by the road' },
     { key: 'hag_hut', label: 'Hag’s hut', icon: 'home', kind: 'hag_hut', group: 'On the surface', look: 'A witch’s hovel in its clearing' },
@@ -117,6 +121,12 @@
   const needsShore = (k: string) => instant && (k === 'port' || k === 'fishing');
   const remakes = $derived(seconds ? `Remakes the world round it (about ${seconds} s)` : 'Remakes the world round it');
 
+  /** What a castle of the type chosen is, put down in one click. */
+  const castleAbout = $derived.by(() => {
+    const t = CASTLE_KINDS.find((k) => k.key === castleType);
+    return t?.placed ?? t?.about;
+  });
+
   /** What is placed, in words. */
   const what = $derived(pick === 'ruin' && castle ? 'ruined castle' : choice.label.toLowerCase());
 
@@ -125,6 +135,8 @@
     memory.pick = key;
     memory.touched = true;
     theme = '';
+    // (A click on the map places it, whatever the tile; a remake waits till the session ends.)
+    if (!(tier && !instant && playing)) place(true);
   }
 
   // (A kind or option picked while armed: what is armed follows, so the click makes what the
@@ -135,19 +147,19 @@
     untrack(() => {
       if (armedAs !== undefined && now !== armedAs && armed) {
         if (tier && playing && !instant) onCancel();
-        else place();
+        else place(true);
       }
       armedAs = now;
     });
   });
 
-  function place() {
+  function place(open = false) {
     if (tier) {
       if (playing && !instant) return;
       const lb = instant && (livesBy === 'port' || livesBy === 'fishing') ? '' : livesBy;
       const c: SiteChoice = { kind: 'settlement', settlement: { tier, livesBy: lb, capital: false, wards: instant || tier === 'village' ? '' : wards } };
       if (name.trim()) c.name = name.trim();
-      onPlace(c, choice.label.toLowerCase());
+      onPlace(c, choice.label.toLowerCase(), open);
       return;
     }
     const c: SiteChoice = pick === 'ruin' && castle ? { kind: 'castle', structure: 'ruin', castle_type: castleType } : { kind: choice.kind };
@@ -159,7 +171,7 @@
       if (theme && themes.includes(theme)) c.theme = theme;
     }
     if (name.trim()) c.name = name.trim();
-    onPlace(c, what);
+    onPlace(c, what, open);
   }
 </script>
 
@@ -170,41 +182,37 @@
       <Icon name="check" size={16} />
       <span class="ws-grow">{added}</span>
       {#if onTakeBack}<button class="ws-btn quiet" onclick={onTakeBack} disabled={playing} title={playing ? 'Stop playing to remake the world' : 'Make the world again without it'}>Delete</button>{/if}
-      <button class="ws-btn" onclick={place} title="Place another {what}">Place another</button>
+      <button class="ws-btn" onclick={() => place()} title="Place another {what}">Place another</button>
       {#if onDone}<button class="ws-btn quiet" onclick={onDone}>Done</button>{/if}
     </div>
   {/if}
   {#if peek && tier && !armed}
     <!-- Phones, folded: the chosen settlement's options beside Place. -->
-    <div class="ws-seg" role="radiogroup" aria-label="Settlement size">
-      {#each CHOICES.filter((c) => c.tier) as c (c.key)}<button class:on={pick === c.key} onclick={() => choose(c.key)}>{c.label}{#if c.tier !== 'village' && c.tier !== 'town'}<span class="remade" aria-label="(remakes the world)">↻</span>{/if}</button>{/each}
+    <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Settlement size">
+      {#each CHOICES.filter((c) => c.tier) as c (c.key)}<button class:on={pick === c.key} role="radio" aria-checked={pick === c.key} onclick={() => choose(c.key)}>{c.label}{#if c.tier !== 'village' && c.tier !== 'town'}<span class="remade" aria-label="(remakes the world)">↻</span>{/if}</button>{/each}
     </div>
     <select class="ws-input" bind:value={livesBy} aria-label="Economy">
       {#each PIN_KINDS as [k, label] (k)}<option value={k} disabled={needsShore(k)}>{label === 'From its land' ? 'Economy: from its land' : label}{needsShore(k) ? ' (on a shore: needs a remake)' : ''}</option>{/each}
     </select>
   {/if}
   {#if !peek}
-    {#each ['Settlements', 'Underground', 'On the surface'] as group (group)}
-      <div class="ws-label">{group}</div>
-      <div class="kinds">
-        {#each CHOICES.filter((c) => c.group === group) as c (c.key)}
-          <button
-            class="tile"
-            class:on={memory.touched && pick === c.key}
-            aria-pressed={memory.touched && pick === c.key}
-            title={c.tier && !(c.tier === 'village' || c.tier === 'town') ? (playing ? 'Stop playing to remake the world' : remakes) : undefined}
-            onclick={() => choose(c.key)}
-            ><Icon name={c.icon} size={20} /><span>{c.label}{#if c.tier && c.tier !== 'village' && c.tier !== 'town'}<span class="remade" aria-label="(remakes the world)">↻</span>{/if}</span></button
-          >
-        {/each}
-      </div>
-      {#if group === 'Settlements'}
-        <div class="ws-hint">Village and town are added at once. City and metropolis (↻) remake the world round them.{#if tier && !instant} Port and fishing need a shore, so a village or town cannot have them.{/if}</div>
-      {/if}
-    {/each}
-    {#if memory.touched}
-      <div class="ws-hint">{choice.look}</div>
-    {/if}
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Kinds of place">
+      {#each GROUPS as g (g)}<button class:on={memory.group === g} role="radio" aria-checked={memory.group === g} onclick={() => (memory.group = g)}>{g}</button>{/each}
+    </div>
+    <div class="kinds" role="radiogroup" use:radios={{ hold: true }} aria-label={memory.group}>
+      {#each CHOICES.filter((c) => c.group === memory.group) as c (c.key)}
+        <button
+          class="tile"
+          class:on={memory.touched && pick === c.key}
+          role="radio"
+          aria-checked={memory.touched && pick === c.key}
+          title={c.tier && !(c.tier === 'village' || c.tier === 'town') ? (playing ? 'Stop playing to remake the world' : remakes) : undefined}
+          onclick={() => choose(c.key)}
+          ><Icon name={c.icon} size={20} /><span>{c.label}{#if c.tier && c.tier !== 'village' && c.tier !== 'town'}<span class="remade" aria-label="(remakes the world)">↻</span>{/if}</span></button
+        >
+      {/each}
+    </div>
+    {#if memory.group === 'Underground'}<div class="ws-hint">Click open ground, or a building to put it beneath.</div>{/if}
     {#snippet economy()}
     {#if tier}
       <label class="ws-field">
@@ -226,7 +234,7 @@
     {/snippet}
     {#snippet kindOptions()}
       {#if pick === 'ruin'}
-        <div class="ws-seg" role="radiogroup" aria-label="What ruin">
+        <div class="ws-seg" role="radiogroup" use:radios aria-label="What ruin">
           <button class:on={!castle} role="radio" aria-checked={!castle} onclick={() => (castle = false)}>Small ruin</button>
           <button class:on={castle} role="radio" aria-checked={castle} onclick={() => (castle = true)}>Ruined castle</button>
         </div>
@@ -237,32 +245,36 @@
               {#each CASTLE_KINDS.filter((t) => t.key !== 'plain') as t (t.key)}<option value={t.key}>{t.label}</option>{/each}
             </select>
           </label>
+          <div class="ws-hint">{castleAbout}</div>
         {/if}
         <div class="ws-field">
           Beneath
-          <div class="ws-seg" role="radiogroup" aria-label="Beneath the ruin">
+          <div class="ws-seg" role="radiogroup" use:radios aria-label="Beneath the ruin">
             <!-- (A ruined castle always has something.) -->
             {#each castle ? RUIN_UNDER : [{ key: 'none', label: 'Nothing' }, ...RUIN_UNDER] as u (u.key)}<button class:on={beneathRuin === u.key} role="radio" aria-checked={beneathRuin === u.key} onclick={() => ((ruinUnder = u.key), (theme = ''))}>{u.label}</button>{/each}
           </div>
         </div>
       {/if}
       {#if underKind}
-        <UnderOptions kind={underKind} show="size" bind:size bind:levels bind:theme />
-      {/if}
-      {#if beneath}
-        <details class="under">
-          <summary>Under a building: stairs or trapdoor</summary>
-          <div class="ws-seg" role="group" aria-label="Way down, in a building">
-            <button aria-pressed={way === 'stairs'} onclick={() => (way = 'stairs')}>Stairs</button>
-            <button aria-pressed={way === 'trapdoor'} onclick={() => (way = 'trapdoor')}>Trapdoor</button>
-          </div>
-        </details>
+        <UnderOptions kind={underKind} sizeLabel={pick === 'ruin' ? `${RUIN_UNDER.find((u) => u.key === underKind)?.label} size` : 'Size'} show="size" bind:size bind:levels bind:theme />
       {/if}
     {/snippet}
+    <!-- (The chosen kind's options, with its own tiles; what is placed is said at the foot all the same.) -->
+    {#if memory.touched && choice.group === memory.group}
+    <div class="ws-hint">{choice.look}</div>
     <!-- (The kind and its size show; economy, district names, levels and the name fold.) -->
     {@render kindOptions()}
     <MoreFold tool="places">
       {@render economy()}
+      {#if beneath}
+        <div class="ws-field">
+          Way down, under a building
+          <div class="ws-seg" role="radiogroup" use:radios aria-label="Way down, under a building">
+            <button class:on={way === 'stairs'} role="radio" aria-checked={way === 'stairs'} onclick={() => (way = 'stairs')}>Stairs</button>
+            <button class:on={way === 'trapdoor'} role="radio" aria-checked={way === 'trapdoor'} onclick={() => (way = 'trapdoor')}>Trapdoor</button>
+          </div>
+        </div>
+      {/if}
       {#if underKind}<UnderOptions kind={underKind} show="depth" bind:size bind:levels bind:theme />{/if}
       {@render nameField()}
     </MoreFold>
@@ -279,6 +291,7 @@
         {#if onTowns}<button class="ws-btn" onclick={onTowns}>Sketch</button>{/if}
       </div>
     {/if}
+    {/if}
   {/if}
   </div>
   <div class="foot">
@@ -289,10 +302,10 @@
       <button class="ws-btn" onclick={() => ((memory.touched = false), onCancel())}>Cancel</button>
     </div>
   {:else}
-    <button class="ws-btn block" class:primary={memory.touched} onclick={place} disabled={!memory.touched || (!!tier && !instant && playing)} title={tier && !instant && playing ? 'Stop playing to remake the world' : !memory.touched ? 'Pick a type above first' : undefined}
+    <button class="ws-btn block" class:primary={memory.touched} onclick={() => place()} disabled={!memory.touched || (!!tier && !instant && playing)} title={tier && !instant && playing ? 'Stop playing to remake the world' : !memory.touched ? 'Pick a type above first' : undefined}
       ><Icon name="pin" size={16} /> Place {peek ? `a ${what}` : 'on map'}</button
     >
-    {#if !memory.touched}<div class="ws-muted why">Pick a kind above first, then click the map.</div>{/if}
+    {#if !memory.touched}<div class="ws-muted why">Pick a kind above, then click the map.</div>{/if}
   {/if}
   </div>
 </div>
@@ -344,14 +357,6 @@
   }
   .scroll > :global(*) {
     flex: none;
-  }
-  .under summary {
-    cursor: pointer;
-    color: var(--ink-2);
-    font-size: 12px;
-  }
-  .under .ws-seg {
-    margin-top: 4px;
   }
   .foot {
     flex: none;

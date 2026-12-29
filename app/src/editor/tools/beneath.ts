@@ -41,7 +41,12 @@ export interface Below {
   host: string;
   /** The entrance whose card this is (that card has its own Go down). */
   self: string | null;
-  /** The building was taken away: its sites are left without it. */
+  /** The building's name as it is known here (null: `hostName` asks the map). */
+  at: string | null;
+  hostName: () => Promise<string | null>;
+  /** Select the building. */
+  onHost: () => void;
+  /** The building was deleted: its sites are left without it. */
   gone: boolean;
   /** Why it can take nothing, where that is known without asking (a ruin). */
   refused: string | null;
@@ -60,6 +65,7 @@ export interface BeneathHost {
   readonly edits: Edits;
   readonly overlay: Overlay | null;
   toast(text: string): number;
+  select(s: Selection): void;
   applyEdits(next: Edits, change: import('../../sync/mapd').Change, author: string): void;
   drawnBuilding(id: string): Created | null;
   layoutIndexOf(id: string): number;
@@ -196,8 +202,15 @@ export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: 
     const gone = !!own?.removed || !!host.edits.buildings?.[bid]?.removed;
     const structure = own && host.drawnBuilding(bid) ? own.structure : host.edits.buildings?.[bid]?.structure;
     const ruin = structure === 'ruin' || (sel.kind === 'building' && sel.hit.id === bid && /^ruined/i.test(sel.hit.function));
+    const named = host.edits.renames?.[bid] ?? (host.drawnBuilding(bid)?.name || null);
     return {
       host: bid,
+      at: named,
+      hostName: async () => {
+        const n = (await gen().place(bid))?.name;
+        return n ? n.replace(/^[a-z]/, (l) => `the ${l}`) : null;
+      },
+      onHost: () => void hitOf(bid).then((hit) => (hit ? host.select({ kind: 'building', hit }) : host.toast(LOST))),
       self: sel.kind === 'feature' && live(id) ? id : null,
       gone,
       refused: ruin ? RUINED : null,

@@ -2750,6 +2750,12 @@ export class InteriorLayer {
       });
       const ok = rated.filter((r) => r.ok);
       const pick = ok.find((r) => r.room >= t.height) ?? ok.sort((a, b) => b.room - a.room)[0] ?? rated.sort((a, b) => b.lead - a.lead)[0];
+      // (No side free in a small cellar: past the label it would sit on, a line up or down.)
+      for (const p of placed) {
+        if (!hits(pick.lb, p)) continue;
+        pick.y = pick.y >= (p[1] + p[3]) / 2 ? p[3] + hh + 1 : p[1] - hh - 1;
+        pick.lb = box(pick.x, pick.y, hw, hh);
+      }
       t.position.set(...back(pick.x, pick.y));
       placed.push(pick.lb);
       // (A room's label on the drawing or its label: to the drawing's other side.)

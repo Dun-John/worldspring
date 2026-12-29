@@ -1727,7 +1727,7 @@ The last answers (cut short) `{"id": "c:0", "closed": true, "corners": 19, "leng
 A castle with `structure: "ruin"` always has a way down, a broken stair in its yard clear of walls, towers and buildings:
 its `u:<layout>:0` in `underground`. `under` (`dungeon` by default, `crypt`, `catacombs`), `size`, `levels` and `theme`
 choose the site, as for a `ruin`; on a standing castle they are refused, and `structure: "roofed"` drops them. Every one
-of the world's own castles in ruins has such a way down too.
+of the world's own castles in ruins has such a way down too, and about half of those half fallen.
 
 ```json
 { "name": "set_site", "arguments": { "kind": "castle", "castle_type": "spire", "structure": "ruin", "under": "crypt", "levels": 3, "rect": { "x_ft": 2912600, "y_ft": 1052800, "width_ft": 280, "depth_ft": 280 } } }

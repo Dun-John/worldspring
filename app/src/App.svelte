@@ -551,8 +551,12 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     overlay = view.overlay;
     const sel = selection;
     if (sel?.kind === 'feature' && sel.feature.id.startsWith('c:') && !overlay?.features.some((f) => f.id === sel.feature.id)) selection = null;
-    // (A building drawn by hand just taken away: its card goes with it.)
-    if (sel?.kind === 'building' && drawnPair(sel.hit.id)?.entry.removed) selection = null;
+    // (A created site's building, deleted or undone: its card goes with it.)
+    if (sel?.kind === 'building') {
+      const k = Number(sel.hit.id.split(':')[1]) - firstCreated;
+      const made = edits.created?.[k];
+      if (k >= 0 && (!made || made.removed)) selection = null;
+    }
     saveUrl();
     const typing = typingNow();
     const step: Step = { label: describe(change, author, nameOf), author, ops, inverse: opts.record === false ? [] : diffEdits(next, before), ...(typing ? { typing } : {}) };
@@ -1567,7 +1571,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     if (D.designer && !keepDesign) D.closeDesigner();
     const editTab = to === 'edit' ? t : null;
     // (Moving on from Places puts its "Added X" line away.)
-    if (editTab !== 'sites') P.placedName = null;
+    if (editTab !== 'sites') P.clearPlaced();
     if (editTab !== 'scatter') S.disarmScatter();
     if (editTab !== 'build') B.disarmBuild();
     if (editTab !== 'town') T.disarmTown();
@@ -3530,16 +3534,16 @@ import { pocketTools } from './editor/tools/pockets.svelte';
           <PlacePanel
             armed={P.placeArmed}
             {peek}
-            onPlace={P.armPlace}
+            onPlace={(c, label, open) => P.armPlace(c, label, null, open)}
             onCancel={P.disarmPlace}
             onTowns={() => go('world', 'sketch')}
             playing={playOn}
             seconds={genSeconds}
             note={P.placeNote}
             bind:way={P.placeWay}
-            added={P.added && !P.added.changes && P.added !== P.addedDone ? (P.added.id ? `Added ${P.added.name}.` : 'The pin placed no settlement.') : P.placedName ? `Added ${P.placedName}.` : null}
+            added={P.added && !P.added.changes && P.added !== P.addedDone ? (P.added.id ? `Added ${renames[P.added.id] ?? P.added.name}.` : 'The pin placed no settlement.') : P.placedName ? `Added ${P.placedName}.` : null}
             onTakeBack={P.added && !P.added.changes && P.added !== P.addedDone ? () => P.takeBack() : undefined}
-            onDone={() => ((P.placedName = null), (P.addedDone = P.added))}
+            onDone={() => (P.clearPlaced(), (P.addedDone = P.added))}
           />
         {:else if buildOn}
           <BuildPanel

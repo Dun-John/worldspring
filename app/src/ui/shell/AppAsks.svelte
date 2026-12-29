@@ -133,13 +133,13 @@
     icon={ask.what === 'castle' ? 'castle' : 'wall'}
     buttons={[
       { label: 'Cancel', value: 'no', kind: 'quiet' },
-      { label: `Take ${ask.count === 1 ? 'it' : 'them'} away and build`, value: 'yes', kind: 'primary' },
+      { label: `Delete ${ask.count === 1 ? 'it' : 'them'} and build`, value: 'yes', kind: 'primary' },
     ]}
     onChoose={(v) => ask.choose(v === 'yes')}
   >
     <p>
-      {ask.count} of the town’s own {ask.count === 1 ? 'building stands' : 'buildings stand'} where the {ask.what} would go. Take {ask.count === 1 ? 'it' : 'them'} away with
-      it? Undo brings {ask.count === 1 ? 'it' : 'them'} back.
+      {ask.count} of the town’s own {ask.count === 1 ? 'building stands' : 'buildings stand'} where the {ask.what} would go. Delete {ask.count === 1 ? 'it' : 'them'}?
+      Undo brings {ask.count === 1 ? 'it' : 'them'} back.
     </p>
   </Choice>
 {/if}

@@ -65,7 +65,7 @@ export interface PlacesHost {
   setHidden(id: string, hide: boolean): void;
   editBuilding(id: string): void;
   editWorks(id: string): void;
-  /** Put the village or town `id` at (x, y) (Move on its card). */
+  /** Put the village or town `id` at (x, y) (Move on its card); false: it can't go there. */
   moveSettlement(id: string, x: number, y: number): Promise<unknown>;
   /** Whether to delete `count` of the world's own buildings that stand where `what` would go (asked). */
   askInWay(what: string, count: number): Promise<boolean>;
@@ -122,44 +122,50 @@ export function placeTools(host: PlacesHost) {
     setTimeout(ask, Math.max(0, 120 - (performance.now() - spotAt)));
   }
 
+  /** Say why a click placed nothing (`false`: placing stays armed, for a click elsewhere). */
+  const refuse = (text: string) => (host.toast(text), false);
+
   /** Add a village or town at (x, y) as the generator allows, with no remake: a created
    * settlement (undoable), named and cultured from where it stands. */
   async function createSettlement(c: SiteChoice, x: number, y: number) {
     const st = c.settlement!;
-    if (host.world.gen_version !== GEN_VERSION) return host.toast('This world was made with an older generator: open it upgraded to add settlements');
+    if (host.world.gen_version !== GEN_VERSION) return refuse('This world was made with an older generator: open it upgraded to add settlements');
     const id = `c:${(host.edits.created ?? []).length}`;
     const spot = await host.view.gen.settlementSpot(st.tier, id, x, y);
-    if (!spot) return host.toast('The map could not answer: try again');
-    if ('error' in spot) return host.toast(sentence(spot.error));
+    if (!spot) return refuse('The map could not answer: try again');
+    if ('error' in spot) return refuse(sentence(spot.error));
     const nid = `c:${(host.edits.created ?? []).length}`;
     const lives_by = st.livesBy && st.livesBy !== 'port' && st.livesBy !== 'fishing' ? st.livesBy : spot.lives_by;
     const site: Created = { id: nid, kind: st.tier, x: spot.x, y: spot.y, name: c.name ?? spot.name, culture: spot.culture, lives_by };
     host.applyEdits({ ...host.edits, created: [...(host.edits.created ?? []), site] }, { tool: 'create_settlement', id: nid, kind: st.tier, name: site.name }, 'user');
     const f = host.overlay?.features.find((g) => g.id === nid);
     if (f) host.selection = { kind: 'feature', feature: f };
-    placedName = site.name;
-    placedId = nid;
-    placeNote = null;
+    placed = { id: nid, name: site.name };
   }
 
-  /** The next click on the map puts `c` there (`move`: the village or town added by hand, of that
-   * id, goes there instead). */
-  /** What Places added at once last (its strip: Place another, Done), else null. */
-  let placedName = $state<string | null>(null);
-  let placedId: string | null = null;
+  /** What Places added at once last (its strip: Place another, Done; `at`: the building it is beneath), else null. */
+  let placed = $state.raw<{ id: string; name: string; at?: string } | null>(null);
+  /** Its name as it is now (null once it is gone). */
+  const placedName = $derived.by(() => {
+    const c = placed && (host.edits.created ?? []).find((x) => x.id === placed!.id);
+    return placed && c && !c.removed ? `${host.renames[placed.id] ?? placed.name}${placed.at ? ` beneath ${placed.at}` : ''}` : null;
+  });
   // (Selecting something else puts the "Added X" line away.)
   $effect(() => {
     const sel = host.selection;
-    if (placedName && placedId && !(sel?.kind === 'feature' && sel.feature.id === placedId)) untrack(() => (placedName = null));
+    if (placed && !(sel?.kind === 'feature' && sel.feature.id === placed.id)) untrack(() => (placed = null));
   });
   /** The remake's Added whose Places strip was put away (Done). */
   let addedDone = $state.raw<Added | null>(null);
 
-  function armPlace(c: SiteChoice, label = 'site', move: string | null = null) {
+  /** The next click on the map puts `c` there (`move`: the village or town added by hand, of that
+   * id, goes there instead). A click it can't go at says why and leaves it armed. `open`: on a phone the
+   * sheet stays up (a tile was only just chosen: its options are under it). */
+  function armPlace(c: SiteChoice, label = 'site', move: string | null = null, open = false) {
     // (Armed anew as the choice changes: the sheet stays as the user has it.)
     const again = placeArmed;
     disarmPlace();
-    placedName = null;
+    placed = null;
     placeLabel = label;
     placeMove = move;
     // A settlement's ring: about how far it reaches, at a middling size for its tier.
@@ -176,6 +182,8 @@ export function placeTools(host: PlacesHost) {
     placeBelow = !!under;
     /** What was said of each building the pointer was on. */
     const seen = new Map<string, string>();
+    /** A click is being answered. */
+    let asking = false;
     const tool: PointerTool = {
       down: () => true,
       move: (x, y) => reach && showRing(x, y),
@@ -188,13 +196,16 @@ export function placeTools(host: PlacesHost) {
       hoverFollows: true,
       cancel: () => disarmPlace(),
       up: (x, y) => {
-        disarmPlace();
-        void (move ? host.moveSettlement(move, x, y) : c.settlement ? (isInstant(c) ? createSettlement(c, x, y) : addSettlement(c, x, y)) : createSite(c, x, y));
+        if (asking) return;
+        asking = true;
+        void (move ? host.moveSettlement(move, x, y) : c.settlement ? (isInstant(c) ? createSettlement(c, x, y) : addSettlement(c, x, y)) : createSite(c, x, y))
+          .then((done) => done !== false && placeTool === tool && disarmPlace())
+          .finally(() => (asking = false));
       },
     };
     placeTool = tool;
     placeArmed = true;
-    if (shell.phone && !again) shell.snap = 'peek';
+    if (shell.phone && !again && !open) shell.snap = 'peek';
     host.syncTool();
   }
 
@@ -261,17 +272,17 @@ export function placeTools(host: PlacesHost) {
    * of it, with Take back. */
   async function addSettlement(c: SiteChoice, x: number, y: number) {
     const st = c.settlement!;
-    if (host.playOn) return host.toast('Stop playing to remake the world');
-    if (host.busy) return;
-    if (host.world.gen_version !== GEN_VERSION) return host.toast('This world was made with an older generator: open it upgraded to add settlements');
+    if (host.playOn) return refuse('Stop playing to remake the world');
+    if (host.busy) return refuse('The world is being made: try again');
+    if (host.world.gen_version !== GEN_VERSION) return refuse('This world was made with an older generator: open it upgraded to add settlements');
     const strokes = ($state.snapshot(host.world.sketch?.strokes ?? []) as Stroke[]).slice();
     // (Within 3 miles of another settlement none is placed: the generator's rule.)
     const near = (host.overlay?.features ?? []).find((f) => SETTLEMENT_KINDS.includes(f.kind) && Math.hypot(f.x - x, f.y - y) < 3 * MI);
-    if (near) return host.toast(`Too close to ${near.name}: keep settlements 3 miles apart`);
-    if (strokes.some((s) => s.tool === 'pin' && Math.hypot(s.pts[0][0] - x, s.pts[0][1] - y) < 3 * MI)) return host.toast('Too close to a settlement placed by hand: keep them 3 miles apart');
+    if (near) return refuse(`Too close to ${near.name}: keep settlements 3 miles apart`);
+    if (strokes.some((s) => s.tool === 'pin' && Math.hypot(s.pts[0][0] - x, s.pts[0][1] - y) < 3 * MI)) return refuse('Too close to a settlement placed by hand: keep them 3 miles apart');
     const spot = await host.view.gen.spot('settlement', undefined, 'c:0', x, y);
-    if (!spot) return host.toast('The map could not answer: try again');
-    if ('error' in spot) return host.toast(spot.error.charAt(0).toUpperCase() + spot.error.slice(1));
+    if (!spot) return refuse('The map could not answer: try again');
+    if ('error' in spot) return refuse(spot.error.charAt(0).toUpperCase() + spot.error.slice(1));
     const pin = pinStroke([x, y], { tier: st.tier, kind: st.livesBy, capital: st.capital, wards: st.wards, name: c.name, added: true });
     const next: WorldFile = { ...($state.snapshot(host.world) as WorldFile), sketch: { strokes: [...strokes, pin] } };
     const run = async () => {
@@ -313,6 +324,8 @@ export function placeTools(host: PlacesHost) {
       });
       if (made) host.select({ kind: 'feature', feature: made });
     };
+    // (The spot will do: nothing more to click while the world is made.)
+    disarmPlace();
     if (host.remakeOf(next)) host.ask('regen', () => void run());
     else await run();
   }
@@ -401,7 +414,7 @@ export function placeTools(host: PlacesHost) {
   /** Take back the settlement last added (`confirm`: always asked, as from Undo). */
   function takeBack(confirm = false) {
     const a = added;
-    if (a) void removeSettlement({ id: a.id, li: a.li, name: a.name, stroke: a.stroke, a }, confirm);
+    if (a) void removeSettlement({ id: a.id, li: a.li, name: (a.id && host.renames[a.id]) || a.name, stroke: a.stroke, a }, confirm);
   }
 
   /** The card's Remove for a settlement added from Places: Take back when it is the one last
@@ -410,7 +423,7 @@ export function placeTools(host: PlacesHost) {
     const li = host.settlements.findIndex((f) => f.id === id);
     const stroke = li < 0 ? undefined : host.overlay?.added?.find(([l]) => l === li)?.[1];
     if (stroke === undefined) return undefined;
-    if (added?.id === id) return () => void removeSettlement({ id, li: added!.li, name: added!.name, stroke: added!.stroke, a: added, card: true }, true);
+    if (added?.id === id) return () => void removeSettlement({ id, li: added!.li, name: host.renames[id] ?? added!.name, stroke: added!.stroke, a: added, card: true }, true);
     const name = host.renames[id] ?? host.settlements[li].name;
     return () => void removeSettlement({ id, li, name, stroke, a: null });
   }
@@ -419,11 +432,11 @@ export function placeTools(host: PlacesHost) {
   async function createCastle(c: SiteChoice, x: number, y: number) {
     const { name, ...opts } = c;
     const draft: Created = { id: `c:${(host.edits.created ?? []).length}`, x, y, name: '', ...opts, ...placedCastle(c.castle_type!, x, y) };
-    if (existingSite(host.edits, draft, [x, y])) return host.toast('That is already here');
+    if (existingSite(host.edits, draft, [x, y])) return refuse('That is already here');
     const spot = await host.view.gen.worksSpot(draft);
-    if (!spot) return host.toast('The map could not answer: try again');
-    if ('error' in spot) return host.toast(sentence(spot.error));
-    if (spot.in_way.length && !(await host.askInWay('castle', spot.in_way.length))) return;
+    if (!spot) return refuse('The map could not answer: try again');
+    if ('error' in spot) return refuse(sentence(spot.error));
+    if (spot.in_way.length && !(await host.askInWay('castle', spot.in_way.length))) return false;
     const site: Created = { ...draft, id: `c:${(host.edits.created ?? []).length}`, x: spot.x, y: spot.y, name: name ?? spot.name };
     const gone = Object.fromEntries(spot.in_way.map((b) => [b.id, { at: b.at, removed: true }]));
     addSite(site, 'ruined castle', gone);
@@ -435,8 +448,7 @@ export function placeTools(host: PlacesHost) {
     host.applyEdits({ ...host.edits, ...buildings, created: [...(host.edits.created ?? []), site] }, { tool: 'create_feature', id: site.id, kind, name: site.name }, 'user');
     const f = host.overlay?.features.find((g) => g.id === site.id);
     if (f) host.selection = { kind: 'feature', feature: f };
-    placedName = site.name;
-    placedId = site.id;
+    placed = { id: site.id, name: site.name };
   }
 
   /** Create a site near (x, y), where the generator allows (dry land, out of rivers), named
@@ -446,11 +458,10 @@ export function placeTools(host: PlacesHost) {
     const bid = belowKind(c) ? await below.buildingAt(x, y) : null;
     if (bid) {
       const r = await below.addBelow(c, bid, placeWay);
-      if (!r) return;
+      if (!r) return false;
       const f = host.overlay?.features.find((g) => g.id === r.site.id);
       if (f) host.selection = { kind: 'feature', feature: f };
-      placedName = `${r.site.name} beneath ${r.at}`;
-      placedId = r.site.id;
+      placed = { id: r.site.id, name: r.site.name, at: r.at };
       return;
     }
     const { name, ...opts } = c;
@@ -465,8 +476,8 @@ export function placeTools(host: PlacesHost) {
     };
     if (again({ id: '', ...opts, x, y, name: '' })) return;
     const spot = await host.view.gen.spot(c.kind, c.under, `c:${(host.edits.created ?? []).length}`, x, y);
-    if (!spot) return host.toast('The map could not answer: try again');
-    if ('error' in spot) return host.toast(spot.error.charAt(0).toUpperCase() + spot.error.slice(1));
+    if (!spot) return refuse('The map could not answer: try again');
+    if ('error' in spot) return refuse(spot.error.charAt(0).toUpperCase() + spot.error.slice(1));
     // (Numbered as it is added: another site may have come in meanwhile.)
     const id = `c:${(host.edits.created ?? []).length}`;
     const site: Created = { id, ...opts, x: spot.x, y: spot.y, name: name ?? spot.name };
@@ -548,9 +559,7 @@ export function placeTools(host: PlacesHost) {
     get placedName() {
       return placedName;
     },
-    set placedName(v) {
-      placedName = v;
-    },
+    clearPlaced: () => void (placed = null),
     get addedDone() {
       return addedDone;
     },

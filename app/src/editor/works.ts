@@ -15,16 +15,17 @@ import type { Pt } from './build';
 
 export type CastleShape = 'rect' | 'poly';
 
-/** The kinds of castle, as the menus name them ('plain': none of the world's own kinds). */
-export const CASTLE_KINDS: { key: CastleType | 'plain'; label: string; about: string }[] = [
+/** The kinds of castle, as the menus name them ('plain': none of the world's own kinds); `about` as one is
+ * drawn, `placed` as one is put down in one click (`placedCastle`), where that differs. */
+export const CASTLE_KINDS: { key: CastleType | 'plain'; label: string; about: string; placed?: string }[] = [
   { key: 'plain', label: 'Plain castle', about: 'A curtain wall, a keep and ranges of buildings.' },
   { key: 'spire', label: 'Spire castle', about: 'Crowded gothic towers. Best on a crag.' },
-  { key: 'ridge', label: 'Ridge castle', about: 'A great tower behind a tower house. Best long and narrow.' },
+  { key: 'ridge', label: 'Ridge castle', about: 'A great tower behind a tower house. Best long and narrow.', placed: 'A great tower behind a tower house, long and narrow.' },
   { key: 'twin', label: 'Twin-tower stronghold', about: 'Two huge towers and the hall between them, on the side away from the gate.' },
-  { key: 'face', label: 'Cliff-face hold', about: 'Its hall stands in the back wall. Draw it against a cliff.' },
+  { key: 'face', label: 'Cliff-face hold', about: 'Its hall stands in the back wall. Draw it against a cliff.', placed: 'Its hall stands in the back wall. Best with a cliff behind it.' },
   { key: 'water', label: 'Water castle', about: 'A round great tower inside a wide wet moat.' },
-  { key: 'ringed', label: 'Great ringed fortress', about: 'A ring within a ring, their gates out of line. Best 400 ft across or more.' },
-  { key: 'abbey', label: 'Fortified abbey', about: 'A great temple and its cloister in a light wall. Best 300 ft across or more.' },
+  { key: 'ringed', label: 'Great ringed fortress', about: 'A ring within a ring, their gates out of line. Best 400 ft across or more.', placed: 'A ring within a ring, their gates out of line. About 420 ft across.' },
+  { key: 'abbey', label: 'Fortified abbey', about: 'A great temple and its cloister in a light wall. Best 300 ft across or more.', placed: 'A great temple and its cloister in a light wall. About 320 ft across.' },
   { key: 'patched', label: 'Old, patched castle', about: 'Mismatched towers, a roofless range and a fallen corner.' },
 ];
 

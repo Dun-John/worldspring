@@ -171,9 +171,9 @@ export function pendingTools(host: PendingHost) {
   async function waitMove(id: string, x: number, y: number) {
     const f = cardFacts?.id === id ? cardFacts.f : null;
     const near = (host.overlay?.features ?? []).find((g) => g.id !== id && SETTLEMENT_KINDS.includes(g.kind) && Math.hypot(g.x - x, g.y - y) < 3 * MI);
-    if (near) return host.toast(`Too close to ${near.name}: keep settlements 3 miles apart`);
+    if (near) return (host.toast(`Too close to ${near.name}: keep settlements 3 miles apart`), false);
     const pins = host.world.sketch?.strokes ?? [];
-    if (pins.some((p, i) => p.tool === 'pin' && i !== f?.pin && Math.hypot(p.pts[0][0] - x, p.pts[0][1] - y) < 3 * MI)) return host.toast('Too close to a settlement placed by hand: keep them 3 miles apart');
+    if (pins.some((p, i) => p.tool === 'pin' && i !== f?.pin && Math.hypot(p.pts[0][0] - x, p.pts[0][1] - y) < 3 * MI)) return (host.toast('Too close to a settlement placed by hand: keep them 3 miles apart'), false);
     const e = await waitChange(id, { at: [x, y] });
     if (e) host.toast(e);
     else reselectFeature(id);
@@ -351,14 +351,14 @@ export function pendingTools(host: PendingHost) {
   /** Put the village or town added by hand `id` at (x, y) where the generator allows: its id,
    * name, notes, NPCs and plots kept, the changes made inside it set aside. One step. */
   async function moveSettlement(id: string, x: number, y: number) {
-    if (!id.startsWith('c:')) return void waitMove(id, x, y);
+    if (!id.startsWith('c:')) return waitMove(id, x, y);
     const now = $state.snapshot(host.edits) as Edits;
     const old = now.created ?? [];
     const k = old.findIndex((c) => c.id === id && !c.removed);
     if (k < 0) return host.toast('It was deleted meanwhile');
     const spot = await host.view.gen.settlementSpot(old[k].kind, id, x, y);
-    if (!spot) return host.toast('The map could not answer: try again');
-    if ('error' in spot) return host.toast(sentence(spot.error));
+    if (!spot) return (host.toast('The map could not answer: try again'), false);
+    if ('error' in spot) return (host.toast(sentence(spot.error)), false);
     const next: Edits = { ...now, created: old.map((c, i) => (i === k ? { ...c, x: spot.x, y: spot.y } : c)) };
     const r = await host.view.gen.setAside(old, next);
     if (!r || 'error' in r) return host.toast(r ? sentence(r.error) : 'The map could not answer: try again');

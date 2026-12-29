@@ -3,6 +3,7 @@
   import { SITE_SIZES, THEMES, type SiteSize } from '../gen/protocol';
   import { plainName } from '../render/plainNames';
   import Icon from './Icon.svelte';
+  import { radios } from './roving';
 
   interface Props {
     /** The kind of site (`THEMES`' keys). */
@@ -26,9 +27,9 @@
 {#if show === 'size'}
   <div class="ws-field">
     {sizeLabel}
-    <div class="ws-seg">
-      <button class:on={size === ''} aria-pressed={size === ''} onclick={() => (size = '')}>Any</button>
-      {#each SITE_SIZES as s (s)}<button class:on={size === s} aria-pressed={size === s} onclick={() => (size = s)}>{label(s)}</button>{/each}
+    <div class="ws-seg" role="radiogroup" use:radios aria-label={sizeLabel}>
+      <button class:on={size === ''} role="radio" aria-checked={size === ''} onclick={() => (size = '')}>Any</button>
+      {#each SITE_SIZES as s (s)}<button class:on={size === s} role="radio" aria-checked={size === s} onclick={() => (size = s)}>{label(s)}</button>{/each}
     </div>
   </div>
 {:else}
