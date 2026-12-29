@@ -33,6 +33,7 @@ mod frames;
 mod rooms;
 mod doors;
 mod furnish;
+mod divide;
 mod winder;
 mod terrace;
 pub use levels::*;
@@ -434,6 +435,27 @@ impl Hints {
     }
 }
 
+/// Where one stands in room `ri` of level `li` (grid units): its middle, or the middle of its square
+/// nearest there that nothing blocks.
+pub fn room_spot(it: &Interior, li: usize, ri: usize) -> [f64; 2] {
+    let lv = &it.levels[li];
+    let c = [lv.rooms[ri].center[0] as f64, lv.rooms[ri].center[1] as f64];
+    let mut free: Vec<bool> = lv.cells.iter().map(|&r| r == ri as i16).collect();
+    for f in lv.furniture.iter().filter(|f| f.blocks_move) {
+        for j in f.y as usize..((f.y + f.h) as usize).min(it.ny) {
+            for i in f.x as usize..((f.x + f.w) as usize).min(it.nx) {
+                free[j * it.nx + i] = false;
+            }
+        }
+    }
+    let (x, y) = (crate::core::floor(c[0]), crate::core::floor(c[1]));
+    if x >= 0.0 && y >= 0.0 && (x as usize) < it.nx && (y as usize) < it.ny && free[y as usize * it.nx + x as usize] {
+        return c;
+    }
+    let mid = |k: usize| [(k % it.nx) as f64 + 0.5, (k / it.nx) as f64 + 0.5];
+    (0..free.len()).filter(|&k| free[k]).min_by(|&a, &b| geom::dist(mid(a), c).total_cmp(&geom::dist(mid(b), c)).then(a.cmp(&b))).map_or(c, mid)
+}
+
 /// World position (ft) of a grid point.
 pub fn to_world(it: &Interior, x: f64, y: f64) -> P {
     add(it.origin, add(mul(it.axis, x * SQUARE_FT), mul(it.across, y * SQUARE_FT)))
@@ -570,7 +592,11 @@ pub fn tower(world: &World, t0: &T0, settlement: usize, k: usize) -> Option<Inte
     }
     // (Roadmap 7 P8: a round tower's stair winds up the inside of its wall, `winder`.)
     let round = square.is_none() && shaped.is_none();
-    let stairs = if round { [0, 0, 1, 1] } else { place_stairs(&in_tower, n, n, 0, Arch::Tower) };
+    // (A D's or an octagon's outer wall as drawn, and the squares it doesn't cut: its stairs on them.)
+    let wall = shaped.as_ref().map(|(_, poly)| towerplan::Wall::of(poly, &in_tower, n, origin, u, v));
+    let clear = wall.as_ref().map(|w| w.clear(&in_tower, n, WALL_HALF));
+    let floor = wall.as_ref().map(|w| w.clear(&in_tower, n, -0.4));
+    let stairs = if round { [0, 0, 1, 1] } else { place_stairs(clear.as_deref().filter(|c| c.contains(&true)).unwrap_or(&in_tower), n, n, 0, Arch::Tower) };
     // The door faces in: the castle yard for a curtain tower, else the town.
     let inward = l.castles.iter().find(|(c, rad)| geom::dist(*c, at) < rad * 1.3).map_or(l.center, |c| c.0);
     let di = sub(inward, at);
@@ -643,7 +669,9 @@ pub fn tower(world: &World, t0: &T0, settlement: usize, k: usize) -> Option<Inte
         if let Some(w) = &wind {
             w.lay(lvl, n, n, li);
         }
-        furnish(lvl, n, n, stairs, None, &mut rng);
+        let held = winder::frame(&in_tower, n, n).filter(|_| round).map_or(Vec::new(), |f| winder::shy(lvl, n, n, f));
+        let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), k as i64, 0x200 + li as i64);
+        divide::dress(lvl, &divide::Site { nx: n, ny: n, st: stairs, held: &held, whole: floor.as_deref() }, divide::Use::Castle, false, None, &[], seed);
     }
     Some(Interior {
         id: format!("t:{}:{}", l.index, k),
@@ -663,7 +691,7 @@ pub fn tower(world: &World, t0: &T0, settlement: usize, k: usize) -> Option<Inte
         entry_level: 0,
         stairs,
         sprites: Vec::new(),
-        outlines: Vec::new(),
+        outlines: wall.map_or(Vec::new(), |w| w.outlines(&in_tower, &walk_of, n)),
         yard: Vec::new(),
         roof: None,
     })

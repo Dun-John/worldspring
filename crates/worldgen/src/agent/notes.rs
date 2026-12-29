@@ -170,12 +170,12 @@ pub fn position(world: &World, t0: &T0, id: &str) -> Option<P> {
         it.levels.get(li)?;
         return Some(crate::interior::to_world(&it, at[0], at[1]));
     }
-    // A level is where its site is; a room at its middle.
+    // A level is where its site is; a room at its middle, off what stands there.
     if let Some((site, li, ri)) = split_room_id(id) {
         let it = crate::interior::generate_id(world, t0, site)?;
         let lv = it.levels.get(li)?;
         return match ri {
-            Some(ri) => lv.rooms.get(ri).map(|r| crate::interior::to_world(&it, r.center[0] as f64, r.center[1] as f64)),
+            Some(ri) => lv.rooms.get(ri).map(|_| crate::interior::room_spot(&it, li, ri)).map(|p| crate::interior::to_world(&it, p[0], p[1])),
             None => position(world, t0, site),
         };
     }
@@ -726,7 +726,8 @@ pub fn site_names(world: &World, t0: &T0, site: &str) -> Option<Vec<Value>> {
     for (li, lv) in it.levels.iter().enumerate() {
         out.push(name_entry(world, format!("l:{site}:{li}"), "level", lv.name.clone(), None, false));
         for (ri, r) in lv.rooms.iter().enumerate().filter(|(_, r)| r.squares > 0 && r.kind != "floor") {
-            let p = crate::interior::to_world(&it, r.center[0] as f64, r.center[1] as f64);
+            let p = crate::interior::room_spot(&it, li, ri);
+            let p = crate::interior::to_world(&it, p[0], p[1]);
             out.push(name_entry(world, format!("r:{site}:{li}:{ri}"), "room", r.kind.to_string(), Some(p), false));
         }
     }

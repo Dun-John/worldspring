@@ -146,6 +146,17 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
     // (A temple's, a shrine's or a monastery's rooms open to every square: `furnish_rooms`, `faith`.)
     let mut levels = Vec::new();
     let mut wind: Option<super::winder::Winder> = None;
+    let who = super::divide::use_of(b);
+    let frames = super::winder::frames(b, &sh);
+    // (A keep's round towers' rooms on a level: never cut up, and above ground furnished once their
+    // winding stairs are laid. One made part of the room beside it is that room's; an open top holds nothing.)
+    let drums_of = |lvl: &Level| -> Vec<i16> {
+        if arch != Arch::Keep {
+            return Vec::new();
+        }
+        let own = |&(r, n): &(i16, usize)| r >= 0 && lvl.rooms[r as usize].squares == n && !matches!(lvl.rooms[r as usize].kind, "battlements" | "wall walk");
+        sh.towers.iter().filter(|t| t.1).map(|t| (lvl.cells[t.2], t.0.len())).filter(own).map(|t| t.0).collect()
+    };
     for (li, &z) in zs.iter().enumerate() {
         let top = li + 1 == zs.len() || matches!(zs.get(li + 1), Some(&ROOF) | Some(&TOWER_TOP));
         // (A keep of pieces' top as the shared code would have it, if its zones won't do.)
@@ -243,7 +254,17 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                 wind = super::winder::plan(&known, li, zs.len(), inside, nx, ny);
                 for (lj, below) in levels.iter_mut().enumerate() {
                     if let Some(w) = &wind {
+                        // (A cellar furnished again, round the stair now in it.)
+                        below.furniture.clear();
                         w.lay(below, nx, ny, lj);
+                        let held: Vec<usize> = frames.iter().flat_map(|f| super::winder::shy(below, nx, ny, *f)).collect();
+                        let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, 0x300 + lj as i64);
+                        if let Some(who) = who {
+                            let at = super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) };
+                            super::divide::dress(below, &at, who, thrones, None, &[], seed);
+                        } else {
+                            furnish_rooms(below, nx, ny, stairs, None, Some(&floor), &held, &[], thrones, faith, &mut Pcg32::new(seed, 79));
+                        }
                     }
                     if below.z == -1 {
                         cellar_links(Some(below), world, t0, l, b, &sh, stairs, false);
@@ -283,15 +304,13 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             push_item(&mut lvl.furniture, "spiral_stair", sp % nx, sp / nx);
         }
         // A keep built of pieces: a spiral stair in the middle of each of its towers; their rooms
-        // round in round towers.
-        if arch == Arch::Keep && zf >= 0 {
-
-
+        // round in round towers, in the cellar too.
+        if arch == Arch::Keep {
             for (sq, round, mid) in &sh.towers {
                 let r = lvl.cells[*mid];
                 if r >= 0 {
                     // (A round one's stair winds up its wall: laid once every floor is built.)
-                    if !*round {
+                    if !*round && zf >= 0 {
                         push_item(&mut lvl.furniture, "spiral_stair", mid % nx, mid / nx);
                     }
                     if *round && sq.iter().all(|&k| lvl.cells[k] == r) && shape::fits(&lvl.cells, nx, r, shape::ROUND) {
@@ -308,6 +327,27 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                 }
             }
         }
+        // A castle keep's and a wizard's tower's big rooms cut up (`divide`), all but the keep's round
+        // towers' and a tower's with a winding stair.
+        let held: Vec<usize> = frames.iter().filter(|_| winding).flat_map(|f| super::winder::shy(&lvl, nx, ny, *f)).collect();
+        let mut drums = drums_of(&lvl);
+        let cut_seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, zf as i64);
+        let early = winding && wind.is_none();
+        // (A keep's floors above draw on from here: its rooms' draws are still made, on the floor uncut,
+        // or its doors upstairs would move.)
+        let mut uncut = (arch == Arch::Keep && li + 1 < zs.len() && (who.is_some() || !drums.is_empty())).then(|| lvl.clone());
+        if let Some(who) = who {
+            super::divide::rename(&mut lvl, who, zf);
+            if !winding {
+                // (A round tower's room, or the one it is part of.)
+                let round: Vec<i16> = sh.towers.iter().filter(|t| t.1).map(|t| lvl.cells[t.2]).collect();
+                super::divide::divide(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, who, zf, &round, cut_seed);
+            }
+        }
+        // (A cellar has no such stair: its towers' rooms are furnished with the rest.)
+        if zf < 0 {
+            drums.clear();
+        }
         // (A temple's apse, a chapter house's octagon: drawn so while its squares are the shape's.)
         for ri in 0..lvl.rooms.len() {
             if lvl.rooms[ri].shape != 0 && !shape::fits(&lvl.cells, nx, ri as i16, lvl.rooms[ri].shape) {
@@ -318,6 +358,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         // corner towers' storey a guardroom, stores, an armory and a garrison, as on its floors.)
         if let Some(p) = plan.as_ref().filter(|_| hubbed.is_none()) {
             p.finish_shared(&mut lvl);
+            if let Some(uncut) = &mut uncut {
+                p.finish_shared(uncut);
+            }
         }
         // (Its great hall furnished as a whole, in the frame its zones gave it or one found in its
         // squares; a castle's minstrels' gallery over an open hall, its musicians' corner.)
@@ -345,9 +388,16 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         }
         let open_hall = lvl.rooms.iter().any(|r| r.kind == OPEN_BELOW && r.squares > 0);
         let galleries: Vec<i16> = (0..lvl.rooms.len() as i16).filter(|&ri| open_hall && lvl.rooms[ri as usize].kind == "minstrels' gallery").collect();
-        let skip: Vec<i16> = halls.iter().map(|h| h.0).chain(galleries.iter().copied()).collect();
-        if !(sands && z == 0) {
-            furnish_rooms(&mut lvl, nx, ny, stairs, None, Some(&floor), &skip, thrones, faith, &mut rng);
+        let mut skip: Vec<i16> = halls.iter().map(|h| h.0).chain(galleries.iter().copied()).collect();
+        let mut own = rng.clone();
+        if let Some(uncut) = &mut uncut {
+            furnish_rooms(uncut, nx, ny, stairs, None, Some(&floor), &[], &skip, thrones, faith, &mut rng);
+        }
+        skip.extend(&drums);
+        if let Some(who) = who.filter(|_| !early) {
+            super::divide::dress(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, who, thrones, None, &skip, cut_seed);
+        } else if !(sands && z == 0) {
+            furnish_rooms(&mut lvl, nx, ny, stairs, None, Some(&floor), &held, &skip, thrones, faith, if uncut.is_some() { &mut own } else { &mut rng });
         }
         if yurt {
             // (Its door on the ring's first side, where the battlemap draws it: `battlePrep.yurtDoor`;
@@ -379,6 +429,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             {
                 f = g;
             }
+            if matches!(style, hall::Style::Castle { .. }) && who.is_some() {
+                super::divide::seat_hall(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, ri, n);
+            }
             // (A shrine whose god's statue fits nowhere in its frame (a slanted lot's): furnished by its
             // rules instead, its pieces in the god's look.)
             if let hall::Style::Shrine { god } = style
@@ -386,7 +439,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             {
                 lvl.furniture.truncate(n);
                 let mut frng = Pcg32::new(hash3(seed, ri as i64, 0x5f1, 0), 77);
-                furnish_rooms(&mut lvl, nx, ny, stairs, Some(ri), Some(&floor), &[], thrones, faith, &mut frng);
+                furnish_rooms(&mut lvl, nx, ny, stairs, Some(ri), Some(&floor), &held, &[], thrones, faith, &mut frng);
                 for it in lvl.furniture[n..].iter_mut().filter(|it| matches!(it.kind, "god_statue" | "candle_stand")) {
                     it.variant = Some(god);
                 }
@@ -443,6 +496,28 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                 match &wind {
                     Some((w, _)) => w.lay(&mut levels[li], nx, ny, lj),
                     None => push_item(&mut levels[li].furniture, "spiral_stair", mid % nx, mid / nx),
+                }
+            }
+        }
+    }
+    // Then the rooms round those stairs, furnished.
+    if arch == Arch::Keep && !frames.is_empty() {
+        for lvl in levels.iter_mut() {
+            // (Where a tower's room is part of the one beside it, already furnished: off the flight.)
+            let held: Vec<usize> = frames.iter().flat_map(|f| super::winder::shy(lvl, nx, ny, *f)).collect();
+            super::divide::clear_off(lvl, nx, &held);
+            let drums = if lvl.z < 0 { Vec::new() } else { drums_of(lvl) };
+            if drums.is_empty() {
+                continue;
+            }
+            let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, 0x100 + lvl.z as i64);
+            if let Some(who) = who {
+                let at = super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) };
+                super::divide::dress(lvl, &at, who, thrones, Some(&drums), &[], seed);
+            } else {
+                let mut drng = Pcg32::new(seed, 79);
+                for &ri in &drums {
+                    furnish_rooms(lvl, nx, ny, stairs, Some(ri), Some(&floor), &held, &[], thrones, faith, &mut drng);
                 }
             }
         }

@@ -398,7 +398,7 @@ fn part_outline(pts: &[P], own: &[P], reach: &[usize], nx: usize) -> Option<Vec<
 /// cut back to within half a square of the squares inside it (an acute corner holds none), wound
 /// anticlockwise in grid axes (clockwise on screen), points the cuts left together merged.
 /// `exact`: the footprint as it is, not cut, widened evenly if its squares need it (a yurt's ring).
-fn outline_of(poly: &[P], inside: &[bool], nx: usize, origin: P, u: P, v: P, exact: bool) -> Vec<P> {
+pub(super) fn outline_of(poly: &[P], inside: &[bool], nx: usize, origin: P, u: P, v: P, exact: bool) -> Vec<P> {
     if inside.iter().all(|&i| i) || !inside.iter().any(|&i| i) {
         return Vec::new();
     }
@@ -472,7 +472,7 @@ fn outline_of(poly: &[P], inside: &[bool], nx: usize, origin: P, u: P, v: P, exa
 
 /// How far point `p` lies inside convex polygon `poly` (wound anticlockwise in grid axes): its
 /// least distance to an edge's line, negative outside.
-fn inset_by(poly: &[P], p: P) -> f64 {
+pub(super) fn inset_by(poly: &[P], p: P) -> f64 {
     (0..poly.len())
         .map(|k| {
             let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
