@@ -352,6 +352,8 @@ pub(super) fn furnishing(kind: &str) -> &'static [(&'static str, Place, u8, u16)
         "armory" => &[("weapon_rack", Wall(2, 1), 1, 6), ("table", Center(2, 1), 1, 0), ("chest", Wall(1, 1), 1, 0)],
         "barrack room" | "dormitory" => &[("cot", Wall(1, 2), 2, 5), ("chest", Wall(1, 1), 1, 8)],
         "dungeon" | "holding pen" | "beast pen" => &[("cage", Center(2, 2), 1, 12), ("chest", Wall(1, 1), 0, 0), ("barrel", Wall(1, 1), 1, 0)],
+        // (A wizard's: its circle in the middle of its floor, `divide::fill`.)
+        "summoning room" => &[("bookcase", Wall(2, 1), 1, 0), ("alchemy_bench", Wall(2, 1), 1, 0), ("chest", Wall(1, 1), 1, 0)],
         "vault" => &[("chest", Wall(1, 1), 3, 4), ("strongbox", Wall(1, 1), 1, 0), ("shelf", Wall(2, 1), 1, 0)],
         "counting house" => &[("counter", Wall(3, 1), 1, 0), ("counting_desk", Center(2, 1), 1, 12), ("strongbox", Wall(1, 1), 1, 0), ("bench", Wall(2, 1), 0, 16)],
         "courtroom" => &[("counter", Wall(3, 1), 1, 0), ("desk", Center(2, 1), 1, 12), ("bench", Center(3, 1), 0, 12)],
@@ -492,6 +494,8 @@ pub const ROOM_KINDS: &[&str] = &[
     "threshing floor", "hay mow", "hayloft",
     // A theater's
     "auditorium", "backstage",
+    // A wizard's tower's (`divide`)
+    "summoning room",
 ];
 
 /// A kind of room in a building, by name.

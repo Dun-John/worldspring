@@ -33,6 +33,7 @@ mod frames;
 mod rooms;
 mod doors;
 mod furnish;
+mod divide;
 mod winder;
 mod terrace;
 pub use levels::*;
@@ -649,6 +650,8 @@ pub fn tower(world: &World, t0: &T0, settlement: usize, k: usize) -> Option<Inte
         }
         let held = winder::frame(&in_tower, n, n).filter(|_| round).map_or(Vec::new(), |f| winder::shy(lvl, n, n, f));
         furnish(lvl, n, n, stairs, floor.as_deref(), &held, &mut rng);
+        let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), k as i64, 0x200 + li as i64);
+        divide::fill(lvl, n, n, stairs, divide::Use::Castle, &held, floor.as_deref(), None, &[], seed);
     }
     Some(Interior {
         id: format!("t:{}:{}", l.index, k),
