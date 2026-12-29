@@ -2525,7 +2525,7 @@ changing, when one would come back under a building drawn by hand (after `set_bu
 `b:3:1186 would come back under c:21 (drawn by hand): remove c:21 first`.
 
 ### Worlds without a great tree
-With the world parameter `great_trees: false` (World › Generate › People & places), no city grows round a great tree by
+With the world parameter `great_trees: false` (not in the app's menus), no city grows round a great tree by
 itself. `edit_town {signature: "great_tree"}` still gives one to a city whose land allows it.
 
 ### Worlds with only drawn roads

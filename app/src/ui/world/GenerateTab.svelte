@@ -44,7 +44,6 @@
     sliders: Slider[];
     wind?: boolean;
     roads?: boolean;
-    tree?: boolean;
     relief?: boolean;
   }
   const GROUPS: Group[] = [
@@ -86,7 +85,6 @@
       label: 'People & places',
       open: false,
       roads: true,
-      tree: true,
       sliders: [
         ['settlement_density', 'Settlements', 0, 3, 0.05, (v) => (v ? times(v) : 'None')],
         ['poi_density', 'Ruins & sites', 0, 3, 0.05, (v) => (v ? times(v) : 'None')],
@@ -124,15 +122,13 @@
   const isChanged = (key: Num) => p[key] !== DEFAULT_PARAMS[key];
   const generated = $derived(p.generated_roads !== false);
   const legacyRelief = $derived(p.legacy_relief === true);
-  const greatTrees = $derived(p.great_trees !== false);
   const changedIn = (g: Group) =>
-    g.sliders.filter(([k]) => isChanged(k) && !moot(k)).length + (g.wind && p.wind !== DEFAULT_PARAMS.wind ? 1 : 0) + (g.roads && !generated ? 1 : 0) + (g.tree && !greatTrees ? 1 : 0) + (g.relief && legacyRelief ? 1 : 0);
+    g.sliders.filter(([k]) => isChanged(k) && !moot(k)).length + (g.wind && p.wind !== DEFAULT_PARAMS.wind ? 1 : 0) + (g.roads && !generated ? 1 : 0) + (g.relief && legacyRelief ? 1 : 0);
   function reset(g: Group) {
     const next = { ...draft.p };
     for (const [k] of g.sliders) (next as Record<string, unknown>)[k] = DEFAULT_PARAMS[k];
     if (g.wind) next.wind = DEFAULT_PARAMS.wind;
     if (g.roads) next.generated_roads = true;
-    if (g.tree) next.great_trees = true;
     if (g.relief) next.legacy_relief = false;
     draft.p = next;
   }
@@ -192,16 +188,6 @@
               <button role="radio" aria-checked={legacyRelief} onclick={() => (draft.p.legacy_relief = true)}>Classic knolls</button>
             </div>
             <div class="ws-hint" id="gen-relief">The small rises and dips on battlemaps. Classic knolls scatters separate mounds and hollows, as older worlds had, instead of rolling ground.</div>
-          </div>
-        {/if}
-        {#if g.tree}
-          <div class="ws-field">
-            Great tree
-            <div class="ws-seg" role="radiogroup" use:radios aria-label="Great tree" aria-describedby="gen-tree">
-              <button role="radio" aria-checked={greatTrees} onclick={() => (draft.p.great_trees = true)}>In one city</button>
-              <button role="radio" aria-checked={!greatTrees} onclick={() => (draft.p.great_trees = false)}>None</button>
-            </div>
-            <div class="ws-hint" id="gen-tree">A tree as big as a castle in one of the world's cities, with houses among its roots.</div>
           </div>
         {/if}
         {#if g.roads}

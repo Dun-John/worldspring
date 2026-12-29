@@ -34,7 +34,7 @@ The app has four sections, top right, or keys `1` to `4`:
 
 | Section | What it's for |
 |---|---|
-| World (`1`) | Settings makes a world from a seed, a size and a climate (and says whether one of its cities grows round a great tree); tectonic plates, erosion and latitudes are under Advanced. Sketch draws the continent you want, and the generator follows it. Library saves, opens, backs up and shares your worlds. |
+| World (`1`) | Settings makes a world from a seed, a size and a climate; tectonic plates, erosion and latitudes are under Advanced. Sketch draws the continent you want, and the generator follows it. Library saves, opens, backs up and shares your worlds. |
 | Edit (`2`) | Changes the world. See [Editing](#editing). |
 | Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. An NPC's page asks for a name, an attitude, a place and notes; status, goals, looks, manner and tags are under More about them. What you type is saved a moment after you stop typing, and when you leave the field; Undo takes back all you typed in a field at once. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see (its With notes tab lists them). What you deleted, and what was set aside, is folded at the foot of the list. |
 | Play (`4`) | Runs a session. See [Playing](#playing). |
