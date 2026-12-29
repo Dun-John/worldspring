@@ -453,6 +453,11 @@ fn agent_edits_guarantee() {
     let hut = geom::circle(on_wall, 8.0, 12);
     assert!(agent::building_spot(world, t0, &hut, None, "c:99", None).is_err_and(|e| e.contains("wall")), "a building on a wall is allowed");
     assert!(agent::works_spot(world, t0, &works("castle", "c:99".into(), rect_at(castle_spot), vec![]), "c:99", None).is_err(), "a castle over a castle is allowed");
+    // (A person is told in names, an agent with ids and where.)
+    let over = works("castle", "c:99".into(), rect_at(castle_spot), vec![]);
+    let told: serde_json::Value = serde_json::from_str(&agent::works_spot_json(world, t0, &serde_json::to_string(&over).unwrap())).unwrap();
+    let told = told["error"].as_str().unwrap_or_default();
+    assert!(!told.is_empty() && !["b:", "c:", "layout ", " at ("].iter().any(|s| told.contains(s)), "a refusal with an id in it: {told:?}");
     // With all these edits the world generates the same (what `made_t0` stands on).
     assert!(worldgen::t0::T0::generate(world).to_bytes() == made_t0(&base).to_bytes(), "edits changed what is generated");
 }

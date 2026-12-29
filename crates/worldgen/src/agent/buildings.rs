@@ -280,6 +280,11 @@ fn nearest_on_walls(walls: &[&Vec<P>], p: P, reach: f64) -> Option<P> {
 /// are listed to be taken away with it; a building drawn by hand refuses it. `skip`: its own
 /// layout, when it is being redrawn. Named (the nearest settlement's culture) by its id.
 pub fn works_spot(world: &World, t0: &T0, c: &crate::world::Created, id: &str, skip: Option<usize>) -> Result<WorksSpot, String> {
+    works_spot_said(world, t0, c, id, skip, false)
+}
+
+/// `works_spot`, its refusals for a person when `short`: names in place of ids and coordinates.
+fn works_spot_said(world: &World, t0: &T0, c: &crate::world::Created, id: &str, skip: Option<usize>, short: bool) -> Result<WorksSpot, String> {
     let castle = c.kind == "castle";
     let pts: &[P] = if castle { &c.poly } else { &c.pts };
     if pts.len() < 2 {
@@ -368,6 +373,9 @@ pub fn works_spot(world: &World, t0: &T0, c: &crate::world::Created, id: &str, s
                 continue;
             }
             if li >= generated && !town::is_settlement(t0, li) {
+                if short {
+                    return Err(format!("that crosses {}", building_said(world, t0, &l, b)));
+                }
                 let c = geom::centroid(&b.poly);
                 return Err(format!("that crosses b:{li}:{} ({}) at ({:.0}, {:.0})", b.id, building_name(world, &l, b), c[0], c[1]));
             }
@@ -381,7 +389,7 @@ pub fn works_spot(world: &World, t0: &T0, c: &crate::world::Created, id: &str, s
             }
         }
         if l.walls.iter().any(|w| crosses_line(w) || (castle && w.iter().enumerate().any(|(k, p)| !(k == 0 || k + 1 == w.len()) | ((0..pts.len()).all(|i| geom::seg_dist(*p, pts[i], pts[(i + 1) % pts.len()]) > WALL_JOIN)) && geom::contains(pts, *p)))) {
-            return Err(wall_crossed(world, t0, &l, &segs));
+            return Err(if short { format!("that crosses {}", walls_said(world, t0, &l)) } else { wall_crossed(world, t0, &l, &segs) });
         }
         if castle {
             if l.plazas.iter().any(|p| polys_overlap(pts, &p.pts)) {
@@ -486,7 +494,7 @@ pub fn works_spot_json(world: &World, t0: &T0, created: &str) -> String {
         Err(e) => return json!({ "error": e.to_string() }).to_string(),
     };
     let skip = layout_of(world, t0, &c.id);
-    match works_spot(world, t0, &c, &c.id, skip) {
+    match works_spot_said(world, t0, &c, &c.id, skip, true) {
         Ok(s) => {
             let mut v = json!({ "x": s.at[0], "y": s.at[1], "name": s.name, "in_way": s.in_way.iter().map(|(id, at)| json!({ "id": id, "at": at })).collect::<Vec<_>>() });
             if let Some(p) = s.pts {
@@ -634,6 +642,39 @@ pub fn creation_spot_json(world: &World, t0: &T0, kind: &str, under: Option<&str
         Err(e) => json!({ "error": e }),
     }
     .to_string()
+}
+
+/// The name of layout `l`'s place, as renamed.
+fn place_said(world: &World, t0: &T0, l: &crate::town::Layout) -> Option<String> {
+    let id = crate::agent::feature_of_layout(world, t0, l.index as usize)?;
+    crate::agent::name_of(world, t0, &id).filter(|n| !n.trim().is_empty())
+}
+
+/// A building in a refusal for a person: a name of its own, else what it is and where ("a ruined building of Pendor Castle").
+fn building_said(world: &World, t0: &T0, l: &crate::town::Layout, b: &crate::town::Building) -> String {
+    let made = l.index as usize >= t0.settlements.len() + t0.base_pois;
+    let place = place_said(world, t0, l);
+    // (A building drawn by hand is its whole layout: its name is the place's.)
+    if made && place.is_some() && crate::sitelinks::created_of(world, t0, l.index as usize).is_some_and(|c| c.kind == "building") {
+        return place.unwrap_or_default();
+    }
+    let name = building_name(world, l, b);
+    let of = place.map(|p| format!(" of {p}")).unwrap_or_default();
+    match name.chars().next() {
+        Some(c) if c.is_lowercase() => format!("{} {name}{of}", if "aeiou".contains(c) { "an" } else { "a" }),
+        _ => format!("{name}{of}"),
+    }
+}
+
+/// The walls of layout `l` in a refusal for a person.
+fn walls_said(world: &World, t0: &T0, l: &crate::town::Layout) -> String {
+    let wall = crate::sitelinks::created_of(world, t0, l.index as usize).is_some_and(|c| c.kind == "wall");
+    match place_said(world, t0, l) {
+        Some(n) if wall => n,
+        Some(n) if l.site => format!("the walls of {n}"),
+        Some(n) => format!("the town wall of {n}"),
+        None => "a wall".to_string(),
+    }
 }
 
 /// Why a castle's or wall's line is refused where it meets the walls of layout `l`: the wall's id
