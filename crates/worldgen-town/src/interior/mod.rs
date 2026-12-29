@@ -435,6 +435,27 @@ impl Hints {
     }
 }
 
+/// Where one stands in room `ri` of level `li` (grid units): its middle, or the middle of its square
+/// nearest there that nothing blocks.
+pub fn room_spot(it: &Interior, li: usize, ri: usize) -> [f64; 2] {
+    let lv = &it.levels[li];
+    let c = [lv.rooms[ri].center[0] as f64, lv.rooms[ri].center[1] as f64];
+    let mut free: Vec<bool> = lv.cells.iter().map(|&r| r == ri as i16).collect();
+    for f in lv.furniture.iter().filter(|f| f.blocks_move) {
+        for j in f.y as usize..((f.y + f.h) as usize).min(it.ny) {
+            for i in f.x as usize..((f.x + f.w) as usize).min(it.nx) {
+                free[j * it.nx + i] = false;
+            }
+        }
+    }
+    let (x, y) = (crate::core::floor(c[0]), crate::core::floor(c[1]));
+    if x >= 0.0 && y >= 0.0 && (x as usize) < it.nx && (y as usize) < it.ny && free[y as usize * it.nx + x as usize] {
+        return c;
+    }
+    let mid = |k: usize| [(k % it.nx) as f64 + 0.5, (k / it.nx) as f64 + 0.5];
+    (0..free.len()).filter(|&k| free[k]).min_by(|&a, &b| geom::dist(mid(a), c).total_cmp(&geom::dist(mid(b), c)).then(a.cmp(&b))).map_or(c, mid)
+}
+
 /// World position (ft) of a grid point.
 pub fn to_world(it: &Interior, x: f64, y: f64) -> P {
     add(it.origin, add(mul(it.axis, x * SQUARE_FT), mul(it.across, y * SQUARE_FT)))
