@@ -13,10 +13,11 @@
 use super::super::catalog;
 use super::super::stairs::STAIR_TIER;
 use super::super::wallstyle::shape_towers;
-use super::super::{RoofStyle, Stair};
+use super::super::RoofStyle;
+use super::super::stonestair;
 use super::keep::Frame;
 use super::*;
-use crate::lod::crags::{Crag, CragKind, ISLET, STAIR_HALF};
+use crate::lod::crags::{Crag, CragKind, ISLET, STAIR_LANDING};
 
 /// The class of the ways through a lone castle's yards in its layout's roads.
 pub const YARD_WAY: u8 = 3;
@@ -278,11 +279,16 @@ pub(in crate::town) fn lone<G: Ground>(site: &G, c: &Crag, origin: P, road: Opti
     l.walls.extend(pieces);
     y.towers.extend(towers.iter().map(|t| (*t, 11.0)).chain(gate_towers.iter().map(|t| (*t, 15.0))));
     // A wall along each step between two yards, open where its stair comes up, a tower to each side.
+    // (Each stair's foot and head, its width, how deep the landing at its head is.)
+    let mut stairs_at: Vec<(P, P, f64, f64)> = Vec::new();
     let mut foot = add(gate, mul(c.up, 34.0));
     y.ways.push((gate, foot, HALF));
-    for (k, s) in c.steps.iter().enumerate() {
+    for s in c.steps.iter() {
         let (lo, hi) = c.across(s);
-        let off = STAIR_HALF + 1.0 + 11.0;
+        // (The towers beside it stand square to the wall, which may run aslant: clear of the stair to their corners, and
+        // of the squares they take past them.)
+        let slant = (s.at(s.u + 10.0) - s.at(s.u)).abs() / 10.0;
+        let off = stonestair::reach_of(c.stair_width()) + 1.0 + 11.0 * (1.0 + slant) / crate::core::sqrt(1.0 + slant * slant);
         for (end, side) in [(lo, -1.0), (hi, 1.0)] {
             let by = s.u + side * off;
             let line = vec![y.at(end, s.at(end)), y.at(by, s.at(by))];
@@ -297,10 +303,10 @@ pub(in crate::town) fn lone<G: Ground>(site: &G, c: &Crag, origin: P, road: Opti
         }
         let v = s.at(s.u);
         let (a, b) = (y.at(s.u, v - s.run()), y.at(s.u, v));
-        l.stairs.push(Stair { pts: vec![a, b], width: 2.0 * STAIR_HALF, rise: s.rise as f32, flight: k as u32 });
+        stairs_at.push((a, b, c.stair_width(), 8.0));
         let from = y.at(s.u, v - s.run() - 12.0);
         let on = y.at(s.u, v + 22.0);
-        y.ways.extend([(foot, from, HALF), (from, a, HALF), (a, b, STAIR_HALF + 2.0), (b, on, HALF)]);
+        y.ways.extend([(foot, from, HALF), (from, a, HALF), (a, b, stonestair::reach_of(c.stair_width()) + 1.0), (b, on, HALF)]);
         foot = on;
     }
     // The inner ring of a ringed fortress, its gate round from the outer one: the way in runs between the
@@ -340,10 +346,17 @@ pub(in crate::town) fn lone<G: Ground>(site: &G, c: &Crag, origin: P, road: Opti
         let (from, to) = if i.rise > 0.0 { i.stair() } else { (30.0, 16.0) };
         let (a, b, on) = (at(from), at(to), at(-30.0));
         if i.rise > 0.0 {
-            l.stairs.push(Stair { pts: vec![a, b], width: 2.0 * STAIR_HALF, rise: i.rise as f32, flight: 0 });
+            // (Its landing ends before the gatehouse, whose passage is no broader than an ordinary stair.)
+            stairs_at.push((a, b, c.stair_width().min(15.0), STAIR_LANDING));
         }
-        y.ways.extend([(foot, at(from + 14.0), HALF), (at(from + 14.0), a, HALF), (a, b, STAIR_HALF + 2.0), (b, on, HALF)]);
+        y.ways.extend([(foot, at(from + 14.0), HALF), (at(from + 14.0), a, HALF), (a, b, stonestair::reach_of(c.stair_width()) + 1.0), (b, on, HALF)]);
         foot = on;
+    }
+    for (a, b, width, head) in stairs_at {
+        let rest = if dist(a, b) > 30.0 - STAIR_LANDING { STAIR_LANDING } else { 0.0 };
+        let st = stonestair::climb(a, b, width, (STAIR_LANDING, head, rest), &|p| site.height(p));
+        l.stairs.extend(st.flights(l.stairs.len() as u32));
+        l.stone_stairs.push(st);
     }
     // (Walks to a hold's carved gate, a water castle's quay, the other gates.)
     let main = foot;

@@ -116,7 +116,7 @@ pub(crate) fn stairs(world: &worldgen::World, t0: &T0) -> Value {
                 row.towns[j] += a[j] as usize;
             }
         }
-        for f in stairs::flights(&profiles, &StairParams::DEFAULT).iter().filter(|f| f.pts.len() >= 2) {
+        for f in stairs::flights(&profiles, &StairParams::DEFAULT, &[]).iter().filter(|f| f.pts.len() >= 2) {
             let length: f64 = f.pts.windows(2).map(|w| dist(w[0], w[1])).sum();
             if steep.last().is_some_and(|l| l.4 == si && l.2 == f.rise as f64 && (l.3 - length).abs() < 1e-6) {
                 continue;

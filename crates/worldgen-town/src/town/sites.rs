@@ -498,7 +498,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
         }
     }
     super::wallstyle::shape_rest(&mut works, [0.0, 0.0]);
-    let super::Layout { mut walls, mut towers, mut gate_towers, mut castles, mut square_towers, mut tower_forms, wall_style, mut mottes, mut moats, mut roads, mut bridges, mut spans, mut stairs, .. } = works;
+    let super::Layout { mut walls, mut towers, mut gate_towers, mut castles, mut square_towers, mut tower_forms, wall_style, mut mottes, mut moats, mut roads, mut bridges, mut spans, mut stairs, mut stone_stairs, .. } = works;
     let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     let reach = |q: &P, r: f64| [[q[0] - r, q[1] - r], [q[0] + r, q[1] + r]];
     let tower_reach = towers.iter().flat_map(|t| reach(t, 11.0)).chain(gate_towers.iter().flat_map(|t| reach(t, 15.0)));
@@ -532,7 +532,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
     for t in &mut tower_forms {
         t.0 = add(t.0, center);
     }
-    roads.iter_mut().flat_map(|r| &mut r.0).chain(bridges.iter_mut().flatten()).chain(spans.iter_mut().flat_map(|s| &mut s.0)).chain(stairs.iter_mut().flat_map(|s| &mut s.pts)).for_each(|q| *q = add(*q, center));
+    roads.iter_mut().flat_map(|r| &mut r.0).chain(bridges.iter_mut().flatten()).chain(spans.iter_mut().flat_map(|s| &mut s.0)).chain(stairs.iter_mut().flat_map(|s| &mut s.pts)).chain(stone_stairs.iter_mut().flat_map(|s| &mut s.line)).for_each(|q| *q = add(*q, center));
     for m in &mut mottes {
         m.at = add(m.at, center);
     }
@@ -565,6 +565,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
         bridges,
         spans,
         stairs,
+        stone_stairs,
         bbox: if bb[0] <= bb[2] { bb } else { [center[0] - 40.0, center[1] - 40.0, center[0] + 40.0, center[1] + 40.0] },
         site: true,
         entrances,

@@ -35,6 +35,7 @@ pub mod signature;
 mod great_tree;
 pub mod squares;
 pub mod stairs;
+pub mod stonestair;
 pub mod temple;
 pub mod wings;
 pub mod wards;
@@ -373,6 +374,8 @@ pub struct Layout {
     pub props: Vec<Prop>,
     /// Flights of steps on steep streets (cities and up; `stairs`).
     pub stairs: Vec<Stair>,
+    /// The built stairs up to a castle, their landings and walls with them (`stonestair`).
+    pub stone_stairs: Vec<stonestair::StoneStair>,
     /// The temples' patches a close fits on (its temple and churchyard, ringed by houses along at
     /// least 65% of the block's streets: `squares::ringed`), for the ward editor.
     pub close_room: Vec<u32>,
@@ -483,6 +486,8 @@ pub struct Stair {
     pub width: f64,
     pub rise: f32,
     pub flight: u32,
+    /// A castle's, built of cut stone between low walls (`Layout::stone_stairs` has it whole).
+    pub stone: bool,
 }
 
 /// What an open space is for, which decides how the battlemap dresses it.
@@ -823,6 +828,7 @@ impl Layout {
             yards: Vec::new(),
             props: Vec::new(),
             stairs: Vec::new(),
+            stone_stairs: Vec::new(),
             close_room: Vec::new(),
             forecourts: Vec::new(),
             yurts: Vec::new(),
@@ -1335,6 +1341,9 @@ fn to_world(l: &mut Layout, center: P) {
     }
     for st in &mut l.stairs {
         st.pts.iter_mut().for_each(tw);
+    }
+    for st in &mut l.stone_stairs {
+        st.line.iter_mut().for_each(tw);
     }
     for poly in l.walls.iter_mut().chain(&mut l.bastions).chain(&mut l.streets).chain(l.plazas.iter_mut().map(|p| &mut p.pts)).chain(&mut l.fields).chain(&mut l.tracks).chain(&mut l.districts).chain(&mut l.blocks).chain(&mut l.bridges).chain(&mut l.piers).chain(l.quays.iter_mut().map(|q| &mut q.pts)) {
         poly.iter_mut().for_each(tw);
