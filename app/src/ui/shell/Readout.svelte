@@ -49,7 +49,7 @@
       {@const sq = hud.cursor.square}
       <div class="square">
         <b>{fmt(sq.elevationFt)} ft</b> (tier {sq.tier}) · {sq.surface}
-        {#if sq.object}<br /><b>{sq.object.name}</b>: {sq.object.cover}{#if sq.object.notes} · {sq.object.notes}{/if}{/if}
+        {#if sq.object}<br /><b>{sq.object.name}</b>: {sq.object.cover}{sq.object.notes ? ` · ${sq.object.notes}` : ''}{/if}
       </div>
     {/if}
   {/if}

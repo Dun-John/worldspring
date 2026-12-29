@@ -405,6 +405,5 @@
     padding: 6px 8px;
     border-radius: var(--radius-sm);
     background: var(--tint);
-    font-style: italic;
   }
 </style>

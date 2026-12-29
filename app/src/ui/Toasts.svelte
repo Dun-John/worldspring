@@ -72,9 +72,11 @@
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
     font: 13px/1.35 var(--font);
   }
-  /* the sheet's width, not a narrow column over the map. */
+  /* the sheet's width, not a narrow column over the map; clear of the map's buttons (Undo) at its right. */
   :global(:root[data-layout='phone']) .toasts {
-    width: calc(100vw - 16px);
+    left: 8px;
+    width: calc(100vw - 68px);
+    transform: none;
   }
   :global(:root[data-layout='phone']) .toasts .toast {
     width: 100%;
