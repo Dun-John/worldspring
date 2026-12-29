@@ -107,7 +107,7 @@
       {/each}
     </div>
     <label class="switch">
-      <span class="ws-grow">Clear the way<span class="ws-muted"> · the town’s own buildings in it go</span></span>
+      <span class="ws-grow">Clear the way<span class="ws-muted">{' · '}the town’s own buildings in it go</span></span>
       <input type="checkbox" class="ws-switch" bind:checked={row.clear} />
     </label>
   {/snippet}

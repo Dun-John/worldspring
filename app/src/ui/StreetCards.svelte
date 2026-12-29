@@ -160,7 +160,7 @@
 
 {#if street}
   <section class="card" aria-label="Street">
-    <div class="title"><span class="ws-grow"><b>{CLASS_LABEL[street.class]}</b><span class="ws-muted"> · {ft(street.width)} wide, set back {ft(street.set_l)} and {ft(street.set_r)}{street.bridge ? ', a bridge' : ''}</span></span></div>
+    <div class="title"><span class="ws-grow"><b>{CLASS_LABEL[street.class]}</b><span class="ws-muted">{' · '}{ft(street.width)} wide, set back {ft(street.set_l)} and {ft(street.set_r)}{street.bridge ? ', a bridge' : ''}</span></span></div>
     <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Class">
       {#each CLASSES as c (c)}
         <button class:on={street.class === c} role="radio" aria-checked={street.class === c} disabled={busy} onclick={() => street.class !== c && onStreet({ op: 'set_street', street: street.id, class: c }, 'class')}>{CLASS_SHORT[c]}</button>
@@ -199,7 +199,7 @@
   </section>
 {:else if junction}
   <section class="card" aria-label="Junction">
-    <div class="title"><span class="ws-grow"><b>{junction.streets <= 1 ? 'A dead end' : `Where ${junction.streets} streets meet`}</b>{#if junction.square}<span class="ws-muted"> · {SQUARE_LABEL[junction.square as SquareKind] ?? junction.square}</span>{/if}</span></div>
+    <div class="title"><span class="ws-grow"><b>{junction.streets <= 1 ? 'A dead end' : `Where ${junction.streets} streets meet`}</b>{#if junction.square}<span class="ws-muted">{' · '}{SQUARE_LABEL[junction.square as SquareKind] ?? junction.square}</span>{/if}</span></div>
     {#if junction.streets >= 2}
       <label class="ws-field">
         Square
@@ -217,7 +217,7 @@
   <section class="card" aria-label="Block">
     <div class="title">
       <span class="dot" style:background={hex(fillColour(block.fill))}></span>
-      <span class="ws-grow" title="A block: the ground between streets"><b>{fillLabel(block.fill)}</b>{#if block.district}<span class="ws-muted"> · {names[block.district] ?? block.district}</span>{/if}</span>
+      <span class="ws-grow" title="A block: the ground between streets"><b>{fillLabel(block.fill)}</b>{#if block.district}<span class="ws-muted">{' · '}{names[block.district] ?? block.district}</span>{/if}</span>
     </div>
     {#if block.kept}<span class="ws-muted">Its buildings as they were laid out, until its streets or fill change.</span>{/if}
     <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Fill">
@@ -323,7 +323,7 @@
   <section class="card" aria-label="Open ground">
     <div class="title">
       <span class="dot" style:background={hex(OPEN_COLOURS[area.open] ?? WARD_COLOURS.park)}></span>
-      <span class="ws-grow"><b>{OPEN_LABEL[area.open] ?? area.open}</b><span class="ws-muted"> · painted over part of a block</span></span>
+      <span class="ws-grow"><b>{OPEN_LABEL[area.open] ?? area.open}</b><span class="ws-muted">{' · '}painted over part of a block</span></span>
     </div>
     <label class="ws-field">
       Kind
@@ -337,7 +337,7 @@
   </section>
 {:else if wall}
   <section class="card" aria-label="Wall">
-    <div class="title"><span class="ws-grow"><b>{wall.name || 'A wall'}</b><span class="ws-muted"> · {wall.closed ? 'closed round' : 'open at its ends'}{wall.spacing ? `, towers ${ft(wall.spacing)} apart` : ''}</span></span></div>
+    <div class="title"><span class="ws-grow"><b>{wall.name || 'A wall'}</b><span class="ws-muted">{' · '}{wall.closed ? 'closed round' : 'open at its ends'}{wall.spacing ? `, towers ${ft(wall.spacing)} apart` : ''}</span></span></div>
     <span class="ws-muted">{#if !wallCrossings && !wall.gates.length}No street crosses it yet, so it has no gate: a gate opens wherever a street crosses it.{:else}Gates open where streets cross it ({wallCrossings}){wall.gates.length ? `, and ${wall.gates.length === 1 ? 'one more' : `${wall.gates.length} more`} put in by hand` : ''}.{/if}</span>
     <span class="ws-muted">{tapped('Click')} the wall to add a gate there; {tapped('click')} a gate to delete it. Gates also open wherever a street crosses it.</span>
     <div class="nums">

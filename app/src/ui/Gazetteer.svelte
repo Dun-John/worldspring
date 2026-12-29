@@ -529,7 +529,7 @@
     {/if}
     {#if featureById.has(id)}
       <label class="ws-switchrow">
-        <span class="ws-grow">Hidden<span class="ws-muted"> · on both maps and in search</span></span>
+        <span class="ws-grow">Hidden<span class="ws-muted">{' · '}on both maps and in search</span></span>
         <input type="checkbox" class="ws-switch" checked={hiddenSet.has(id)} onchange={(e) => onHide(id, e.currentTarget.checked)} />
       </label>
     {/if}

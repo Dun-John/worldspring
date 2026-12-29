@@ -81,7 +81,7 @@
   {#snippet more()}
     {#if mode === 'castle'}
       <label class="switch">
-        <span class="ws-grow">Keep<span class="ws-muted"> · the castle’s great tower in the yard</span></span>
+        <span class="ws-grow">Keep<span class="ws-muted">{' · '}the castle’s great tower in the yard</span></span>
         <input type="checkbox" class="ws-switch" bind:checked={works.keep} />
       </label>
       {#if works.keep && works.castleType === 'plain'}
@@ -105,11 +105,11 @@
         </div>
       </div>
       <label class="switch">
-        <span class="ws-grow">Yard buildings<span class="ws-muted"> · barracks, stables, a smithy along the walls</span></span>
+        <span class="ws-grow">Yard buildings<span class="ws-muted">{' · '}barracks, stables, a smithy along the walls</span></span>
         <input type="checkbox" class="ws-switch" bind:checked={works.yardBuildings} />
       </label>
       <label class="switch">
-        <span class="ws-grow">In ruins<span class="ws-muted"> · broken walls, a way down in the yard</span></span>
+        <span class="ws-grow">In ruins<span class="ws-muted">{' · '}broken walls, a way down in the yard</span></span>
         <input type="checkbox" class="ws-switch" bind:checked={works.ruin} />
       </label>
       {#if works.ruin}
@@ -123,12 +123,12 @@
         <UnderOptions kind={works.under} show="depth" bind:size={works.size} bind:levels={works.levels} bind:theme={works.theme} />
       {/if}
       <label class="switch" title="A hill of its own: choose it in Edit › Ground to change or delete it">
-        <span class="ws-grow">Raise a hill under it<span class="ws-muted"> · round, 60–120 ft, its top flat</span></span>
+        <span class="ws-grow">Raise a hill under it<span class="ws-muted">{' · '}round, 60–120 ft, its top flat</span></span>
         <input type="checkbox" class="ws-switch" bind:checked={works.hill} />
       </label>
     {:else}
       <label class="switch">
-        <span class="ws-grow">Closed ring<span class="ws-muted"> · the last corner joins the first</span></span>
+        <span class="ws-grow">Closed ring<span class="ws-muted">{' · '}the last corner joins the first</span></span>
         <input type="checkbox" class="ws-switch" bind:checked={works.closed} />
       </label>
     {/if}

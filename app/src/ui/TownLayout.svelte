@@ -50,7 +50,7 @@
   <div class="ws-label">Walls</div>
   {#if plan}
     <label class="ws-switchrow">
-      <span class="ws-grow">Town walls<span class="ws-muted"> · {plan.walls.built ? `${plural(gates, 'gate')}, ${plural(towers, 'tower')}` : 'none'}</span></span>
+      <span class="ws-grow">Town walls<span class="ws-muted">{' · '}{plan.walls.built ? `${plural(gates, 'gate')}, ${plural(towers, 'tower')}` : 'none'}</span></span>
       <input type="checkbox" class="ws-switch" checked={plan.walls.built} disabled={town.busy} onchange={(e) => onChange({ walls: e.currentTarget.checked }, 'walls')} />
     </label>
     {#if plan.walls.built}<button class="ws-btn" onclick={onWalls}><Icon name="tower" size={16} /> Edit gates and towers</button>{/if}

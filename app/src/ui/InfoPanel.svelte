@@ -193,7 +193,7 @@
   function buildingWhere(li: number, district: string | null, districtId: string | null, id?: string) {
     const { town, site } = whereOf(li, id);
     const within = [drawn ? null : site?.name, district ? ((districtId && renames[districtId]) || district) : null].filter(Boolean).join(', ');
-    return { town, within: within || (town ? '' : settlementName(li)) };
+    return { town, within: within || (town || drawn ? '' : settlementName(li)) };
   }
 
   function startEdit() {
@@ -315,7 +315,8 @@
         {@const w = buildingWhere(b.settlement, b.district, b.district_id, b.id)}
         <!-- (A way down has no storeys.) -->
         <div>{#if b.ruin}In ruins{drawn ? '' : ` · ${b.ward} area`}{:else if b.floors === 0}Underground{:else}{b.floors} {b.floors === 1 ? 'storey' : 'storeys'}{drawn ? '' : b.id.startsWith('fb:') ? ' and a hayloft' : ` · ${b.ward} area`}{/if}</div>
-        <div>{b.id.startsWith('fb:') ? 'in the fields near' : 'in'} {w.within}{#if w.town}{w.within ? ', ' : ''}{@render link(w.town)}{/if}</div>
+        <!-- (One drawn in the open stands in nothing.) -->
+        {#if w.within || w.town}<div>{b.id.startsWith('fb:') ? 'in the fields near' : 'in'} {w.within}{#if w.town}{w.within ? ', ' : ''}{@render link(w.town)}{/if}</div>{/if}
         <div class="muted">{mi(b.x)} mi E, {mi(b.y)} mi S</div>
       {/if}
     </div>

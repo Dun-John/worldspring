@@ -77,6 +77,7 @@
     }
   });
 
+  const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const STANCE_COLOR: Record<Stance, string> = { hostile: '#991b1b', unfriendly: '#c2410c', neutral: '#6b5a45', friendly: '#3f6212', allied: '#1d4ed8' };
 
   // Place names before renames, looked up once from the generators (buildings, districts,
@@ -325,7 +326,7 @@
       </div>
       {@render line(plot.title, (v, was) => savePlot(id, () => ({ title: v.trim() || was })), { label: 'Title', title: true })}
       <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Status">
-        {#each PLOT_STATUSES as s (s)}<button class:on={plot.status === s} role="radio" aria-checked={plot.status === s} onclick={() => setPlot({ status: s })}>{s.charAt(0).toUpperCase() + s.slice(1)}</button>{/each}
+        {#each PLOT_STATUSES as s (s)}<button class:on={plot.status === s} role="radio" aria-checked={plot.status === s} onclick={() => setPlot({ status: s })}>{upper(s)}</button>{/each}
       </div>
       <label class="ws-field">What is going on{@render lines(5, plot.text, (v) => savePlot(id, () => ({ text: v })))}</label>
       <section>
@@ -372,11 +373,11 @@
       {#if here}<button class="ws-chip" class:on={hereOnly} aria-pressed={hereOnly} onclick={() => (hereOnly = !hereOnly)} title="Only those at {here.name}"><Icon name="pin" size={12} /> At {here.name}</button>{/if}
       {#if tab === 'npcs'}
         {#each STANCES as s (s)}
-          <button class="ws-chip" class:on={filter === s} aria-pressed={filter === s} onclick={() => (filter = filter === s ? '' : s)}><span class="dot" style:background={STANCE_COLOR[s]}></span>{s}</button>
+          <button class="ws-chip" class:on={filter === s} aria-pressed={filter === s} onclick={() => (filter = filter === s ? '' : s)}><span class="dot" style:background={STANCE_COLOR[s]}></span>{upper(s)}</button>
         {/each}
       {:else}
         {#each PLOT_STATUSES as s (s)}
-          <button class="ws-chip" class:on={filter === s} aria-pressed={filter === s} onclick={() => (filter = filter === s ? '' : s)}>{s}</button>
+          <button class="ws-chip" class:on={filter === s} aria-pressed={filter === s} onclick={() => (filter = filter === s ? '' : s)}>{upper(s)}</button>
         {/each}
       {/if}
     </div>
@@ -620,8 +621,5 @@
     padding: 8px 4px;
     font-style: italic;
     color: var(--ink-3);
-  }
-  .chips :global(.ws-chip) {
-    text-transform: capitalize;
   }
 </style>

@@ -262,7 +262,7 @@
   {/if}
   {#if !peek}
     <div class="head">
-      <span class="ws-grow">{#if name}<b>{name}</b>{:else}<span class="ws-muted">No town in view</span>{/if}{#if plan?.edited}<span class="ws-muted"> · laid out by hand</span>{/if}</span>
+      <span class="ws-grow">{#if name}<b>{name}</b>{:else}<span class="ws-muted">No town in view</span>{/if}{#if plan?.edited}<span class="ws-muted">{' · '}laid out by hand</span>{/if}</span>
       {#if name}<button class="ws-btn quiet" onclick={onSettings} title="The town's card, on Layout: settings for the whole town (walls, street pattern, laying it out by hand)"><Icon name="sliders" size={16} /> Settings</button>{/if}
       <button class="ws-btn quiet" class:on={picking} aria-pressed={picking} onclick={onChangeTown} title="Then click a town on the map">{picking ? tapped('Click a town…') : 'Change town'}</button>
     </div>
@@ -342,7 +342,7 @@
     {/if}
     {#if streets_}
     <section class="card" aria-label="Streets">
-      <div class="title"><span class="ws-grow"><b>Laid out by hand</b><span class="ws-muted"> · {plural(streets.streets.length, 'street')}, {plural(streets.junctions.length, 'junction')}, {plural(streets.blocks.length, 'block')}</span></span></div>
+      <div class="title"><span class="ws-grow"><b>Laid out by hand</b><span class="ws-muted">{' · '}{plural(streets.streets.length, 'street')}, {plural(streets.junctions.length, 'junction')}, {plural(streets.blocks.length, 'block')}</span></span></div>
       {#if streets.problems.length}
         <div class="problems" aria-label="Problems">
           {#each streets.problems.slice(0, 12) as p (p.key + p.why)}
@@ -438,7 +438,7 @@
         </div>
         {#if selected.ward === 'temple'}
           <label class="ws-switchrow" title={selected.close ? undefined : selected.close_refused}>
-            <span class="ws-grow">Close round the temple<span class="ws-muted"> · {selected.close || !selected.close_refused ? 'open ground round the temple and its hedged churchyard, the houses round it kept' : selected.close_refused}</span></span>
+            <span class="ws-grow">Close round the temple<span class="ws-muted">{' · '}{selected.close || !selected.close_refused ? 'open ground round the temple and its hedged churchyard, the houses round it kept' : selected.close_refused}</span></span>
             <input type="checkbox" class="ws-switch" checked={!!selected.close} disabled={busy || (!selected.close && !!selected.close_refused)} onchange={(e) => set([{ patch: selected.patch, close: (e.currentTarget as HTMLInputElement).checked }], 'close')} />
           </label>
         {/if}

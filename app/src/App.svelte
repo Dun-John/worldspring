@@ -33,7 +33,7 @@
   import EditStrip from './ui/shell/EditStrip.svelte';
   import PlayToolbar from './ui/shell/PlayToolbar.svelte';
   import PlayBar, { type PlayMenu } from './ui/shell/PlayBar.svelte';
-  import { GROUPS, TOOL, toolOf, type ToolKey } from './ui/shell/editTools';
+  import { TOOL, toolOf, type ToolKey } from './ui/shell/editTools';
   import Confirm from './ui/shell/Confirm.svelte';
   import { UndoHistory } from './ui/shell/history.svelte';
   import { typingNow } from './ui/typed';
@@ -2226,12 +2226,13 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     toast,
   });
 
+  /** The map is close enough for the open Build tool. */
+  const near = $derived((hud?.ftPerPx ?? 99) < (B.buildMode === 'stamp' ? STAMP_FT_PER_PX : BUILD_FT_PER_PX));
   /** What the open tool needs the map to be (its Zoom in banner, where Zoom in flies, the cursor). */
   const reachKind = $derived<ReachKind>(groundOn ? (G.ground.mode === 'hill' || G.ground.mode === 'select' ? 'hill' : 'ground') : 'build');
   function reachNow() {
     return reachOf(reachKind, view.geom ?? { domain_ft: 1, max_level: 0 }, view.app.renderer.resolution);
   }
-  shell.reachWhere = () => reachNow().where;
   function zoomToReach() {
     const c = hud?.cursor ?? view.cam;
     const cx = 'cx' in c ? c.cx : c.x;
