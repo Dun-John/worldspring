@@ -11,6 +11,7 @@
   import { kindIcon, kindLabel, listedName, SETTLEMENT_KINDS, SITE_KINDS, unnamed } from './gazetteer';
   import Icon from './Icon.svelte';
   import NoteEditor from './NoteEditor.svelte';
+  import { dropTyped } from './typed';
   import type { Here } from './Notebook.svelte';
   import type { AsideEntry, AsideGroup } from '../world/setaside';
 
@@ -224,10 +225,11 @@
     confirmDelete = false;
   }
 
-  function setNote(id: string, text: string, tags: string[]) {
+  // (By id: what was typed can be saved once another page shows.)
+  const setNote = (id: string) => (text: string, tags: string[]) => {
     if (!text.trim() && !tags.length) onNote(id, null, placeName(id));
     else onNote(id, { text, ...(tags.length ? { tags } : {}), ...(notes[noteKey(id)]?.at ? { at: notes[noteKey(id)].at } : {}) }, placeName(id));
-  }
+  };
 
   /** The page's name field: an empty name or the generated one goes back to it. */
   function setName(id: string, value: string) {
@@ -516,7 +518,7 @@
       <button class="ws-btn quiet back" onclick={() => (current = null)}><Icon name="chevron-left" size={16} /> Gazetteer</button>
       <span class="ws-grow"></span>
       <button class="ws-btn" onclick={() => onShow(id)}><Icon name="target" size={16} /> Show on map</button>
-      {#if note}<button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} onclick={() => (confirmDelete ? ((confirmDelete = false), onNote(id, null, placeName(id))) : (confirmDelete = true))} title="Delete the note">{#if confirmDelete}Delete the note?{:else}<Icon name="trash" size={16} />{/if}</button>{/if}
+      {#if note}<button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} onclick={() => (confirmDelete ? ((confirmDelete = false), dropTyped(), onNote(id, null, placeName(id))) : (confirmDelete = true))} title="Delete the note">{#if confirmDelete}Delete the note?{:else}<Icon name="trash" size={16} />{/if}</button>{/if}
     </div>
     <label class="ws-field">
       Name · the players see it
@@ -539,7 +541,9 @@
         <input type="checkbox" class="ws-switch" checked={hiddenSet.has(id)} onchange={(e) => onHide(id, e.currentTarget.checked)} />
       </label>
     {/if}
-    <NoteEditor {note} label="Note · only you see it" placeholder="Lore, hooks, secrets…" tagsAlways onSave={(text, tags) => setNote(id, text, tags)} />
+    {#key id}
+      <NoteEditor {note} label="Note · only you see it" placeholder="Lore, hooks, secrets…" tagsAlways onSave={setNote(id)} />
+    {/key}
   {:else}
     <!-- (Stays put while the list scrolls under it.) -->
     <div class="find" bind:clientHeight={findH}>

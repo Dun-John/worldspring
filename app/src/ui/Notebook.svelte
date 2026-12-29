@@ -12,13 +12,13 @@
   // The DM's notebook: NPCs (who they are, how they feel about the players, where they are) and
   // plot points tied to places and NPCs (notes on places are in the Gazetteer). Agents read and
   // write the same entries through mapd. Fields save when they lose focus, or the entry is left.
-  import { onDestroy, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { PLOT_STATUSES, STANCES, type Npc, type PlaceInfo, type Plot, type PlotStatus, type Stance } from '../gen/protocol';
   import { assetUrl, putAsset } from '../world/assets';
   import { listedName, unnamed } from './gazetteer';
   import { blankNpc, blankPlot, newNoteId } from './notes';
   import type { NotesTab } from './shell/layout.svelte';
-  import { Typed } from './typed';
+  import { dropTyped, flushTyped, typed } from './typed';
   import Icon from './Icon.svelte';
 
   type Tab = 'npcs' | 'plots';
@@ -66,7 +66,7 @@
   let lastTab = '';
   $effect(() => {
     void focus.seq;
-    untrack(typed.flush);
+    untrack(flushTyped);
     current = focus.id;
     confirmDelete = false;
     more = false;
@@ -133,7 +133,7 @@
 
   function open(t: Tab, id: string) {
     if (t !== tab) {
-      typed.flush();
+      flushTyped();
       return onFocus(t, id);
     }
     show(id);
@@ -186,24 +186,16 @@
   }
   const setPlot = (patch: Partial<Plot>) => current && savePlot(current, () => patch);
 
-  // Typed text is saved when its field loses focus, and before another entry shows, the panel
-  // shuts, play starts or the page is left.
-  const typed = new Typed();
+  // Typed text is saved at a pause, when its field loses focus, and before another entry shows,
+  // the panel shuts, play starts or the page is left (`typed.ts`).
   function show(id: string | null) {
-    typed.flush();
+    flushTyped();
     current = id;
   }
   $effect(() => {
     void playing;
-    untrack(typed.flush);
+    untrack(flushTyped);
   });
-  // (On leaving the page, before the app stores what is not stored yet on the same event.)
-  $effect(() => {
-    window.addEventListener('pagehide', typed.flush, true);
-    return () => window.removeEventListener('pagehide', typed.flush, true);
-  });
-  // (Once the panel is gone: what changes the world must not run while it is being taken down.)
-  onDestroy(() => queueMicrotask(typed.flush));
 
   const val = (e: Event) => (e.currentTarget as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value;
 
@@ -225,7 +217,7 @@
       confirmDelete = true;
       return;
     }
-    typed.drop();
+    dropTyped();
     if (tab === 'npcs') onNpc(current, null, 'delete_npc');
     else onPlot(current, null, 'delete_plot');
     current = null;
@@ -253,16 +245,12 @@
   const otherNpcs = $derived(plot ? Object.entries(npcs).filter(([k]) => !plot.npcs.includes(k)).sort(([, a], [, b]) => a.name.localeCompare(b.name)) : []);
 </script>
 
-<svelte:document onvisibilitychange={() => document.hidden && typed.flush()} />
 
-
-{#snippet line(value: string, save: (v: string) => void, more: { label?: string; placeholder?: string; title?: boolean } = {})}
-  {@const on = typed.field(save)}
-  <input class="ws-input" class:title={more.title} {value} oninput={on} onchange={on} aria-label={more.label} placeholder={more.placeholder} />
+{#snippet line(value: string, save: (v: string, was: string) => void, more: { label?: string; placeholder?: string; title?: boolean } = {})}
+  <input class="ws-input" class:title={more.title} use:typed={{ value, save }} aria-label={more.label} placeholder={more.placeholder} />
 {/snippet}
-{#snippet lines(rows: number, value: string, save: (v: string) => void, placeholder?: string)}
-  {@const on = typed.field(save)}
-  <textarea class="ws-input grow-text" {rows} {value} oninput={on} onchange={on} {placeholder}></textarea>
+{#snippet lines(rows: number, value: string, save: (v: string, was: string) => void, placeholder?: string)}
+  <textarea class="ws-input grow-text" {rows} use:typed={{ value, save }} {placeholder}></textarea>
 {/snippet}
 
 <div class="notebook">
@@ -291,7 +279,7 @@
           <input type="file" accept="image/*" onchange={portrait} hidden />
         </label>
         <div class="ws-grow col">
-          {@render line(npc.name, (v) => saveNpc(id, (n) => ({ name: v.trim() || n.name })), { label: 'Name', title: true })}
+          {@render line(npc.name, (v, was) => saveNpc(id, () => ({ name: v.trim() || was })), { label: 'Name', title: true })}
           <select class="ws-input stance" value={npc.attitude.stance} onchange={(e) => setNpc({ attitude: { ...npc.attitude, stance: val(e) as Stance } })} aria-label="Attitude toward the players" style:color={STANCE_COLOR[npc.attitude.stance]}>
             {#each STANCES as s (s)}<option value={s}>{s}</option>{/each}
           </select>
@@ -334,7 +322,7 @@
         <span class="ws-grow"></span>
         <button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} onclick={remove}><Icon name="trash" size={16} /> {confirmDelete ? 'Delete for good?' : 'Delete'}</button>
       </div>
-      {@render line(plot.title, (v) => savePlot(id, (p) => ({ title: v.trim() || p.title })), { label: 'Title', title: true })}
+      {@render line(plot.title, (v, was) => savePlot(id, () => ({ title: v.trim() || was })), { label: 'Title', title: true })}
       <div class="ws-seg" role="radiogroup" aria-label="Status">
         {#each PLOT_STATUSES as s (s)}<button class:on={plot.status === s} onclick={() => setPlot({ status: s })}>{s.charAt(0).toUpperCase() + s.slice(1)}</button>{/each}
       </div>

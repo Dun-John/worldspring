@@ -36,6 +36,7 @@
   import { TOOL, toolOf, type ToolKey } from './ui/shell/editTools';
   import Confirm from './ui/shell/Confirm.svelte';
   import { UndoHistory } from './ui/shell/history.svelte';
+  import { typingNow } from './ui/typed';
   import FloorSelector from './ui/FloorSelector.svelte';
   import MovesMenu from './ui/MovesMenu.svelte';
   import type { Move } from './render/InteriorLayer';
@@ -553,18 +554,21 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     // (A building drawn by hand just taken away: its card goes with it.)
     if (sel?.kind === 'building' && drawnPair(sel.hit.id)?.entry.removed) selection = null;
     saveUrl();
-    changed();
+    const typing = typingNow();
+    const step: Step = { label: describe(change, author, nameOf), author, ops, inverse: opts.record === false ? [] : diffEdits(next, before), ...(typing ? { typing } : {}) };
+    // (More of one stretch of typing: the same step, nothing said again.)
+    const more = opts.record !== false && undoHistory.extend(step);
+    changed(more ? 0 : 1);
     // (The tool's first change puts its one-line hint away.)
     if (author === 'user' && editTool) shell.markUsed(editTool);
     if (opts.send !== false) sync.ops(ops, change);
-    const label = describe(change, author, nameOf);
+    if (more) return;
     if (opts.record === false) {
-      if (!opts.quiet) toast(label);
+      if (!opts.quiet) toast(step.label);
       return;
     }
-    const step: Step = { label, author, ops, inverse: diffEdits(next, before) };
     undoHistory.push(step);
-    toast(label, () => undo(step));
+    toast(step.label, () => undo(step));
   }
 
   /** `next` with the values `ops` set made plain data (a value from a component may be a state
@@ -3719,7 +3723,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       path={notePath}
       note={notes[id]}
       points={N.pointsInRoom}
-      onSave={(n) => N.saveNote(id, n)}
+      onSave={N.saveNote}
       onRename={id.startsWith('r:') ? (name) => rename(id, name) : undefined}
       onAddPoint={id.startsWith('r:') ? () => N.pickNotePoint() : undefined}
       onMove={id.startsWith('m:') ? () => N.pickNotePoint(id) : undefined}

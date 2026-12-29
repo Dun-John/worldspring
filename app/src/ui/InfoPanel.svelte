@@ -231,13 +231,15 @@
     editing = false;
   }
 
-  function saveNote(text: string, tags: string[]) {
+  // (By id, not the place selected: what was typed can be saved once another one is.)
+  const saveNote = (to: string) => (text: string, tags: string[]) => {
+    const was = notes[noteKey(to)];
     if (!text.trim() && !tags.length) {
-      if (note) onNote(id, null);
-    } else if (text !== (note?.text ?? '') || JSON.stringify(tags) !== JSON.stringify(note?.tags ?? [])) {
-      onNote(id, { text, ...(tags.length ? { tags } : {}), ...(note?.at ? { at: note.at } : {}) });
+      if (was) onNote(to, null);
+    } else if (text !== (was?.text ?? '') || JSON.stringify(tags) !== JSON.stringify(was?.tags ?? [])) {
+      onNote(to, { text, ...(tags.length ? { tags } : {}), ...(was?.at ? { at: was.at } : {}) });
     }
-  }
+  };
 
 
   function key(e: KeyboardEvent) {
@@ -357,7 +359,9 @@
   {/snippet}
   {#snippet noteAndPeople()}
     <div class="note">
-      <NoteEditor {note} onSave={saveNote} />
+      {#key id}
+        <NoteEditor {note} onSave={saveNote(id)} />
+      {/key}
     </div>
     <div class="here">
       <div class="sub">

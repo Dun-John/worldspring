@@ -174,7 +174,7 @@ export function notesTools(host: NotesHost) {
     const all = { ...host.notes };
     if (note) all[id] = note;
     else delete all[id];
-    host.applyEdits({ ...host.edits, notes: all }, { tool, id, ...(host.notePath?.room ? { name: host.notePath.room } : {}) }, 'user');
+    host.applyEdits({ ...host.edits, notes: all }, { tool, id, ...(host.noteSel === id && host.notePath?.room ? { name: host.notePath.room } : {}) }, 'user');
   }
 
   /** The point notes in a room (by where they are now). */

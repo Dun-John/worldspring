@@ -10,6 +10,8 @@ export interface Step {
   author: string;
   ops: EditOp[];
   inverse: EditOp[];
+  /** The stretch of typing it saved (`typingNow`): a later save of the same one extends it. */
+  typing?: object;
   /** A step outside the edits (a settlement change waiting for a remake): what undoes and redoes
    * it (its ops are empty). */
   undo?: () => void;
