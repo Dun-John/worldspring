@@ -2194,6 +2194,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     editBuilding: (id) => B.editBuilding(id),
     editWorks: (id) => B.editWorks(id),
     moveSettlement: (id, x, y) => Q.moveSettlement(id, x, y),
+    askInWay: (what, count) => B.askInWay(what, count),
     waitAgain: (list) => (Q.waiting = { key: Q.waitKey(world), list }),
   });
 

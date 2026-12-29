@@ -375,6 +375,13 @@ export function quickTools(app: BuildHost, host: QuickHost) {
     return o;
   }
 
+  /** Whether to delete `count` buildings that stand where `what` would go (asked). */
+  async function askInWay(what: string, count: number): Promise<boolean> {
+    const yes = await new Promise<boolean>((choose) => (inWayAsk = { what, count, choose }));
+    inWayAsk = null;
+    return yes;
+  }
+
   /** A castle or wall drawn, or the one being changed drawn again or given new options or gates
    * (`keepOpts`: with its options as they were): checked by the generator; the world's own
    * buildings in its way go with it, in the same change, if the user says so. */
@@ -401,9 +408,7 @@ export function quickTools(app: BuildHost, host: QuickHost) {
     if ('error' in spot) return void (done(), app.toast(spot.error.charAt(0).toUpperCase() + spot.error.slice(1)));
     const what = shape.kind;
     if (spot.in_way.length) {
-      const yes = await new Promise<boolean>((choose) => (inWayAsk = { what, count: spot.in_way.length, choose }));
-      inWayAsk = null;
-      if (!yes) return void done();
+      if (!(await askInWay(what, spot.in_way.length))) return void done();
     }
     done();
     const name = works.name.trim() || editing?.name || spot.name;
@@ -512,6 +517,7 @@ export function quickTools(app: BuildHost, host: QuickHost) {
     set works(v) { works = v; },
     get worksEditing() { return worksEditing; },
     set worksEditing(v) { worksEditing = v; },
+    askInWay,
     get inWayAsk() { return inWayAsk; },
     set inWayAsk(v) { inWayAsk = v; },
     stampAt,

@@ -503,6 +503,7 @@ export function buildTools(app: BuildHost) {
     set works(v) { q.works = v; },
     get worksEditing() { return q.worksEditing; },
     set worksEditing(v) { q.worksEditing = v; },
+    askInWay: q.askInWay,
     get inWayAsk() { return q.inWayAsk; },
     set inWayAsk(v) { q.inWayAsk = v; },
     get cross() { return w.cross; },

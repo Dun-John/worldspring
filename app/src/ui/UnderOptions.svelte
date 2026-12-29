@@ -7,6 +7,8 @@
   interface Props {
     /** The kind of site (`THEMES`' keys). */
     kind: string;
+    /** The size's label (under a castle: not the castle's own size). */
+    sizeLabel?: string;
     /** Which of them show here. */
     show: 'size' | 'depth';
     size: SiteSize | '';
@@ -15,7 +17,7 @@
     theme: string;
   }
 
-  let { kind, show, size = $bindable(), levels = $bindable(), theme = $bindable() }: Props = $props();
+  let { kind, sizeLabel = 'Size', show, size = $bindable(), levels = $bindable(), theme = $bindable() }: Props = $props();
 
   const themes = $derived(THEMES[kind] ?? []);
   const label = (key: string) => plainName(key).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -23,7 +25,7 @@
 
 {#if show === 'size'}
   <div class="ws-field">
-    Size
+    {sizeLabel}
     <div class="ws-seg">
       <button class:on={size === ''} aria-pressed={size === ''} onclick={() => (size = '')}>Any</button>
       {#each SITE_SIZES as s (s)}<button class:on={size === s} aria-pressed={size === s} onclick={() => (size = s)}>{label(s)}</button>{/each}

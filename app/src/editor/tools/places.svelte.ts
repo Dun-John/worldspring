@@ -67,6 +67,8 @@ export interface PlacesHost {
   editWorks(id: string): void;
   /** Put the village or town `id` at (x, y) (Move on its card). */
   moveSettlement(id: string, x: number, y: number): Promise<unknown>;
+  /** Whether to delete `count` of the world's own buildings that stand where `what` would go (asked). */
+  askInWay(what: string, count: number): Promise<boolean>;
   /** Changes that waited for a remake taken back wait again. */
   waitAgain(list: Waiting[]): void;
 }
@@ -417,19 +419,20 @@ export function placeTools(host: PlacesHost) {
   async function createCastle(c: SiteChoice, x: number, y: number) {
     const { name, ...opts } = c;
     const draft: Created = { id: `c:${(host.edits.created ?? []).length}`, x, y, name: '', ...opts, ...placedCastle(c.castle_type!, x, y) };
+    if (existingSite(host.edits, draft, [x, y])) return host.toast('That is already here');
     const spot = await host.view.gen.worksSpot(draft);
     if (!spot) return host.toast('The map could not answer: try again');
     if ('error' in spot) return host.toast(sentence(spot.error));
-    const n = spot.in_way.length;
-    if (n) return host.toast(`${n === 1 ? 'A building stands' : `${n} buildings stand`} in the way: put the castle on open ground`);
+    if (spot.in_way.length && !(await host.askInWay('castle', spot.in_way.length))) return;
     const site: Created = { ...draft, id: `c:${(host.edits.created ?? []).length}`, x: spot.x, y: spot.y, name: name ?? spot.name };
-    if (existingSite(host.edits, site, [x, y])) return host.toast('That is already here');
-    addSite(site, 'ruined castle');
+    const gone = Object.fromEntries(spot.in_way.map((b) => [b.id, { at: b.at, removed: true }]));
+    addSite(site, 'ruined castle', gone);
   }
 
-  /** `site` added to the edits, selected, and said in Places. */
-  function addSite(site: Created, kind: string) {
-    host.applyEdits({ ...host.edits, created: [...(host.edits.created ?? []), site] }, { tool: 'create_feature', id: site.id, kind, name: site.name }, 'user');
+  /** `site` added to the edits (`gone`: the buildings deleted for it), selected, and said in Places. */
+  function addSite(site: Created, kind: string, gone: Edits['buildings'] = {}) {
+    const buildings = Object.keys(gone).length ? { buildings: { ...(host.edits.buildings ?? {}), ...gone } } : {};
+    host.applyEdits({ ...host.edits, ...buildings, created: [...(host.edits.created ?? []), site] }, { tool: 'create_feature', id: site.id, kind, name: site.name }, 'user');
     const f = host.overlay?.features.find((g) => g.id === site.id);
     if (f) host.selection = { kind: 'feature', feature: f };
     placedName = site.name;
