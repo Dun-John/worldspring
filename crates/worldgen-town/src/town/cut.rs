@@ -170,6 +170,28 @@ impl Cut {
         self.roads.contains(&(k as u32))
     }
 
+    /// Whether a castle's stone stair goes with the streets it climbs: a stretch of a flight, either side of its middle,
+    /// runs over a removed one and over none still drawn.
+    pub fn stair(&self, l: &Layout, st: &stonestair::StoneStair) -> bool {
+        if self.roads.is_empty() {
+            return false;
+        }
+        let bare = |q: P| {
+            let (mut gone, mut kept) = (false, false);
+            for (k, (pts, _, w)) in l.roads.iter().enumerate() {
+                if pts.windows(2).any(|s| seg_dist(q, s[0], s[1]) < 0.5 * w + 0.5) {
+                    if self.road(k) { gone = true } else { kept = true }
+                }
+            }
+            gone && !kept
+        };
+        st.parts.iter().filter(|q| q.treads > 0).any(|q| {
+            let (p, u) = st.at(0.5 * (q.s[0] + q.s[1]));
+            let n = mul([-u[1], u[0]], 0.5 * st.half());
+            bare(add(p, n)) || bare(sub(p, n))
+        })
+    }
+
     /// Whether `l.streets[k]` (a village's lane) is removed.
     #[inline]
     pub fn street(&self, k: usize) -> bool {

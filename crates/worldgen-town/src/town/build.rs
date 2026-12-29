@@ -1047,9 +1047,51 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
     // level), so every piece is still as recorded.
     if s.tier >= stairs::STAIR_TIER || survey.is_some() {
         let prm = stairs::StairParams::DEFAULT;
-        let profiles = stairs::profiles(site, &mesh.pos, &pieces, l, if survey.is_some() { stairs::SURVEY_FROM } else { prm.g_off });
+        let mut profiles = stairs::profiles(site, &mesh.pos, &pieces, l, if survey.is_some() { stairs::SURVEY_FROM } else { prm.g_off });
         if s.tier >= stairs::STAIR_TIER {
-            l.stairs = stairs::flights(&profiles, &prm);
+            // (The way up to a castle's gate built of stone, as broad as the castle calls for and the ground leaves.)
+            let grand = s.capital || s.tier == Tier::Metropolis || site.knoll.is_some();
+            let mut built = Vec::new();
+            // (The climbs no stair is built up: `hewn`.)
+            let mut left = Vec::new();
+            let widths: &[f64] = if grand { &[15.0, 10.0, 5.0] } else { &[10.0, 5.0] };
+            // (A street up a citadel's rock climbs all of it by steps, however steep.)
+            if let Some((at, r)) = site.knoll {
+                let by_rock = |p: &stairs::Profile| p.line.windows(2).any(|w| seg_dist(at, w[0], w[1]) < r + 60.0);
+                profiles.iter_mut().filter(|p| by_rock(p)).for_each(|p| p.sheer = f64::MAX);
+            }
+            for (k, p) in profiles.iter().enumerate() {
+                let gate = p.pieces.is_empty() && castle_ways.contains(&p.line);
+                // (A citadel's: every street and lane that climbs its rock.)
+                let up_rock = |c: &[f64; 2]| {
+                    let (a, b) = (stairs::point(p, c[0]), stairs::point(p, c[1]));
+                    let (a, b) = if site.height(a) > site.height(b) { (b, a) } else { (a, b) };
+                    site.knoll.is_some_and(|(at, r)| dist(b, at) < r + 30.0 && dist(b, at) < dist(a, at) && site.height(b) - site.height(a) >= 8.0)
+                };
+                for c in stonestair::climbs_of(p, &prm).into_iter().filter(|c| gate || up_rock(c)) {
+                    let clear = |st: &stonestair::StoneStair| stonestair::clear(st, l) && !stonestair::crossed(st, l) && l.stone_stairs.iter().all(|o| !stonestair::meet(st, o));
+                    let made = widths.iter().find_map(|&w| stonestair::along(p, &prm, c, gate, w, &|q| site.height(q), &clear));
+                    if let Some(st) = made.filter(|st| !stonestair::lost(st, l, &|q| site.height(q))) {
+                        built.push((k, c));
+                        l.stone_stairs.push(st);
+                    } else if up_rock(&c) {
+                        left.push((k, c));
+                    }
+                }
+            }
+            for (k, c) in left {
+                let clear = |st: &stonestair::StoneStair| stonestair::clear(st, l) && l.stone_stairs.iter().all(|o| !stonestair::meet(st, o));
+                let made = widths.iter().map(|&w| stonestair::hewn(&profiles[k], c, w, &|q| site.height(q))).find(clear);
+                if let Some(st) = made {
+                    built.push((k, c));
+                    l.stone_stairs.push(st);
+                }
+            }
+            l.stairs = stairs::flights(&profiles, &prm, &built);
+            for st in &l.stone_stairs {
+                let from = l.stairs.last().map_or(0, |s| s.flight + 1);
+                l.stairs.extend(st.flights(from));
+            }
         }
         if let Some(out) = survey {
             out.extend(profiles);

@@ -64,16 +64,18 @@ impl CragKind {
 /// From the curtain's line to the edge of the rock (ft): its towers stand on the rock.
 const LEDGE: f64 = 17.0;
 /// The same for an inner ring.
-const INNER_LEDGE: f64 = 16.0;
+const INNER_LEDGE: f64 = 24.0;
 /// The curtain's front side, where the gate is, half as long as this either way (ft).
 const FRONT: f64 = 48.0;
 /// The chasm under a spire castle's bridge, brow to rock (ft).
 const CHASM: f64 = 88.0;
 /// The share of the height in the cliff; the rest is the debris under it.
 const SHEER: f64 = 0.8;
-/// A stair between two yards: its run for each foot it climbs, and its half width (ft).
+/// A stair between two yards (built on the lower one, `town::stonestair`; the rock has none): its run for
+/// each foot it climbs, and how deep a landing half way up a long one is, from what rise (ft).
 const STAIR_RUN: f64 = 2.0;
-pub const STAIR_HALF: f64 = 8.0;
+pub const STAIR_LANDING: f64 = 5.0;
+const LONG_RISE: f64 = 12.0;
 /// The hill over a hold runs back this many times its cliff's height.
 const CREST: f64 = 8.0;
 /// A water castle's causeway, shore to gate (ft): least and most. The radius of its gate islet.
@@ -87,6 +89,8 @@ const APPROACH: f64 = 9.0;
 /// Sizes from here (of `SIZES`) are the world's few great ones.
 pub const GREAT: u8 = 11;
 pub const SIZES: u8 = 16;
+/// How big for an ordinary one (0..1) a castle with the narrowest stairs is, at most.
+const SMALL: f64 = 0.3;
 
 /// A step up from one yard to the next: the line across the rock it is at (`v`), how high it is,
 /// and where along it the stair goes up (`u`). The line runs a little aslant (`tilt`: `v` for each foot
@@ -107,8 +111,13 @@ impl Step {
 
     /// How far before the line the stair starts (ft).
     pub fn run(&self) -> f64 {
-        STAIR_RUN * self.rise
+        stair_run(self.rise)
     }
+}
+
+/// How long a stair climbing `rise` ft is, its landing with it (ft).
+fn stair_run(rise: f64) -> f64 {
+    STAIR_RUN * rise + if rise >= LONG_RISE { STAIR_LANDING } else { 0.0 }
 }
 
 /// The inner ring of a ringed fortress, on rock of its own: its curtain's line, its first side its
@@ -130,17 +139,11 @@ impl Inner {
 
     /// How far out from the gate the stair starts, and where it ends (ft).
     pub fn stair(&self) -> (f64, f64) {
-        (INNER_LEDGE + STAIR_RUN * self.rise, INNER_LEDGE)
+        (INNER_LEDGE + stair_run(self.rise), INNER_LEDGE)
     }
 
     fn height(&self, u: f64, v: f64, soft: f64) -> f64 {
-        let step = 1.0 - smoothstep(-0.5 * soft, 0.5 * soft, outside(&self.ring, u, v) - INNER_LEDGE);
-        let (g, n) = self.gate();
-        let (du, dv) = (u - g[0], v - g[1]);
-        let (along, aside) = (du * n[0] + dv * n[1], crate::core::fabs(dv * n[0] - du * n[1]));
-        let (from, to) = self.stair();
-        let stair = if aside <= STAIR_HALF + 1.0 && along > 0.0 { ((from - along) / (from - to)).clamp(0.0, 1.0) } else { 0.0 };
-        self.rise * step.max(stair)
+        self.rise * (1.0 - smoothstep(-0.5 * soft, 0.5 * soft, outside(&self.ring, u, v) - INNER_LEDGE))
     }
 }
 
@@ -161,6 +164,8 @@ pub struct Crag {
     pub rise: f64,
     /// One of the world's few great castles.
     pub great: bool,
+    /// One of the smallest.
+    pub small: bool,
     /// The land across a spire castle's chasm, and where its bridge leaves it (v).
     pub bank: Option<Bluff>,
     pub brow: f64,
@@ -366,7 +371,7 @@ impl Crag {
             let b = ring[4][1];
             water = shore(t0, at, up, b, b + 200.0, true).map(|d| t0.sample_lake(at[0] + (d + 5.0) * up[0], at[1] + (d + 5.0) * up[1]).0 as f64);
         }
-        let mut c = Crag { poi: k, kind, at, up, ring, steps, level: 0.0, rise, great, bank: None, brow: brow.unwrap_or(-front - LEDGE), back: APPROACH * rise, bow: 0.0, plane, inner, wall, water, bed: Vec::new(), lean, seed: rng::hash2(p.seed, 0x726f_636b, 0) };
+        let mut c = Crag { poi: k, kind, at, up, ring, steps, level: 0.0, rise, great, small: !great && big < SMALL, bank: None, brow: brow.unwrap_or(-front - LEDGE), back: APPROACH * rise, bow: 0.0, plane, inner, wall, water, bed: Vec::new(), lean, seed: rng::hash2(p.seed, 0x726f_636b, 0) };
         // The stairs to one side and the other, so the way up winds through the yards.
         let mut side = if rng.next_f64() < 0.5 { 1.0 } else { -1.0 };
         for k in 0..c.steps.len() {
@@ -452,7 +457,7 @@ impl Crag {
         let gate = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
         let deep = ring.iter().map(|q| (q[0] - gate[0]) * up[0] + (q[1] - gate[1]) * up[1]).sum::<f64>() / n;
         let at = [gate[0] + deep * up[0], gate[1] + deep * up[1]];
-        let mut c = Crag { poi: usize::MAX, kind, at, up, ring: Vec::new(), steps: Vec::new(), level: 0.0, rise: 0.0, great: false, bank: None, brow: 0.0, inner: None, wall: 0.0, water: None, bed: Vec::new(), lean: 0.0, back: 0.0, bow: 0.0, plane: [0.0; 3], seed };
+        let mut c = Crag { poi: usize::MAX, kind, at, up, ring: Vec::new(), steps: Vec::new(), level: 0.0, rise: 0.0, great: false, small: false, bank: None, brow: 0.0, inner: None, wall: 0.0, water: None, bed: Vec::new(), lean: 0.0, back: 0.0, bow: 0.0, plane: [0.0; 3], seed };
         c.ring = ring.iter().map(|q| c.local(*q)).collect();
         c.great = c.radius() >= 240.0;
         // (An inner ring where the yard holds one: half as wide, its gate round from the outer one.)
@@ -482,6 +487,18 @@ impl Crag {
             }
         }
         if lo <= hi { (lo, hi) } else { (0.0, 0.0) }
+    }
+
+    /// How wide the stairs between its yards are (ft, whole squares): a great castle's broad, a small one's
+    /// a single square.
+    pub fn stair_width(&self) -> f64 {
+        if self.great {
+            20.0
+        } else if self.small {
+            5.0
+        } else {
+            10.0
+        }
     }
 
     /// How far from its middle its curtain reaches (ft).
@@ -529,15 +546,11 @@ impl Crag {
         bow * s * s
     }
 
-    /// The yards' height over the first at (u, v): its steps, softened over `soft` ft, and stairs.
+    /// The yards' height over the first at (u, v): its steps, softened over `soft` ft.
     fn yard(&self, u: f64, v: f64, soft: f64) -> f64 {
         self.steps
             .iter()
-            .map(|s| {
-                let step = smoothstep(-0.5 * soft, 0.5 * soft, v - s.at(u));
-                let stair = if crate::core::fabs(u - s.u) <= STAIR_HALF + 1.0 { ((v - s.at(s.u) + s.run()) / s.run()).clamp(0.0, 1.0) } else { 0.0 };
-                s.rise * step.max(stair)
-            })
+            .map(|s| s.rise * smoothstep(-0.5 * soft, 0.5 * soft, v - s.at(u)))
             .sum::<f64>()
             + self.inner.as_ref().map_or(0.0, |i| i.height(u, v, soft))
     }

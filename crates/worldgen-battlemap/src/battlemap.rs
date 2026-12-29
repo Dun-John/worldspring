@@ -77,6 +77,7 @@ mod cliff;
 mod quarry;
 mod pack;
 mod hand_steps;
+mod stone_stairs;
 mod micro_relief;
 mod edits;
 mod types;
@@ -334,6 +335,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     let mut bailey_ways: Vec<([f64; 2], [f64; 2])> = Vec::new();
     // A lone castle's ways through its yards, stone-paved (empty: none here).
     let mut way_h: Vec<bool> = Vec::new();
+    // Castles' built stone stairs.
+    let mut stone = stone_stairs::Stairs::default();
     // v63 countryside: the layouts here, for `town::rural` below.
     let mut rural_ls: Vec<std::rc::Rc<crate::town::Layout>> = Vec::new();
     // (The layouts round the chunk and its halo, once: the mottes, moats and walls below read them.)
@@ -993,13 +996,25 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         }
         // Streets drawn as roads (approaches to gates, main streets, bridge streets): street
         // ground wherever they run, inside the walls or out.
+        // (A castle's stone stairs near: not one whose street is removed by hand, nor one levelled.)
+        let stone_here: Vec<&crate::town::stonestair::StoneStair> = l
+            .stone_stairs
+            .iter()
+            .filter(|s| {
+                let b = crate::town::geom::grow(crate::town::geom::bbox(&s.line), 40.0);
+                overlaps((b[0], b[1], b[2], b[3])) && !cut.as_ref().is_some_and(|c| c.stair(&l, s)) && !s.levelled(world, t0)
+            })
+            .collect();
+        stone_here.iter().for_each(|s| stone.near(s));
         let hand = shaper.is_some() && l.tier >= crate::town::stairs::STAIR_TIER;
         for (ri, (pts, class, width)) in l.roads.iter().enumerate() {
             if cut.as_ref().is_some_and(|c| c.road(ri)) {
                 continue;
             }
             let half = 0.5 * width;
-            let stone = l.site && *class == YARD_WAY;
+            let way = l.site && *class == YARD_WAY;
+            // (A lane no broader than the stair is with its walls and a square has no paving left beside it.)
+            let lane = way || *width < 12.5;
             for (si, seg) in pts.windows(2).enumerate() {
                 let b = (seg[0][0].min(seg[1][0]) - half, seg[0][1].min(seg[1][1]) - half, seg[0][0].max(seg[1][0]) + half, seg[0][1].max(seg[1][1]) + half);
                 // (Its edge's ramp and its houses' fronts reach further than its own squares: `town_ground`.)
@@ -1018,9 +1033,10 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                     for i in i0..=i1 as usize {
                         let h = j * HS + i;
                         let d = crate::town::geom::seg_dist(center(i, j), seg[0], seg[1]);
-                        if urb_h[h] != URBAN_DECK && d < half {
+                        // (Not beside a stair narrower than its way or lane.)
+                        if urb_h[h] != URBAN_DECK && d < half && !(lane && stone_here.iter().any(|s| s.within(center(i, j), half).is_some())) {
                             urb_h[h] = URBAN_STREET;
-                            if stone {
+                            if way {
                                 if way_h.is_empty() {
                                     way_h = vec![false; HS * HS];
                                 }
@@ -1046,7 +1062,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
         }
         // Flights of steps: the squares of the street under them, square at their ends (a round
         // end would reach past the landing), never on a plaza (the street stamp paves over plazas).
-        for st in l.stairs.iter().filter(|_| l.site || l.tier >= crate::town::stairs::STAIR_TIER) {
+        for st in l.stairs.iter().filter(|s| !s.stone && (l.site || l.tier >= crate::town::stairs::STAIR_TIER)) {
             let half = 0.5 * st.width;
             let last = st.pts.len() - 2;
             for (k, seg) in st.pts.windows(2).enumerate() {
@@ -1078,7 +1094,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             }
         }
         if (l.site || l.tier >= crate::town::stairs::STAIR_TIER) && !l.stairs.is_empty() {
-            for ax in crate::town::stairs::axes(&l.stairs) {
+            for ax in crate::town::stairs::axes(&l.stairs).into_iter().filter(|a| !a.stone) {
                 let half = 0.5 * ax.width;
                 let b = (ax.a[0].min(ax.b[0]) - half, ax.a[1].min(ax.b[1]) - half, ax.a[0].max(ax.b[0]) + half, ax.a[1].max(ax.b[1]) + half);
                 if overlaps(b) {
@@ -1407,6 +1423,21 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
             owns,
             local,
         );
+        // A castle's built stone stairs, over the ground as it lies.
+        for &st in &stone_here {
+            stone_stairs::lay(
+                st,
+                stone_stairs::Halo { hh: &mut hh, lift: &mut lift, urb_h: &mut urb_h, bld_h: &bld_h, moved: &moved },
+                &mut stone,
+                &mut shapes,
+                |i, j| tile.padded[sidx(i as i64 - 1, j as i64 - 1)],
+                center,
+                range,
+                overlaps,
+                owns,
+                local,
+            );
+        }
         // Deck style: 0 pier, else `bridge_style`.
         let style = |d: &Vec<[f64; 2]>| bridge_style(seed, &l, d);
         for (d, size) in l.bridges.iter().enumerate().filter(|(k, _)| !cut_deck(*k)).map(|(_, d)| (d, style(d))).chain(l.piers.iter().map(|d| (d, 0.0))) {
@@ -2227,6 +2258,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 URBAN_PLAZA if court_h[(k / SQ + 1) * HS + k % SQ + 1] => chunk.surface[k] = if paved { Surface::Cobble } else { Surface::Road },
                 URBAN_PLAZA if dirt_sq[(k / SQ + 1) * HS + k % SQ + 1] => chunk.surface[k] = Surface::Dirt,
                 URBAN_PLAZA if !village => chunk.surface[k] = Surface::Cobble,
+                URBAN_STREET if stone.of((k / SQ + 1) * HS + k % SQ + 1) != 0 => chunk.surface[k] = if stone.of((k / SQ + 1) * HS + k % SQ + 1) == stone_stairs::TREADS { Surface::Stairs } else { Surface::Cobble },
                 // (Not at the mouth of a way underground on the flight: it keeps the street.)
                 URBAN_STREET if chunk.urban[k] == URBAN_STREET && stair_h.as_ref().is_some_and(|s| s[(k / SQ + 1) * HS + k % SQ + 1]) => chunk.surface[k] = Surface::Stairs,
                 URBAN_STREET => chunk.surface[k] = if paved || way_h.get((k / SQ + 1) * HS + k % SQ + 1) == Some(&true) { Surface::Cobble } else { Surface::Road },
@@ -2429,7 +2461,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     };
     let yard = Yard { ok: &yard_ok, ways: &bailey_ways, gates: &gates, ox, oy };
     for k in (0..n).filter(|_| !crag_h.is_empty()) {
-        if crag_m[(k / SQ + 1) * HS + k % SQ + 1] & 1 != 0 && chunk.water_level[k] <= chunk.height[k] && chunk.building[k] == 0 {
+        if crag_m[(k / SQ + 1) * HS + k % SQ + 1] & 1 != 0 && stone.of((k / SQ + 1) * HS + k % SQ + 1) == 0 && chunk.water_level[k] <= chunk.height[k] && chunk.building[k] == 0 {
             chunk.surface[k] = Surface::Rock;
         }
     }
@@ -2559,8 +2591,15 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     };
     // (Nor does anything in the way stand on a flight of steps.)
     let on_steps = |surface: &[Surface], o: &Object| info(o.kind as u16).blocks_move && surface[(o.y.max(0.0) as usize).min(SQ - 1) * SQ + (o.x.max(0.0) as usize).min(SQ - 1)] == Surface::Stairs;
+    // (And nothing at all on a castle's stone stair, its walls with it.)
+    let on_stone = |o: &Object| stone.of(((o.y.max(0.0) as usize).min(SQ - 1) + 1) * HS + (o.x.max(0.0) as usize).min(SQ - 1) + 1) != 0;
+    // (Nor over one, a tree's crown nor a crate by its wall.)
+    let over_stone = |c: &Chunk, o: &Object| {
+        let k = (o.y.max(0.0) as usize).min(SQ - 1) * SQ + (o.x.max(0.0) as usize).min(SQ - 1);
+        stone.any_near() && o.kind != Kind::Gate && !matches!(c.urban[k], URBAN_WALL | URBAN_TOWER | URBAN_TOWER_FLOOR) && stone.over([ox + o.x as f64 * SQUARE_FT, oy + o.y as f64 * SQUARE_FT], 1.15 * (info(o.kind as u16).radius * o.scale) as f64 * SQUARE_FT)
+    };
     // (A gate's leaf stands in its wall's opening, its middle maybe on a raised square beside it.)
-    let blocked = |c: &Chunk, o: &Object| (o.kind != Kind::Gate && on_wall(&c.urban, o)) || on_steps(&c.surface, o) || in_gate([ox + o.x as f64 * SQUARE_FT, oy + o.y as f64 * SQUARE_FT], (info(o.kind as u16).radius * o.scale) as f64 * SQUARE_FT);
+    let blocked = |c: &Chunk, o: &Object| (o.kind != Kind::Gate && on_wall(&c.urban, o)) || on_steps(&c.surface, o) || on_stone(o) || over_stone(c, o) || in_gate([ox + o.x as f64 * SQUARE_FT, oy + o.y as f64 * SQUARE_FT], (info(o.kind as u16).radius * o.scale) as f64 * SQUARE_FT);
     {
         let kept: Vec<bool> = chunk.objects.iter().map(|o| !blocked(&chunk, o)).collect();
         let mut it = kept.iter();
@@ -2636,6 +2675,8 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 || pit(k) == quarry::RAMP
                 || chunk.urban[k] == URBAN_PATH
                 || chunk.surface[k] == Surface::Stairs
+                || stone.of((y as usize + 1) * HS + x as usize + 1) != 0
+                || stone.over(p, 7.5)
                 || bastion_tops.iter().any(|q| crate::town::geom::contains(q, p))
                 || park_keep.iter().any(|&(a, b, r)| crate::town::geom::seg_dist(p, a, b) < r + 2.5)
                 || bailey_kind[(y as usize + 1) * HS + x as usize + 1] & 4 != 0
@@ -2726,6 +2767,11 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
                 chunk.yard[k] |= 16;
             }
         }
+    }
+    // (A castle's stair's low walls too.)
+    if stone.any() {
+        chunk.yard.resize(n, 0);
+        stone.each_wall(ox, oy, &mut |k| chunk.yard[k] |= 8);
     }
     if !root_h.is_empty() {
         chunk.yard.resize(n, 0);
@@ -2903,6 +2949,7 @@ pub fn generate(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut) -> Chu
     apply_edits(&mut chunk, &world.file.edits, ox, oy);
     compute_edges(&mut chunk);
     crate::town::rural::mark(&rural, ox, oy, &mut chunk.edges);
+    stone.each_wall(ox, oy, &mut |k| chunk.edges[k] |= 16);
     soft_relief::flag(&mut chunk.edges, &soft, &crag_h, &crag_m);
     for (e, &m) in chunk.edges.iter_mut().zip(&cliffs) {
         *e |= m & !cliff::DRAWN;

@@ -13,7 +13,7 @@
 //!   the block's side behind one tower (`exit`). Needs `len` 40 ft and clear ground for the block and
 //!   the way out; else the square tower.
 
-use super::Layout;
+use super::{Layout, poly_seg_dist};
 use super::geom::*;
 use super::wallstyle::{Gatehouse as Form, RING, Raster, TowerShape};
 
@@ -129,15 +129,24 @@ impl House {
 fn bent_fits(l: &Layout, h: &House) -> bool {
     let near = |q: &P| dist(*q, h.a) < h.len() + 80.0;
     let walled = l.walls.iter().flat_map(|w| w.windows(2)).filter(|s| near(&s[0]) || near(&s[1])).any(|s| bent_on(h, s));
-    !walled && !l.buildings.iter().filter(|b| b.poly.iter().any(near)).any(|b| bent_on(h, &b.poly))
+    // (Nor on a castle's stone stair up to the gate or on from it.)
+    let stairs = l.stone_stairs.iter().any(|st| st.line.windows(2).any(|s| zones(h).iter().any(|z| poly_seg_dist(z, s[0], s[1]) < st.reach() + BENT_CLEAR)));
+    !walled && !stairs && !l.buildings.iter().filter(|b| b.poly.iter().any(near)).any(|b| bent_on(h, &b.poly))
+}
+
+/// A bent entrance's block's walls stand on every square this near it, about (ft).
+const BENT_CLEAR: f64 = 1.5;
+
+/// A bent entrance's block, and the way out of it.
+fn zones(h: &House) -> [Vec<P>; 2] {
+    let len = h.len();
+    let apron = h.rect(len - SQUARE_HALF, len - SQUARE_HALF + 14.0, SQUARE_HALF + 1.5, BENT_DEPTH);
+    [h.block().unwrap_or_default(), apron]
 }
 
 /// Whether `poly` stands on a bent entrance's block or the way out of it.
 fn bent_on(h: &House, poly: &[P]) -> bool {
-    let len = h.len();
-    let apron = h.rect(len - SQUARE_HALF, len - SQUARE_HALF + 14.0, SQUARE_HALF + 1.5, BENT_DEPTH);
-    let block = h.block().unwrap_or_default();
-    [&block, &apron].iter().any(|z| poly.iter().any(|p| contains(z, *p)) || z.iter().any(|p| contains(poly, *p)) || (poly.len() == 2 && poly_gap(z, poly) == 0.0))
+    zones(h).iter().any(|z| poly.iter().any(|p| contains(z, *p)) || z.iter().any(|p| contains(poly, *p)) || (poly.len() == 2 && poly_gap(z, poly) == 0.0))
 }
 
 /// Whether a castle's bent entrance at `gate` (the middle of its passage, as `castle::curtain` sets it;

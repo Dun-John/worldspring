@@ -83,6 +83,11 @@ pub fn street_segments(l: &Layout) -> Vec<(P, P, f64)> {
     l.roads.iter().filter(|r| r.1 >= 3).flat_map(|(pts, _, w)| pts.windows(2).map(move |s| (s[0], s[1], 0.5 * *w))).collect()
 }
 
+/// On a castle's stone stair, or so near that a grate's square would be.
+fn on_stair(l: &Layout, q: P) -> bool {
+    l.stone_stairs.iter().any(|st| st.line.windows(2).any(|s| town::geom::seg_dist(q, s[0], s[1]) < st.reach() + 4.0))
+}
+
 /// Water stands over the ground here.
 fn wet(t0: &T0, p: P) -> bool {
     t0.sample_water(p[0], p[1]) as f64 > t0.land_at(p[0], p[1])
@@ -159,7 +164,7 @@ pub fn drain_grates(t0: &T0, l: &Layout, origin: P) -> Vec<(P, P)> {
     };
     const STEP: f64 = 55.0;
     let mut out: Vec<(P, P)> = Vec::new();
-    for (si, &(a, b, half)) in segs.iter().enumerate() {
+    'streets: for (si, &(a, b, half)) in segs.iter().enumerate() {
         if a[0].max(b[0]) < origin[0] || a[0].min(b[0]) > origin[0] + s || a[1].max(b[1]) < origin[1] || a[1].min(b[1]) > origin[1] + s {
             continue;
         }
@@ -178,7 +183,7 @@ pub fn drain_grates(t0: &T0, l: &Layout, origin: P) -> Vec<(P, P)> {
             t += STEP;
             n += 1;
             if out.len() >= 6 {
-                return out;
+                break 'streets;
             }
             let gutter = half - 1.25;
             // (A point of the line farther from the inner box than the gutter is from the line puts
@@ -206,6 +211,8 @@ pub fn drain_grates(t0: &T0, l: &Layout, origin: P) -> Vec<(P, P)> {
             out.push((q, dir));
         }
     }
+    // (Judged after the rest are chosen, so they stay where they were.)
+    out.retain(|g| !on_stair(l, g.0));
     out
 }
 
@@ -267,6 +274,24 @@ pub fn city_entrances(l: &Layout, t0: &T0, _seed: u64, quarry: Option<&crate::lo
                         chosen.push(q);
                     }
                 }
+                // (One that would lie on a castle's stone stair moves along the streets to the nearest spot off it; the
+                // rest stay as chosen, their places and numbers.)
+                for k in 0..chosen.len() {
+                    let from = chosen[k];
+                    if !on_stair(l, from) {
+                        continue;
+                    }
+                    let spots = segs.iter().flat_map(|&(a, b, _)| {
+                        let n = crate::core::ceil(town::geom::dist(a, b) / SQUARE_FT).max(1.0) as usize;
+                        (0..=n).map(move |j| town::geom::lerp(a, b, j as f64 / n as f64))
+                    });
+                    let others: Vec<P> = chosen.iter().enumerate().filter(|o| o.0 != k).map(|o| *o.1).collect();
+                    let free = |q: &P| inside(*q) && !on_stair(l, *q) && others.iter().all(|o| town::geom::dist(*o, *q) >= 60.0) && clear(*q) && !wet(t0, *q);
+                    if let Some(q) = spots.filter(free).min_by(|p, q| town::geom::dist(*p, from).total_cmp(&town::geom::dist(*q, from))) {
+                        chosen[k] = q;
+                    }
+                }
+                chosen.retain(|q| !on_stair(l, *q));
                 for at in chosen {
                     out.push(Entrance { at, dir: [1.0, 0.0], kind: UnderKind::Sewer, id: 0 });
                 }

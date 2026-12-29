@@ -91,7 +91,7 @@ pub struct Profile {
 }
 
 impl Profile {
-    fn h_at(&self, s: f64) -> f64 {
+    pub(super) fn h_at(&self, s: f64) -> f64 {
         let k = (crate::core::floor(s / STATION) as usize).min(self.s.len() - 2);
         let t = ((s - self.s[k]) / (self.s[k + 1] - self.s[k]).max(1e-9)).clamp(0.0, 1.0);
         self.h[k] + (self.h[k + 1] - self.h[k]) * t
@@ -452,6 +452,8 @@ pub struct Axis {
     pub width: f64,
     pub s0: f64,
     pub tread: f64,
+    /// On a castle's stone stair (`Stair::stone`).
+    pub stone: bool,
 }
 
 /// The axes of every flight: treads square across them, each as near `TREAD` deep as fits.
@@ -469,7 +471,7 @@ pub fn axes(stairs: &[Stair]) -> Vec<Axis> {
             let t = tread(len);
             let mut s0 = 0.0;
             for w in first.pts.windows(2) {
-                out.push(Axis { a: w[0], b: w[1], width: first.width, s0, tread: t });
+                out.push(Axis { a: w[0], b: w[1], width: first.width, s0, tread: t, stone: first.stone });
                 s0 += dist(w[0], w[1]);
             }
             continue;
@@ -485,24 +487,33 @@ pub fn axes(stairs: &[Stair]) -> Vec<Axis> {
             }
         }
         let mid = mul(nrm, 0.5 * (o0 + o1));
-        out.push(Axis { a: add(add(a, mul(u, t0)), mid), b: add(add(a, mul(u, t1)), mid), width: o1 - o0, s0: 0.0, tread: tread(t1 - t0) });
+        out.push(Axis { a: add(add(a, mul(u, t0)), mid), b: add(add(a, mul(u, t1)), mid), width: o1 - o0, s0: 0.0, tread: tread(t1 - t0), stone: false });
     }
     out
 }
 
+/// The point `s` ft along a judged street.
+pub(super) fn point(p: &Profile, s: f64) -> P {
+    along(&p.line, &cumulative(&p.line), s).0
+}
+
 /// The flights of steps on these streets, each piece from the bottom up; pieces of one flight
 /// (the strips and main street of one stretch of edge) share its number.
-pub fn flights(profiles: &[Profile], prm: &StairParams) -> Vec<Stair> {
+/// The climbs in `built` (a street's place in `profiles`, from and to along it) have stairs of their own.
+pub fn flights(profiles: &[Profile], prm: &StairParams, built: &[(usize, [f64; 2])]) -> Vec<Stair> {
     let mut out = Vec::new();
     let mut flight = 0u32;
-    for p in profiles {
+    for (k, p) in profiles.iter().enumerate() {
         for (s0, s1, rise) in runs(p, prm) {
+            if built.iter().any(|(q, c)| *q == k && s0 >= c[0] && s1 <= c[1]) {
+                continue;
+            }
             let up = p.h_at(s1) >= p.h_at(s0);
             let mut push = |mut pts: Vec<P>, width: f64| {
                 if !up {
                     pts.reverse();
                 }
-                out.push(Stair { pts, width, rise: rise as f32, flight });
+                out.push(Stair { pts, width, rise: rise as f32, flight, stone: false });
             };
             if p.pieces.is_empty() {
                 let cum = cumulative(&p.line);

@@ -504,7 +504,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
         }
     }
     super::wallstyle::shape_rest(&mut works, [0.0, 0.0]);
-    let super::Layout { mut walls, mut towers, mut gate_towers, mut castles, mut square_towers, mut tower_forms, wall_style, mut mottes, mut moats, mut roads, mut bridges, mut spans, mut stairs, .. } = works;
+    let super::Layout { mut walls, mut towers, mut gate_towers, mut castles, mut square_towers, mut tower_forms, wall_style, mut mottes, mut moats, mut roads, mut bridges, mut spans, mut stairs, mut stone_stairs, .. } = works;
     let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     let reach = |q: &P, r: f64| [[q[0] - r, q[1] - r], [q[0] + r, q[1] + r]];
     let tower_reach = towers.iter().flat_map(|t| reach(t, 11.0)).chain(gate_towers.iter().flat_map(|t| reach(t, 15.0)));
@@ -538,7 +538,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
     for t in &mut tower_forms {
         t.0 = add(t.0, center);
     }
-    roads.iter_mut().flat_map(|r| &mut r.0).chain(bridges.iter_mut().flatten()).chain(spans.iter_mut().flat_map(|s| &mut s.0)).chain(stairs.iter_mut().flat_map(|s| &mut s.pts)).for_each(|q| *q = add(*q, center));
+    roads.iter_mut().flat_map(|r| &mut r.0).chain(bridges.iter_mut().flatten()).chain(spans.iter_mut().flat_map(|s| &mut s.0)).chain(stairs.iter_mut().flat_map(|s| &mut s.pts)).chain(stone_stairs.iter_mut().flat_map(|s| &mut s.line)).for_each(|q| *q = add(*q, center));
     for m in &mut mottes {
         m.at = add(m.at, center);
     }
@@ -571,6 +571,7 @@ pub fn generate(world: &World, t0: &T0, poi: usize, index: u32) -> Layout {
         bridges,
         spans,
         stairs,
+        stone_stairs,
         bbox: if bb[0] <= bb[2] { bb } else { [center[0] - 40.0, center[1] - 40.0, center[0] + 40.0, center[1] + 40.0] },
         site: true,
         entrances,
@@ -804,7 +805,9 @@ fn ruin_stair(ground: &Open, height: &dyn Fn(P) -> f64, outline: &[P], (mid, up)
         let solid = l.buildings.iter().map(|b| &b.poly).chain(drawn).map(|p| if contains(p, q) { 0.0 } else { far(p, q) });
         let walls = l.walls.iter().flat_map(|w| w.windows(2)).map(|s| seg_dist(q, s[0], s[1]) - 2.0);
         let round = towers.iter().map(|t| dist(q, t.0) - t.1).chain(l.mottes.iter().map(|m| dist(q, m.at) - m.foot_r));
-        let steps = l.stairs.iter().flat_map(|s| s.pts.windows(2)).map(|s| seg_dist(q, s[0], s[1]) - 4.0);
+        // (A castle's stone stairs with their walls and landings.)
+        let plain = l.stairs.iter().filter(|s| !s.stone).flat_map(|s| s.pts.windows(2).map(|w| seg_dist(q, w[0], w[1]) - 0.5 * s.width));
+        let steps = plain.chain(l.stone_stairs.iter().flat_map(|s| s.line.windows(2).map(|w| seg_dist(q, w[0], w[1]) - s.reach())));
         solid.chain(walls).chain(round).chain(steps).fold(far(yard, q) - 6.0, f64::min)
     };
     let off_ways = |q: P| l.roads.iter().all(|r| r.0.windows(2).all(|s| seg_dist(q, s[0], s[1]) >= 0.5 * r.2 + 8.0));
@@ -1061,6 +1064,7 @@ fn shaped_level(ground: &Open, block: &[P], width: f64) -> Option<bool> {
 /// A ruin's works: every building a roofless shell (the keep still the castle), some stretches
 /// of wall and some towers fallen.
 fn ruin_works(l: &mut Layout, rng: &mut Pcg32) {
+    l.stone_stairs.iter_mut().for_each(|st| st.worn = true);
     for b in &mut l.buildings {
         b.structure = Structure::Ruin;
         if b.func.is_none_or(|f| catalog::CATALOG[f as usize].key != "castle") {
