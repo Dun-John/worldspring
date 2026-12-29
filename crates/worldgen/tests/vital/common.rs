@@ -127,8 +127,10 @@ pub(super) fn check_interior(world: &World, t0: &worldgen::t0::T0, l: &worldgen:
             let p = [v[0] as f64, v[1] as f64];
             towers.iter().any(|t| geom::contains(t, p) || (0..t.len()).any(|k| geom::seg_dist(p, t[k], t[(k + 1) % t.len()]) <= 1.0))
         };
-        for v in it.outlines.iter().flatten() {
-            let near = (0..nx * ny).filter(|&k| g.cells[k] >= 0).map(|k| {
+        for (oi, v) in it.outlines.iter().enumerate().flat_map(|(oi, o)| o.iter().map(move |v| (oi, v))) {
+            // (A wall tower's after its own: round its wall walk, a floor up.)
+            let floor = if id.starts_with("t:") && oi > 0 { it.levels.iter().find(|l| l.z == 1).unwrap_or(g) } else { g };
+            let near = (0..nx * ny).filter(|&k| floor.cells[k] >= 0).map(|k| {
                 let (i, j) = ((k % nx) as f32, (k / nx) as f32);
                 let (dx, dy) = ((i - v[0]).max(v[0] - i - 1.0).max(0.0), (j - v[1]).max(v[1] - j - 1.0).max(0.0));
                 (dx * dx + dy * dy).sqrt()

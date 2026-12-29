@@ -240,6 +240,18 @@ pub(super) fn castle_works(world: &World, t0: &worldgen::t0::T0, l: &worldgen::t
         let sh = interior::Shell::of(l, b);
         let (nx, ny) = (it.nx, it.ny);
         assert_eq!(sh.towers.len(), b.parts.iter().filter(|p| matches!(p.kind, PartKind::Tower { .. })).count(), "{tag}: a tower has no room");
+        // Every table has a seat beside it, in its own room.
+        for lv in &it.levels {
+            let room = |f: &interior::Item| lv.cells[f.y as usize * nx + f.x as usize];
+            let gap = |a: u16, w: u16, b: u16, v: u16| a.max(b) as i32 - (a + w).min(b + v) as i32;
+            for t in lv.furniture.iter().filter(|f| matches!(f.kind, "table" | "long_table" | "desk" | "workbench" | "alchemy_bench")) {
+                let by = |s: &interior::Item| {
+                    let (x, y) = (gap(t.x, t.w, s.x, s.w), gap(t.y, t.h, s.y, s.h));
+                    matches!(s.kind, "chair" | "bench" | "armchair" | "couch" | "chair_of_office" | "throne") && room(s) == room(t) && x.max(y) == 0 && x.min(y) < 0
+                };
+                assert!(lv.furniture.iter().any(by), "{tag} {}: no seat at the {} at {},{}", lv.name, t.kind, t.x, t.y);
+            }
+        }
         // Each tower (`Shell::towers`): a room filling it on the ground floor and every floor up to
         // its top (two at least), round in a round tower, its spiral stair at its middle, a way in.
         for (ti, (sq, round, mid)) in sh.towers.iter().enumerate() {
