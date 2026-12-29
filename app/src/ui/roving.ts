@@ -86,6 +86,12 @@ export function menu(el: HTMLElement, shut: () => void) {
       button?.focus();
       return;
     }
+    // (Nor do the sideways ones pan the map under it.)
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const list = rows();
     const i = list.indexOf(document.activeElement as HTMLElement);
     const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : null;

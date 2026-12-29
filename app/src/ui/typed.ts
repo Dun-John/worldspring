@@ -51,6 +51,10 @@ export function typed(el: Field, text: Text) {
   let now = text;
   /** This stretch of typing: its undo step, the text before it, the text last saved. */
   let typing: { step: object; was: string; saved: string | null } | null = null;
+  /** Its own save is running: the change it makes comes back at once. */
+  let own = false;
+  /** Text as saved may come back trimmed, or a list set in order. */
+  const plain = (s: string) => s.toLowerCase().split(/[\s,]+/).filter(Boolean).sort().join(' ');
   const show = () => {
     if (el.value !== now.value) el.value = now.value;
   };
@@ -61,6 +65,8 @@ export function typed(el: Field, text: Text) {
     typing.saved = value;
     return () => {
       stretch = step;
+      own = true;
+      setTimeout(() => (own = false), 0);
       try {
         save(value, was);
       } finally {
@@ -73,6 +79,9 @@ export function typed(el: Field, text: Text) {
     const since = pending?.since ?? Date.now();
     pending = { el, since, save: keep(el.value) };
     if (timer) clearTimeout(timer);
+    timer = null;
+    // (Emptied, perhaps to write it anew: saved only once the field is left, as an empty note is deleted.)
+    if (!el.value.trim()) return;
     timer = setTimeout(flushTyped, Math.max(0, Math.min(PAUSE_MS, since + LONGEST_MS - Date.now())));
   };
   const change = () => {
@@ -94,7 +103,11 @@ export function typed(el: Field, text: Text) {
     update(next: Text) {
       const other = next.value !== now.value;
       now = next;
-      if (other && !typing) show();
+      if (!other) return;
+      // (Changed by another since it was last saved here, with nothing typed after: that is shown, so the
+      // next key adds to it instead of putting the old text back.)
+      if (typing && !own && pending?.el !== el && plain(next.value) !== plain(typing.saved ?? '')) typing = null;
+      if (!typing) show();
     },
     destroy() {
       el.removeEventListener('input', input);

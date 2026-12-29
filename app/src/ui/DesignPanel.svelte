@@ -211,10 +211,12 @@
 <div class="design">
   {#if !peek}<div class="site">Designing <b>{name}</b> <span class="ws-muted">· {building ? (lv?.name ?? '') : `level ${level + 1} of ${draft?.levels.length ?? 1}`}</span></div>{/if}
   <!-- (Each with its name; folded down to one row of icons, the name of the one chosen under them.) -->
-  <div class="tools" class:row={peek} role="radiogroup" use:radios aria-label="Design tools" style:--tools={tools.length + (onLinks ? 1 : 0)}>
+  <div class="tools" class:row={peek} style:--tools={tools.length + (onLinks ? 1 : 0)}>
+    <div class="set" role="radiogroup" use:radios aria-label="Design tools">
     {#each tools as t (t.key)}
       <button class="ws-icon-btn" role="radio" aria-checked={settings.mode === t.key} title="{t.label} ({t.kbd})" aria-label={t.label} onclick={() => (settings = { ...settings, mode: t.key })}><Icon name={t.icon} size={peek ? 20 : 16} />{#if !peek}<span>{t.label}</span>{/if}</button>
     {/each}
+    </div>
     {#if onLinks}<button class="ws-icon-btn" title="Stairs & passages (J): stairs, ladders, passages to another level or place below ground" aria-label="Stairs & passages" onclick={onLinks}><Icon name="link" size={peek ? 20 : 16} />{#if !peek}<span>Passages</span>{/if}</button>{/if}
   </div>
   {#if peek}<div class="ws-muted">{tool?.label}</div>{/if}
@@ -429,6 +431,10 @@
   }
   .wrap {
     flex-wrap: wrap;
+  }
+  /* (Its buttons lie in the row with the one after them.) */
+  .set {
+    display: contents;
   }
   .tools {
     display: grid;

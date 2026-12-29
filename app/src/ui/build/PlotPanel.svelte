@@ -30,7 +30,7 @@
 {#snippet changing()}Changing <b>{editing}</b>{/snippet}
 
 <ToolPanel title="Plot" {near} {peek} {onZoomIn} changing={editing ? changing : undefined} {onRemove} {onDone} startOver {onDrop} {quick} place="Make the plot" {onPlace}>
-  <div class="ws-seg" role="radiogroup" use:radios aria-label="Fill">
+  <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Fill">
     <button class:on={lasso.fill === 'generated'} role="radio" aria-checked={lasso.fill === 'generated'} onclick={() => (lasso.fill = 'generated')}>Buildings</button>
     <button class:on={lasso.fill === 'hand'} role="radio" aria-checked={lasso.fill === 'hand'} onclick={() => (lasso.fill = 'hand')}>Empty</button>
     <button class:on={lasso.fill === 'open'} role="radio" aria-checked={lasso.fill === 'open'} onclick={() => (lasso.fill = 'open')}>Open ground</button>
@@ -50,7 +50,7 @@
       </label>
       <div class="ws-field">
         <span title="How big a piece of ground each building stands on">Lot size</span>
-        <div class="ws-seg" role="radiogroup" use:radios aria-label="Lot size">
+        <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Lot size">
           <button class:on={lasso.lots === ''} role="radio" aria-checked={lasso.lots === ''} onclick={() => (lasso.lots = '')} title="As usual for its kind of area">Usual</button>
           {#each LOT_SIZES as l (l)}<button class:on={lasso.lots === l} role="radio" aria-checked={lasso.lots === l} onclick={() => (lasso.lots = l)}>{label(l)}</button>{/each}
         </div>

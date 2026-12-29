@@ -29,7 +29,7 @@
 </script>
 
 <div class="weather">
-  <div class="ws-seg" role="radiogroup" use:radios aria-label="Weather">
+  <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Weather">
     {#each MODES as [m, label] (m)}
       <button role="radio" aria-checked={settings.mode === m} class:on={settings.mode === m} onclick={() => onChange({ mode: m })}>{label}</button>
     {/each}
@@ -48,7 +48,7 @@
   {#if settings.mode === 'random'}
     <div class="row">
       <span class="text">Changes</span>
-      <div class="ws-seg tight" role="radiogroup" use:radios aria-label="Pace">
+      <div class="ws-seg tight" role="radiogroup" use:radios={{ hold: true }} aria-label="Pace">
         {#each PACES as [p, label] (p)}
           <button role="radio" aria-checked={settings.pace === p} class:on={settings.pace === p} onclick={() => onChange({ pace: p })} title={`About every ${p === 'slow' ? 12 : p === 'normal' ? 6 : 3} minutes`}>{label}</button>
         {/each}
