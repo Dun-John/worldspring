@@ -43,7 +43,7 @@
       ...(a.canCancel ? [{ label: 'Cancel', value: 'cancel', kind: 'quiet' } as const] : []),
       { label: 'Download mine', value: 'download', icon: 'download' } as const,
       { label: 'Start clean', value: 'clean', kind: 'danger' } as const,
-      ...(a.theirs.length ? [{ label: a.from === 'link' ? 'Use the link’s' : a.from === 'mapd' ? 'Use live sync’s' : a.from === 'library' ? 'Use the saved ones' : 'Use the file’s', value: 'theirs' } as const] : []),
+      ...(a.theirs.length ? [{ label: a.from === 'link' ? 'Use the link’s' : a.from === 'mapd' ? 'Use live sync’s' : a.from === 'library' ? 'Use the saved world’s' : 'Use the file’s', value: 'theirs' } as const] : []),
       { label: 'Keep mine', value: 'mine', kind: 'primary' } as const,
     ];
   });
@@ -72,13 +72,13 @@
       <p>This browser has changes to this world that live sync never had: {openAsk.mine.join(', ')}.</p>
       <p>
         {#if openAsk.theirs.length}Live sync’s copy has changes of its own: {openAsk.theirs.join(', ')}.{:else}Live sync’s copy has no changes.{/if}
-        Keep yours (they replace live sync’s copy), take live sync’s, or start clean; nothing is mixed.
+        Keep yours (they replace live sync’s copy){openAsk.theirs.length ? ', use live sync’s,' : ''} or start clean; nothing is mixed.
       </p>
     {:else}
       <p>{openAsk.sync ? 'Live sync keeps other changes to this world' : 'This browser has changes to this world'}: {openAsk.mine.join(', ')}.</p>
       <p>
         {#if openAsk.theirs.length}The {what} brings changes of its own: {openAsk.theirs.join(', ')}.{:else}The {what} brings no changes.{/if}
-        Keep yours, take the {what}’s, or start clean; nothing is mixed.
+        Keep yours{openAsk.theirs.length ? `, use the ${what}’s,` : ''} or start clean; nothing is mixed.
       </p>
     {/if}
     <p class="ws-muted">If yours give way, Undo brings them back while this page is open. Download them to keep a copy.</p>

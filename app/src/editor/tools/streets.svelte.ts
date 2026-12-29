@@ -6,9 +6,9 @@ import type { Edits, Feature, StreetPlan, StreetRequest, BlockFill, P2, TownPlan
 import { townUnderlay } from '../trace/underlay.svelte';
 import { type PointerTool } from '../../render/MapView';
 import { shell } from '../../ui/shell/layout.svelte';
-import { PATCH_PX, TownTool, type TownMode } from '../town';
+import { PATCH_PX, TownTool, districtable, type TownMode } from '../town';
 import { DOTS_PPF, HAND_BRUSH_FT, StreetTool, isDrawMode, pickIn, type StreetPick } from '../streets';
-import { type Selection } from '../../ui/gazetteer';
+import { sentence, type Selection } from '../../ui/gazetteer';
 
 /** What the Streets tools need from the app. */
 export interface StreetsHost {
@@ -333,7 +333,7 @@ export function streetTools(host: StreetsHost) {
     if (asked !== townAsked) return;
     if ('error' in r) {
       townPlan = null;
-      townNote = r.error.charAt(0).toUpperCase() + r.error.slice(1);
+      townNote = sentence(r.error);
     } else {
       townPlan = r;
       if (townPatch !== null && !r.patches.some((p) => p.patch === townPatch)) townPatch = null;
@@ -352,7 +352,7 @@ export function streetTools(host: StreetsHost) {
     townPlan = null;
     townTool?.setPlan(null);
     if ('error' in r) {
-      townNote = r.error.charAt(0).toUpperCase() + r.error.slice(1);
+      townNote = sentence(r.error);
       return setStreetPlan(null);
     }
     const p = streetPick;
@@ -394,7 +394,7 @@ export function streetTools(host: StreetsHost) {
     if (i !== townIndex) return (streetTool?.settled(), false);
     if ('error' in r) {
       streetTool?.settled();
-      return (host.toast(r.error.charAt(0).toUpperCase() + r.error.slice(1)), false);
+      return (host.toast(sentence(r.error)), false);
     }
     // (Also what the change reads besides: the sites and obstacles, cultures, buildings, crossings.)
     const read = ['streets', 'wharves', 'towns', 'created', 'cultures', 'buildings', 'crossings'] as const;
@@ -434,7 +434,7 @@ export function streetTools(host: StreetsHost) {
     const { rects: _, records: __, blocks: ___, problems: ____, lost: _____, ...rest } = report;
     const moved = request.op === 'move_junctions' ? request.moves.length - stayed : undefined;
     if (request.op === 'back_to_generated') setStreetPlan(null);
-    host.applyEdits(next, { tool: 'edit_streets', id: host.settlements[i]?.id, name: townName ?? undefined, what, ...rest, op: request.op, ...(moved !== undefined ? { moved } : {}) }, 'user');
+    host.applyEdits(next, { tool: 'edit_streets', id: host.settlements[i]?.id, name: townName ?? undefined, what, ...rest, op: request.op, ...(request.op === 'set_block' ? districtSaid(request.district, (streetPlan?.blocks ?? []).flatMap((b) => (b.district ? [[b.district, host.renames[b.district] ?? b.district]] : []))) : {}), ...(moved !== undefined ? { moved } : {}) }, 'user');
     return true;
   }
 
@@ -475,11 +475,14 @@ export function streetTools(host: StreetsHost) {
       void townChange({ patches: [{ patch: townSelected.patch, merge_with: p }] }, 'merge');
       return;
     }
-    townCorner = townTool?.squareAt(x, y) ?? null;
+    // (A new district takes an area: a square in it is no answer, and a click that finds none says why.)
+    if (newDistrict && p === null) return void host.toast(!townPlan ? 'The town’s plan is still being read: click again in a moment' : 'That is outside the town: click one of its areas');
+    townCorner = newDistrict ? null : (townTool?.squareAt(x, y) ?? null);
     townPatch = townCorner === null ? p : null;
     // (On a phone the press put the sheet down: up again for the new district's name.)
     if (newDistrict && townPatch !== null && shell.phone && shell.snap === 'peek') shell.snap = 'half';
     if (townCorner !== null) showTownCorner(townCorner);
+    if (newDistrict && townSelected && !districtable(townSelected)) host.toast('Open country is in no district: click an area of the town');
   }
 
   /** On a phone, the corner picked is brought up out from under the sheet (into the top third). */
@@ -500,7 +503,7 @@ export function streetTools(host: StreetsHost) {
     if (i !== townIndex) return void townTool?.settled();
     if ('error' in r) {
       townTool?.settled();
-      return void host.toast(r.error.charAt(0).toUpperCase() + r.error.slice(1));
+      return void host.toast(sentence(r.error));
     }
     const key = String(i);
     townWallWhy = (r.report.wall?.refused ?? []).map((x) => x.why).join('; ');
@@ -527,7 +530,14 @@ export function streetTools(host: StreetsHost) {
     }
     const lost = r.report.renames_lost ?? [];
     if (lost.length) host.toast(`Kept on the old id: ${lost.map((l) => l.name).join(', ')}`);
-    host.applyEdits({ ...host.edits, towns, ...(names ? { renames: names } : {}), ...(notes ? { notes } : {}) }, { tool: 'edit_town', id: host.settlements[i]?.id, name: townName ?? undefined, what, ...townReport(r.report) }, 'user');
+    host.applyEdits({ ...host.edits, towns, ...(names ? { renames: names } : {}), ...(notes ? { notes } : {}) }, { tool: 'edit_town', id: host.settlements[i]?.id, name: townName ?? undefined, what, ...townReport(r.report), ...districtSaid(request.patches?.[0]?.district, (townPlan?.districts ?? []).map((d) => [d.id, d.name])) }, 'user');
+  }
+
+  /** A district asked for, for the change's description: its name, and whether it is a new one. */
+  function districtSaid(asked: string | undefined, known: [string, string][]): { district?: string; district_new?: boolean } {
+    if (!asked || asked === 'auto') return {};
+    const is = known.find(([id, name]) => id === asked || name.toLowerCase() === asked.toLowerCase());
+    return is ? { district: is[1] } : { district: asked, district_new: true };
   }
 
   /** What a change did, for its description (`describe`), as an agent's reply has it. */

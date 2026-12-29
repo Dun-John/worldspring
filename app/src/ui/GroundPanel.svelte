@@ -260,5 +260,8 @@
     gap: 0;
     padding: 4px 1px;
     font-size: 11px;
+    /* (A name of two words takes two lines.) */
+    line-height: 1.2;
+    white-space: normal;
   }
 </style>

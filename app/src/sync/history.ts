@@ -34,6 +34,9 @@ export function tidy(e: Edits): Edits {
   return out as Edits;
 }
 
+/** A district made, or joined by a part of its town. */
+const districtSaid = (change: Change, town: string, part: string) => (change.district_new ? `new district “${String(change.district)}” in ${town}` : `put ${part} of ${town} in “${String(change.district)}”`);
+
 /** A short line saying what a change did. */
 export function describe(change: Change, author: string, nameOf: (id: string) => string): string {
   // Changes made elsewhere (over the live link) are marked as synced; the app never names who.
@@ -205,6 +208,7 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
         if (b && (b.added || b.taken_away)) parts.push(`${b.added} new ${b.added === 1 ? 'building' : 'buildings'}, ${b.taken_away} gone`);
         if (lost.length) parts.push(`no room left for: ${lost.map((f) => f.replace(/_/g, ' ')).join(', ')}`);
         const town = String(change.name ?? (id ? nameOf(id) : 'the town'));
+        if (change.district) return districtSaid(change, town, 'an area');
         return `laid ${town} out anew${parts.length ? `: ${parts.join('; ')}` : ''}`;
       }
       case 'edit_streets': {
@@ -222,6 +226,8 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
             return `deleted a street in ${town}${more}`;
           case 'set_street':
             return `changed a street in ${town}`;
+          case 'set_block':
+            return change.district ? districtSaid(change, town, 'a block') : `changed the streets of ${town}${more}`;
           case 'move_junctions': {
             const n = Number(change.moved ?? 0);
             return `moved ${n === 1 ? 'a junction' : `${n || 'the'} junctions`} in ${town}${more}`;

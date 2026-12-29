@@ -163,10 +163,11 @@ export async function listWorlds(): Promise<SavedWorld[]> {
   }
 }
 
-export async function saveWorld(name: string, file: WorldFile): Promise<void> {
+export async function saveWorld(name: string, file: WorldFile): Promise<string> {
   askPersist();
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   await tx('readwrite', (s) => s.put({ id, name, file, savedAt: Date.now() } satisfies SavedWorld));
+  return id;
 }
 
 /** Give a saved world another name (its place in the list, by when it was saved, stays). */

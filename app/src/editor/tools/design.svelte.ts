@@ -32,6 +32,8 @@ export interface DesignHost {
   syncTool(): void;
   drawnBuilding(id: string): import('../../gen/protocol').Created | null;
   flyToSize(x: number, y: number, size: number): void;
+  /** The plan in view centred where the panels leave the map open. */
+  framePlan(): void;
 }
 
 export function designTools(host: DesignHost) {
@@ -88,12 +90,9 @@ export function designTools(host: DesignHost) {
     designer = d;
     host.view.designing = id;
     host.syncTool();
-    // Phones: the site sits in the part of the map above the sheet, not under it.
-    if (shell.phone) {
-      await new Promise((r) => setTimeout(r, 250));
-      const sheet = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sheet-h')) || 0;
-      if (sheet > 0) host.view.flyTo({ cx: host.view.cam.cx, cy: host.view.cam.cy + sheet / 2 / 2 ** host.view.cam.zoom, zoom: host.view.cam.zoom });
-    }
+    // The plan sits in the part of the map the panels leave open, once they have taken their room.
+    await new Promise((r) => setTimeout(r, 250));
+    if (designer === d) host.framePlan();
   }
 
   /** A building's inside designed by hand, fitted to `floors` storeys (`designs` with it), or why

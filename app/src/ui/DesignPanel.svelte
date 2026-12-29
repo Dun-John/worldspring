@@ -23,6 +23,7 @@
   import InHand from './InHand.svelte';
   import ItemPicker, { type PickItem } from './ItemPicker.svelte';
   import { remember, remembered, shell } from './shell/layout.svelte';
+  import { sentence } from './gazetteer';
 
   interface Props {
     designer: SiteDesigner;
@@ -208,12 +209,14 @@
 
 <div class="design">
   {#if !peek}<div class="site">Designing <b>{name}</b> <span class="ws-muted">· {building ? (lv?.name ?? '') : `level ${level + 1} of ${draft?.levels.length ?? 1}`}</span></div>{/if}
-  <div class="tools" role="toolbar" aria-label="Design tools" style:--tools={tools.length + (onLinks ? 1 : 0)}>
+  <!-- (Each with its name; folded down to one row of icons, the name of the one chosen under them.) -->
+  <div class="tools" class:row={peek} role="toolbar" aria-label="Design tools" style:--tools={tools.length + (onLinks ? 1 : 0)}>
     {#each tools as t (t.key)}
-      <button class="ws-icon-btn" aria-pressed={settings.mode === t.key} title="{t.label} ({t.kbd})" aria-label={t.label} onclick={() => (settings = { ...settings, mode: t.key })}><Icon name={t.icon} /></button>
+      <button class="ws-icon-btn" aria-pressed={settings.mode === t.key} title="{t.label} ({t.kbd})" aria-label={t.label} onclick={() => (settings = { ...settings, mode: t.key })}><Icon name={t.icon} size={peek ? 20 : 16} />{#if !peek}<span>{t.label}</span>{/if}</button>
     {/each}
-    {#if onLinks}<button class="ws-icon-btn" aria-pressed="false" title="Stairs & passages (J): stairs, ladders, passages to another level or place below ground" aria-label="Stairs & passages" onclick={onLinks}><Icon name="link" /></button>{/if}
+    {#if onLinks}<button class="ws-icon-btn" aria-pressed="false" title="Stairs & passages (J): stairs, ladders, passages to another level or place below ground" aria-label="Stairs & passages" onclick={onLinks}><Icon name="link" size={peek ? 20 : 16} />{#if !peek}<span>Passages</span>{/if}</button>{/if}
   </div>
+  {#if peek}<div class="ws-muted">{tool?.label}</div>{/if}
   {#if settings.mode === 'prop' && (held || settings.prop)}
     <InHand
       name={held?.name ?? chosenName}
@@ -394,7 +397,7 @@
       {#if listed && !peek}
         <ul class="problems" id="design-problems" aria-label="Problems">
           {#each problems as p, i (i)}
-            <li class:blocking={p.blocking}><button onclick={() => onProblem(p.level, p.at)} title="Show where">{p.blocking ? '✕' : '!'} {cap(p.text)}</button></li>
+            <li class:blocking={p.blocking}><button onclick={() => onProblem(p.level, p.at)} title="Show where">{p.blocking ? '✕' : '!'} {sentence(p.text)}</button></li>
           {/each}
         </ul>
       {/if}
@@ -426,7 +429,7 @@
   }
   .tools {
     display: grid;
-    grid-template-columns: repeat(var(--tools, 8), 1fr);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 2px;
   }
   .look {
@@ -457,8 +460,18 @@
     border-radius: 50%;
     border: 1.5px solid var(--line);
   }
+  .tools.row {
+    grid-template-columns: repeat(var(--tools, 8), 1fr);
+  }
   .tools .ws-icon-btn {
     width: auto;
+    height: auto;
+    min-height: var(--tap);
+    flex-direction: column;
+    gap: 1px;
+    padding: 3px 1px;
+    font-size: 11px;
+    line-height: 1.15;
   }
   .switch {
     display: flex;

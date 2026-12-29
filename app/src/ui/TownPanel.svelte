@@ -15,7 +15,7 @@
   import type { OpenKind, StreetClass, StreetPlan, StreetRequest } from '../gen/protocol';
   import StreetCards from './StreetCards.svelte';
   import TownTrace from './TownTrace.svelte';
-  import { SQUARE_COLOURS, WARD_COLOURS, type TownMode } from '../editor/town';
+  import { SQUARE_COLOURS, WARD_COLOURS, districtable, type TownMode } from '../editor/town';
   import { HAND_BRUSH_FT, isDrawMode, type StreetPick } from '../editor/streets';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons';
@@ -189,7 +189,7 @@
   let naming = $state(false);
   let newName = $state('');
   // (A patch outside the walls joins a district once it is built on: open country made a slum or common ward, 184.)
-  const districtable = $derived(!!selected && (selected.in_town || !!selected.district || (selected.ward !== 'farm' && selected.ward !== 'empty')));
+  const canJoin = $derived(!!selected && districtable(selected));
   const districtList = $derived((plan?.districts ?? []).filter((d) => d.patches.length > 0 || d.id === selected?.district?.id));
   function pickDistrict(e: Event) {
     const el = e.currentTarget as HTMLSelectElement;
@@ -229,7 +229,7 @@
   // (A different patch picked: the name box closes, or opens when a new district was asked for.)
   $effect(() => {
     void selected?.patch;
-    naming = newDistrict && districtable;
+    naming = newDistrict && canJoin;
   });
   const generatedSquare = $derived(corner ? (corner.square_generated ?? corner.square ?? 'none') : 'none');
 </script>
@@ -385,7 +385,7 @@
             {/each}
           </select>
         </label>
-        {#if districtable && plan.districts?.length}
+        {#if canJoin && plan.districts?.length}
           <div class="ws-field">
             <label for="town-district">District</label>
             <select id="town-district" class="ws-input" value={selected.district?.id ?? ''} disabled={busy} onchange={pickDistrict}>

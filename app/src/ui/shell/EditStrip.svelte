@@ -15,8 +15,10 @@
     /** Tools that can't be used here, with why. */
     off?: Partial<Record<ToolKey, string>>;
     onTool: (t: ToolKey) => void;
+    /** The tool is at work already: no hint on how to start. */
+    started?: boolean;
   }
-  let { tool, peek = false, off = {}, onTool }: Props = $props();
+  let { tool, peek = false, off = {}, onTool, started = false }: Props = $props();
 
   const tools = $derived(EDIT_TOOLS.filter((t) => t.group === shell.group));
   const openGroup = $derived(tool ? TOOL[tool].group : null);
@@ -35,7 +37,7 @@
   });
   const compact = $derived(shell.phone && !!tool && !selecting && !expanded);
   const lit = $derived(selecting && !tapped ? null : shell.group);
-  const hint = $derived(tool && !peek && !shell.isUsed(tool) ? TOOL[tool].hint : null);
+  const hint = $derived(tool && !peek && !started && !shell.isUsed(tool) ? TOOL[tool].hint : null);
   const tip = (t: ToolKey) => off[t] ?? `${TOOL[t].label} (${TOOL[t].kbd}): ${TOOL[t].hint}`;
   function pick(g: GroupKey) {
     shell.group = g;

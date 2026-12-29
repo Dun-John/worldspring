@@ -64,6 +64,12 @@
   let saving = $state<'where' | 'browser' | 'account' | null>(null);
   let saveName = $state('');
   let saveNote = $state('');
+  /** The copy just saved in this browser (by id: what is said of it follows its name, and goes with it). */
+  let savedCopy = $state<string | null>(null);
+  const copySaid = $derived.by(() => {
+    const w = savedCopy && saved.find((x) => x.id === savedCopy);
+    return w ? `Saved a copy in this browser as “${w.name}”.` : '';
+  });
   let saveButton = $state<HTMLButtonElement>();
   let menu = $state<string | null>(null);
   let confirmDelete = $state<string | null>(null);
@@ -126,6 +132,7 @@
   function askWhere() {
     saving = saving ? null : 'where';
     saveNote = '';
+    savedCopy = null;
     if (noteTop) serverNote = '';
   }
   async function shutSave() {
@@ -150,6 +157,7 @@
     untrack(() => {
       saving = null;
       saveName = saveNote = confirmText = '';
+      savedCopy = null;
       startingOver = false;
       if (noteTop) serverNote = '';
     });
@@ -282,12 +290,11 @@
   async function save() {
     const name = saveName.trim() || `World ${world.seed}`;
     try {
-      await saveWorld(name, $state.snapshot(world));
+      savedCopy = await saveWorld(name, $state.snapshot(world));
     } catch {
       saveNote = 'It could not be saved in this browser. Save it to a file instead.';
       return;
     }
-    saveNote = `Saved a copy in this browser as “${name}”.`;
     void shutSave();
     saved = await listWorlds();
   }
@@ -429,7 +436,7 @@
         </div>
       {/if}
     {/if}
-    <div class="ws-muted" role="status">{saveNote || (noteTop ? serverNote : '')}</div>
+    <div class="ws-muted" role="status">{saveNote || copySaid || (noteTop ? serverNote : '')}</div>
   </section>
 
   <section>

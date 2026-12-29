@@ -1971,6 +1971,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       const h = f.extent_ft / 2;
       return { kind: SETTLEMENT_KINDS.includes(f.kind) ? 'settlement' : 'site', id: f.id, name: renames[f.id] ?? f.name, town: null, removable: f.id.startsWith('c:'), bbox: [f.x - h, f.y - h, f.x + h, f.y + h] };
     },
+    deletesFromCard: (id: string) => !!P.unsettleAction(id),
     editPocket: (t: Thing) => {
       const b = t.bbox;
       view.flyTo({ cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, zoom: view.cam.zoom });
@@ -2101,6 +2102,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     applyEdits,
     syncTool,
     drawnBuilding,
+    framePlan,
     flyToSize,
   });
 
@@ -2868,18 +2870,49 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   /** Fly to frame `size` ft round a point in the part of the map the UI leaves open (beside the
    * place card and the dock, above a phone's sheet and tab bar), at `minPpf` px per ft or closer. */
   function flyToSize(x: number, y: number, size: number, minPpf = 0) {
-    const [W, H] = [view.cam.width, view.cam.height];
-    const css = getComputedStyle(document.documentElement);
-    const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
-    const left = !shell.phone && selection ? 324 : 0;
-    const right = px('--dock-w');
-    const top = px('--top-h') + 12;
-    const bottom = px('--sheet-h') + px('--tabbar-h');
-    const [w, h] = [Math.max(160, W - left - right), Math.max(160, H - top - bottom)];
+    const { W, H, left, top, w, h } = freeMap();
     const zoom = clampZoom(Math.max(zoomFor(size, w, h), minPpf > 0 ? Math.log2(minPpf) : -Infinity));
     const ppf = 2 ** zoom;
     view.flyTo({ cx: x + (W / 2 - (left + w / 2)) / ppf, cy: y + (H / 2 - (top + h / 2)) / ppf, zoom });
   }
+
+  /** The part of the map the UI leaves open (screen px); `beside`: beside the floors' box too. */
+  function freeMap(beside = false) {
+    const [W, H] = [view.cam.width, view.cam.height];
+    const css = getComputedStyle(document.documentElement);
+    const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
+    const left = !shell.phone && selection ? 324 : 0;
+    let right = px('--dock-w');
+    const floors = beside ? document.querySelector('.floors')?.getBoundingClientRect().left : undefined;
+    if (floors !== undefined && floors > W / 2) right = Math.max(right, W - floors + 8);
+    const top = px('--top-h') + 12;
+    const bottom = px('--sheet-h') + px('--tabbar-h');
+    const [w, h] = [Math.max(160, W - left - right), Math.max(160, H - top - bottom)];
+    return { W, H, left, top, w, h };
+  }
+
+  /** The plan in view centred in the open part of the map, zoomed out if it does not fit there (but
+   * its squares are never made too small to work on: a wide site is then centred only). */
+  function framePlan() {
+    const layer = view.interior;
+    if (!layer) return;
+    const it = layer.interior;
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    it.levels[layer.currentLevel].cells.forEach((c, k) => {
+      if (c < 0) return;
+      const [i, j] = [k % it.nx, Math.floor(k / it.nx)];
+      for (const [x, y] of [layer.toWorld(i, j), layer.toWorld(i + 1, j), layer.toWorld(i, j + 1), layer.toWorld(i + 1, j + 1)]) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+    });
+    if (x0 > x1) return;
+    const { W, H, left, top, w, h } = freeMap(true);
+    const fit = Math.log2(Math.min((w - 24) / (x1 - x0), (h - 24) / (y1 - y0)));
+    const least = Math.log2(PLAN_SQUARE_PX / 5);
+    const zoom = clampZoom(Math.min(view.cam.zoom, Math.max(fit, least)));
+    const ppf = 2 ** zoom;
+    view.flyTo({ cx: (x0 + x1) / 2 + (W / 2 - (left + w / 2)) / ppf, cy: (y0 + y1) / 2 + (H / 2 - (top + h / 2)) / ppf, zoom });
+  }
+  /** A plan's square (5 ft) is kept this wide when the plan is framed (px). */
+  const PLAN_SQUARE_PX = 16;
 
   function flyToSelection(s: Selection) {
     if (s.kind === 'feature') flyToSize(s.feature.x, s.feature.y, frameSize(s.feature));
@@ -3408,7 +3441,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       </button>
     {/snippet}
     {#snippet editStrip(peek: boolean)}
-      <EditStrip tool={editTool} {peek} off={toolsOff} onTool={(t) => void openTool(t)} />
+      <EditStrip tool={editTool} {peek} off={toolsOff} onTool={(t) => void openTool(t)} started={editTool === 'rooms' && (!!D.designer || canDesign || canPocket)} />
     {/snippet}
     <Dock
       waiting={Q.waitBar}

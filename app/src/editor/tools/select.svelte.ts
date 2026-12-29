@@ -5,8 +5,8 @@
 // one undo step (`withoutThings` puts the existing deletes together). App keeps `syncTool()`.
 import type { BuildingEdit, Created, Edits, Thing } from '../../gen/protocol';
 import type { Pt } from '../build';
-import { SelectTool, countOf, fenceIds, inArea, keyOf, ringOf, roadIds, underFirst, withCutOver, withFence, withoutThings } from '../select';
-import type { BuildingHit } from '../../ui/gazetteer';
+import { KIND_WORDS, SelectTool, countOf, fenceIds, inArea, keyOf, ringOf, roadIds, underFirst, withCutOver, withFence, withoutThings } from '../select';
+import { sentence, type BuildingHit } from '../../ui/gazetteer';
 
 /** What the Select tool needs from the app. */
 export interface SelectApp {
@@ -35,6 +35,8 @@ export interface SelectApp {
   cardOn(t: Thing): boolean;
   /** The town or place whose label is at `p`, or (`far`: too far out to pick single things) that is there. */
   placeAt(p: Pt, far: boolean): Promise<Thing | null>;
+  /** Whether a settlement's card has a Delete (one added to the world by hand). */
+  deletesFromCard(id: string): boolean;
   /** A sewer pocket's card (Rooms, with the view on it). */
   editPocket?(t: Thing): void;
 }
@@ -266,6 +268,15 @@ export function selectTools(host: SelectApp) {
   }
 
   /** Take `list` away (those that can be), as one undo step. */
+  /** Why Del does not take `t` away. */
+  function whyNot(t: Thing): string {
+    const name = t.name ?? `That ${KIND_WORDS[t.kind][0]}`;
+    if (t.kind === 'settlement' && t.id && host.deletesFromCard(t.id)) return `${name} is deleted from the ⋯ menu of its card: the world is made again without it`;
+    if (t.kind === 'settlement' || t.kind === 'site') return `${name} came with the world and can’t be deleted: hide its name from the ⋯ menu of its card`;
+    if (t.kind === 'district') return `${name} is a part of its town and can’t be deleted: in Streets its areas can go to another district`;
+    return `${name} can’t be deleted`;
+  }
+
   async function remove(list: Thing[]) {
     const can = list.filter((t) => t.removable && t.id);
     if (!can.length || busy) return;
@@ -280,13 +291,13 @@ export function selectTools(host: SelectApp) {
       // Roads, streets and paths: the generator says what comes off (and the towns' streets that lead there).
       const rids = roadIds(can);
       const cut = rids.length ? await host.view.gen.roadCut(rids) : null;
-      if (cut && 'error' in cut) return void host.toast(cut.error);
+      if (cut && 'error' in cut) return void host.toast(sentence(cut.error));
       const cutOk = !!cut && cut.done.length > 0;
       const done = new Set(cut && cutOk ? cut.done : []);
       // Fences, hedges and walls (and gaps cut in them), by the same kind of answer.
       const fids = fenceIds(can);
       const fcut = fids.length ? await host.view.gen.fenceChange({ ids: fids, op: 'remove' }) : null;
-      if (fcut && 'error' in fcut) return void host.toast(fcut.error);
+      if (fcut && 'error' in fcut) return void host.toast(sentence(fcut.error));
       const fenceOk = !!fcut && fcut.done.length > 0;
       const fdone = new Set(fcut && fenceOk ? fcut.done : []);
       const kept = can.filter((t) => (t.kind !== 'building' || t.id! in gen) && (!rids.includes(t.id!) || done.has(t.id!)) && (!fids.includes(t.id!) || fdone.has(t.id!)));
@@ -476,7 +487,7 @@ export function selectTools(host: SelectApp) {
       const before = host.edits;
       const r = await host.view.gen.members(town.layout, join ? ids : [], join ? [] : ids);
       if (!r) return void (notice = 'The map could not answer: try again');
-      if ('error' in r) return void (notice = r.error);
+      if ('error' in r) return void (notice = sentence(r.error));
       const members = { ...(before.members ?? {}) };
       for (const [k, v] of Object.entries(r.members)) {
         if (!v.add?.length && !v.remove?.length) delete members[k];
@@ -581,12 +592,15 @@ export function selectTools(host: SelectApp) {
     clear,
     escape,
     remove,
-    /** The thing open in a click's card taken away (false: none, or it can't be). */
+    /** The thing open in a click's card taken away, or why it can't be said (false: Select is not at work). */
     removeOpen(): boolean {
-      const t = !area && armed ? shown[open] : undefined;
-      if (!t?.removable || !t.id) return false;
+      if (!armed) return false;
+      const say = (text: string) => (host.toast(text), true);
+      if (area) return say(shown.length ? 'Use the panel’s Delete for what is in the area' : 'Nothing is selected to delete');
+      const t = shown[open];
       // (Only what is in sight: its own card may be shut, or on another place.)
-      if (carded(t) && !host.cardOn(t)) return false;
+      if (!t || (carded(t) && !host.cardOn(t))) return say('Nothing is selected to delete: click it on the map first');
+      if (!t.removable || !t.id) return say(whyNot(t));
       void remove([t]);
       return true;
     },

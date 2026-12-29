@@ -14,7 +14,7 @@
 // the generator moves them), and no further than a patch's width from where it was planned;
 // corners on the water or a river never move.
 import type { Graphics } from 'pixi.js';
-import type { SquareKind, TownPlan, TownWard } from '../gen/protocol';
+import type { SquareKind, TownPatch, TownPlan, TownWard } from '../gen/protocol';
 import type { Camera } from '../render/camera';
 import type { PointerTool } from '../render/MapView';
 import { add, dist, inside, lerp, mul, sub } from './geom';
@@ -79,6 +79,9 @@ type Drag =
   | { kind: 'corner'; v: number; start: Pt; live: boolean }
   | { kind: 'brush'; mode: TownMode; start: Pt; last: Pt; base: Map<number, Pt>; weight: Map<number, number> }
   | { kind: 'equalize'; patches: Set<number> };
+
+/** Whether an area can be put in a district (open country outside the town can't). */
+export const districtable = (p: TownPatch): boolean => !!p.in_town || !!p.district || (p.ward !== 'farm' && p.ward !== 'empty');
 
 export class TownTool implements PointerTool {
   private plan: TownPlan | null = null;
