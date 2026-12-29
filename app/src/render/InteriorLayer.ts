@@ -1641,10 +1641,12 @@ export class InteriorLayer {
     }
     // Open: the leaf square to the wall from its hinge, and its swing.
     const closed = Math.atan2(by - ay, bx - ax);
-    const open = closed - Math.PI / 2;
+    // (To the side the plan's own leaf stands on: into the room, `drawDoors`' rule.)
+    const back = moved ? this.underground : ax === bx;
+    const open = closed + (back ? -Math.PI : Math.PI) / 2;
     const len = Math.hypot(bx - ax, by - ay) * 0.95;
     g.moveTo(ax, ay).lineTo(ax + Math.cos(open) * len, ay + Math.sin(open) * len).stroke({ width: 0.12, color: wood });
-    g.arc(ax, ay, len, open, closed).stroke({ width: 0.03, color: INK, alpha: 0.5 });
+    g.arc(ax, ay, len, Math.min(open, closed), Math.max(open, closed)).stroke({ width: 0.03, color: INK, alpha: 0.5 });
   }
 
   /** A portcullis in a doorway: dark grooves in both jambs, and down (shut) an iron grate across the gap, its
