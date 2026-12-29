@@ -151,7 +151,7 @@ export const madeCount = (m: MadeOn) => m.notes + m.names + m.npcs + m.plots + m
 /** A world's layouts as the app counts them: the settlements, then the world's own sites (their
  * features, in the generator's order), then the created ones from `first` (`t0::remap` counts
  * them so too). */
-function layoutsOf(o: Overlay): { list: Feature[]; first: number } {
+export function layoutsOf(o: Overlay): { list: Feature[]; first: number } {
   const own = (f: Feature) => !f.id.startsWith('c:');
   const settlements = o.features.filter((f) => SETTLEMENT_KINDS.includes(f.kind) && own(f));
   const sites = o.features.filter((f) => SITE_KINDS.includes(f.kind) && own(f));
@@ -271,15 +271,17 @@ export function restoreLaid(edits: Edits, o: Overlay, laid: ReadonlySet<string>)
   return r.n ? r : null;
 }
 
-/** After an upgrade (`upgradeEdits`), the ways down made in buildings drawn by hand are in them again: those buildings stand
- * as they did, under the number their layout has now (`Created.x`, `y` of such an entrance is its building's middle). How
+/** After an upgrade (`upgradeEdits`), the ways down made in buildings drawn by hand, or in those of a site or settlement
+ * put down by hand (a castle's, an inn's), are in them again: those stand where they did, under the number their layout has
+ * now (`Created.x`, `y` of such an entrance is its building's middle). `at`: the building (`b:<layout>:<n>`) that the new
+ * world has at a point, null for none. One in a building of the world's own is left aside: another may stand there now. How
  * many entries changed; null if none. */
-export function restoreHosts(edits: Edits, o: Overlay): { edits: Edits; n: number } | null {
+export async function restoreHosts(edits: Edits, o: Overlay, at: (x: number, y: number) => Promise<string | null>): Promise<{ edits: Edits; n: number } | null> {
   const first = o.first_created;
   if (first === undefined) return null;
   const all = edits.created ?? [];
   let n = 0;
-  const created = all.map((c) => {
+  const rehost = async (c: Created): Promise<Created> => {
     if (!c.in_building || (layoutOfId(c.in_building) ?? 0) < PARKED_LAYOUT) return c;
     let [best, off] = [-1, 5];
     all.forEach((b, k) => {
@@ -288,10 +290,12 @@ export function restoreHosts(edits: Edits, o: Overlay): { edits: Edits; n: numbe
       const d = Math.min(Math.hypot(m[0] - c.x, m[1] - c.y), Math.hypot(b.x - c.x, b.y - c.y));
       if (d < off) [best, off] = [k, d];
     });
-    if (best < 0) return c;
+    const host = best >= 0 ? `b:${first + best}:0` : await at(c.x, c.y);
+    if (!host || (layoutOfId(host) ?? 0) < first) return c;
     n++;
-    return { ...c, in_building: `b:${first + best}:0` };
-  });
+    return { ...c, in_building: host };
+  };
+  const created = await Promise.all(all.map(rehost));
   return n ? { edits: { ...edits, created }, n } : null;
 }
 

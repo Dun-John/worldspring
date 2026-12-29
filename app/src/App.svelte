@@ -1230,13 +1230,13 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       return moved.edits;
     };
     // Upgraded across a generator that makes towns and sites anew: towns laid out by hand come back
-    // where they were laid (`restoreLaid`), the ways down in buildings drawn by hand are in them again (`restoreHosts`), and those drawn in the sketch take
+    // where they were laid (`restoreLaid`), the ways down in buildings made by hand are in them again (`restoreHosts`), and those drawn in the sketch take
     // back what was made on them (they stand where drawn in both).
     let pinned: Edits | null = null;
     const repin = async (o: Overlay): Promise<Edits | null> => {
       const drawn = restorePinned(kept, o.features, w.sketch?.strokes ?? [])?.edits ?? null;
       const laid = restoreLaid(drawn ?? kept, o, upgrade!.laid)?.edits ?? drawn;
-      return (pinned = restoreHosts(laid ?? kept, o)?.edits ?? laid);
+      return (pinned = (await restoreHosts(laid ?? kept, o, async (x, y) => (await view.gen.pick(x, y, 0)).find((t) => t.kind === 'building')?.id ?? null))?.edits ?? laid);
     };
     const started = performance.now();
     try {
