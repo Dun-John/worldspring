@@ -100,26 +100,30 @@ pub(super) fn plan(levels: &[&Level], ground: usize, total: usize, inside: &[boo
     let lvl = levels.get(ground)?;
     let door = lvl.doors.iter().find(|d| d.kind == "front").or_else(|| lvl.doors.iter().find(|d| d.rooms[1] < 0))?;
     let sq = door_squares(door).into_iter().filter(|&(i, j)| i >= 0 && j >= 0 && (i as usize) < nx && (j as usize) < ny).map(|(i, j)| j as usize * nx + i as usize).find(|&k| inside[k])?;
-    Some(plan_ring(ring, levels, ground, total, Some(sq), nx, ny).0)
+    Some(plan_ring(ring, levels, ground, total, Some(sq), None, nx, ny).0)
 }
 
 /// The winding stair round `ring` (`ring_of`) through `total` levels (`levels` the ones built so
 /// far), its foot on level `ground` beside square `door` if given: each run about half a turn, no
 /// longer than 12 squares, shorter (down to a square) where that keeps every doorway and link off
 /// the runs and wells; and whether it does (none may, as round a keep tower with a door on every floor).
-pub(super) fn plan_ring(ring: Vec<usize>, levels: &[&Level], ground: usize, total: usize, door: Option<usize>, nx: usize, ny: usize) -> (Winder, bool) {
+/// `block`, in a keep: its main stair, which may stand into the tower's curved wall; the runs and wells
+/// keep off the squares beside it and no run is two squares long, its landings all of it, where they can.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn plan_ring(ring: Vec<usize>, levels: &[&Level], ground: usize, total: usize, door: Option<usize>, block: Option<[usize; 4]>, nx: usize, ny: usize) -> (Winder, bool) {
     let n = ring.len();
+    let beside = |k: usize| block.is_some_and(|[x, y, w, h]| (x..=x + w + 1).contains(&(k % nx + 1)) && (y..=y + h + 1).contains(&(k / nx + 1)));
     // (A big ring's shorter: 60 ft of steps are enough for a storey, and leave its wall free.)
     let step = (n / 2).min(12);
     let total = total.max(1);
-    // (Per level, each ring square: 0 free, 1 a doorway, 2 a link's.)
+    // (Per level, each ring square: 0 free, 1 a doorway, 2 a link's, 3 beside the main stair.)
     let avoid: Vec<Vec<u8>> = (0..total)
         .map(|li| {
             let mut a = vec![0u8; n];
             if let Some(lv) = levels.get(li) {
                 let (door, link): (Vec<usize>, Vec<usize>) = (doorways(lv, nx, ny), lv.links.iter().map(|q| q.y as usize * nx + q.x as usize).collect());
                 for (t, k) in ring.iter().enumerate() {
-                    a[t] = if link.contains(k) { 2 } else { door.contains(k) as u8 };
+                    a[t] = if link.contains(k) { 2 } else if door.contains(k) { 1 } else if beside(*k) { 3 } else { 0 };
                 }
             }
             a
@@ -129,8 +133,11 @@ pub(super) fn plan_ring(ring: Vec<usize>, levels: &[&Level], ground: usize, tota
     let at = |k: usize| [(k % nx) as f64, (k / nx) as f64];
     let near = door.and_then(|d| (0..n).min_by(|&a, &b| geom::dist(at(ring[a]), at(d)).total_cmp(&geom::dist(at(ring[b]), at(d))).then(a.cmp(&b))));
     const HIT: u64 = 1_000_000;
+    // (Together, over all the levels, short of a doorway's.)
+    const BESIDE: u64 = 2_000;
+    const SHORT: u64 = 5_000;
     // (A link's square never: what stands there would go.)
-    let hits = |li: usize, from: usize, len: usize| (from..=from + len).map(|p| [0, HIT, 10 * HIT][avoid[li][p % n] as usize]).sum::<u64>();
+    let hits = |li: usize, from: usize, len: usize| (from..=from + len).map(|p| [0, HIT, 10 * HIT, BESIDE][avoid[li][p % n] as usize]).sum::<u64>();
 
     let pref = |li: usize, p: usize| if li == ground { near.map_or(0, |q| ((p + 2 * n - q - 1) % n) as u64) } else { 0 };
     // Cheapest runs level by level: a state is where the last run came out and its length (the well
@@ -164,7 +171,7 @@ pub(super) fn plan_ring(ring: Vec<usize>, levels: &[&Level], ground: usize, tota
                 if len + 1 + h > n {
                     break;
                 }
-                let c = c + hits(li, p, len) + (step.abs_diff(len) as u64).pow(2) * 10;
+                let c = c + hits(li, p, len) + (step.abs_diff(len) as u64).pow(2) * 10 + if len == 1 && block.is_some() { SHORT } else { 0 };
                 let e = idx((p + len) % n, len);
                 if t[e].is_none_or(|q| c < q.0) {
                     t[e] = Some((c, s, p));
