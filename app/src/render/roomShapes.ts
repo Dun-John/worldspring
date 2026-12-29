@@ -6,7 +6,7 @@
 import type { Graphics } from 'pixi.js';
 import { OPEN_BELOW, ROOF_SLOPE, type Interior, type InteriorLevel } from '../gen/protocol';
 import { LINE_ROOM, roomsOffTunnels, tunnelDoor } from './hiddenWays';
-import { area2, wound, dedupe, clipConvex, segOutside, entryPoint, boundaryPieces, keptRuns, doorSquares, insetIn, insetParts, clipParts, spansIn, onWall, nearestPart, normalOut, depthTo, upTo, within, subtractConvex, offsetPart, roundIsh, WALL_HALF, type Pt, type Box } from './roomGeom';
+import { area2, wound, dedupe, clipConvex, segOutside, entryPoint, boundaryPieces, keptRuns, doorSquares, insetIn, insetParts, clipParts, spansIn, onWall, nearestPart, normalOut, depthTo, upTo, within, subtractConvex, offsetPart, roundIsh, notched, WALL_HALF, type Pt, type Box } from './roomGeom';
 export { wallTangent, boundaryPieces, keptRuns, insetIn, insetParts, onWall, within, WALL_HALF } from './roomGeom';
 export type { Pt, Box } from './roomGeom';
 
@@ -133,6 +133,9 @@ export interface ShapedPlan {
   under: Int32Array;
   /** By room: its shape, cut to the outer wall (null for square rooms). */
   polys: (Pt[] | null)[];
+  /** The stair block, where a shaped room's outline would cut it (squares beside a curved wall, which
+   * stands up to more than half a square off its own), and by room the outline going round it. */
+  stair?: { box: Box; round: (Pt[] | null)[] };
   /** A round wall tower's outer wall (`t:` interiors, no outline): its middle, the shape's radius, the
    * outer face's, and the line its doors and arrow slits stand on (a circle, as an outline's part). */
   disc?: { c: Pt; r0: number; r: number; line: Pt[] };
@@ -228,8 +231,9 @@ function convexWhole(ps: Pt[][]): Pt[] | null {
 
 /** A building level's drawing plan; null when it is drawn on its squares as they are (a
  * footprint that is the grid's rectangle, no shaped rooms). `foot`: the squares that are floor on
- * some level (`footOf`): without an outline, only those are solid wall where no room is. */
-export function shapedPlan(outlines: Pt[][] | undefined, lv: InteriorLevel, nx: number, ny: number, foot: Uint8Array): ShapedPlan | null {
+ * some level (`footOf`): without an outline, only those are solid wall where no room is. `stairs`: the
+ * squares its stair block takes here, if any. */
+export function shapedPlan(outlines: Pt[][] | undefined, lv: InteriorLevel, nx: number, ny: number, foot: Uint8Array, stairs?: Box): ShapedPlan | null {
   const real = !!outlines?.length;
   if (!lv.rooms.some((r) => geometric(r.shape)) && !real) return null;
   const parts: Pt[][] = real ? outlines!.map((o) => o.map((p) => [p[0], p[1]] as Pt)) : [[[0, 0], [nx, 0], [nx, ny], [0, ny]]];
@@ -348,7 +352,10 @@ export function shapedPlan(outlines: Pt[][] | undefined, lv: InteriorLevel, nx: 
       under[j * nx + i] = u;
     }
   }
-  return { nx, ny, parts, real, owner, under, polys };
+  // (Steps in a room of their own beside a shaped one: its wall goes round them.)
+  const on = stairs && cell(stairs[0], stairs[1]);
+  const round = polys.map((p, r) => (stairs && p?.length && r !== on ? notched(p, stairs) : null));
+  return { nx, ny, parts, real, owner, under, polys, ...(stairs && round.some((p) => p) ? { stair: { box: stairs, round } } : {}) };
 }
 
 /** Line segments drawn where they lie inside convex polygons (each with its own), in one stroke. */
@@ -572,6 +579,19 @@ export function doorSegment(sp: ShapedPlan, lv: InteriorLevel, d: InteriorLevel[
     if (Math.hypot(outer[0] - mid[0], outer[1] - mid[1]) < 1e-6) return { ...base, outer };
     return { ...base, ...along(within(outer, T, half, 0.06, sp.parts), T), moved: true, outer };
   }
+  // (Onto the stair block, where the shaped room's wall goes round it: along the square's edge.)
+  if (sp.stair) {
+    const { box, round } = sp.stair;
+    const [onP, onQ] = [p, q].map(([i, j]) => i >= box[0] && i < box[2] && j >= box[1] && j < box[3]);
+    const r = round[rp] ? rp : rq;
+    // (Its leaf swung off the steps: to the left of `a`-`b` as drawn, square to it.)
+    const off: Pt = onQ ? [-pq[0], -pq[1]] : pq;
+    if (onP !== onQ && round[r]) {
+      // (Where the curve is past the edge: on it there, along the edge still.)
+      const at = insetIn(mid, sp.polys[r]!) > 0 ? mid : entryPoint(mid, off, sp.polys[r]!)?.at;
+      if (at) return { ...base, ...along(at, [off[1], -off[0]]), moved: true, inner: at };
+    }
+  }
   const shaped = onShape(sp.polys, lv, d, nx, ny);
   return shaped ? { ...base, ...shaped, moved: true, inner: [(shaped.a[0] + shaped.b[0]) / 2, (shaped.a[1] + shaped.b[1]) / 2] } : base;
 }
@@ -651,13 +671,24 @@ type WallLines = { rings: Pt[][]; runs: Pt[][] };
 /** `run` with `d` off each end (none left: dropped). */
 function trimmed(run: Pt[], d: number): Pt[] | null {
   if (d <= 0) return run;
-  const out = run.slice();
-  for (const end of [0, 1]) {
-    const [i, j] = end ? [out.length - 1, out.length - 2] : [0, 1];
-    const [p, q] = [out[i], out[j]];
-    const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    if (l <= d * 2) return null;
-    out[i] = [p[0] + ((q[0] - p[0]) * d) / l, p[1] + ((q[1] - p[1]) * d) / l];
+  let length = 0;
+  for (let k = 1; k < run.length; k++) length += Math.hypot(run[k][0] - run[k - 1][0], run[k][1] - run[k - 1][1]);
+  if (length <= d * 2) return null;
+  // (Past the short pieces at an end, a sliver left at a corner.)
+  let out = run.slice();
+  for (let end = 0; end < 2; end++) {
+    let left = d;
+    for (;;) {
+      const [p, q] = out;
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l > left) {
+        out[0] = [p[0] + ((q[0] - p[0]) * left) / l, p[1] + ((q[1] - p[1]) * left) / l];
+        break;
+      }
+      left -= l;
+      out.shift();
+    }
+    out = out.reverse();
   }
   return out;
 }
@@ -762,11 +793,12 @@ export function shapedWalls(sp: ShapedPlan, lv: InteriorLevel, doors: DrawnDoor[
       ...windows.filter((w) => w.room === r && w.inner).map((w) => ({ at: w.inner!, half: 0.32 })),
     ];
     const open = (m: Pt) => gaps.some((c) => Math.hypot(c.at[0] - m[0], c.at[1] - m[1]) < c.half);
-    const pieces = boundaryPieces(p);
+    const line = sp.stair?.round[r] ?? p;
+    const pieces = boundaryPieces(line);
     // (With an outline, all round: a shaped room ends at the outer wall's inner face, its wall
     // there along that face. On the squares, not along the grid's edge: the outer wall stands there.)
     const keep = (i: number) => !open(midOf(pieces[i])) && (sp.real || insetParts(midOf(pieces[i]), parts) > 0.02);
-    if (pieces.every((_, i) => keep(i))) shaped.rings.push(p);
+    if (pieces.every((_, i) => keep(i))) shaped.rings.push(line);
     else shaped.runs.push(...keptRuns(pieces, keep));
   });
   const outer: WallLines = { rings: [], runs: [] };
@@ -935,7 +967,8 @@ function planOf(it: Interior, level: number): { plan: ShapedPlan | null; doors: 
       }
       outlines = it.outlines.filter((_, p) => holds.has(p));
     }
-    const plan = shapedPlan(outlines, lv, it.nx, it.ny, footOf(it.levels, it.nx * it.ny));
+    const [sx, sy, sw, sh] = it.stairs;
+    const plan = shapedPlan(outlines, lv, it.nx, it.ny, footOf(it.levels, it.nx * it.ny), lv.has_stairs ? [sx, sy, sx + sw, sy + sh] : undefined);
     // (A round wall tower: its outer wall a ring round its round room on every floor, not the squares'
     // edges; nor is what is a wall walk on another floor solid here, the map showing the wall there.)
     const rp = plan && !plan.real && it.id.startsWith('t:') ? plan.polys[0] : null;
