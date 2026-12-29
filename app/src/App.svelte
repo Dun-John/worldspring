@@ -551,11 +551,21 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     overlay = view.overlay;
     const sel = selection;
     if (sel?.kind === 'feature' && sel.feature.id.startsWith('c:') && !overlay?.features.some((f) => f.id === sel.feature.id)) selection = null;
+    // (A created site changed: its card says what it is now. A settlement's waits for its people: `onOverlay`.)
+    else if (sel?.kind === 'feature' && sel.feature.id.startsWith('c:') && !SETTLEMENT_KINDS.includes(sel.feature.kind)) {
+      const now = overlay?.features.find((f) => f.id === sel.feature.id);
+      if (now && now.detail !== sel.feature.detail) selection = { kind: 'feature', feature: now };
+    }
     // (A created site's building, deleted or undone: its card goes with it.)
     if (sel?.kind === 'building') {
       const k = Number(sel.hit.id.split(':')[1]) - firstCreated;
       const made = edits.created?.[k];
       if (k >= 0 && (!made || made.removed)) selection = null;
+      // (A castle's keep in ruins or whole again with it.)
+      else if (made?.kind === 'castle' && ops.some((o) => o.field === 'created'))
+        void P.below.queryPast(sel.hit.x, sel.hit.y).then((h) => {
+          if (h?.kind === 'building' && h.id === sel.hit.id && selection === sel) selection = { kind: 'building', hit: h };
+        });
     }
     saveUrl();
     const typing = typingNow();
@@ -3874,6 +3884,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       }}
       parent={sel.kind === 'feature' && layoutIndexOf(sel.feature.id) >= settlements.length ? layoutRef(townOf(layoutIndexOf(sel.feature.id))) : null}
       drawn={sel.kind === 'building' && !!drawnBuilding(sel.hit.id)}
+      inside={sel.kind === 'building' && inside?.id === sel.hit.id}
       {placesHere}
       onList={sel.kind === 'feature' ? () => openNotebook('gazetteer', sel.feature.id, true) : undefined}
       onShow={(id) => void showPlace(id)}

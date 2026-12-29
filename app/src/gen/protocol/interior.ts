@@ -168,6 +168,8 @@ export type Hit =
       district: string | null;
       district_id: string | null;
       floors: number;
+      /** A roofless shell: no storeys, no way in. */
+      ruin?: boolean;
       x: number;
       y: number;
       size_ft: number;

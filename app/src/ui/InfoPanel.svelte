@@ -51,6 +51,8 @@
     onClose: () => void;
     /** Go inside the selected building (resolves false if it can't be entered). */
     onEnter: () => Promise<boolean>;
+    /** The building is the one open now: nothing to enter. */
+    inside?: boolean;
     /** Set (or with null, clear) the place's notes. */
     onNote: (id: string, note: Note | null) => void;
     /** The NPCs and plot points here (in a settlement: also in its buildings and districts). */
@@ -100,7 +102,7 @@
     /** In a phone's sheet over an open panel: back to it. */
     back?: { label: string; go: () => void };
   }
-  let { below = null, roof = null, onRoof, knownFor = null, selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle, settle = null, tab = 'overview', onTab, town = null, wantPlan, docked = false, peek = false, play = false, onMore, back }: Props = $props();
+  let { below = null, roof = null, onRoof, knownFor = null, selection, renames, notes, noteKey = (id: string) => id, settlementName, whereOf, parent = null, drawn = false, inside = false, placesHere = [], onList, onShow, onRename, streets: streetsIn = null, onStreets: onStreetsIn, onFly, onClose, onEnter, onNote, npcsHere, plotsHere, onOpen, onAdd, hidden, onHide, onDelete, onDown, onGoIn, onEdit: onEditIn, onRemove, onRestore, onUnsettle, settle = null, tab = 'overview', onTab, town = null, wantPlan, docked = false, peek = false, play = false, onMore, back }: Props = $props();
   // (Playing shows the place, not its making: no Streets or Edit button.)
   const streets = $derived(play ? null : streetsIn);
   const onStreets = $derived(play ? undefined : onStreetsIn);
@@ -118,7 +120,7 @@
   let allPlaces = $state(false);
   $effect(() => {
     void id;
-    allPlaces = more = confirmDelete = editing = settingsOpen = false;
+    allPlaces = more = confirmDelete = editing = settingsOpen = cannot = false;
   });
 
   async function enter() {
@@ -278,14 +280,14 @@
 
     <div class="actions">
       <button class="ws-btn" onclick={onFly}><Icon name="target" size={16} /> Go to</button>
-      {#if selection.kind === 'building'}<button class="ws-btn" onclick={enter}><Icon name="enter" size={16} /> Enter</button>{/if}
+      {#if selection.kind === 'building' && !inside}<button class="ws-btn" onclick={enter} disabled={selection.hit.ruin}><Icon name="enter" size={16} /> Enter</button>{/if}
       {#if onGoIn && selection.kind === 'feature'}<button class="ws-btn" onclick={onGoIn}><Icon name="enter" size={16} /> Enter</button>{/if}
       {#if peek && onMore}<button class="ws-btn" onclick={onMore} title="What it is, who is here and your notes"><Icon name="chevron-down" size={16} /> Details</button>{/if}
       {#if streets?.ok && onStreets}<button class="ws-btn" onclick={onStreets} title={streets.why}><Icon name="wards" size={16} /> Open Streets</button>{/if}
       {#if onDown}<button class="ws-btn" onclick={onDown} title="Into the site underground"><Icon name="stairs" size={16} /> Go down</button>{/if}
       {#if onEdit}<button class="ws-btn" onclick={onEdit} title="Change what it is, its storeys and roof, or draw it again"><Icon name="pencil" size={16} /> Edit</button>{/if}
     </div>
-    {#if cannot && selection.kind === 'building'}<div class="muted">There is no way in (open ground or ruins).</div>{/if}
+    {#if selection.kind === 'building' && !inside && (selection.hit.ruin || cannot)}<div class="muted">{selection.hit.ruin ? 'In ruins: there is no way in.' : 'There is no way in: it is open ground.'}</div>{/if}
     {#if tabsShown}{@render tabStrip()}{/if}
   </div>
 
@@ -312,7 +314,7 @@
         {@const b = selection.hit}
         {@const w = buildingWhere(b.settlement, b.district, b.district_id, b.id)}
         <!-- (A way down has no storeys.) -->
-        <div>{#if b.floors === 0}Underground{:else}{b.floors} {b.floors === 1 ? 'storey' : 'storeys'}{drawn ? '' : b.id.startsWith('fb:') ? ' and a hayloft' : ` · ${b.ward} area`}{/if}</div>
+        <div>{#if b.ruin}In ruins{drawn ? '' : ` · ${b.ward} area`}{:else if b.floors === 0}Underground{:else}{b.floors} {b.floors === 1 ? 'storey' : 'storeys'}{drawn ? '' : b.id.startsWith('fb:') ? ' and a hayloft' : ` · ${b.ward} area`}{/if}</div>
         <div>{b.id.startsWith('fb:') ? 'in the fields near' : 'in'} {w.within}{#if w.town}{w.within ? ', ' : ''}{@render link(w.town)}{/if}</div>
         <div class="muted">{mi(b.x)} mi E, {mi(b.y)} mi S</div>
       {/if}

@@ -51,8 +51,6 @@ export interface Below {
   gone: boolean;
   /** Why it can take nothing, where that is known without asking (a ruin). */
   refused: string | null;
-  /** Ask `check` before Add below is pressed: it may well be refused. */
-  askFirst: boolean;
   sites: { id: string; name: string; under: string; way: Way }[];
   /** Why nothing can go beneath it (null: something can). */
   check: () => Promise<string | null>;
@@ -136,10 +134,10 @@ export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: 
     // (An unnamed one goes by its trade or kind, in small letters: "the tenement".)
     const name = !p.name ? 'This building' : /^[a-z]/.test(p.name) ? `the ${p.name}` : p.name;
     const ruined = /^ruined/i.test(p.name ?? '');
-    const no = (why: string) => ({ error: ruined ? RUINED : `${name} ${why}` });
+    const no = (why: string) => ({ error: ruined || why === RUINED ? RUINED : `${name} ${why}` });
     const drawn = host.drawnBuilding(bid);
     const ruin = (drawn?.structure ?? host.edits.buildings?.[bid]?.structure) === 'ruin';
-    if (ruin) return no('is a ruin: it has no cellar for a way down');
+    if (ruin) return no(RUINED);
     // (With a design of its own, the building as generated says whether it can have a cellar at all.)
     const designed = !!host.edits.designs?.[bid];
     let it: Interior | null;
@@ -147,7 +145,7 @@ export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: 
       const r = await gen().design(bid, undefined, { original: true });
       it = 'error' in r ? null : r.interior;
     } else it = await gen().interior(bid);
-    if (!it) return no('is a ruin or an open yard: it has no cellar for a way down');
+    if (!it) return no((await hitOf(bid))?.ruin ? RUINED : 'is open ground: it has no cellar for a way down');
     if (!it.levels.some((l) => l.z < 0)) {
       if (drawn?.on) return no('stands on a deck over the water: it has no cellar');
       if (/tomb|mausoleum/i.test(it.function)) return no('is a tomb: it has no cellar for another way down');
@@ -209,7 +207,7 @@ export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: 
     const own = list.length ? list[Number(bid.split(':')[1]) - host.layoutIndexOf(list[0].id)] : undefined;
     const gone = !!own?.removed || !!host.edits.buildings?.[bid]?.removed;
     const structure = own && host.drawnBuilding(bid) ? own.structure : host.edits.buildings?.[bid]?.structure;
-    const ruin = structure === 'ruin' || (sel.kind === 'building' && sel.hit.id === bid && /^ruined/i.test(sel.hit.function));
+    const ruin = structure === 'ruin' || (sel.kind === 'building' && sel.hit.id === bid && !!sel.hit.ruin);
     const named = host.edits.renames?.[bid] ?? (host.drawnBuilding(bid)?.name || null);
     return {
       host: bid,
@@ -222,8 +220,6 @@ export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: 
       self: siteOf(id),
       gone,
       refused: ruin ? RUINED : null,
-      // (A castle's keep may stand in ruins, which its card doesn't say.)
-      askFirst: sel.kind === 'building' && /castle|keep/i.test(sel.hit.function),
       sites,
       check: async () => {
         const h = await canHost(bid);

@@ -1,13 +1,12 @@
 <script lang="ts">
   // On a building's card: the sites underground reached from its cellar (go down, stairs or a
   // trapdoor, delete) and Add below, with the kinds it can take or why it takes none.
-  import { untrack } from 'svelte';
   import { BELOW_KINDS, type Below } from '../editor/tools/beneath';
   import { kindIcon } from './gazetteer';
   import { radios } from './roving';
   import Icon from './Icon.svelte';
 
-  let { host, self, at, hostName, onHost, gone, refused: ruined, askFirst, sites, check, onAdd, onDown, onWay, onRemove, play = false }: Below & { play?: boolean } = $props();
+  let { host, self, at, hostName, onHost, gone, refused, sites, check, onAdd, onDown, onWay, onRemove, play = false }: Below & { play?: boolean } = $props();
 
   let adding = $state(false);
   /** Why nothing can go beneath it (undefined: not asked yet). */
@@ -22,18 +21,12 @@
     why = undefined;
     sure = null;
   });
-  // (Asked anew as the changes made do: the keep may be put back whole.)
-  $effect(() => {
-    void check;
-    untrack(() => askFirst && !play && !gone && void ask());
-  });
 
   async function ask() {
     const asked = host;
     const w = await check();
     if (asked === host) why = w;
   }
-  const refused = $derived(ruined ?? (askFirst && why ? why : null));
 
   /** The building's name, on the card of a site beneath it (null: not known, or not named). */
   let asked = $state<string | null>(null);
@@ -74,7 +67,7 @@
     {:else}
       <span class="ws-label grow">Below this building</span>
     {/if}
-    {#if !play && !gone && free.length}<button class="ws-chip" disabled={!!refused} aria-expanded={adding} onclick={open} title={refused ?? 'A site underground, reached from its cellar'}><Icon name={adding ? 'x' : 'plus'} size={12} /> {adding ? 'Cancel' : 'Add below'}</button>{/if}
+    {#if !play && !gone && free.length}<button class="ws-chip" disabled={!!refused} aria-expanded={adding} onclick={open} title={refused ? undefined : 'A site underground, reached from its cellar'}><Icon name={adding ? 'x' : 'plus'} size={12} /> {adding ? 'Cancel' : 'Add below'}</button>{/if}
   </div>
   {#if refused && !play && !gone}<div class="muted">{refused}</div>{/if}
   {#if adding && !play && !gone && !refused}
@@ -88,14 +81,19 @@
       </div>
     {/if}
   {/if}
-  {#each sites as s (s.id)}
+  <!-- (On a site's own card, its row is for choosing its way down.) -->
+  {#each sites.filter((s) => s.id !== self || !(gone || play)) as s (s.id)}
     <div class="site">
       <div class="line">
-        <Icon name={kindIcon(s.under)} size={14} />
-        <span class="grow name"><b>{s.name}</b> <span class="muted">{label(s.under)}</span></span>
-        {#if s.id !== self}<button class="ws-btn" onclick={() => onDown(s.id)} title="Into {s.name}"><Icon name="stairs" size={16} /> Go down</button>{/if}
+        {#if s.id === self}
+          <span class="grow">The way down to it</span>
+        {:else}
+          <Icon name={kindIcon(s.under)} size={14} />
+          <span class="grow name"><b>{s.name}</b> <span class="muted">{label(s.under)}</span></span>
+          <button class="ws-btn" onclick={() => onDown(s.id)} title="Into {s.name}"><Icon name="stairs" size={16} /> Go down</button>
+        {/if}
       </div>
-      {#if !play && !(gone && s.id === self)}
+      {#if !play}
         <div class="line">
           {#if gone}
             <span class="grow"></span>

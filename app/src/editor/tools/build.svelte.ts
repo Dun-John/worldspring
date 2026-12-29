@@ -227,7 +227,7 @@ export function buildTools(app: BuildHost) {
       material: (e?.material ?? (e?.tint ? TINT_MATERIAL[e.tint as Tint] : '')) as BuildSettings['material'],
       rshape: (e?.shape ?? '') as BuildSettings['rshape'],
       shade: e?.shade ?? '',
-      ruin: hit.ward !== 'underground' && (e?.structure === 'ruin' || hit.function.toLowerCase() === 'ruined building'),
+      ruin: !!hit.ruin,
       name: '',
     };
     app.go('edit', 'build');
