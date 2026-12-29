@@ -852,7 +852,7 @@ export function trapdoor(g: Graphics, f: InteriorItem, light: Light, rnd: () => 
 
 /** A spiral stair seen from above: a few broad wedge treads fanning clockwise round one bold dark newel, the top
  * one the floor's lit stone (the landing step) and each lower one a step darker within the stone's range, an ink line where it
- * drops to the next; the dark well open between the lowest and the top, a handrail round the outer edge.
+ * drops to the next, each a little its own tone, the 5-ft grid faint over a bigger one's; the dark well open between the lowest and the top, a handrail round the outer edge.
  * Sized to its footprint (one square, or a lighthouse's two by two). */
 export function spiralStair(g: Graphics, f: InteriorItem, rnd: () => number) {
   const s = Math.min(f.w, f.h);
@@ -871,10 +871,11 @@ export function spiralStair(g: Graphics, f: InteriorItem, rnd: () => number) {
   for (let i = n - 1; i >= 0; i--) {
     const t0 = a0 + i * step;
     const t1 = t0 + step;
-    const tone = shade(top, 1 - (0.38 * i) / (n - 1));
+    const tone = shade(top, (1 - (0.38 * i) / (n - 1)) * (i ? 0.96 + 0.08 * rnd() : 1));
     const tread = [...arc(t0, t1, rout), ...arc(t1, t0, rin, 2)];
     g.poly(tread).fill(tone).stroke({ width: s * 0.016, color: INK, alpha: 0.7, join: 'round' });
-    // The drop to the next tread down: a bold ink edge.
+    // Its soft shade on the next tread down, and the drop to it: a bold ink edge.
+    if (i < n - 1) g.poly([...arc(t1, t1 + step * 0.3, rout), ...arc(t1 + step * 0.3, t1, rin, 2)]).fill({ color: 0x000000, alpha: 0.16 });
     g.moveTo(...(at(t1, rin) as [number, number])).lineTo(...(at(t1, rout) as [number, number])).stroke({ width: s * 0.022, color: INK, cap: 'round' });
   }
   // The top step, the way on: its lit nosing along the edge it is entered by.
@@ -883,6 +884,22 @@ export function spiralStair(g: Graphics, f: InteriorItem, rnd: () => number) {
     const [bx, by] = at(a0 + step * 0.06, rout * 0.95);
     g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: s * 0.045, color: shade(top, 1.06), cap: 'round' });
   }
+  // The 5-ft grid over the treads of one bigger than a square (the floor's own is covered; none in a
+  // single square).
+  const hold = r * 0.88;
+  let crossed = false;
+  for (const vertical of [true, false]) {
+    const [m, o, from, size] = vertical ? [cx, cy, f.x, f.w] : [cy, cx, f.y, f.h];
+    for (let k = 1; k < size; k++) {
+      const d = from + k - m;
+      if (Math.abs(d) >= hold) continue;
+      const l = Math.sqrt(hold * hold - d * d);
+      if (vertical) g.moveTo(m + d, o - l).lineTo(m + d, o + l);
+      else g.moveTo(o - l, m + d).lineTo(o + l, m + d);
+      crossed = true;
+    }
+  }
+  if (crossed) g.stroke({ width: 0.04, color: 0x000000, alpha: 0.46 });
   // The handrail round the outer edge, from the top tread down to the lowest.
   const end = a0 + n * step;
   const rail = arc(a0, end, (rout + r) / 2, 40);
