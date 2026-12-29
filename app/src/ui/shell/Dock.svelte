@@ -92,24 +92,26 @@
 
   // Phones: drag the handle (or the header) to change how far the sheet is up.
   const ORDER: Snap[] = ['peek', 'half', 'full'];
-  let drag: { y: number; dy: number; id: number } | null = $state(null);
+  let drag: { y: number; dy: number; id: number; handle: boolean } | null = $state(null);
   function down(e: PointerEvent) {
     if (!shell.phone || (e.target as HTMLElement).closest('button:not(.handle), input, select')) return;
-    drag = { y: e.clientY, dy: 0, id: e.pointerId };
+    // (Where it was pressed: the capture below makes every later event the header's.)
+    drag = { y: e.clientY, dy: 0, id: e.pointerId, handle: !!(e.target as HTMLElement).closest('.handle') };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
   const bodyDown = (e: PointerEvent) => bare && (e.target as HTMLElement).closest('[data-sheet-drag]') && down(e);
   function move(e: PointerEvent) {
     if (drag && e.pointerId === drag.id) drag.dy = e.clientY - drag.y;
   }
+  const step = () => (shell.snap = ORDER[(ORDER.indexOf(shell.snap) + 1) % ORDER.length]);
   function up(e: PointerEvent) {
     if (!drag || e.pointerId !== drag.id) return;
-    const { dy } = drag;
+    const { dy, handle } = drag;
     drag = null;
     const i = ORDER.indexOf(shell.snap);
     // A tap on the handle steps the sheet up (from full, back to peek); a drag goes its way.
     if (Math.abs(dy) < 8) {
-      if ((e.target as HTMLElement).closest('.handle')) shell.snap = ORDER[(i + 1) % ORDER.length];
+      if (handle) step();
       return;
     }
     const steps = Math.abs(dy) > 220 ? 2 : 1;
@@ -130,7 +132,7 @@
   style:transform={drag && shell.phone ? `translateY(${Math.max(-120, drag.dy)}px)` : undefined}
 >
   <div class="top" role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={() => (drag = null)}>
-    {#if shell.phone}<button class="handle" aria-label="Show more or less of the panel"><span></span></button>{/if}
+    {#if shell.phone}<!-- (Pressed by a key: a pointer's tap is the drag's, `up`.) --><button class="handle" onclick={(e) => e.detail === 0 && step()} aria-label="Show more or less of the panel"><span></span></button>{/if}
     {#if !bare}<header>
       {#if back}<button class="ws-btn quiet back" onclick={back.go} title="Back to {back.label}"><Icon name="chevron-left" size={16} />{back.label}</button>{/if}
       <Icon name={icon} />

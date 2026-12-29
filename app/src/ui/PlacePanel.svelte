@@ -6,6 +6,8 @@
   /** What was chosen last, kept when the panel is closed and opened again (and `touched`: the user
    * has chosen, so a tile looks chosen; else none does; `group`: the tiles shown). */
   const memory = $state({ pick: 'dungeon', touched: false, group: 'Settlements' });
+  /** Whether a kind has been picked (else its tiles must show). */
+  export const placePicked = () => memory.touched;
 
   /** A settlement to pin (the world is remade round it): its tier and the pin's options. */
   export interface SettlementChoice {
@@ -306,6 +308,8 @@
       <button class="ws-btn primary" onclick={() => (shell.snap = 'peek')}>Show the map</button>
       <button class="ws-btn" onclick={() => ((memory.touched = false), onCancel())}>Cancel</button>
     </div>
+  {:else if peek && !memory.touched}
+    <button class="ws-btn block" onclick={() => ((shell.collapsed = false), (shell.snap = 'half'))}><Icon name="chevron-up" size={16} /> Pick what to place</button>
   {:else}
     <button class="ws-btn block" class:primary={memory.touched} onclick={() => place()} disabled={!memory.touched || (!!tier && !instant && playing)} title={tier && !instant && playing ? 'Stop playing to remake the world' : !memory.touched ? 'Pick a type above first' : undefined}
       ><Icon name="pin" size={16} /> Place {peek ? `a ${what}` : 'on map'}</button

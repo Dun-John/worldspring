@@ -43,7 +43,7 @@
   import InfoPanel from './ui/InfoPanel.svelte';
   import NoteCard from './ui/NoteCard.svelte';
   import NoteList from './ui/NoteList.svelte';
-  import PlacePanel, { type SiteChoice } from './ui/PlacePanel.svelte';
+  import PlacePanel, { placePicked, type SiteChoice } from './ui/PlacePanel.svelte';
   import ScatterPanel from './ui/ScatterPanel.svelte';
   import PlaceBar from './ui/PlaceBar.svelte';
   import BuildPanel from './ui/BuildPanel.svelte';
@@ -1596,6 +1596,8 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       shell.card = false;
       shell.snap = shell.phone && to === 'edit' ? 'peek' : 'half';
     }
+    // (Places with nothing picked: a phone's sheet comes up to its tiles.)
+    if (shell.phone && editTab === 'sites' && !placePicked()) shell.snap = 'half';
     shell.section = to;
     // (Play has menus, not tabs: `go('play', 'online')` opens Play on its Online menu.)
     if (to === 'play') {
@@ -3528,7 +3530,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     <!-- (Select in the header, the groups and tools in place of tabs.) -->
     {#snippet selectButton()}
       <button class="ws-btn quiet select" class:on={editTool === 'select'} aria-pressed={editTool === 'select'} onclick={() => openTool('select')} title="{TOOL.select.label} (A): {TOOL.select.hint}">
-        <Icon name="pointer" size={16} />Select<kbd class="ws-kbd">A</kbd>
+        <Icon name="pointer" size={16} />Select{#if !shell.phone}<kbd class="ws-kbd">A</kbd>{/if}
       </button>
     {/snippet}
     {#snippet editStrip(peek: boolean)}
