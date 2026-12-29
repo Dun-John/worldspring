@@ -9,7 +9,7 @@ import type { UndoHistory } from '../../ui/shell/history.svelte';
 import { CULTURES, type SettleAsk, type SettlePlan, type WaitAsk } from '../../ui/SettlementEdit.svelte';
 import { withCut, withFence } from '../select';
 import { MI } from '../units';
-import { PIN_KINDS, pinStroke, type PinTier } from '../sketcher';
+import { livingBy, pinStroke, type PinTier } from '../sketcher';
 import type { Carried } from '../../play/carry';
 import type { Change } from '../../sync/mapd';
 import type { Step } from '../../sync/history';
@@ -113,7 +113,7 @@ export function pendingTools(host: PendingHost) {
   function waitWords(from: { tier: string; kind: string; capital: boolean; at: [number, number] }, to: Stroke): string {
     const parts: string[] = [];
     if (to.tier && to.tier !== from.tier) parts.push(`a ${to.tier}`);
-    if ((to.kind ?? '') !== from.kind) parts.push(to.kind ? `living by ${(PIN_KINDS.find(([k]) => k === to.kind)?.[1] ?? to.kind).toLowerCase()}` : 'living from its land');
+    if ((to.kind ?? '') !== from.kind) parts.push(livingBy(to.kind ?? ''));
     if (!!to.capital !== from.capital) parts.push(to.capital ? 'the realm’s capital' : 'not the capital');
     if (Math.hypot(to.pts[0][0] - from.at[0], to.pts[0][1] - from.at[1]) > 1) parts.push('moved');
     return parts.join(', ');

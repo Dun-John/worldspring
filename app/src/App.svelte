@@ -85,7 +85,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   import PicturePicker, { type PictureItem } from './play/PicturePicker.svelte';
   import { describe, tidy, type Step } from './sync/history';
   import { applyOps, changedKeys, diffEdits, EDIT_FIELDS, keepPlaces, type EditOp } from './sync/ops';
-  import { breadcrumbs, frameSize, hitName, kindLabel, listedName, removedKind, setAside, settlementAt, SETTLEMENT_KINDS, SITE_KINDS, unnamed, zoomFor, type BuildingHit, type Crumb, type CrumbSites, type Selection } from './ui/gazetteer';
+  import { breadcrumbs, frameSize, hitName, kindLabel, listedName, removedKind, setAside, settlementAt, SETTLEMENT_KINDS, SITE_KINDS, unnamed, plainly, zoomFor, type BuildingHit, type Crumb, type CrumbSites, type Selection } from './ui/gazetteer';
   import { DEFAULT_PARAMS, download, editsKey, editsStamp, GEN_VERSION, linkFor, newWorld, readLink, sameSketch, sameWorld, shareHash, UNVERSIONED_EDITS_GEN, versionLabel, worldKey } from './world/world';
   import { online, probeOnline } from './online/online.svelte';
   import { hooks as serverHooks, openRoom, pageLeaving } from './online/worlds.svelte';
@@ -526,10 +526,16 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     return [...names.filter((n) => !mine.some(([id]) => id === n.id)), ...extra];
   }
 
-  function nameOf(id: string): string {
+  /** A place's name where it is known without asking the generators (else null). */
+  function knownName(id: string): string | null {
     if (removedKind(id)) return listedName(id, renames, () => unnamed(id));
-    const f = overlay?.features.find((g) => g.id === id);
-    return renames[id] ?? f?.name ?? edits.created?.find((c) => c.id === id)?.name ?? unnamed(id);
+    const listed = (l?: { id: string; name: string }[]) => l?.find((g) => g.id === id)?.name;
+    // (The place chosen, by its name then: an undo's words come after the name is back.)
+    return (renames[id] ?? listed(overlay?.features) ?? edits.created?.find((c) => c.id === id)?.name ?? (here?.id === id ? here.name : undefined) ?? named?.roads.find((r) => r.ids.includes(id))?.name ?? listed(named?.crossings) ?? listed(named?.wharves)) || null;
+  }
+  /** A place's name for a notice, else what it is: never its id. */
+  function nameOf(id: string): string {
+    return knownName(id) ?? plainly(id, edits.created?.find((c) => c.id === id)?.kind);
   }
 
   /**
@@ -2895,6 +2901,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     stretchesOf,
     settlementName,
     placeInfo,
+    knownName,
     nameOf,
     goName,
     flyToSize,

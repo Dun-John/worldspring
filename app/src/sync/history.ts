@@ -3,6 +3,7 @@
 // later changes to other entries (by anyone) stay.
 import type { Edits } from '../gen/protocol';
 import type { Change } from './mapd';
+import { livingBy } from '../editor/sketcher';
 import { EDIT_FIELDS, type EditOp } from './ops';
 
 export interface Step {
@@ -32,6 +33,12 @@ export function tidy(e: Edits): Edits {
     if (Array.isArray(v) ? v.length : v && typeof v === 'object' && filled(v)) out[field] = v;
   }
   return out as Edits;
+}
+
+/** How planned a town's streets are now: a share (0-1, an agent's), a percentage, or "as generated". */
+function planned(v: unknown): string {
+  const n = typeof v === 'number' ? Math.round(v * 100) : Number(v);
+  return Number.isFinite(n) ? `streets ${n}% planned` : 'streets planned as they were generated';
 }
 
 /** A district made, or joined by a part of its town. */
@@ -79,7 +86,7 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
       case 'hide_feature':
         // (An islet of the world's own is deleted or restored by the same mark.)
         if (id?.startsWith('i:')) return change.hidden === false ? 'restored an islet' : 'deleted an islet';
-        return `${change.hidden === false ? 'showed' : 'hid'} ${nameOf(id)}`;
+        return `${change.hidden === false ? 'showed' : 'hid'} ${String(change.name ?? nameOf(id))}`;
       case 'delete_feature':
         return `deleted ${nameOf(id)}`;
       case 'restore_feature':
@@ -89,7 +96,7 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
       case 'update_settlement': {
         // (What it was changed in: its culture, tier, living, planning, street pattern or name; and what
         // that set aside.)
-        const what = [change.culture && `${String(change.culture)} culture`, change.kind && `a ${String(change.kind)}`, change.lives_by && `living by ${String(change.lives_by).replace(/_/g, ' ')}`, change.planning && `streets ${String(change.planning)}`, change.pattern && `streets laid out ${change.pattern === 'as chosen' ? 'as its land picks' : `as ${String(change.pattern)}`}`, change.signature && String(change.signature), change.renamed && `named “${String(change.renamed)}”`].filter(Boolean).join(', ');
+        const what = [change.culture && `${String(change.culture)} culture`, change.kind && `a ${String(change.kind)}`, change.lives_by && livingBy(String(change.lives_by)), change.planning !== undefined && planned(change.planning), change.pattern && `streets laid out ${change.pattern === 'as chosen' ? 'as its land picks' : `as ${String(change.pattern)}`}`, change.signature && String(change.signature), change.renamed && `named “${String(change.renamed)}”`].filter(Boolean).join(', ');
         const aside = Number(change.set_aside ?? 0);
         return `${String(change.name ?? nameOf(id))}: ${what || 'changed'}${aside ? ` (${aside} ${aside === 1 ? 'change' : 'changes'} inside set aside)` : ''}`;
       }
@@ -133,7 +140,7 @@ export function describe(change: Change, author: string, nameOf: (id: string) =>
         return n === 1 && ids[0] ? `deleted ${nameOf(ids[0])}` : `deleted ${n} buildings`;
       }
       case 'restore_building':
-        return `${nameOf(id)} as generated again`;
+        return `${String(change.name ?? nameOf(id))} as generated again`;
       case 'place_path':
         if (change.changed) return 'changed a road';
         return `drew a ${({ footpath: 'footpath', track: 'track', gravel: 'gravel road', paved: 'paved road', cobbled: 'cobbled street' } as Record<string, string>)[String(change.kind)] ?? 'road'}`;

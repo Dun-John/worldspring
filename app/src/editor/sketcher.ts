@@ -28,6 +28,10 @@ export const PIN_KINDS: [PinKind | '', string][] = [
   ['oasis', 'Oasis'],
 ];
 
+const LIVING: Record<string, string> = { port: 'its port', river: 'its river', market: 'its market', fortress: 'its fortress', mining: 'mining', farming: 'farming', fishing: 'fishing', lumber: 'lumber', herding: 'herding', oasis: 'its oasis' };
+/** What a settlement lives by, in a sentence ("living by its market"). */
+export const livingBy = (kind: string) => (kind ? `living by ${LIVING[kind] ?? kind.replace(/_/g, ' ')}` : 'living from its land');
+
 /** A settlement pinned at `at` (world ft): its tier, what it lives by, the realm's capital or not,
  * its district names (typed comma-separated, central first) and name, as the sketch keeps them;
  * `added`: beside the world's own settlements, not in place of one (Edit › Places). */

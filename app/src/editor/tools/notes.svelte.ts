@@ -44,6 +44,8 @@ export interface NotesHost {
   settlementName(index: number): string;
   placeInfo(id: string): Promise<{ name: string } | null>;
   nameOf(id: string): string;
+  /** Its name where it is known without asking the generators. */
+  knownName(id: string): string | null;
   goName(id: string): Promise<unknown>;
   flyToSize(x: number, y: number, size: number): void;
 }
@@ -68,10 +70,11 @@ export function notesTools(host: NotesHost) {
   }
 
   /** Hide a feature's label from both maps and search, or show it again. */
-  function setHidden(id: string, hide: boolean) {
+  async function setHidden(id: string, hide: boolean) {
     // (A building drawn by hand: kept under its created id, a mark under its building id moved.)
     const pair = host.drawnPair(id);
     const key = pair?.c ?? id;
+    const name = host.knownName(key) ?? (await host.placeInfo(key))?.name;
     const set = new Set(host.edits.hidden ?? []);
     if (pair) set.delete(pair.b);
     for (const k of pair ? [key] : host.stretchesOf(key)) {
@@ -81,7 +84,7 @@ export function notesTools(host: NotesHost) {
     const next = [...set].sort();
     const now = host.edits.hidden ?? [];
     if (next.length === now.length && next.every((h, i) => h === now[i])) return;
-    host.applyEdits({ ...host.edits, hidden: next }, { tool: 'hide_feature', id: key, hidden: hide }, 'user');
+    host.applyEdits({ ...host.edits, hidden: next }, { tool: 'hide_feature', id: key, hidden: hide, name }, 'user');
   }
 
   /** Set (or with null, clear) a place's note; `name` says which place in the undo line. */

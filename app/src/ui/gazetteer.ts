@@ -73,6 +73,16 @@ export function unnamed(id: string): string {
   return f ? `No longer on the map: ${a(kindLabel(f[1]))}` : id;
 }
 
+/** Things on the map that are no feature, by their id's prefix. */
+const THING: Record<string, string> = { rd: 'a road', mt: 'a road', tr: 'a road', pp: 'a road', ts: 'a street', f: 'a fence', fr: 'a fence', fh: 'a fence', fg: 'a fence', fb: 'a barn', v: 'a crossing', q: 'a wharf', i: 'an islet' };
+
+/** What a thing on the map with no name known is, for a notice ("a building"): never its id. */
+export function plainly(id: string, kind?: string): string {
+  if (removedKind(id) || setAside(id)) return unnamed(id);
+  const f = FEATURE_ID.exec(id);
+  return (kind && a(kindLabel(kind))) || localKind(id) || THING[id.split(':')[0]] || (f ? a(kindLabel(f[1])) : 'a place');
+}
+
 /** `unnamed` for a place the generators were asked for and do not know: never an id inside a layout
  * (a castle's way down once the castle stands whole again). */
 export function missing(id: string): string {

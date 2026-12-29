@@ -327,10 +327,10 @@ export function buildTools(app: BuildHost) {
                 key = r.piece.key;
               }
               if (!castle?.pieces?.[key]) return app.toast('It is as generated already');
-              app.applyEdits({ ...app.edits, created: withPiece({ castle: castle.id, key, keep: key === 'keep', edit: null }) }, { tool: 'restore_building', id }, 'user');
+              app.applyEdits({ ...app.edits, created: withPiece({ castle: castle.id, key, keep: key === 'keep', edit: null }) }, { tool: 'restore_building', id, name: hitName(hit, app.renames) }, 'user');
             } else {
               const { [id]: _gone, ...rest } = app.edits.buildings ?? {};
-              app.applyEdits({ ...app.edits, buildings: rest }, { tool: 'restore_building', id }, 'user');
+              app.applyEdits({ ...app.edits, buildings: rest }, { tool: 'restore_building', id, name: hitName(hit, app.renames) }, 'user');
             }
             if (buildEditing === id) ((buildEditing = null), (genEditing = null));
             void app.queryPast(hit.x, hit.y).then((h) => {
