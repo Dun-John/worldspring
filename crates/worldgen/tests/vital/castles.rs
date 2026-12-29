@@ -582,3 +582,61 @@ fn castle_moats() {
 }
 
 // v63 underground
+
+/// Castles' built stone stairs (`town::stonestair`): every square of one stands at its treads' line, open to walk and with
+/// nothing on it, no two steps apart by more than a stair climbs, and a chunk's halo is the next chunk's squares.
+#[test]
+fn castle_stairs() {
+    use worldgen::battlemap::{HS, SQ, SQUARE_FT, Surface};
+    use worldgen::town::geom::{bbox, grow};
+    let found = in_parallel(1..=2u32, |seed| {
+        let mut ex = executor(World::from_json(&world_json(seed)).unwrap());
+        let (max, size) = (ex.world.geom.max_level, ex.world.geom.tile_size_ft(ex.world.geom.max_level));
+        let n = ex.t0.settlements.len();
+        let rocks = worldgen::lod::knolls::all(&ex.world, &ex.t0).iter().map(|k| k.town).collect::<Vec<_>>();
+        let lone: Vec<usize> = worldgen::lod::crags::all(&ex.world, &ex.t0).iter().map(|c| n + c.poi).collect();
+        let (mut stairs, mut squares) = (0, 0);
+        for li in rocks.into_iter().chain(lone.into_iter().step_by(3)) {
+            let l = worldgen::town::layout(&ex.world, &ex.t0, li);
+            for st in &l.stone_stairs {
+                let tag = format!("seed {seed} #{li}, stair at {:?}", st.line[0]);
+                assert!([5.0, 10.0, 15.0, 20.0].contains(&st.width) && st.parts.len() >= 3, "{tag}: {st:?}");
+                assert!(st.parts.windows(2).all(|q| q[0].s[1] == q[1].s[0] && q[0].z[1] == q[1].z[0]), "{tag}: its parts do not meet");
+                assert!(st.parts.iter().all(|q| q.z[1] - q.z[0] <= 1.15 * (q.s[1] - q.s[0]) && (q.treads > 0 || q.z[1] - q.z[0] < 2.5)), "{tag}: too steep, or a climb without steps");
+                let b = grow(bbox(&st.line), st.reach());
+                let mut chunks = std::collections::BTreeMap::new();
+                for y in (b[1] / size) as u32..=(b[3] / size) as u32 {
+                    for x in (b[0] / size) as u32..=(b[2] / size) as u32 {
+                        chunks.insert((x, y), ex.battlemap(TileKey::surface(max, x, y)));
+                    }
+                }
+                for (&(x, y), c) in &chunks {
+                    let at = |i: usize, j: usize| [x as f64 * size + (i as f64 + 0.5) * SQUARE_FT, y as f64 * size + (j as f64 + 0.5) * SQUARE_FT];
+                    for q in 0..SQ * SQ {
+                        let Some((s, aside)) = st.on(at(q % SQ, q / SQ)) else { continue };
+                        let z = st.z(s);
+                        assert!((c.height[q] as f64 - z).abs() < 0.05, "{tag}: a square at {:.2} ft, its stair at {z:.2}", c.height[q]);
+                        assert!(aside >= st.half() || c.building[q] == 0 && matches!(c.surface[q], Surface::Stairs | Surface::Cobble), "{tag}: {:?} on it", c.surface[q]);
+                        squares += 1;
+                    }
+                    for o in &c.objects {
+                        let p = [x as f64 * size + o.x as f64 * SQUARE_FT, y as f64 * size + o.y as f64 * SQUARE_FT];
+                        assert!(st.on(p).is_none(), "{tag}: {:?} on it", o.kind);
+                    }
+                    for key in [(x + 1, y), (x, y + 1)] {
+                        let Some(next) = chunks.get(&key) else { continue };
+                        for k in 0..SQ {
+                            let h = if key.0 > x { (k + 1) * HS + SQ + 1 } else { (SQ + 1) * HS + k + 1 };
+                            let q = if key.0 > x { k * SQ } else { k };
+                            assert_eq!(c.halo_height[h].to_bits(), next.height[q].to_bits(), "{tag}: a seam between chunks ({x}, {y}) and {key:?}");
+                        }
+                    }
+                }
+                stairs += 1;
+            }
+        }
+        (stairs, squares)
+    });
+    eprintln!("castles' stone stairs, and their squares, by seed: {found:?}");
+    assert!(found.iter().all(|f| f.0 > 0), "no stone stair at the castles");
+}
