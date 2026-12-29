@@ -570,7 +570,11 @@ pub fn tower(world: &World, t0: &T0, settlement: usize, k: usize) -> Option<Inte
     }
     // (Roadmap 7 P8: a round tower's stair winds up the inside of its wall, `winder`.)
     let round = square.is_none() && shaped.is_none();
-    let stairs = if round { [0, 0, 1, 1] } else { place_stairs(&in_tower, n, n, 0, Arch::Tower) };
+    // (A D's or an octagon's outer wall as drawn, and the squares it doesn't cut: its stairs on them.)
+    let wall = shaped.as_ref().map(|(_, poly)| towerplan::Wall::of(poly, &in_tower, n, origin, u, v));
+    let clear = wall.as_ref().map(|w| w.clear(&in_tower, n, WALL_HALF));
+    let floor = wall.as_ref().map(|w| w.clear(&in_tower, n, -0.4));
+    let stairs = if round { [0, 0, 1, 1] } else { place_stairs(clear.as_deref().filter(|c| c.contains(&true)).unwrap_or(&in_tower), n, n, 0, Arch::Tower) };
     // The door faces in: the castle yard for a curtain tower, else the town.
     let inward = l.castles.iter().find(|(c, rad)| geom::dist(*c, at) < rad * 1.3).map_or(l.center, |c| c.0);
     let di = sub(inward, at);
@@ -643,7 +647,7 @@ pub fn tower(world: &World, t0: &T0, settlement: usize, k: usize) -> Option<Inte
         if let Some(w) = &wind {
             w.lay(lvl, n, n, li);
         }
-        furnish(lvl, n, n, stairs, None, &mut rng);
+        furnish(lvl, n, n, stairs, floor.as_deref(), &mut rng);
     }
     Some(Interior {
         id: format!("t:{}:{}", l.index, k),
@@ -663,7 +667,7 @@ pub fn tower(world: &World, t0: &T0, settlement: usize, k: usize) -> Option<Inte
         entry_level: 0,
         stairs,
         sprites: Vec::new(),
-        outlines: Vec::new(),
+        outlines: wall.map_or(Vec::new(), |w| w.outlines(&in_tower, &walk_of, n)),
         yard: Vec::new(),
         roof: None,
     })
