@@ -1,6 +1,7 @@
 // Gazetteer helpers for the UI: feature search, framing zooms, breadcrumbs, names with edits.
 import { versionLabel } from '../world/world';
 import { PARKED_LAYOUT } from '../sync/ops';
+import { localKind } from '../world/setaside';
 import type { Feature, Hit, Overlay } from '../gen/protocol';
 import type { IconName } from './icons';
 
@@ -70,6 +71,13 @@ export function unnamed(id: string): string {
   if (setAside(id)) return 'Set aside when the world was remade or upgraded';
   const f = FEATURE_ID.exec(id);
   return f ? `No longer on the map: ${a(kindLabel(f[1]))}` : id;
+}
+
+/** `unnamed` for a place the generators were asked for and do not know: never an id inside a layout
+ * (a castle's way down once the castle stands whole again). */
+export function missing(id: string): string {
+  const what = removedKind(id) || setAside(id) ? null : localKind(id);
+  return what ? `No longer on the map: ${what}` : unnamed(id);
 }
 
 /** A place's name as listed: a place taken away by its name then (`renames`), marked so; else

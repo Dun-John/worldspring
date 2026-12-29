@@ -7,7 +7,7 @@
   // depth chips narrow them. ↑/↓ move through the results, Enter opens one; Tab reaches the chips.
   import { plainName } from '../render/plainNames';
   import type { Npc, Overlay, PlaceInfo, Plot } from '../gen/protocol';
-  import { hitName, kindIcon, kindLabel, listedName, removedKind, searchFeatures, SETTLEMENT_KINDS, UNDER_DEPTHS, UNDER_KINDS, underIcon, underTarget, unnamed, type BuildingHit, type DistrictHit, type Rect, type Selection, type UnderAttached, type UnderHit, type UnderResult } from './gazetteer';
+  import { hitName, kindIcon, kindLabel, listedName, missing, removedKind, searchFeatures, SETTLEMENT_KINDS, UNDER_DEPTHS, UNDER_KINDS, underIcon, underTarget, unnamed, type BuildingHit, type DistrictHit, type Rect, type Selection, type UnderAttached, type UnderHit, type UnderResult } from './gazetteer';
   import { roleOf, parseLoc, type Token } from '../play/state';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons';
@@ -118,7 +118,7 @@
       asked.add(id);
       const ask = resolve;
       void ask(id).then((p) => {
-        if (namesOf === ask) names[id] = p?.generated ?? p?.name ?? unnamed(id);
+        if (namesOf === ask) names[id] = p?.generated ?? p?.name ?? (p ? unnamed(id) : missing(id));
       });
     }
     return names[id] ?? '…';

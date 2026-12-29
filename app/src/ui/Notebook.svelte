@@ -15,7 +15,7 @@
   import { untrack } from 'svelte';
   import { PLOT_STATUSES, STANCES, type Npc, type PlaceInfo, type Plot, type PlotStatus, type Stance } from '../gen/protocol';
   import { assetUrl, putAsset } from '../world/assets';
-  import { listedName, unnamed } from './gazetteer';
+  import { listedName, missing, unnamed } from './gazetteer';
   import { blankNpc, blankPlot, newNoteId } from './notes';
   import type { NotesTab } from './shell/layout.svelte';
   import { dropTyped, flushTyped, typed } from './typed';
@@ -92,7 +92,7 @@
       if (id in names) continue;
       names[id] = '…';
       void ask(id).then((p) => {
-        if (namesOf === ask) names[id] = p?.generated ?? p?.name ?? unnamed(id);
+        if (namesOf === ask) names[id] = p?.generated ?? p?.name ?? (p ? unnamed(id) : missing(id));
       });
     }
   });

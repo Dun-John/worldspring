@@ -9,7 +9,7 @@
   import { tapped } from './shell/layout.svelte';
   import { tick, untrack } from 'svelte';
   import type { Feature, NameEntry, PlaceInfo } from '../gen/protocol';
-  import { kindIcon, kindLabel, listedName, SETTLEMENT_KINDS, SITE_KINDS, unnamed } from './gazetteer';
+  import { kindIcon, kindLabel, listedName, missing, SETTLEMENT_KINDS, SITE_KINDS, unnamed } from './gazetteer';
   import Icon from './Icon.svelte';
   import NoteEditor from './NoteEditor.svelte';
   import { tabs } from './roving';
@@ -192,7 +192,7 @@
     const ask = resolve;
     generatedNames[id] = generatedNames[id] ?? label ?? '…';
     void ask(id).then((p) => {
-      if (namesOf === ask) generatedNames[id] = p?.generated ?? label ?? unnamed(id);
+      if (namesOf === ask) generatedNames[id] = p?.generated ?? label ?? (p ? unnamed(id) : missing(id));
     });
   }
   $effect(() => {

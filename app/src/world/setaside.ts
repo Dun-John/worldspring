@@ -83,6 +83,13 @@ const LOCAL_KIND: Record<string, string> = {
   'm:u': 'a spot underground',
 };
 
+/** What a layout-local id names, in words; null for any other id. */
+export function localKind(id: string): string | null {
+  const m = LOCAL.exec(id);
+  if (!m) return null;
+  return LOCAL_KIND[/^([lrm]:[bu])/.exec(id)?.[1] ?? m[1].replace(/^[lrm]:/, '')] ?? 'a place';
+}
+
 /** An entry in words ("Name of a building: The Rusty Anchor", "NPC: Mara"). */
 export function asideWhat(x: AsideEntry, e: Edits): string {
   const m = LOCAL.exec(x.id);
