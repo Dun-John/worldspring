@@ -519,12 +519,18 @@ input[type='radio'] {
 
 .ws-btn:focus-visible,
 .ws-icon-btn:focus-visible,
-.ws-seg > button:focus-visible,
 .ws-chip:focus-visible,
 .ws-input:focus-visible,
 input[type='checkbox'].ws-switch:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 1px;
+}
+/* (Inside its own segment, in its text's colour: the group clips what stands out, and a chosen one is
+   gold itself.) */
+.ws-seg > button:focus-visible,
+.ws-strip > button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
 }
 
 /* Shared form pieces (panels used to carry their own copies). `.ws-slider`: a labelled range
