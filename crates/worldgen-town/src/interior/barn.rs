@@ -54,7 +54,7 @@ fn build(world: &World, t0: &T0, y: &Farmyard) -> Interior {
         lvl.z = z;
         lvl.name = name.to_string();
         lvl.elevation_ft = pad + LOFT_FT * z as f32;
-        furnish(&mut lvl, nx, ny, stairs, None, &mut rng);
+        furnish(&mut lvl, nx, ny, stairs, None, &[], &mut rng);
         levels.push(lvl);
     }
     Interior {

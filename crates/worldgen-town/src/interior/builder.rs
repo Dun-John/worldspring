@@ -146,6 +146,16 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
     // (A temple's, a shrine's or a monastery's rooms open to every square: `furnish_rooms`, `faith`.)
     let mut levels = Vec::new();
     let mut wind: Option<super::winder::Winder> = None;
+    let frames = super::winder::frames(b, &sh);
+    // (A keep's round towers' rooms on a level: furnished once their winding stairs are
+    // laid. One made part of the room beside it is that room's; an open top holds nothing.)
+    let drums_of = |lvl: &Level| -> Vec<i16> {
+        if arch != Arch::Keep || lvl.z < 0 {
+            return Vec::new();
+        }
+        let own = |&(r, n): &(i16, usize)| r >= 0 && lvl.rooms[r as usize].squares == n && !matches!(lvl.rooms[r as usize].kind, "battlements" | "wall walk");
+        sh.towers.iter().filter(|t| t.1).map(|t| (lvl.cells[t.2], t.0.len())).filter(own).map(|t| t.0).collect()
+    };
     for (li, &z) in zs.iter().enumerate() {
         let top = li + 1 == zs.len() || matches!(zs.get(li + 1), Some(&ROOF) | Some(&TOWER_TOP));
         // (A keep of pieces' top as the shared code would have it, if its zones won't do.)
@@ -243,7 +253,12 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                 wind = super::winder::plan(&known, li, zs.len(), inside, nx, ny);
                 for (lj, below) in levels.iter_mut().enumerate() {
                     if let Some(w) = &wind {
+                        // (A cellar furnished again, round the stair now in it.)
+                        below.furniture.clear();
                         w.lay(below, nx, ny, lj);
+                        let held: Vec<usize> = frames.iter().flat_map(|f| super::winder::shy(below, nx, ny, *f)).collect();
+                        let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, 0x300 + lj as i64);
+                        furnish_rooms(below, nx, ny, stairs, None, Some(&floor), &held, &[], thrones, faith, &mut Pcg32::new(seed, 79));
                     }
                     if below.z == -1 {
                         cellar_links(Some(below), world, t0, l, b, &sh, stairs, false);
@@ -285,8 +300,6 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         // A keep built of pieces: a spiral stair in the middle of each of its towers; their rooms
         // round in round towers.
         if arch == Arch::Keep && zf >= 0 {
-
-
             for (sq, round, mid) in &sh.towers {
                 let r = lvl.cells[*mid];
                 if r >= 0 {
@@ -308,6 +321,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                 }
             }
         }
+        // (Off a winding stair's flight; a keep's round towers furnished once theirs are laid, below.)
+        let held: Vec<usize> = frames.iter().filter(|_| winding).flat_map(|f| super::winder::shy(&lvl, nx, ny, *f)).collect();
+        let drums = drums_of(&lvl);
         // (A temple's apse, a chapter house's octagon: drawn so while its squares are the shape's.)
         for ri in 0..lvl.rooms.len() {
             if lvl.rooms[ri].shape != 0 && !shape::fits(&lvl.cells, nx, ri as i16, lvl.rooms[ri].shape) {
@@ -345,9 +361,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         }
         let open_hall = lvl.rooms.iter().any(|r| r.kind == OPEN_BELOW && r.squares > 0);
         let galleries: Vec<i16> = (0..lvl.rooms.len() as i16).filter(|&ri| open_hall && lvl.rooms[ri as usize].kind == "minstrels' gallery").collect();
-        let skip: Vec<i16> = halls.iter().map(|h| h.0).chain(galleries.iter().copied()).collect();
+        let skip: Vec<i16> = halls.iter().map(|h| h.0).chain(galleries.iter().copied()).chain(drums.iter().copied()).collect();
         if !(sands && z == 0) {
-            furnish_rooms(&mut lvl, nx, ny, stairs, None, Some(&floor), &skip, thrones, faith, &mut rng);
+            furnish_rooms(&mut lvl, nx, ny, stairs, None, Some(&floor), &held, &skip, thrones, faith, &mut rng);
         }
         if yurt {
             // (Its door on the ring's first side, where the battlemap draws it: `battlePrep.yurtDoor`;
@@ -386,7 +402,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             {
                 lvl.furniture.truncate(n);
                 let mut frng = Pcg32::new(hash3(seed, ri as i64, 0x5f1, 0), 77);
-                furnish_rooms(&mut lvl, nx, ny, stairs, Some(ri), Some(&floor), &[], thrones, faith, &mut frng);
+                furnish_rooms(&mut lvl, nx, ny, stairs, Some(ri), Some(&floor), &held, &[], thrones, faith, &mut frng);
                 for it in lvl.furniture[n..].iter_mut().filter(|it| matches!(it.kind, "god_statue" | "candle_stand")) {
                     it.variant = Some(god);
                 }
@@ -444,6 +460,24 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                     Some((w, _)) => w.lay(&mut levels[li], nx, ny, lj),
                     None => push_item(&mut levels[li].furniture, "spiral_stair", mid % nx, mid / nx),
                 }
+            }
+        }
+    }
+    // Then the rooms round those stairs, furnished.
+    if arch == Arch::Keep && !frames.is_empty() {
+        for lvl in levels.iter_mut() {
+            // (Where a tower's room is part of the one beside it, already furnished: off the flight.)
+            let held: Vec<usize> = frames.iter().flat_map(|f| super::winder::shy(lvl, nx, ny, *f)).collect();
+            let over = |f: &Item| held.iter().any(|&k| (f.x as usize..(f.x + f.w) as usize).contains(&(k % nx)) && (f.y as usize..(f.y + f.h) as usize).contains(&(k / nx)));
+            lvl.furniture.retain(|f| matches!(f.kind, "winder" | "stair_well" | "spiral_stair") || !over(f));
+            let drums = drums_of(lvl);
+            if drums.is_empty() {
+                continue;
+            }
+            let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, 0x100 + lvl.z as i64);
+            let mut drng = Pcg32::new(seed, 79);
+            for &ri in &drums {
+                furnish_rooms(lvl, nx, ny, stairs, Some(ri), Some(&floor), &held, &[], thrones, faith, &mut drng);
             }
         }
     }

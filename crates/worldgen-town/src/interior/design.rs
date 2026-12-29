@@ -646,14 +646,19 @@ pub fn furnish(d: &mut SiteDesign, world: &World, t0: &T0, id: &str, level: usiz
             let roll = found.as_ref().map_or(seed, |(li, _, b)| hash3(world.stream("interior.hall"), town::rng_key(t0, *li), b.id as i64, d.levels[level].z as i64));
             let mut rng = Pcg32::new(hash3(roll, room as i64, 0x5f1, 0), 77);
             let floor = found.as_ref().map(|(_, l, b)| Shell::of(l, b).whole_by(-0.4)).filter(|f| f.len() == nx * ny);
-            furnish_rooms(&mut lvl, nx, ny, st, Some(room as i16), floor.as_deref(), &[], thrones, faith, &mut rng);
+            furnish_rooms(&mut lvl, nx, ny, st, Some(room as i16), floor.as_deref(), &[], &[], thrones, faith, &mut rng);
             for it in lvl.furniture[had..].iter_mut().filter(|it| matches!(it.kind, "god_statue" | "candle_stand")) {
                 it.variant = Some(god);
             }
         }
     } else {
         let mut rng = Pcg32::new(hash3(seed, level as i64, room as i64, 0xf0), 77);
-        furnish_rooms(&mut lvl, nx, ny, st, Some(room as i16), None, &[], thrones, faith, &mut rng);
+        // (Off a winding stair's flight, as generated.)
+        let held: Vec<usize> = found.as_ref().filter(|_| lvl.furniture.iter().any(|f| f.kind == "winder")).map_or(Vec::new(), |(_, l, b)| {
+            let sh = Shell::of(l, b);
+            if (sh.nx, sh.ny) == (nx, ny) { super::winder::frames(b, &sh).into_iter().flat_map(|f| super::winder::shy(&lvl, nx, ny, f)).collect() } else { Vec::new() }
+        });
+        furnish_rooms(&mut lvl, nx, ny, st, Some(room as i16), None, &held, &[], thrones, faith, &mut rng);
     }
     // (`furnish_rooms` and `furnish_hall` keep what was there first, in order.)
     let lv = &mut d.levels[level];

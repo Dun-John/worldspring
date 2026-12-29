@@ -647,7 +647,8 @@ pub fn tower(world: &World, t0: &T0, settlement: usize, k: usize) -> Option<Inte
         if let Some(w) = &wind {
             w.lay(lvl, n, n, li);
         }
-        furnish(lvl, n, n, stairs, floor.as_deref(), &mut rng);
+        let held = winder::frame(&in_tower, n, n).filter(|_| round).map_or(Vec::new(), |f| winder::shy(lvl, n, n, f));
+        furnish(lvl, n, n, stairs, floor.as_deref(), &held, &mut rng);
     }
     Some(Interior {
         id: format!("t:{}:{}", l.index, k),

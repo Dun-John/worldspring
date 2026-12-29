@@ -7,16 +7,17 @@ use super::*;
 /// a room's doors and stairs (a spiral stair's too, by anything but a rug) off from each other. With `whole` (`Shell::whole_by`), nothing on a
 /// square it leaves out, one the outer wall as drawn cuts (but a drinking room's bar and tables
 /// where they fit nowhere else).
-pub(super) fn furnish(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4], whole: Option<&[bool]>, rng: &mut Pcg32) {
-    furnish_rooms(lvl, nx, ny, st, None, whole, &[], true, false, rng);
+pub(super) fn furnish(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4], whole: Option<&[bool]>, held: &[usize], rng: &mut Pcg32) {
+    furnish_rooms(lvl, nx, ny, st, None, whole, held, &[], true, false, rng);
 }
 
 /// `furnish` for every room, or `only` one (round what is already there), but those in `skip` (halls
 /// furnished on their own: `hall`); without `thrones` (a building neither a castle nor a palace), no
 /// throne where a room's rules have one; with `open` (a temple's, a shrine's, a monastery's), every
-/// square of a room no piece blocks reached from its ways in (`room_connected`).
+/// square of a room no piece blocks reached from its ways in (`room_connected`). Nothing on `held` (the
+/// floor a winding stair's flight reaches over, `winder::shy`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn furnish_rooms(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4], only: Option<i16>, whole: Option<&[bool]>, skip: &[i16], thrones: bool, open: bool, rng: &mut Pcg32) {
+pub(crate) fn furnish_rooms(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4], only: Option<i16>, whole: Option<&[bool]>, held: &[usize], skip: &[i16], thrones: bool, open: bool, rng: &mut Pcg32) {
     let cut = |k: usize| whole.is_some_and(|w| !w[k]);
     let st = if lvl.has_stairs { st } else { [0, 0, 0, 0] };
     let mut taken = vec![false; nx * ny];
@@ -46,7 +47,10 @@ pub(crate) fn furnish_rooms(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4
     // Pieces already in place (spiral stairs) stay, with a clear square around them (and a way to
     // them: `entry_squares`).
     let mut furniture: Vec<Item> = lvl.furniture.clone();
-    // (A winding stair's squares alone: the floor beside it is the room's, `winder`.)
+    // (A winding stair's squares alone, and `held`: the rest of the floor beside it is the room's.)
+    for &k in held {
+        taken[k] = true;
+    }
     for f in &furniture {
         let r = usize::from(!matches!(f.kind, "winder" | "stair_well"));
         for j in (f.y as usize).saturating_sub(r)..((f.y + f.h) as usize + r).min(ny) {
@@ -533,7 +537,7 @@ pub(super) fn entry_squares(lvl: &Level, nx: usize, ny: usize, st: [usize; 4], r
 
 /// Whether all of a room's entry squares connect over squares not blocked by furniture (with `open`,
 /// every square of it not blocked too).
-fn room_connected(lvl: &Level, nx: usize, ny: usize, st: [usize; 4], ri: i16, blocked: &[bool], open: bool) -> bool {
+pub(super) fn room_connected(lvl: &Level, nx: usize, ny: usize, st: [usize; 4], ri: i16, blocked: &[bool], open: bool) -> bool {
     let entries = entry_squares(lvl, nx, ny, st, ri);
     let Some(&start) = entries.first() else { return true };
     let mut seen = vec![false; nx * ny];

@@ -26,6 +26,48 @@ pub(super) fn frame(inside: &[bool], nx: usize, ny: usize) -> Option<([f64; 2], 
     Some((c, 0.25 * ((i1 - i0 + 1) + (j1 - j0 + 1)) as f64))
 }
 
+/// The width of the flight as drawn, in from the wall (squares: `WIDE` in `render/interior/winder.ts`),
+/// and what is kept clear of its inner side.
+const FLIGHT: (f64, f64) = (0.92, 0.1);
+
+/// The squares beside `lvl`'s winding stair (its runs and wells in the box of `frame`) that its
+/// flight, drawn round the floor's middle, reaches over, in the stair's own room: nothing stands on
+/// them.
+pub(super) fn shy(lvl: &Level, nx: usize, ny: usize, (c, r): ([f64; 2], f64)) -> Vec<usize> {
+    let mut out = Vec::new();
+    for f in lvl.furniture.iter().filter(|f| matches!(f.kind, "winder" | "stair_well")) {
+        let (x, y) = (f.x as usize, f.y as usize);
+        if (x as f64 + 0.5 - c[0]).abs() > r || (y as f64 + 0.5 - c[1]).abs() > r {
+            continue;
+        }
+        for j in y.saturating_sub(1)..(y + 2).min(ny) {
+            for i in x.saturating_sub(1)..(x + 2).min(nx) {
+                let far = |v: usize, c: f64| (v as f64 - c).abs().max((v as f64 + 1.0 - c).abs());
+                if lvl.cells[j * nx + i] == lvl.cells[y * nx + x] && geom::len([far(i, c[0]), far(j, c[1])]) > r - FLIGHT.0 + FLIGHT.1 {
+                    out.push(j * nx + i);
+                }
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The frames of a building's round floors with a winding stair (`frame`): a round tower's, or each of
+/// a keep's round towers'.
+pub(super) fn frames(b: &town::Building, sh: &Shell) -> Vec<([f64; 2], f64)> {
+    if arch_of(b) == Arch::Tower && winds(b) {
+        return frame(&sh.inside, sh.nx, sh.ny).into_iter().collect();
+    }
+    let of = |sq: &[usize]| {
+        let mut m = vec![false; sh.nx * sh.ny];
+        sq.iter().for_each(|&k| m[k] = true);
+        frame(&m, sh.nx, sh.ny)
+    };
+    sh.towers.iter().filter(|t| t.1).filter_map(|t| of(&t.0)).collect()
+}
+
 /// An angle's order round a point without trigonometry: 0 along +x, rising toward +y, below 4.
 fn turn(d: [f64; 2]) -> f64 {
     let r = d[0].abs() + d[1].abs();
