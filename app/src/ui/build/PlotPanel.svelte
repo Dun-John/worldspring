@@ -1,5 +1,6 @@
 <script lang="ts">
   // Build › Plot: draw round a plot and fill it (the ward's lots, left empty, or open ground).
+  import { tapped } from '../shell/layout.svelte';
   import { LOT_SIZES } from '../../gen/protocol';
   import type { LassoSettings } from '../../editor/quick';
   import type { QuickInfo } from '../BuildPanel.svelte';
@@ -36,7 +37,7 @@
     <button class:on={lasso.fill === 'open'} role="radio" aria-checked={lasso.fill === 'open'} onclick={() => (lasso.fill = 'open')}>Open ground</button>
   </div>
   {#snippet hint()}
-    <div class="ws-hint">{editing ? 'Its fill, kind, lots and name change as you set them; for another outline, delete it and draw again. ' : ''}Draw round a plot, or click each corner (the first again to finish).
+    <div class="ws-hint">{editing ? 'Its fill, kind, lots and name change as you set them; for another outline, delete it and draw again. ' : ''}Draw round a plot, or {tapped('click')} each corner (the first again to finish).
       {lasso.fill === 'generated' ? 'The generator fills it with lots and buildings for the kind of area.' : lasso.fill === 'hand' ? 'It is left empty for buildings drawn by hand.' : 'It stays open ground.'}
       A plot cannot overlap another.</div>
   {/snippet}

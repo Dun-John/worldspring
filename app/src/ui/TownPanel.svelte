@@ -11,6 +11,7 @@
   // blocks, areas, walls; junctions dragged), Draw a street, an area painted open or paved, a wall
   // line, the same brushes on its junctions, what is picked (`StreetCards`), the problems the
   // streets have. Either way a plan can be laid under it to trace (`TownTrace`).
+  import { tapped } from './shell/layout.svelte';
   import { LOT_SIZES, PARK_KINDS, SQUARE_KINDS, TOWN_WARDS, type LotSize, type ParkKind, type SquareKind, type TownCorner, type TownPatch, type TownPlan, type TownRequest, type TownWallsRequest, type TownWard } from '../gen/protocol';
   import type { OpenKind, StreetClass, StreetPlan, StreetRequest } from '../gen/protocol';
   import StreetCards from './StreetCards.svelte';
@@ -177,13 +178,14 @@
   const choose = MODES[0];
   const reshape = MODES.slice(1);
   const reshaping = $derived(reshape.find((m) => m.key === mode));
+  const needsName = $props.id();
   let reshapeOpen = $state(false);
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : one.endsWith('ch') ? 'es' : 's'}`;
-  const hint = $derived(
+  const hint = $derived(tapped(
     part === 'walls' && !hand && mode === 'select'
       ? plan?.walls.built ? 'Click a ringed corner on the wall to add or delete a gate or a tower there.' : ''
       : ((hand ? HAND_HINT[mode] : undefined) ?? MODES.find((m) => m.key === mode)?.hint ?? ''),
-  );
+  ));
   const brush = $derived(mode !== 'select' && mode !== 'equalize' && !isDrawMode(mode));
   const generatedWard = $derived(selected ? (selected.ward_generated ?? selected.ward) : 'empty');
   const set = (req: TownRequest['patches'], what: string) => selected && onChange({ patches: req }, what);
@@ -239,9 +241,10 @@
 {#snippet nameBox()}
   <div class="row">
     <input class="ws-input ws-grow" type="text" minlength="1" maxlength="80" aria-label="Name of the new district" placeholder="Name (an existing name joins it)" bind:value={newName} disabled={busy} onkeydown={nameKey} use:toView />
-    <button class="ws-btn primary" disabled={busy || !newName.trim()} onclick={makeDistrict}>Make</button>
+    <button class="ws-btn primary" disabled={busy || !newName.trim()} aria-describedby={newName.trim() ? undefined : needsName} title={newName.trim() ? undefined : 'Type its name first'} onclick={makeDistrict}>Make</button>
     <button class="ws-btn quiet" disabled={busy} onclick={stopNaming}>Cancel</button>
   </div>
+  {#if !newName.trim()}<div class="ws-hint" id={needsName}>Type its name to make it.</div>{/if}
 {/snippet}
 
 <div class="town">
@@ -249,10 +252,10 @@
     <!-- (Asked for on the town's card: before all else in the panel, folded down too.) -->
     <section class="card new" aria-label="New district">
       {#if naming && selected}
-        <div role="status"><b>Name the new district.</b> It takes the area outlined on the map; click another to put it there.</div>
+        <div role="status"><b>Name the new district.</b> It takes the area outlined on the map; {tapped('click')} another to put it there.</div>
         {#key selected.patch}{@render nameBox()}{/key}
       {:else}
-        <div role="status" tabindex="-1" use:toView><b>New district.</b> {selected ? 'Open country is in no district: click an area of the town, or make this one a kind that is built on.' : 'Click the area it takes.'}</div>
+        <div role="status" tabindex="-1" use:toView><b>New district.</b> {tapped(selected ? 'Open country is in no district: click an area of the town, or make this one a kind that is built on.' : 'Click the area it takes.')}</div>
         <div class="row"><button class="ws-btn quiet" onclick={stopNaming}>Cancel</button></div>
       {/if}
     </section>
@@ -261,7 +264,7 @@
     <div class="head">
       <span class="ws-grow">{#if name}<b>{name}</b>{:else}<span class="ws-muted">No town in view</span>{/if}{#if plan?.edited}<span class="ws-muted"> · laid out by hand</span>{/if}</span>
       {#if name}<button class="ws-btn quiet" onclick={onSettings} title="The town's card, on Layout: settings for the whole town (walls, street pattern, laying it out by hand)"><Icon name="sliders" size={16} /> Settings</button>{/if}
-      <button class="ws-btn quiet" class:on={picking} aria-pressed={picking} onclick={onChangeTown} title="Then click a town on the map">{picking ? 'Click a town…' : 'Change town'}</button>
+      <button class="ws-btn quiet" class:on={picking} aria-pressed={picking} onclick={onChangeTown} title="Then click a town on the map">{picking ? tapped('Click a town…') : 'Change town'}</button>
     </div>
   {/if}
   <div class="tools">
@@ -427,7 +430,7 @@
             <button class="ws-btn" disabled={busy} onclick={() => set([{ patch: selected.patch, merge_with: 'none' }], 'merge')} title="Its own district again">Leave the district</button>
           {:else}
             <button class="ws-btn" class:on={merging} aria-pressed={merging} disabled={busy} onclick={onMerge} title="Then click an area next to it: this one takes its kind and district">
-              {merging ? 'Click a neighbour…' : 'Join a neighbour'}
+              {merging ? tapped('Click a neighbour…') : 'Join a neighbour'}
             </button>
           {/if}
           <button class="ws-btn" disabled={busy} onclick={() => set([{ patch: selected.patch, reroll: true }], 'reroll')} title="Its streets and buildings laid out another way"><Icon name="dice" size={16} /> Lay out again</button>

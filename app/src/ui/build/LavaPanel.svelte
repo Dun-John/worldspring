@@ -1,6 +1,7 @@
 <script lang="ts">
   // Build › Lava: a lava river brushed along a stroke (of a width) or a lava pit outlined; click
   // lava drawn earlier to change it. Roads bridge it, nothing is built on it, scorched rock round it.
+  import { tapped } from '../shell/layout.svelte';
   import type { WaterKind } from '../../gen/protocol';
   import { LAVA_WIDTHS, type LavaSettings } from '../../editor/water';
   import ToolPanel from './ToolPanel.svelte';
@@ -63,11 +64,11 @@
   {#snippet hint()}
     <div class="ws-hint">
       {#if waterPicked}
-        Click outside it to draw more.
+        {tapped('Click')} outside it to draw more.
       {:else if lava.brush}
-        Press and drag to paint a lava river along the stroke, or click along a line and press Enter. Click lava drawn earlier to change it.
+        Press and drag to paint a lava river along the stroke, or {tapped('click')} along a line and press Enter. {tapped('Click')} lava drawn earlier to change it.
       {:else}
-        Click the pit's points, then the first again (or double-click), or drag round it and let go near the start. Click lava drawn earlier to change it.
+        {tapped('Click')} the pit's points, then the first again (or {tapped('double-click')}), or drag round it and let go near the start. {tapped('Click')} lava drawn earlier to change it.
       {/if}
     </div>
     <div class="ws-hint">Roads cross lava on stone bridges, nothing is built on it, and the ground round it is scorched.</div>

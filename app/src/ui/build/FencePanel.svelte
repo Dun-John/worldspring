@@ -2,6 +2,7 @@
   // Build › Fence: a hedge, fence or wall drawn by hand (clicked corner by corner or dragged), a gate put in
   // one that is on the map, or a gap cut through fences with the eraser. Select (A) changes or takes away
   // one already there.
+  import { tapped } from '../shell/layout.svelte';
   import { ERASER_WIDTHS, FENCE_KINDS, type FenceMode, type FenceSettings } from '../../editor/fence';
   import ToolPanel from './ToolPanel.svelte';
   import { radios } from '../roving';
@@ -40,7 +41,7 @@
       {/each}
     </div>
   {/if}
-  {#if !peek}<div class="ws-hint">{fence.mode === 'draw' ? rule : `${MODES.find((m) => m.key === fence.mode)?.title}.`}</div>{/if}
+  {#if !peek}<div class="ws-hint">{fence.mode === 'draw' ? rule : tapped(`${MODES.find((m) => m.key === fence.mode)?.title}.`)}</div>{/if}
   {#snippet more()}
     {#if fence.mode === 'erase'}
       <div class="ws-seg" role="radiogroup" use:radios aria-label="Gap width">
@@ -55,9 +56,9 @@
   {#snippet hint()}
     <div class="ws-hint">
       {#if fence.mode === 'draw'}
-        Click its corners, then press Enter or double-click to end it (click the first corner to close it), or press and drag it freehand. Select (A) changes or deletes a fence that is there.
+        {tapped('Click')} its corners, then press Enter or {tapped('double-click')} to end it ({tapped('click')} the first corner to close it), or press and drag it freehand. Select (A) changes or deletes a fence that is there.
       {:else if fence.mode === 'gate'}
-        Click on any fence or hedge on the map to put a 5 ft gate in it.
+        {tapped('Click')} on any fence or hedge on the map to put a 5 ft gate in it.
       {:else}
         Press and drag over a stretch of fence, hedge or wall to cut a gap in it, as wide as chosen under More options.
       {/if}

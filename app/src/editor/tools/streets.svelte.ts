@@ -168,6 +168,7 @@ export function streetTools(host: StreetsHost) {
     if (townTool) return;
     townTool = new TownTool({
       mode: () => (isDrawMode(townMode) ? 'select' : townMode),
+      areaAsked: () => newDistrict || (townMerging && !!townSelected),
       radius: () => townSize * (townPlan?.max_move_ft ?? 300),
       selected: () => townPatch,
       selectedCorner: () => townCorner,
@@ -222,6 +223,8 @@ export function streetTools(host: StreetsHost) {
     newDistrict = host.townOn;
     if (!newDistrict) return;
     townPatch = townCorner = null;
+    // (A brush left in hand would take the click.)
+    townMode = 'select';
     // (Near enough to see its parts and click one, once the panel has taken its room.)
     if (flown || !townNear) void tick().then(townZoomIn);
     // (On a phone the sheet is brought up, to show what to do and then the name.)

@@ -1,5 +1,6 @@
 <script lang="ts">
   // Build › Row: buildings along a path, facing it, on one side or both.
+  import { tapped } from '../shell/layout.svelte';
   import type { BuildingFuncs } from '../../gen/protocol';
   import type { RowSettings, StampSettings } from '../../editor/quick';
   import type { QuickInfo } from '../BuildPanel.svelte';
@@ -55,7 +56,7 @@
     <div class="ws-hint">In a town it becomes one of its streets.</div>
   {/if}
   {#snippet hint()}
-    <div class="ws-hint">Drag along a street, or click each corner and press Enter: buildings line the path, facing it, on the side you choose. Left and right are as you walk along it.</div>
+    <div class="ws-hint">Drag along a street, or {tapped('click')} each corner and press Enter: buildings line the path, facing it, on the side you choose. Left and right are as you walk along it.</div>
   {/snippet}
   {#snippet more()}
     {#if row.road.on}

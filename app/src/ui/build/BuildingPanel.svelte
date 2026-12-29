@@ -3,6 +3,7 @@
   // snapped to the 5-ft grid, and say what it is, its storeys, roof shape and material. Each
   // footprint drawn becomes a building. Editing one: change its options, or draw again to move
   // or reshape it.
+  import { tapped } from '../shell/layout.svelte';
   import type { BuildingFuncs } from '../../gen/protocol';
   import type { BuildSettings, BuildShape } from '../../editor/build';
   import Icon from '../Icon.svelte';
@@ -49,7 +50,7 @@
   <!-- (What it is and its storeys show; its roof and the rest fold.) -->
   {#if !peek}<BuildingOptions bind:settings {funcs} {editing} {onSave} part="main" />{/if}
   {#snippet hint()}
-    <div class="ws-hint">{editing ? 'Draw on the map to move or reshape it: ' : ''}{SHAPES.find((s) => s.key === settings.shape)?.hint}</div>
+    <div class="ws-hint">{editing ? 'Draw on the map to move or reshape it: ' : ''}{tapped(SHAPES.find((s) => s.key === settings.shape)?.hint ?? '')}</div>
   {/snippet}
   {#snippet more()}
     <BuildingOptions bind:settings {funcs} {editing} {onSave} part="rest" />

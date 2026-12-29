@@ -16,7 +16,7 @@
   import type { IconName } from './icons';
   import InHand from './InHand.svelte';
   import ItemPicker, { type PickItem } from './ItemPicker.svelte';
-  import { foldOpen, setFold, shell } from './shell/layout.svelte';
+  import { foldOpen, setFold, shell, tapped } from './shell/layout.svelte';
   import { radios } from './roving';
 
   interface Props {
@@ -244,10 +244,10 @@
         {/each}
       </div>
     {:else if settings.mode !== 'erase' && !inside}
-      <div class="ws-hint">Choose what to put down below{settings.mode === 'place' ? ', or click one you put down to pick it up' : ''}.</div>
+      <div class="ws-hint">Choose what to put down below{settings.mode === 'place' ? tapped(', or click one you put down to pick it up') : ''}.</div>
     {/if}
     {#if !peek}
-      <div class="ws-hint">{MODES.find((m) => m[0] === settings.mode)?.[4]}</div>
+      <div class="ws-hint">{tapped(MODES.find((m) => m[0] === settings.mode)?.[4] ?? '')}</div>
       <!-- (The tool's "More options", remembered as the other tools' are.) -->
       <details class="ws-group" open={foldOpen('trees')} ontoggle={(e) => setFold('trees', e.currentTarget.open)}>
         <summary>More options</summary>

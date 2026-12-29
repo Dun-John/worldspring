@@ -141,7 +141,7 @@
     if (selection.kind !== 'feature' || !SETTLEMENT_KINDS.includes(selection.feature.kind)) return null;
     const f = selection.feature;
     const lives = (f.detail ?? '').split(', pop.')[0].replace(/\s*\b(village|town|city|metropolis)( \(.*\))?$/, '').trim();
-    return { size: `${f.detail?.endsWith(', capital') ? 'Capital · ' : ''}${f.kind}`, people: /pop\. ([\d,]+)/.exec(f.detail ?? '')?.[1] ?? null, lives };
+    return { size: `${f.detail?.endsWith(', capital') ? 'Capital · ' : ''}${f.kind}`, people: /pop\. (\d+(?:,\d+)*)/.exec(f.detail ?? '')?.[1] ?? null, lives };
   });
 
   // A settlement's tabs: those it has something on.

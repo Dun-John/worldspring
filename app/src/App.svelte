@@ -29,11 +29,11 @@
   import Icon from './ui/Icon.svelte';
   import Readout from './ui/shell/Readout.svelte';
   import DevStats from './ui/shell/DevStats.svelte';
-  import { SECTIONS, shell, store, stored, type Ask, type NotesTab, type Remake, type Section } from './ui/shell/layout.svelte';
+  import { SECTIONS, shell, store, stored, tapped, type Ask, type NotesTab, type Remake, type Section } from './ui/shell/layout.svelte';
   import EditStrip from './ui/shell/EditStrip.svelte';
   import PlayToolbar from './ui/shell/PlayToolbar.svelte';
   import PlayBar, { type PlayMenu } from './ui/shell/PlayBar.svelte';
-  import { TOOL, toolOf, type ToolKey } from './ui/shell/editTools';
+  import { GROUPS, TOOL, toolOf, type ToolKey } from './ui/shell/editTools';
   import Confirm from './ui/shell/Confirm.svelte';
   import { UndoHistory } from './ui/shell/history.svelte';
   import { typingNow } from './ui/typed';
@@ -510,7 +510,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   const undoHistory = new UndoHistory();
   const toastList = new ToastList();
   const toasts = $derived(toastList.list);
-  const toast = toastList.push;
+  const toast: typeof toastList.push = (text, ...rest) => toastList.push(tapped(text), ...rest);
   const dismiss = toastList.dismiss;
 
   /** A city's names with the sewer pockets set by hand among its underground places (read off the edits: no section is laid out). */
@@ -1936,6 +1936,12 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     fitDesign: (bid, floors) => D.fitDesign(bid, floors),
   });
 
+  /** A town or place of the map as Select lists it. */
+  function featureThing(f: Feature): Thing {
+    const h = f.extent_ft / 2;
+    return { kind: SETTLEMENT_KINDS.includes(f.kind) ? 'settlement' : 'site', id: f.id, name: renames[f.id] ?? f.name, town: null, removable: f.id.startsWith('c:'), bbox: [f.x - h, f.y - h, f.x + h, f.y + h] };
+  }
+
   const Sel = selectTools({
     view,
     get edits() {
@@ -1967,9 +1973,14 @@ import { pocketTools } from './editor/tools/pockets.svelte';
         const hit = await view.gen.query(p[0], p[1]);
         if (hit?.kind === 'settlement') f = settlementAt(overlay, hit.x, hit.y);
       }
-      if (!f) return null;
-      const h = f.extent_ft / 2;
-      return { kind: SETTLEMENT_KINDS.includes(f.kind) ? 'settlement' : 'site', id: f.id, name: renames[f.id] ?? f.name, town: null, removable: f.id.startsWith('c:'), bbox: [f.x - h, f.y - h, f.x + h, f.y + h] };
+      return f && featureThing(f);
+    },
+    cardThing: () => {
+      const s = selection;
+      if (!s) return null;
+      if (s.kind === 'feature') return featureThing(s.feature);
+      const h = s.hit.size_ft / 2;
+      return { kind: s.kind, id: s.hit.id, name: renames[s.hit.id] ?? s.hit.name ?? null, town: null, removable: false, bbox: [s.hit.x - h, s.hit.y - h, s.hit.x + h, s.hit.y + h] };
     },
     deletesFromCard: (id: string) => !!P.unsettleAction(id),
     editPocket: (t: Thing) => {
@@ -2212,6 +2223,12 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   const editTool = $derived<ToolKey | null>(
     shell.section === 'edit' ? toolOf({ tab: shell.tabs.edit, buildMode: B.buildMode, townPart: T.townPart, selectPurpose: Sel.purpose, linkOn: L.linkOn }) : null,
   );
+  /** Edit's header: the tool open, or the group looked at while its own is another. */
+  const editTitle = $derived.by(() => {
+    if (!editTool || editTool === 'select') return 'Edit';
+    const { group, label } = TOOL[editTool];
+    return group === shell.group ? label : (GROUPS.find((g) => g.key === shell.group)?.label ?? label);
+  });
   shell.toolNow = () => editTool;
   $effect(() => {
     const g = editTool && TOOL[editTool].group;
@@ -2876,17 +2893,22 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     view.flyTo({ cx: x + (W / 2 - (left + w / 2)) / ppf, cy: y + (H / 2 - (top + h / 2)) / ppf, zoom });
   }
 
-  /** The part of the map the UI leaves open (screen px); `beside`: beside the floors' box too. */
+  /** The part of the map the UI leaves open (screen px); `beside`: beside the map's buttons and the floors too. */
   function freeMap(beside = false) {
     const [W, H] = [view.cam.width, view.cam.height];
     const css = getComputedStyle(document.documentElement);
     const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
     const left = !shell.phone && selection ? 324 : 0;
     let right = px('--dock-w');
-    const floors = beside ? document.querySelector('.floors')?.getBoundingClientRect().left : undefined;
-    if (floors !== undefined && floors > W / 2) right = Math.max(right, W - floors + 8);
     const top = px('--top-h') + 12;
-    const bottom = px('--sheet-h') + px('--tabbar-h');
+    let bottom = px('--sheet-h') + px('--tabbar-h');
+    if (beside) {
+      const controls = document.querySelector('[data-map-controls]')?.getBoundingClientRect();
+      if (controls) right = Math.max(right, W - controls.left + 8);
+      // (A row along the bottom where height is short, else in the buttons' column.)
+      const floors = document.querySelector('.floors.row')?.getBoundingClientRect();
+      if (floors) bottom = Math.max(bottom, H - floors.top + 8);
+    }
     const [w, h] = [Math.max(160, W - left - right), Math.max(160, H - top - bottom)];
     return { W, H, left, top, w, h };
   }
@@ -2897,11 +2919,13 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     const layer = view.interior;
     if (!layer) return;
     const it = layer.interior;
+    // (Measured as it lies on the screen: the view may be turned.)
+    const [cos, sin] = [Math.cos(view.cam.turn), Math.sin(view.cam.turn)];
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
     it.levels[layer.currentLevel].cells.forEach((c, k) => {
       if (c < 0) return;
       const [i, j] = [k % it.nx, Math.floor(k / it.nx)];
-      for (const [x, y] of [layer.toWorld(i, j), layer.toWorld(i + 1, j), layer.toWorld(i, j + 1), layer.toWorld(i + 1, j + 1)]) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      for (const [x, y] of [layer.toWorld(i, j), layer.toWorld(i + 1, j), layer.toWorld(i, j + 1), layer.toWorld(i + 1, j + 1)].map(([a, b]) => [a * cos - b * sin, a * sin + b * cos])) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
     });
     if (x0 > x1) return;
     const { W, H, left, top, w, h } = freeMap(true);
@@ -2909,8 +2933,33 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     const least = Math.log2(PLAN_SQUARE_PX / 5);
     const zoom = clampZoom(Math.min(view.cam.zoom, Math.max(fit, least)));
     const ppf = 2 ** zoom;
-    view.flyTo({ cx: (x0 + x1) / 2 + (W / 2 - (left + w / 2)) / ppf, cy: (y0 + y1) / 2 + (H / 2 - (top + h / 2)) / ppf, zoom });
+    const [x, y] = [(x0 + x1) / 2 + (W / 2 - (left + w / 2)) / ppf, (y0 + y1) / 2 + (H / 2 - (top + h / 2)) / ppf];
+    framed = { cx: x * cos + y * sin, cy: y * cos - x * sin, zoom, w, h };
+    view.flyTo({ cx: framed.cx, cy: framed.cy, zoom });
   }
+  /** The plan framed anew once the panel or the window has taken more of the map, unless the map was moved since. */
+  $effect(() => {
+    void [shell.snap, shell.collapsed, shell.phone, shell.low, shell.card];
+    if (!D.designer) return void (framed = null);
+    let timer = 0;
+    const again = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const [f, c] = [framed, view.cam];
+        if (!f || Math.abs(c.zoom - f.zoom) > 0.01 || Math.hypot(c.cx - f.cx, c.cy - f.cy) * c.ppf > 4) return;
+        const { w, h } = freeMap(true);
+        if (w < f.w || h < f.h) framePlan();
+      }, 400);
+    };
+    again();
+    window.addEventListener('resize', again);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', again);
+    };
+  });
+  /** Where the plan was last framed, and the room it had (px). */
+  let framed: { cx: number; cy: number; zoom: number; w: number; h: number } | null = null;
   /** A plan's square (5 ft) is kept this wide when the plan is framed (px). */
   const PLAN_SQUARE_PX = 16;
 
@@ -3445,7 +3494,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     {/snippet}
     <Dock
       waiting={Q.waitBar}
-      title={editTool && editTool !== 'select' ? TOOL[editTool].label : 'Edit'}
+      title={editTitle}
       icon="pencil"
       strip={editStrip}
       actions={selectButton}
@@ -3746,7 +3795,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
 
   {#if noteSel && !selection && !shell.phone}{@render noteCard(noteSel, false, shell.short && !!shell.section)}{/if}
   {#if shell.phone && noteSel && shell.section && !shell.card}
-    <button class="chip" onclick={() => ((shell.card = true), (shell.snap = 'half'))}><Icon name="note" size={16} /><span>{notePath?.room ?? 'Note'}</span><Icon name="chevron-up" size={16} /></button>
+    <button class="chip" data-chip onclick={() => ((shell.card = true), (shell.snap = 'half'))}><Icon name="note" size={16} /><span>{notePath?.room ?? 'Note'}</span><Icon name="chevron-up" size={16} /></button>
   {/if}
   {#snippet noteCard(id: string, docked: boolean, peek: boolean)}
     <NoteCard
@@ -3771,7 +3820,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     {@render placeCard(selection, false, (shell.short && !!shell.section) || (shell.section === 'play' && !cardOpen))}
   {/if}
   {#if shell.phone && selection && shell.section && !shell.card}
-    <button class="chip" onclick={() => ((shell.card = true), (shell.snap = 'half'))}><Icon name="pin" size={16} /><span>{here?.name ?? 'Selected place'}</span><Icon name="chevron-up" size={16} /></button>
+    <button class="chip" data-chip onclick={() => ((shell.card = true), (shell.snap = 'half'))}><Icon name="pin" size={16} /><span>{here?.name ?? 'Selected place'}</span><Icon name="chevron-up" size={16} /></button>
   {/if}
 
   {#snippet placeCard(sel: Selection, docked: boolean, peek: boolean)}

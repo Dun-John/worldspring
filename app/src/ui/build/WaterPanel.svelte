@@ -1,6 +1,7 @@
 <script lang="ts">
   // Build › Water: brush or outline water, of a width and depth; click water drawn earlier to
   // change it.
+  import { tapped } from '../shell/layout.svelte';
   import type { WaterKind } from '../../gen/protocol';
   import { BRUSH_WIDTHS, DEPTHS, POND_BELOW_FT, type WaterSettings } from '../../editor/water';
   import ToolPanel from './ToolPanel.svelte';
@@ -97,11 +98,11 @@
   {#snippet hint()}
     <div class="ws-hint">
       {#if waterPicked}
-        It looks like {LOOKS[waterPicked.look]}. Click outside it to draw more.
+        It looks like {LOOKS[waterPicked.look]}. {tapped('Click')} outside it to draw more.
       {:else if water.brush}
-        Press and drag to paint water along the stroke, or click along a line and press Enter; end on its start for a ring. Click water drawn earlier to change it.
+        Press and drag to paint water along the stroke, or {tapped('click')} along a line and press Enter; end on its start for a ring. {tapped('Click')} water drawn earlier to change it.
       {:else}
-        Click its points, then the first again (or double-click), or drag round it and let go near the start. Water drawn over each other is one water. Click water drawn earlier to change it.
+        {tapped('Click')} its points, then the first again (or {tapped('double-click')}), or drag round it and let go near the start. Water drawn over each other is one water. {tapped('Click')} water drawn earlier to change it.
       {/if}
     </div>
     <div class="ws-hint">The look follows the water: at the sea's level it is the sea's (dug: a quay); an open stroke runs downhill as a stream; a ring stays still, as a moat; other water under {POND_BELOW_FT} ft deep is a pond, deeper a lake.</div>

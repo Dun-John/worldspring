@@ -20,7 +20,8 @@ In a panel, Tab goes from one control to the next and the arrows move along a ro
 
 - Drag to pan. Zoom with the scroll wheel, a pinch or the + and − buttons. Home shows the whole map.
 - Click a place to see what it is. Double-click (or double-tap) a building, a ruin or a cave mouth to go inside,
-  and pick the floor or level at the side. `Esc` steps back out.
+  and pick the floor or level by the map's buttons (a column, or one row along the bottom on a phone or in a low
+  window). `Esc` steps back out.
 - Inside a building or site, the compass (bottom right, `Shift+N`) turns the plan north up, and the arrows
   either side of it turn the view a quarter at a time (`Shift+←`, `Shift+→`), say for a table seated on another
   side. Its needle points north; once turned, the compass (or `Shift+N`) puts the map back as it lies. The players' window has

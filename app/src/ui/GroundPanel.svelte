@@ -7,7 +7,7 @@
   import { changedHill, maxPeak, maxRadius, profilePeak } from '../editor/hill';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons';
-  import { foldOpen, setFold, shell } from './shell/layout.svelte';
+  import { foldOpen, setFold, shell, tapped } from './shell/layout.svelte';
   import { radios } from './roving';
 
   interface Props {
@@ -93,7 +93,7 @@
     </div>
   {/if}
   {#if !peek}
-    <div class="ws-hint">{hint}</div>
+    <div class="ws-hint">{tapped(hint)}</div>
     {#if brush}
       <label class="ws-slider">
         <span>Radius</span><output>{settings.radius} ft</output>

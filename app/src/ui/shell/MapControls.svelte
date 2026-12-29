@@ -327,9 +327,6 @@
     font-size: 11px;
   }
 
-  :global([data-short]) .controls:not(.phone) {
-    right: calc(var(--dock-w, 0px) + 12px);
-  }
   .phone {
     right: 8px;
     bottom: calc(var(--tabbar-h, 0px) + var(--sheet-h, 0px) + 10px);

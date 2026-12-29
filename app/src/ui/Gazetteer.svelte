@@ -6,6 +6,7 @@
   // page holds its name (the players see it), whether its label is hidden, and its note (only the
   // DM sees it). The places with notes are a tab of their own; what was deleted or set aside is
   // folded at the foot of the list.
+  import { tapped } from './shell/layout.svelte';
   import { tick, untrack } from 'svelte';
   import type { Feature, NameEntry, PlaceInfo } from '../gen/protocol';
   import { kindIcon, kindLabel, listedName, SETTLEMENT_KINDS, SITE_KINDS, unnamed } from './gazetteer';
@@ -551,7 +552,7 @@
         </div>
       {/if}
     </div>
-    <div class="hint">{withNotes ? 'Click a place for its name and note' : 'Click a name to rename it'}: the players see names, never notes.</div>
+    <div class="hint">{tapped(withNotes ? 'Click a place for its name and note' : 'Click a name to rename it')}: the players see names, never notes.</div>
     <div class="panel" role="tabpanel" id="gaz-tabpanel" aria-labelledby="gaz-tab-{tab}">
       {#if withNotes}
         <ul class="list notes">

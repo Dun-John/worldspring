@@ -1,6 +1,7 @@
 <script lang="ts">
   // Build › Road: a footpath, track, gravel road, paved road or cobbled street, clicked point by
   // point or dragged; click one drawn earlier to change it.
+  import { tapped } from '../shell/layout.svelte';
   import type { PathKind } from '../../gen/protocol';
   import { PATH_KINDS, PATH_WIDTH, type PathSettings } from '../../editor/paths';
   import ToolPanel from './ToolPanel.svelte';
@@ -61,7 +62,7 @@
   {/snippet}
   {#snippet hint()}
     <div class="ws-hint">
-      {roadPicked ? 'Pick a type, width or name for it; click away from it to draw another. ' : 'Click its points, then press Enter or double-click to end it, or press and drag it freehand; click a road drawn earlier to change it. It runs on a smooth curve through the points; trees and the town’s own buildings keep off it. '}{PATH_KINDS.find((k) => k.key === roadKind)?.look}
+      {tapped(roadPicked ? 'Pick a type, width or name for it; click away from it to draw another. ' : 'Click its points, then press Enter or double-click to end it, or press and drag it freehand; click a road drawn earlier to change it. It runs on a smooth curve through the points; trees and the town’s own buildings keep off it. ')}{PATH_KINDS.find((k) => k.key === roadKind)?.look}
     </div>
   {/snippet}
 </ToolPanel>

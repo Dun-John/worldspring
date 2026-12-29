@@ -22,7 +22,7 @@
   import type { IconName } from './icons';
   import InHand from './InHand.svelte';
   import ItemPicker, { type PickItem } from './ItemPicker.svelte';
-  import { remember, remembered, shell } from './shell/layout.svelte';
+  import { remember, remembered, shell, tapped } from './shell/layout.svelte';
   import { sentence } from './gazetteer';
   import { radios } from './roving';
 
@@ -257,7 +257,7 @@
     </InHand>
   {/if}
   {#if !peek}
-    <div><b>{tool?.label}</b> <span class="ws-hint">{tool?.hint}</span></div>
+    <div><b>{tool?.label}</b> <span class="ws-hint">{tapped(tool?.hint ?? '')}</span></div>
 
     {#if settings.mode === 'room' || settings.mode === 'rect'}
       <label class="ws-field">
@@ -298,7 +298,7 @@
             </button>
           {/each}
         </div>
-        {#if settings.lock}<span class="ws-hint">{lookName('key', settings.lock)}: click a door to lock it with this colour, again to unlock it. One key of the same colour opens it.</span>{/if}
+        {#if settings.lock}<span class="ws-hint">{lookName('key', settings.lock)}: {tapped('click')} a door to lock it with this colour, again to unlock it. One key of the same colour opens it.</span>{/if}
       </div>
     {/if}
     {#if settings.mode === 'terrain' && !building}

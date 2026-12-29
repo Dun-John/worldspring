@@ -4,6 +4,7 @@
   // away); a junction: the square there; a block: how it is filled (lots of a ward, left for
   // buildings drawn by hand, or open ground) and its district; a painted area or a wall: what it is,
   // and taking it away. Each change is one step to undo.
+  import { tapped } from './shell/layout.svelte';
   import { HEIGHTS, LOT_SIZES, type BlockFill, type Height, type LotSize, type OpenKind, type P2, type StreetClass, type StreetPlan, type StreetRequest, type TownWard } from '../gen/protocol';
   import { SQUARE_KINDS, type SquareKind } from '../gen/protocol';
   import { OPEN_COLOURS, fillColour, type StreetPick } from '../editor/streets';
@@ -338,7 +339,7 @@
   <section class="card" aria-label="Wall">
     <div class="title"><span class="ws-grow"><b>{wall.name || 'A wall'}</b><span class="ws-muted"> · {wall.closed ? 'closed round' : 'open at its ends'}{wall.spacing ? `, towers ${ft(wall.spacing)} apart` : ''}</span></span></div>
     <span class="ws-muted">{#if !wallCrossings && !wall.gates.length}No street crosses it yet, so it has no gate: a gate opens wherever a street crosses it.{:else}Gates open where streets cross it ({wallCrossings}){wall.gates.length ? `, and ${wall.gates.length === 1 ? 'one more' : `${wall.gates.length} more`} put in by hand` : ''}.{/if}</span>
-    <span class="ws-muted">Click the wall to add a gate there; click a gate to delete it. Gates also open wherever a street crosses it.</span>
+    <span class="ws-muted">{tapped('Click')} the wall to add a gate there; {tapped('click')} a gate to delete it. Gates also open wherever a street crosses it.</span>
     <div class="nums">
       <label class="ws-field">Name<input class="ws-input" type="text" maxlength="80" placeholder="None" value={wall.name ?? ''} disabled={busy} onchange={(e) => onStreet({ op: 'set_wall', wall: wall.id, name: e.currentTarget.value.trim() }, 'wall')} /></label>
       <label class="ws-field">Towers apart (ft)<input class="ws-input" type="number" min="40" max="1000" step="10" value={wall.spacing || ''} disabled={busy} onchange={(e) => { const v = e.currentTarget.valueAsNumber; if (Number.isFinite(v) && v >= 40 && v <= 1000) onStreet({ op: 'set_wall', wall: wall.id, spacing: v }, 'wall'); }} /></label>

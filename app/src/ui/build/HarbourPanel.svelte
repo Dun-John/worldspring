@@ -1,5 +1,6 @@
 <script lang="ts">
   // Build › Harbour: islets, quays, piers and breakwaters; click one put down to pick it.
+  import { tapped } from '../shell/layout.svelte';
   import { WHARF_WIDTH, type WharfKind } from '../../gen/protocol';
   import { ISLET_RADIUS, ISLET_RISE, PIER_SPACING, SHORE_WIDTH, type HarbourSettings, type HarbourKind } from '../../editor/harbour';
   import type { IconName } from '../icons';
@@ -46,7 +47,7 @@
     {/each}
   </div>
   {#snippet hint()}
-    <div class="ws-hint">{HARBOUR.find((h) => h.key === harbour.kind)?.look}</div>
+    <div class="ws-hint">{tapped(HARBOUR.find((h) => h.key === harbour.kind)?.look ?? '')}</div>
   {/snippet}
   {#snippet more()}
     {#if harbour.kind === 'islet'}

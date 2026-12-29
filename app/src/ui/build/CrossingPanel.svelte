@@ -1,6 +1,7 @@
 <script lang="ts">
   // Build › Crossing: a bridge, ford or ferry put down by clicking one bank, then the other;
   // clicking one picks it to change or take away.
+  import { tapped } from '../shell/layout.svelte';
   import { CROSSING_WIDTH, NARROW_CROSSING_MAX, type CrossingKind, type CrossingMaterial } from '../../gen/protocol';
   import { SHOP_DEPTH_RANGE, SHOP_LANE_RANGE, shopsWidth, type CrossSettings } from '../../editor/crossing';
   import Icon from '../Icon.svelte';
@@ -86,7 +87,7 @@
   {#if !peek}<div class="ws-hint">{kindLook}</div>{/if}
   {#snippet hint()}
     <div class="ws-hint">
-      {crossEditing ? 'Click both banks again to move it. ' : 'Click one bank, then the other; click one put down earlier to change it.'}
+      {tapped(crossEditing ? 'Click both banks again to move it. ' : 'Click one bank, then the other; click one put down earlier to change it.')}
     </div>
   {/snippet}
   {#snippet main()}

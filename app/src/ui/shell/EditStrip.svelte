@@ -5,7 +5,7 @@
   // With Select open the row shows the last group's tools, none lit, each one tap away.
   import Icon from '../Icon.svelte';
   import { EDIT_TOOLS, GROUPS, TOOL, type GroupKey, type ToolKey } from './editTools';
-  import { shell } from './layout.svelte';
+  import { shell, tapped } from './layout.svelte';
   import { radios, tabs } from '../roving';
 
   interface Props {
@@ -25,9 +25,9 @@
   const openGroup = $derived(tool ? TOOL[tool].group : null);
   // Select belongs to no group: nothing is lit, and on phones the tool row waits for a group tap.
   const selecting = $derived(tool === 'select');
-  let tapped = $state(false);
+  let opened = $state(false);
   $effect(() => {
-    if (!selecting) tapped = false;
+    if (!selecting) opened = false;
   });
   // Phones: once a tool is picked, its group and tool rows fold into one line (the tool's name and a way to
   // unfold them), so the map keeps the screen; picking another tool folds them again.
@@ -37,16 +37,16 @@
     expanded = false;
   });
   const compact = $derived(shell.phone && !!tool && !selecting && !expanded);
-  const lit = $derived(selecting && !tapped ? null : shell.group);
-  const hint = $derived(tool && !peek && !started && !shell.isUsed(tool) ? TOOL[tool].hint : null);
-  const tip = (t: ToolKey) => off[t] ?? `${TOOL[t].label} (${TOOL[t].kbd}): ${TOOL[t].hint}`;
+  const lit = $derived(selecting && !opened ? null : shell.group);
+  const hint = $derived(tool && !peek && !started && !(openGroup && openGroup !== shell.group) && !shell.isUsed(tool) ? tapped(TOOL[tool].hint) : null);
+  const tip = (t: ToolKey) => off[t] ?? `${TOOL[t].label} (${TOOL[t].kbd}): ${tapped(TOOL[t].hint)}`;
   function pick(g: GroupKey) {
     shell.group = g;
-    tapped = true;
+    opened = true;
   }
 </script>
 
-<div class="strip" class:selecting class:idle={selecting && !tapped} class:compact>
+<div class="strip" class:selecting class:idle={selecting && !opened} class:compact>
   {#if compact && tool}
     <button class="ws-btn quiet current" onclick={() => (expanded = true)} aria-expanded="false" title="Show the groups and tools">
       <Icon name={TOOL[tool].icon} size={16} /><b>{TOOL[tool].label}</b><span class="ws-grow"></span><span class="ws-muted">Change tool</span><Icon name="chevron-down" size={16} />
@@ -59,7 +59,7 @@
       </button>
     {/each}
   </div>
-  <div class="ws-seg tools" class:idle={selecting && !tapped} role="radiogroup" use:radios={{ hold: true }} aria-label={GROUPS.find((g) => g.key === shell.group)?.label}>
+  <div class="ws-seg tools" class:idle={selecting && !opened} role="radiogroup" use:radios={{ hold: true }} aria-label={GROUPS.find((g) => g.key === shell.group)?.label}>
     {#each tools as t (t.key)}
       <button class:on={tool === t.key} role="radio" aria-checked={tool === t.key} class:off={!!off[t.key] && tool !== t.key} aria-disabled={!!off[t.key] && tool !== t.key} title={tip(t.key)} onclick={() => onTool(t.key)}>
         <Icon name={t.icon} size={16} /><span>{t.short}</span>

@@ -33,6 +33,8 @@ export interface SelectApp {
   openCard(t: Thing): Promise<boolean>;
   closeCard(): void;
   cardOn(t: Thing): boolean;
+  /** What the card that is open is of, whoever opened it (null: none). */
+  cardThing(): Thing | null;
   /** The town or place whose label is at `p`, or (`far`: too far out to pick single things) that is there. */
   placeAt(p: Pt, far: boolean): Promise<Thing | null>;
   /** Whether a settlement's card has a Delete (one added to the world by hand). */
@@ -275,6 +277,16 @@ export function selectTools(host: SelectApp) {
     if (t.kind === 'settlement' || t.kind === 'site') return `${name} came with the world and can’t be deleted: hide its name from the ⋯ menu of its card`;
     if (t.kind === 'district') return `${name} is a part of its town and can’t be deleted: in Streets its areas can go to another district`;
     return `${name} can’t be deleted`;
+  }
+
+  /** Delete with only a card open (opened before Select was): what it shows is taken away, or why not. */
+  async function removeCarded(c: Thing) {
+    const [x0, y0, x1, y1] = c.bbox;
+    const found = await host.view.gen.pick((x0 + x1) / 2, (y0 + y1) / 2, Math.min(MAX_PICK_FT, PICK_PX * ftPerPx()));
+    if (!host.cardOn(c)) return;
+    const t = found.find((f) => f.id && host.cardOn(f)) ?? c;
+    if (!t.removable || !t.id) return host.toast(whyNot(t));
+    await remove([t]);
   }
 
   async function remove(list: Thing[]) {
@@ -599,7 +611,11 @@ export function selectTools(host: SelectApp) {
       if (area) return say(shown.length ? 'Use the panel’s Delete for what is in the area' : 'Nothing is selected to delete');
       const t = shown[open];
       // (Only what is in sight: its own card may be shut, or on another place.)
-      if (!t || (carded(t) && !host.cardOn(t))) return say('Nothing is selected to delete: click it on the map first');
+      if (!t || (carded(t) && !host.cardOn(t))) {
+        const c = host.cardThing();
+        if (c) return void removeCarded(c), true;
+        return say('Nothing is selected to delete: click it on the map first');
+      }
       if (!t.removable || !t.id) return say(whyNot(t));
       void remove([t]);
       return true;

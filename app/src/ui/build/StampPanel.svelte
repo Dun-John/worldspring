@@ -1,6 +1,7 @@
 <script lang="ts">
   // Build › Stamp: a building of a kind and size set down where you click, fronting the nearest
   // street (a ghost shows where it lands).
+  import { tapped } from '../shell/layout.svelte';
   import type { BuildingFuncs } from '../../gen/protocol';
   import type { BuildSettings } from '../../editor/build';
   import type { StampSettings } from '../../editor/quick';
@@ -41,7 +42,7 @@
   </div>
   {#if !peek}<BuildingOptions bind:settings {funcs} {editing} {onSave} part="main" floors="rest" />{/if}
   {#snippet hint()}
-    <div class="ws-hint">Click to set one down, fronting the nearest street. The ghost shows where it lands and which way it faces. Each click puts down another.</div>
+    <div class="ws-hint">{tapped('Click')} to set one down, fronting the nearest street. The ghost shows where it lands and which way it faces. Each {tapped('click')} puts down another.</div>
   {/snippet}
   {#snippet more()}
     <label class="switch">

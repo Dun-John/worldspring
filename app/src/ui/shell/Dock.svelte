@@ -122,7 +122,6 @@
   class:peek
   class:phone={shell.phone}
   class:bare
-  data-dock-open={!shell.phone && !peek ? '' : undefined}
   data-snap={shell.snap}
   aria-label={title}
   bind:clientHeight={sheetH}
@@ -259,11 +258,12 @@
     padding: 10px;
     overscroll-behavior: contain;
   }
-  /* A low window: it runs to the bottom, and the map's buttons stand beside it while it is open. */
+  /* A low window: it runs to the bottom, and the map's buttons stand beside it, folded or not
+     (so they never jump, nor lie under it). */
   :global([data-low]) .dock:not(.phone) {
     max-height: calc(100dvh - 12px - var(--bar-h, 44px) - 8px - 12px);
   }
-  :global(:root[data-low]:has([data-dock-open]) [data-map-controls]) {
+  :global(:root[data-low]:not([data-layout='phone']) [data-map-controls]) {
     right: calc(var(--dock-w, 0px) + 12px);
   }
   :global([data-short]) .dock:not(.phone) {
