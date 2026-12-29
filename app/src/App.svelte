@@ -557,10 +557,12 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     overlay = view.overlay;
     const sel = selection;
     if (sel?.kind === 'feature' && sel.feature.id.startsWith('c:') && !overlay?.features.some((f) => f.id === sel.feature.id)) selection = null;
-    // (A created site changed: its card says what it is now. A settlement's waits for its people: `onOverlay`.)
-    else if (sel?.kind === 'feature' && sel.feature.id.startsWith('c:') && !SETTLEMENT_KINDS.includes(sel.feature.kind)) {
-      const now = overlay?.features.find((f) => f.id === sel.feature.id);
-      if (now && now.detail !== sel.feature.detail) selection = { kind: 'feature', feature: now };
+    // (A created site changed or moved, by an undo too: its card says what and where it is now. A settlement's
+    // detail waits for its people: `onOverlay`.)
+    else if (sel?.kind === 'feature' && sel.feature.id.startsWith('c:')) {
+      const was = sel.feature;
+      const now = overlay?.features.find((f) => f.id === was.id);
+      if (now && (now.x !== was.x || now.y !== was.y || now.kind !== was.kind || now.name !== was.name || (now.detail !== was.detail && !SETTLEMENT_KINDS.includes(was.kind)))) selection = { kind: 'feature', feature: now };
     }
     // (A created site's building, deleted or undone: its card goes with it.)
     if (sel?.kind === 'building') {
