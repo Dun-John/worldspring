@@ -117,14 +117,15 @@ export class ReliefShade {
 
   private draw(w: number, h: number, tiles: HeightTile[]) {
     if (!this.heights || !this.shade || this.shade.width !== w || this.shade.height !== h) {
-      this.heights?.destroy(true);
-      const old = this.shade;
+      const [oldHeights, old] = [this.heights, this.shade];
       const make = (format: 'rg16float' | 'rgba8unorm') => RenderTexture.create({ width: w, height: h, resolution: 1, format, scaleMode: 'linear', antialias: false });
       this.heights = make('rg16float');
       this.shade = make('rgba8unorm');
       this.sprite.texture = this.shade;
-      old?.destroy(true);
       this.shadeMesh.shader!.resources.uHeight = this.heights.source;
+      // (Once nothing holds them: PixiJS warns of a bound texture destroyed.)
+      oldHeights?.destroy(true);
+      old?.destroy(true);
       this.size.set([w, h]);
       this.shadeMesh.scale.set(w, h);
     }
@@ -168,7 +169,9 @@ export class ReliefShade {
 
   destroy() {
     // (The geometry is the tile layer's.)
+    for (const s of this.slots) s.mesh.shader?.destroy();
     this.heightScene.destroy({ children: true });
+    this.shadeMesh.shader?.destroy();
     this.shadeMesh.destroy();
     this.container.destroy({ children: true });
     this.heights?.destroy(true);

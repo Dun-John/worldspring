@@ -723,8 +723,8 @@ export function buildSiteGeometry(polys: TileSitePolys, lines: TileRivers, looks
       // first triangle, k+1..0 only for the last.
       // A plot (kind 5) is often concave: ear-clipped, so no wedge crosses its notches (a fan would).
       // (A timber quay band (6) and a breakwater's outline (45) bend along its line, and an L, U or courtyard building's (a roofed
-      // building over 4 corners: `town::wings`) turns in on itself: ear-clipped too; a field whose fan folds over itself.)
-      const ears = (kind === 5 || (kind === 8 && ward >= 2) || kind === 6 || kind === 45 || (kind === 0 && m > 4) || (kind === 2 && fanFolds(polys.verts, s0, m))) && m > 3 ? earClip(polys.verts, s0, m) : null;
+      // building over 4 corners: `town::wings`), and a ruined keep's floor (28) between its towers, turns in on itself: ear-clipped too; a field whose fan folds over itself.)
+      const ears = (kind === 5 || (kind === 8 && ward >= 2) || kind === 6 || kind === 45 || ((kind === 0 || kind === 28) && m > 4) || (kind === 2 && fanFolds(polys.verts, s0, m))) && m > 3 ? earClip(polys.verts, s0, m) : null;
       for (let k = 1; k + 1 < m; k++) {
         const t = ears ? ears[k - 1] : [0, k, k + 1];
         const corners = [s0 + t[0], s0 + t[1], s0 + t[2]];
