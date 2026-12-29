@@ -6,6 +6,7 @@ import { GenClient, type Ready } from '../gen/client';
 import type { KindInfo } from '../gen/client';
 import { type Created, type Edits, type Feature, type GenFall, type GenIslet, type MadeSettlement, type Placed, type GenStats, type Geom, type Interior, type NamedPlaces, type Overlay, type Rect, type TownEdit, type WantTile, type WorldFile, TILE_N, SITE_MIN_LEVEL, halfToFloat, linkSites } from '../gen/protocol';
 import { hillLevel } from '../editor/hill';
+import { CASTLE_KINDS, castleGates } from '../editor/works';
 import { layoutsOf } from '../editor/reanchor';
 import { setAside } from '../ui/gazetteer';
 import { BattlemapLayer, dropSharedAtlas, lavaGroundProgram, warmAtlas, type SquareInfo } from './BattlemapLayer';
@@ -104,40 +105,39 @@ export function wallLength(pts: [number, number][], closed: boolean): number {
   return s;
 }
 
-/** What a created site is (as `worldgen::agent::created_detail`). */
+/** What a created site is, for its card (agents read `worldgen::agent::created_detail`). */
 function createdDetail(c: Created): string {
   const words = (s: string) => s.replace(/_/g, ' ');
+  const said = (opts: (string | false | null | undefined | 0)[]) => `Made by hand${opts.some(Boolean) ? `: ${opts.filter(Boolean).join(', ')}` : ''}`;
+  const site = [c.theme && words(c.theme), c.size, c.levels && `${c.levels} level${c.levels === 1 ? '' : 's'}`];
+  const under = c.kind === 'castle' ? underOf(c) : c.under && c.under !== 'none' ? c.under : null;
+  const over = under && `${c.kind === 'entrance' ? 'the way down to' : 'over'} ${/^[aeiou]/.test(under) ? 'an' : /s$/.test(under) ? '' : 'a'} ${words(under)}`.replace('  ', ' ');
   if (c.kind === 'building') {
-    const floors = c.floors && `${c.floors} floor${c.floors === 1 ? '' : 's'}`;
-    const opts = [c.func && words(c.func), floors, c.structure === 'ruin' && 'ruined', c.roof && (c.roof === 'hip' ? 'hip roof' : c.roof), c.material ? `${words(c.material)} roof` : c.tint && `${c.tint} roof`, c.shape && `${c.shape} shape`].filter(Boolean);
-    return `created building${opts.length ? ` (${opts.join(', ')})` : ''}`;
+    const floors = c.floors && `${c.floors} ${c.floors === 1 ? 'storey' : 'storeys'}`;
+    return said([c.func && words(c.func), c.structure === 'ruin' ? 'in ruins' : floors, c.roof && (c.roof === 'hip' ? 'hip roof' : c.roof), c.material ? `${words(c.material)} roof` : c.tint && `${c.tint} roof`, c.shape && `${c.shape} shape`]);
   }
   if (c.kind === 'castle') {
-    const sides = [...(c.gate != null ? [c.gate] : []), ...(c.gates ?? [])].filter((g, i, all) => all.indexOf(g) === i);
+    const gates = castleGates(c).length;
+    const type = CASTLE_KINDS.find((k) => k.key === c.castle_type)?.label.toLowerCase();
     const keep = c.keep_shape ?? (c.keep_poly?.length ? 'drawn' : null);
-    const opts = [
-      c.structure === 'ruin' && 'ruined',
-      c.castle_type && `of the ${c.castle_type} kind`,
+    return said([
+      type && `${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type}`,
+      c.structure === 'ruin' && 'in ruins',
       c.keep === false && 'no keep',
-      keep && `a ${keep} keep`,
+      keep && (keep === 'drawn' ? 'its keep drawn too' : `a ${keep} keep`),
       c.yard_buildings === false && 'an empty yard',
       c.moat && (c.moat === 'none' ? 'no moat' : `a ${c.moat} moat`),
-      sides.length === 1 && `gate on side ${sides[0]}`,
-      sides.length > 1 && `gates on sides ${sides.join(', ')}`,
-      underOf(c) && `over a ${underOf(c)}`,
-      c.theme && words(c.theme),
-      c.size,
-      c.levels && `${c.levels} level${c.levels === 1 ? '' : 's'}`,
-    ].filter(Boolean);
-    return `created castle${opts.length ? ` (${opts.join(', ')})` : ''}`;
+      gates > 1 && `${gates} gates`,
+      over,
+      ...site,
+    ]);
   }
   if (c.kind === 'wall') {
     const g = c.gates?.length ?? 0;
-    return `created wall (${c.closed ? 'a ring, ' : ''}${Math.round(wallLength(c.pts ?? [], !!c.closed))} ft${g === 1 ? ', a gate' : g ? `, ${g} gates` : ''})`;
+    return said([c.closed && 'a ring', `${Math.round(wallLength(c.pts ?? [], !!c.closed)).toLocaleString('en-US')} ft`, g === 1 ? 'a gate' : g && `${g} gates`]);
   }
   if (isMade(c)) return `${c.kind} (added by hand)`;
-  const opts = [c.theme && words(c.theme), c.size, c.levels && `${c.levels} level${c.levels === 1 ? '' : 's'}`].filter(Boolean);
-  return `created ${words(c.kind)}${c.under && c.under !== 'none' ? ` over a ${words(c.under)}` : ''}${opts.length ? ` (${opts.join(', ')})` : ''}`;
+  return said([over, ...site]);
 }
 
 /** A created site as a named feature (as `worldgen::agent::features` lists it). */
