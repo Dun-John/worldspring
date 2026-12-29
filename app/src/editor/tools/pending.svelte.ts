@@ -355,13 +355,13 @@ export function pendingTools(host: PendingHost) {
     const now = $state.snapshot(host.edits) as Edits;
     const old = now.created ?? [];
     const k = old.findIndex((c) => c.id === id && !c.removed);
-    if (k < 0) return host.toast('It was deleted meanwhile');
+    if (k < 0) return (host.toast('It was deleted meanwhile'), false);
     const spot = await host.view.gen.settlementSpot(old[k].kind, id, x, y);
     if (!spot) return (host.toast('The map could not answer: try again'), false);
     if ('error' in spot) return (host.toast(sentence(spot.error)), false);
     const next: Edits = { ...now, created: old.map((c, i) => (i === k ? { ...c, x: spot.x, y: spot.y } : c)) };
     const r = await host.view.gen.setAside(old, next);
-    if (!r || 'error' in r) return host.toast(r ? sentence(r.error) : 'The map could not answer: try again');
+    if (!r || 'error' in r) return (host.toast(r ? sentence(r.error) : 'The map could not answer: try again'), false);
     host.applyEdits(r.edits, { tool: 'move_settlement', id, name: host.nameOf(id), set_aside: r.moved }, 'user');
     reselectFeature(id);
   }

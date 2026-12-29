@@ -35,6 +35,7 @@
   import { radios } from './roving';
   import UnderOptions from './UnderOptions.svelte';
   import MoreFold from './shell/MoreFold.svelte';
+  import { shell, tapped } from './shell/layout.svelte';
   import type { IconName } from './icons';
 
   interface Props {
@@ -42,8 +43,8 @@
     armed: boolean;
     /** Only the chosen site and Place on map (the panel is folded down). */
     peek?: boolean;
-    /** Wait for the click on the map (`open`: a phone's sheet stays up). */
-    onPlace: (c: SiteChoice, label: string, open: boolean) => void;
+    /** Wait for the click on the map (`stay`: an option changed meanwhile, so a phone's sheet stays where it is). */
+    onPlace: (c: SiteChoice, label: string, stay: boolean) => void;
     onCancel: () => void;
     /** Open the sketch, where many settlements can be drawn at once. */
     onTowns?: () => void;
@@ -51,8 +52,6 @@
     playing?: boolean;
     /** How long the world took to make last time (s). */
     seconds?: number | null;
-    /** What the pointer is over while placing (why a settlement cannot go there). */
-    note?: string | null;
     /** The way down to a site put beneath a building. */
     way?: Way;
     /** What was last added here (a settlement, or a pin that placed none), which Take back takes
@@ -64,7 +63,7 @@
     onDone?: () => void;
   }
 
-  let { armed, peek = false, onPlace, onCancel, onTowns, playing = false, seconds = null, note = null, way = $bindable('stairs'), added = null, onTakeBack, onDone }: Props = $props();
+  let { armed, peek = false, onPlace, onCancel, onTowns, playing = false, seconds = null, way = $bindable('stairs'), added = null, onTakeBack, onDone }: Props = $props();
 
   const GROUPS = ['Settlements', 'Underground', 'On the surface'] as const;
   type Group = (typeof GROUPS)[number];
@@ -130,13 +129,16 @@
   /** What is placed, in words. */
   const what = $derived(pick === 'ruin' && castle ? 'ruined castle' : choice.label.toLowerCase());
 
+  /** Waiting for the click, the banner over the map says so and has Cancel; a phone's sheet all the way up hides that banner, so its foot does. */
+  const covered = $derived(shell.phone && shell.snap === 'full');
+
   function choose(key: string) {
     pick = key;
     memory.pick = key;
     memory.touched = true;
     theme = '';
     // (A click on the map places it, whatever the tile; a remake waits till the session ends.)
-    if (!(tier && !instant && playing)) place(true);
+    if (!(tier && !instant && playing)) place();
   }
 
   // (A kind or option picked while armed: what is armed follows, so the click makes what the
@@ -153,13 +155,13 @@
     });
   });
 
-  function place(open = false) {
+  function place(stay = false) {
     if (tier) {
       if (playing && !instant) return;
       const lb = instant && (livesBy === 'port' || livesBy === 'fishing') ? '' : livesBy;
       const c: SiteChoice = { kind: 'settlement', settlement: { tier, livesBy: lb, capital: false, wards: instant || tier === 'village' ? '' : wards } };
       if (name.trim()) c.name = name.trim();
-      onPlace(c, choice.label.toLowerCase(), open);
+      onPlace(c, choice.label.toLowerCase(), stay);
       return;
     }
     const c: SiteChoice = pick === 'ruin' && castle ? { kind: 'castle', structure: 'ruin', castle_type: castleType } : { kind: choice.kind };
@@ -171,11 +173,12 @@
       if (theme && themes.includes(theme)) c.theme = theme;
     }
     if (name.trim()) c.name = name.trim();
-    onPlace(c, what, open);
+    onPlace(c, what, stay);
   }
 </script>
 
 <div class="sites">
+  {#if !(peek && armed)}
   <div class="scroll">
   {#if added && !armed}
     <div class="towns added">
@@ -212,7 +215,7 @@
         >
       {/each}
     </div>
-    {#if memory.group === 'Underground'}<div class="ws-hint">Click open ground, or a building to put it beneath.</div>{/if}
+    {#if memory.group === 'Underground'}<div class="ws-hint">{tapped('Click open ground, or a building to put it beneath.')}</div>{/if}
     {#snippet economy()}
     {#if tier}
       <label class="ws-field">
@@ -294,20 +297,23 @@
     {/if}
   {/if}
   </div>
+  {/if}
+  {#if !armed || covered}
   <div class="foot">
   {#if armed}
     <div class="armed">
-      <!-- (Beneath a building, the banner over the map says what the pointer is on.) -->
-      <span class="ws-grow">{(beneath ? null : note) ?? `Click on the map to place the ${what}`}</span>
+      <span class="ws-grow">Placing the {what}</span>
+      <button class="ws-btn primary" onclick={() => (shell.snap = 'peek')}>Show the map</button>
       <button class="ws-btn" onclick={() => ((memory.touched = false), onCancel())}>Cancel</button>
     </div>
   {:else}
     <button class="ws-btn block" class:primary={memory.touched} onclick={() => place()} disabled={!memory.touched || (!!tier && !instant && playing)} title={tier && !instant && playing ? 'Stop playing to remake the world' : !memory.touched ? 'Pick a type above first' : undefined}
       ><Icon name="pin" size={16} /> Place {peek ? `a ${what}` : 'on map'}</button
     >
-    {#if !memory.touched}<div class="ws-muted why">Pick a kind above, then click the map.</div>{/if}
+    {#if !memory.touched}<div class="ws-muted why">{tapped('Pick a kind above, then click the map.')}</div>{/if}
   {/if}
   </div>
+  {/if}
 </div>
 
 <style>

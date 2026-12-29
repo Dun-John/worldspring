@@ -306,6 +306,7 @@
   }
   .dock.phone[data-snap='half'] {
     height: 50dvh;
+    max-height: none;
   }
   .dock.phone[data-snap='full'] {
     height: calc(100dvh - var(--tabbar-h, 0px) - var(--top-h, 60px) - 12px);

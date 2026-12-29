@@ -3534,12 +3534,11 @@ import { pocketTools } from './editor/tools/pockets.svelte';
           <PlacePanel
             armed={P.placeArmed}
             {peek}
-            onPlace={(c, label, open) => P.armPlace(c, label, null, open)}
+            onPlace={(c, label, stay) => P.armPlace(c, label, null, stay)}
             onCancel={P.disarmPlace}
             onTowns={() => go('world', 'sketch')}
             playing={playOn}
             seconds={genSeconds}
-            note={P.placeNote}
             bind:way={P.placeWay}
             added={P.added && !P.added.changes && P.added !== P.addedDone ? (P.added.id ? `Added ${renames[P.added.id] ?? P.added.name}.` : 'The pin placed no settlement.') : P.placedName ? `Added ${P.placedName}.` : null}
             onTakeBack={P.added && !P.added.changes && P.added !== P.addedDone ? () => P.takeBack() : undefined}
@@ -3946,13 +3945,14 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     north={inside && !inside.id.startsWith('w:') ? { on: northUp, set: setNorthUp, quarter, angle: turnAngle, turn: turnQuarter } : undefined}
     roomNotes={inside ? { on: roomNotesOn, set: setRoomNotes } : undefined}
   />
-  {#if P.placeArmed}
+  <!-- (A phone's sheet all the way up reaches the banner's place: the sheet's foot says it then.) -->
+  {#if P.placeArmed && !(shell.phone && shell.snap === 'full' && shell.sheetTop < Infinity)}
     <div class="banner" role="status">
       <Icon name="pin" size={16} />
       <!-- (What the pointer is on takes the instruction's place: two lines at most.) -->
       <span class="say">
-        {#if (P.placeMove || P.placeBelow) && P.placeNote}{P.placeNote}
-        {:else}{shell.phone ? 'Tap' : 'Click'} the map {P.placeMove ? `where ${P.placeLabel} goes` : `to place the ${P.placeLabel}${P.placeBelow ? ', or a building to put it beneath' : ''}`}{/if}
+        {#if P.placeNote}{P.placeNote}
+        {:else}{tapped('Click')} the map {P.placeMove ? `where ${P.placeLabel} goes` : `to place the ${P.placeLabel}${P.placeBelow ? ', or a building to put it beneath' : ''}`}{/if}
       </span>
       <button class="ws-btn" onclick={P.disarmPlace}>Cancel</button>
     </div>

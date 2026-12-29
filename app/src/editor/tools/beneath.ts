@@ -4,6 +4,7 @@
 import type { Created, Edits, Interior, Overlay } from '../../gen/protocol';
 import { sentence, type BuildingHit, type Selection } from '../../ui/gazetteer';
 import type { SiteChoice } from '../../ui/PlacePanel.svelte';
+import { tapped } from '../../ui/shell/layout.svelte';
 import { existingSite, underOf } from '../../world/world';
 
 export type Way = 'stairs' | 'trapdoor';
@@ -240,11 +241,11 @@ export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: 
     if (s === undefined) {
       const h = await canHost(bid);
       const old = already(bid, under);
-      s = 'error' in h ? sentence(h.error) : old ? `${old.name} is already beneath ${h.name}` : `Click to put the ${label} beneath ${h.name}`;
+      s = 'error' in h ? sentence(h.error) : old ? `${old.name} is already beneath ${h.name}` : tapped(`Click to put the ${label} beneath ${h.name}`);
       seen.set(bid, s);
     }
     return s;
   }
 
-  return { buildingAt, hostOf, hitOf, queryPast, addBelow, belowCard, said };
+  return { buildingAt, hostOf, siteOf, hitOf, queryPast, addBelow, belowCard, said };
 }

@@ -159,11 +159,9 @@ export function placeTools(host: PlacesHost) {
   let addedDone = $state.raw<Added | null>(null);
 
   /** The next click on the map puts `c` there (`move`: the village or town added by hand, of that
-   * id, goes there instead). A click it can't go at says why and leaves it armed. `open`: on a phone the
-   * sheet stays up (a tile was only just chosen: its options are under it). */
-  function armPlace(c: SiteChoice, label = 'site', move: string | null = null, open = false) {
-    // (Armed anew as the choice changes: the sheet stays as the user has it.)
-    const again = placeArmed;
+   * id, goes there instead). A click it can't go at says why and leaves it armed. A phone's sheet
+   * drops, so the map can be tapped (`stay`: it stays as the user has it, only an option having changed). */
+  function armPlace(c: SiteChoice, label = 'site', move: string | null = null, stay = false) {
     disarmPlace();
     placed = null;
     placeLabel = label;
@@ -205,7 +203,7 @@ export function placeTools(host: PlacesHost) {
     };
     placeTool = tool;
     placeArmed = true;
-    if (shell.phone && !again && !open) shell.snap = 'peek';
+    if (shell.phone && !stay) shell.snap = 'peek';
     host.syncTool();
   }
 
