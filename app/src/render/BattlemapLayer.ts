@@ -1001,7 +1001,9 @@ export class BattlemapLayer {
         p.alpha = p === c.decks ? 1 : p === c.parts[1] || p === c.parts[2] || p === c.parts[3] ? objectAlpha : alpha;
       }
       const u = c.uniforms.uniforms;
-      u.uAlpha = 1;
+      // (Its shader takes no heed of the mesh's alpha. Whole from the fade's start, it hid the town map's walls while
+      // the battlemap's were still all but clear.)
+      u.uAlpha = alpha;
       u.uPxPerSq = pxPerSq;
       if (c.atmoUniforms && c.atmo) {
         // The weather's, the same over every chunk (no edges to fade: `uEdges` all 1).
