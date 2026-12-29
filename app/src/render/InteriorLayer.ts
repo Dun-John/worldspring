@@ -564,15 +564,6 @@ export class InteriorLayer {
     return [mx + nx * 0.5 * s, my + ny * 0.5 * s];
   }
 
-  /** Where this site's way back to `from` is: its level and grid square. */
-  linkTo(from: string): { level: number; x: number; y: number } | null {
-    for (let li = 0; li < this.shown.levels.length; li++) {
-      const k = this.shown.levels[li].links?.find((l) => l.to === from);
-      if (k) return { level: li, x: k.x, y: k.y };
-    }
-    return null;
-  }
-
   /** A section of a city's sewers (`w:<layout>:<sx>:<sy>`). */
   get sewer(): boolean {
     return this.shown.id.startsWith('w:');

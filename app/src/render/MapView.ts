@@ -2665,13 +2665,11 @@ export class MapView {
   }
 }
 
-/** Where a site's way back to `from` is: its level and square. */
+/** Where a site's way back to `from` is: its level and square. A paired exit (its own far end given: a hidden stair
+ * from the deepest level to the keep's top floor) is not the other end of a plain way, so one of those only if there is no other. */
 function linkIn(it: Interior, from: string): { level: number; x: number; y: number } | null {
-  for (let li = 0; li < it.levels.length; li++) {
-    const k = it.levels[li].links?.find((l) => l.to === from);
-    if (k) return { level: li, x: k.x, y: k.y };
-  }
-  return null;
+  const ways = it.levels.flatMap((lv, level) => (lv.links ?? []).filter((l) => l.to === from).map((l) => ({ level, x: l.x, y: l.y, paired: !!l.far })));
+  return ways.find((w) => !w.paired) ?? ways[0] ?? null;
 }
 
 /** Labels for the water drawn by hand that someone named (`e:` renames), at each outline's middle:
