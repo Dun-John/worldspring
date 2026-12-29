@@ -799,7 +799,9 @@ fn ruin_stair(ground: &Open, height: &dyn Fn(P) -> f64, outline: &[P], (mid, up)
         let solid = l.buildings.iter().map(|b| &b.poly).chain(drawn).map(|p| if contains(p, q) { 0.0 } else { far(p, q) });
         let walls = l.walls.iter().flat_map(|w| w.windows(2)).map(|s| seg_dist(q, s[0], s[1]) - 2.0);
         let round = towers.iter().map(|t| dist(q, t.0) - t.1).chain(l.mottes.iter().map(|m| dist(q, m.at) - m.foot_r));
-        let steps = l.stairs.iter().flat_map(|s| s.pts.windows(2)).map(|s| seg_dist(q, s[0], s[1]) - 4.0);
+        // (A castle's stone stairs with their walls and landings.)
+        let plain = l.stairs.iter().filter(|s| !s.stone).flat_map(|s| s.pts.windows(2).map(|w| seg_dist(q, w[0], w[1]) - 0.5 * s.width));
+        let steps = plain.chain(l.stone_stairs.iter().flat_map(|s| s.line.windows(2).map(|w| seg_dist(q, w[0], w[1]) - s.reach())));
         solid.chain(walls).chain(round).chain(steps).fold(far(yard, q) - 6.0, f64::min)
     };
     let off_ways = |q: P| l.roads.iter().all(|r| r.0.windows(2).all(|s| seg_dist(q, s[0], s[1]) >= 0.5 * r.2 + 8.0));

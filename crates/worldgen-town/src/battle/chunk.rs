@@ -310,7 +310,7 @@ pub const ROOF_ITEMS: [&str; 7] = ["water_jar", "planter", "bench", "sacks", "ru
 ///   then n × (x, y) f32 in chunk squares (drawn as vectors; decks are not in the road halo; a
 ///   flight of steps' third point is its start up the flight and its tread, in squares)
 ///   raised u8[SQ² × 2]: per square, height (ft, capped 255) of what stands on the drawn
-///   ground (roof, wall walk, tower top, deck) and its `URBAN_*` kind
+///   ground (roof, wall walk, tower top, deck; a street's: `stair_lift`) and its `URBAN_*` kind
 ///   sprites: count u32, then per uploaded sprite (object kind `SPRITE_KIND` + index): id length
 ///   u8, cover u8, flags u8 (1 blocks movement, 2 blocks sight, 4 difficult), 0, radius f32
 ///   (squares), height f32 (ft), then the asset id (ASCII)
@@ -384,7 +384,8 @@ pub fn pack(world: &World, c: &Chunk) -> Vec<u8> {
     }
     for k in 0..n {
         let lift = c.roof_lift[(k / SQ + 1) * HS + k % SQ + 1];
-        out.push(lift.round().clamp(0.0, 255.0) as u8);
+        // (A street's, where a castle's stone stair stands over the ground drawn or is cut into it.)
+        out.push(if c.urban[k] == super::URBAN_STREET { stair_lift(lift) } else { lift.round().clamp(0.0, 255.0) as u8 });
         out.push(c.urban[k]);
     }
     // v63 countryside: the field squares' furrows, before the sprite table, which ends the payload (`Chunk::field`): count u32 (0 or SQ²), bytes.
@@ -409,4 +410,10 @@ pub fn pack(world: &World, c: &Chunk) -> Vec<u8> {
     // The ground round the chunk (`Chunk::rim`): its bytes, or nothing.
     out.extend_from_slice(&c.rim);
     out
+}
+
+/// The byte for how far a street square's treads lie over the ground drawn there (`Chunk::roof_lift`; ft, less than 0 where a
+/// stair is cut into it): 0 on it, else 80 and four for each foot, to a quarter foot (-19.75 to 43.75 ft).
+pub fn stair_lift(ft: f32) -> u8 {
+    if ft == 0.0 { 0 } else { (4.0 * ft + 80.0).round().clamp(1.0, 255.0) as u8 }
 }

@@ -34,6 +34,8 @@ const LANE: f64 = 12.0;
 /// The ways through the yards (ft).
 const WAY: f64 = 10.0;
 const HALF: f64 = 0.5 * WAY;
+/// How far the paving at a stair's two ends reaches (ft).
+const APRON: f64 = 12.0;
 /// How far along a keep's hall its front door is (ft).
 const DOOR: f64 = 17.5;
 /// A round tower's corners.
@@ -556,6 +558,14 @@ pub(in crate::town) fn lone<G: Ground>(site: &G, c: &Crag, origin: P, road: Opti
         }
     }
     l.roads.extend(lines.into_iter().map(|w| (w, YARD_WAY, WAY)));
+    // (Paved the whole width of a stair at its foot and its head, wherever the way comes to it.)
+    for st in &l.stone_stairs {
+        for (s, way) in [(0.0, -1.0), (st.len(), 1.0)] {
+            let (at, u) = st.at(s);
+            let w = (2.0 * st.reach()).max(WAY);
+            l.roads.push((vec![at, add(at, mul(u, way * (APRON - 0.5 * w).max(1.0)))], YARD_WAY, w));
+        }
+    }
     l.roads.extend(walks.into_iter().map(|w| (w, YARD_WAY, WAY)));
     if drawn.is_some() {
         return;

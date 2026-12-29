@@ -761,7 +761,7 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
                 lines.push(vec![[ax.a[0], ax.a[1], ax.width, 2.0], [ax.b[0], ax.b[1], ax.width, 2.0]]);
             }
             // (A castle's stone stair: each flight hatched, its low walls along it.)
-            for st in &l.stone_stairs {
+            for st in l.stone_stairs.iter().filter(|s| !cut.as_ref().is_some_and(|c| c.stair(l, s)) && !s.levelled(world, t0)) {
                 for q in st.parts.iter().filter(|q| q.treads > 0) {
                     lines.extend(st.stretch(q.s[0], q.s[1]).windows(2).map(|s| vec![[s[0][0], s[0][1], st.width, 2.0], [s[1][0], s[1][1], st.width, 2.0]]));
                 }

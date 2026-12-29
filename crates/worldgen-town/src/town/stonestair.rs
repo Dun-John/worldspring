@@ -27,11 +27,13 @@ const PAVED: f64 = 0.11;
 const CLIMBS_APART: f64 = 25.0;
 /// How far past a climb's ends its landing goes on, in search of level ground (ft).
 const SETTLE: usize = 16;
-/// The grade flights keep to by leaving out landings, and the steepest a stair is built at.
+/// The grade flights keep to by leaving out landings, that of those between short ones, and the steepest a stair is
+/// built at.
 const STEEP: f64 = 0.8;
+const TIGHT: f64 = 0.85;
 const STEEPEST: f64 = 1.0;
 /// How far the ground just past a stair's end may lie off it (ft).
-const MEETS: f64 = 1.25;
+const MEETS: f64 = 0.5;
 /// The way starts at the landing by the gate when its last steps end within this of it (ft).
 const TO_GATE: f64 = 35.0;
 
@@ -44,6 +46,13 @@ pub struct Part {
     /// How far it stands over the ground beside its left wall and its right (going up; ft), by its lower end
     /// and by its upper.
     pub drop: [[f32; 2]; 2],
+}
+
+impl Part {
+    /// Whether it goes down on the way up the stair.
+    pub fn down(&self) -> bool {
+        self.z[1] < self.z[0]
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -124,6 +133,24 @@ impl StoneStair {
         q.z[0] + (q.z[1] - q.z[0]) * ((s - q.s[0]) / (q.s[1] - q.s[0]).max(1e-9)).clamp(0.0, 1.0)
     }
 
+    /// Whether ground shaped by hand has levelled one of its flights: the whole stair is gone then, a street again. By
+    /// the stair's own reach, so every chunk and tile it meets answers the same.
+    pub fn levelled(&self, world: &crate::World, t0: &crate::t0::T0) -> bool {
+        let edits = &world.file.edits;
+        if !crate::ground::shapes(edits) {
+            return false;
+        }
+        let Some(by) = crate::ground::Shaper::new(edits, t0, grow(bbox(&self.line), self.reach()), 5.0) else { return false };
+        let z = |s: f64, z: f64| {
+            let p = self.at(s).0;
+            by.at_point(p[0], p[1], z as f32, f32::MIN) as f64
+        };
+        self.parts.iter().filter(|q| q.treads > 0).any(|q| {
+            let was = q.z[1] - q.z[0];
+            (z(q.s[1], q.z[1]) - z(q.s[0], q.z[0])) * was.signum() < 0.5 * was.abs()
+        })
+    }
+
     /// Its climbs as the layout's steps (`Layout::stairs`), numbered from `flight`: flights with no more than a
     /// landing between them are one.
     pub fn flights(&self, mut flight: u32) -> Vec<Stair> {
@@ -132,7 +159,11 @@ impl StoneStair {
             .map(|(a, b)| {
                 let (a, b) = (&self.parts[a], &self.parts[b]);
                 flight += 1;
-                Stair { pts: self.stretch(a.s[0], b.s[1]), width: self.width, rise: (b.z[1] - a.z[0]) as f32, flight: flight - 1, stone: true }
+                let mut pts = self.stretch(a.s[0], b.s[1]);
+                if a.down() {
+                    pts.reverse();
+                }
+                Stair { pts, width: self.width, rise: (b.z[1] - a.z[0]).abs() as f32, flight: flight - 1, stone: true }
             })
             .collect()
     }
@@ -165,12 +196,12 @@ fn point(line: &[P], s: f64) -> (P, P) {
     (lerp(line[k - 1], line[k], ((s - cum[k - 1]) / d).clamp(0.0, 1.0)), unit(sub(line[k], line[k - 1])))
 }
 
-/// First and last part of each climb: flights with no more than a landing between them.
+/// First and last part of each climb: flights one way (up, or down) with no more than a landing between them.
 fn climbs(parts: &[Part]) -> Vec<(usize, usize)> {
     let mut out: Vec<(usize, usize)> = Vec::new();
     for (k, q) in parts.iter().enumerate().filter(|q| q.1.treads > 0) {
         match out.last_mut() {
-            Some(c) if q.s[0] - parts[c.1].s[1] <= ONE_CLIMB => c.1 = k,
+            Some(c) if q.s[0] - parts[c.1].s[1] <= ONE_CLIMB && q.down() == parts[c.1].down() => c.1 = k,
             _ => out.push((k, k)),
         }
     }
@@ -195,7 +226,8 @@ fn stair(line: Vec<P>, width: f64, stretches: Vec<([f64; 2], [f64; 2])>, height:
     let aside = out.reach() + BESIDE;
     for (s, z) in stretches.into_iter().filter(|q| q.0[1] - q.0[0] > 1e-6) {
         let long = s[1] - s[0];
-        let treads = if z[1] - z[0] >= PAVED * long { crate::core::round(long / TREAD).max(1.0) as u16 } else { 0 };
+        // (Steps down as well: a way up may dip.)
+        let treads = if (z[1] - z[0]).abs() >= PAVED * long { crate::core::round(long / TREAD).max(1.0) as u16 } else { 0 };
         // (A little in from its ends, off the bank it climbs.)
         let within = (0.3 * long).min(4.0);
         let drop = [s[0] + within, s[1] - within].map(|at| {
@@ -205,6 +237,14 @@ fn stair(line: Vec<P>, width: f64, stretches: Vec<([f64; 2], [f64; 2])>, height:
             [(top - height(add(p, left))) as f32, (top - height(sub(p, left))) as f32]
         });
         out.parts.push(Part { s, z, treads, drop });
+    }
+    // (Each side one even face: where two parts meet they stand as high.)
+    for k in 1..out.parts.len() {
+        for side in 0..2 {
+            let mean = 0.5 * (out.parts[k - 1].drop[1][side] + out.parts[k].drop[0][side]);
+            out.parts[k - 1].drop[1][side] = mean;
+            out.parts[k].drop[0][side] = mean;
+        }
     }
     out
 }
@@ -218,6 +258,12 @@ pub fn clear(st: &StoneStair, l: &Layout) -> bool {
             && l.towers.iter().map(|t| (t, 11.0)).chain(l.gate_towers.iter().map(|t| (t, 15.0))).chain(l.extra_towers.iter().map(|t| (&t.0, if t.1 { 15.0 } else { 11.0 }))).all(|(t, tr)| seg_dist(*t, s[0], s[1]) >= r + tr)
             && l.buildings.iter().filter(|b| boxes_meet(bbox(&b.poly), near)).all(|b| super::poly_seg_dist(&b.poly, s[0], s[1]) >= r + 0.25)
     })
+}
+
+/// Whether a street or a lane comes to a stair from the side, between its ends: it would end at the stair's wall.
+pub fn crossed(st: &StoneStair, l: &Layout) -> bool {
+    let long = st.len();
+    l.roads.iter().filter(|r| r.1 >= 3).flat_map(|r| [r.0[0], r.0[r.0.len() - 1]]).any(|q| st.within(q, st.reach() + 5.0).is_some_and(|(s, _)| s > LANDING && s < long - LANDING))
 }
 
 /// Whether two stairs run into one another.
@@ -246,19 +292,40 @@ pub fn climb(a: P, b: P, width: f64, (foot, head, rest): (f64, f64, f64), height
 /// The climbs of a way judged for steps: its runs of steps, those with no more than `CLIMBS_APART` between them one.
 pub fn climbs_of(p: &Profile, prm: &StairParams) -> Vec<[f64; 2]> {
     let mut out: Vec<[f64; 2]> = Vec::new();
+    let up = |a: f64, b: f64| p.h_at(b) > p.h_at(a);
     for (s0, s1, _) in runs(p, prm) {
         match out.last_mut() {
-            Some(c) if s0 - c[1] <= CLIMBS_APART => c[1] = s1,
+            // (Not up one side and down the other.)
+            Some(c) if s0 - c[1] <= CLIMBS_APART && up(c[0], c[1]) == up(s0, s1) => c[1] = s1,
             _ => out.push([s0, s1]),
         }
     }
     out
 }
 
+/// How far a stair's end may move out past its climb for a gentler one (ft), and by how much at a time.
+const FURTHER: f64 = 40.0;
+const STEP: f64 = 5.0;
+/// A landing part way up where a whole one would make its flights too steep (ft).
+const SHORT: f64 = 3.5;
+/// How far a stair's end may be cut into a slope, or built up on it, to meet the ground past it (ft).
+const SUNK: f64 = 5.0;
+
+/// The landings part way up: whole ones no more than `FLIGHT` apart, short ones where that is too steep, or as many as
+/// there is room for.
+#[derive(Clone, Copy, PartialEq)]
+enum Rests {
+    Whole,
+    Short,
+    Fewer,
+}
+
 /// The stair up a climb (`climbs_of`) of a way judged for steps: a landing at each end, out to where the ground is
-/// level enough to walk on, at each turn and between flights. `gate`: a castle's gate where the way starts, which
-/// the stair goes on to if that is near. None: too steep, or no room for it.
-pub fn along(p: &Profile, prm: &StairParams, climb: [f64; 2], gate: bool, width: f64, height: &dyn Fn(P) -> f64) -> Option<StoneStair> {
+/// level enough to walk on, at each turn and between flights. Where the climb is too short or too steep for its
+/// landings, it starts lower down the way and goes on further past the top, cut into it, as little as will do. `gate`:
+/// a castle's gate where the way starts, which the stair goes on to if that is near. `free`: whether there is room for
+/// a stair. `bare`: one with fewer landings than it ought to have. None: too steep, or no room for it.
+pub fn along(p: &Profile, prm: &StairParams, climb: [f64; 2], (gate, bare): (bool, bool), width: f64, height: &dyn Fn(P) -> f64, free: &dyn Fn(&StoneStair) -> bool) -> Option<StoneStair> {
     let deep = landing(width);
     let on = |s: f64| height(point(&p.line, s).0);
     // (Out from an end of the climb while the ground still falls or rises there.)
@@ -267,25 +334,65 @@ pub fn along(p: &Profile, prm: &StairParams, climb: [f64; 2], gate: bool, width:
         let level = |s: f64| (on((s + 4.0 * way).clamp(0.0, p.len)) - on(s)).abs() <= 1.0;
         far.clone().find(|&s| level(s)).or(far.last()).unwrap_or(s)
     };
-    let from = if gate && climb[0] <= TO_GATE { 0.0 } else { settle((climb[0] - deep).max(p.ends[0].min(climb[0])), -1.0) };
+    let at_gate = gate && climb[0] <= TO_GATE;
+    let from = if at_gate { 0.0 } else { settle((climb[0] - deep).max(p.ends[0].min(climb[0])), -1.0) };
     let to = settle((climb[1] + deep).min((p.len - p.ends[1]).max(climb[1])), 1.0);
     // (Not onto a crossing.)
     let crossings = || p.s.iter().zip(&p.level).filter(|q| *q.1).map(|q| *q.0);
-    let from = crossings().filter(|s| *s <= climb[0]).fold(from, f64::max);
-    let to = crossings().filter(|s| *s >= climb[1]).fold(to, f64::min);
-    let ends = [(climb[0] - from).max(deep), (to - climb[1]).max(deep)];
-    if to - from < ends[0] + ends[1] + deep || crossings().any(|s| s > from && s < to) {
+    let least = crossings().filter(|s| *s <= climb[0]).fold(p.ends[0].min(from), f64::max);
+    let most = crossings().filter(|s| *s >= climb[1]).fold((p.len - p.ends[1]).max(to), f64::min);
+    let (from, to) = (from.max(least), to.min(most));
+    if to <= from || crossings().any(|s| s > from && s < to) {
+        return None;
+    }
+    let up = on(to) > on(from);
+    // Its ends moved out by so many steps (0: a landing out to the climb itself), those at the top dearer.
+    // (The last of all is a landing no deeper than it must be, where another stair or a wall is near.)
+    let steps = (FURTHER / STEP) as usize + 1;
+    let short = steps + 1;
+    let mut moves: Vec<(usize, usize)> = (0..=short).flat_map(|a| (0..=short).map(move |b| (a, b))).filter(|m| !at_gate || m.0 <= 1).collect();
+    moves.sort_by_key(|&(a, b)| if up { (2 * a + 3 * b, a) } else { (3 * a + 2 * b, b) });
+    let ends = |(a, b): (usize, usize)| {
+        let out = |k: usize| STEP * (k.max(1) - 1) as f64;
+        let s0 = if a == short { (climb[0] - deep).max(from) } else { (from - out(a)).max(least) };
+        let s1 = if b == short { (climb[1] + deep).min(to) } else { (to + out(b)).min(most) };
+        (s0, s1, if a == 0 { (climb[0] - s0).max(deep) } else { deep }, if b == 0 { (s1 - climb[1]).max(deep) } else { deep })
+    };
+    let fits = |rests: Rests, m: (usize, usize)| {
+        let (s0, s1, l0, l1) = ends(m);
+        laid(p, prm, [s0, s1], [l0, l1], (at_gate, rests), width, height).filter(|st| free(st))
+    };
+    let rests: &[Rests] = if bare { &[Rests::Fewer] } else { &[Rests::Whole, Rests::Short] };
+    rests.iter().find_map(|r| moves.iter().find_map(|&m| fits(*r, m)))
+}
+
+/// `along`, from `from` to `to` ft along the way, with landings so long at its two ends.
+fn laid(p: &Profile, prm: &StairParams, [from, to]: [f64; 2], [mut foot, mut head]: [f64; 2], (at_gate, rests): (bool, Rests), width: f64, height: &dyn Fn(P) -> f64) -> Option<StoneStair> {
+    let deep = landing(width);
+    if to - from < foot + head + deep {
         return None;
     }
     let whole = StoneStair { line: p.line.clone(), width, wall: 0.0, parts: Vec::new() };
     let mut line = whole.stretch(from, to);
-    let [mut foot, mut head] = ends;
+    let mut gate_at = at_gate.then_some(false);
     if height(line[0]) > height(line[line.len() - 1]) {
         line.reverse();
         (foot, head) = (head, foot);
+        gate_at = at_gate.then_some(true);
     }
     let long = path_len(&line, false);
     let ground = |s: f64| height(point(&line, s).0);
+    // (Its foot and its head within a step of the ground a walk goes on over, cut into a slope or built up on it: a
+    // crossing may hang on the hill. Not at a gate, whose sill is level.)
+    let end = |s: f64, way: f64| {
+        let (q, u) = point(&line, s);
+        let past = height(add(q, mul(u, 4.0 * way)));
+        let z = ground(s);
+        let to = z.clamp(past - MEETS, past + MEETS);
+        ((to - z).abs() <= SUNK).then_some(to)
+    };
+    let z0 = if gate_at == Some(false) { ground(0.0) } else { end(0.0, -1.0)? };
+    let z1 = if gate_at == Some(true) { ground(long) } else { end(long, 1.0)? };
     // The landings that must be: the ends', the turns'.
     let mut level: Vec<[f64; 2]> = vec![[0.0, foot]];
     let cum = cumulative(&line);
@@ -308,7 +415,7 @@ pub fn along(p: &Profile, prm: &StairParams, climb: [f64; 2], gate: bool, width:
         }
     }
     let n = joined.len();
-    let z_of = |k: usize, l: &[f64; 2]| ground(if k == 0 { 0.0 } else if k == n - 1 { long } else { 0.5 * (l[0] + l[1]) });
+    let z_of = |k: usize, l: &[f64; 2]| if k == 0 { z0 } else if k == n - 1 { z1 } else { ground(0.5 * (l[0] + l[1])) };
     let mut out: Vec<([f64; 2], [f64; 2])> = Vec::new();
     for (k, l) in joined.iter().enumerate() {
         let z = z_of(k, l);
@@ -316,38 +423,42 @@ pub fn along(p: &Profile, prm: &StairParams, climb: [f64; 2], gate: bool, width:
         let Some(next) = joined.get(k + 1) else { break };
         // Flights as long as each other, a landing between.
         let gap = next[0] - l[1];
-        // (Fewer landings where they would make its flights too steep.)
         let up = (z_of(k + 1, next) - z).abs();
-        let mut m = crate::core::ceil((gap + deep) / (FLIGHT + deep)).max(1.0);
-        while m > 1.0 && up > STEEP * (gap - (m - 1.0) * deep) {
+        let rest = if rests == Rests::Short { SHORT } else { deep };
+        let mut m = crate::core::ceil((gap + rest) / (FLIGHT + rest)).max(1.0);
+        while rests == Rests::Fewer && m > 1.0 && up > STEEP * (gap - (m - 1.0) * rest) {
             m -= 1.0;
         }
-        if up > STEEPEST * (gap - (m - 1.0) * deep) {
+        let steepest = match rests {
+            Rests::Whole => STEEP,
+            Rests::Short => TIGHT,
+            Rests::Fewer => STEEPEST,
+        };
+        if up > steepest * (gap - (m - 1.0) * rest) {
             return None;
         }
         // (A climb steeper than the ground's own flights goes straight; a gentle one keeps to the ground.)
         let straight = up > 0.5 * gap;
-        let run = (gap - (m - 1.0) * deep) / m;
+        let run = (gap - (m - 1.0) * rest) / m;
         let (mut s, mut z) = (l[1], z);
         for j in 0..m as usize {
-            let end = s + run;
             let last = j + 1 == m as usize;
-            let to = if last { z_of(k + 1, next) } else if straight { z + (z_of(k + 1, next) - z) / (m - j as f64) } else { ground(end + 0.5 * deep) };
+            let end = if last { next[0] } else { s + run };
+            let to = if last { z_of(k + 1, next) } else if straight { z + (z_of(k + 1, next) - z) / (m - j as f64) } else { ground(end + 0.5 * rest) };
             out.push(([s, end], [z, to]));
             if !last {
-                out.push(([end, end + deep], [to, to]));
+                out.push(([end, end + rest], [to, to]));
             }
-            (s, z) = (end + deep, to);
+            (s, z) = (end + rest, to);
         }
     }
-    let mut made = stair(line, width, out, height);
-    // (Its foot and its head on ground a walk goes on over: not where a crossing itself hangs on the slope.)
-    let meets = |s: f64, way: f64| (height(add(made.at(s).0, mul(made.at(s).1, 4.0 * way))) - made.z(s)).abs() <= MEETS;
-    if !(meets(0.0, -1.0) && (gate || meets(long, 1.0))) {
+    // (None of its flights steeper than the whole may be, following the ground.)
+    if out.iter().any(|(s, z)| (z[1] - z[0]).abs() > STEEPEST * (s[1] - s[0])) {
         return None;
     }
+    let mut made = stair(line, width, out, height);
     // (A climb too low for steps is paved.)
-    let low: Vec<(usize, usize)> = climbs(&made.parts).into_iter().filter(|&(a, b)| made.parts[b].z[1] - made.parts[a].z[0] < prm.min_rise).collect();
+    let low: Vec<(usize, usize)> = climbs(&made.parts).into_iter().filter(|&(a, b)| (made.parts[b].z[1] - made.parts[a].z[0]).abs() < prm.min_rise).collect();
     for (a, b) in low {
         made.parts[a..=b].iter_mut().for_each(|q| q.treads = 0);
     }

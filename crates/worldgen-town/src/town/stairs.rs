@@ -91,7 +91,7 @@ pub struct Profile {
 }
 
 impl Profile {
-    fn h_at(&self, s: f64) -> f64 {
+    pub(super) fn h_at(&self, s: f64) -> f64 {
         let k = (crate::core::floor(s / STATION) as usize).min(self.s.len() - 2);
         let t = ((s - self.s[k]) / (self.s[k + 1] - self.s[k]).max(1e-9)).clamp(0.0, 1.0);
         self.h[k] + (self.h[k + 1] - self.h[k]) * t
