@@ -353,7 +353,8 @@ impl Blocker {
                 None => "that is in a river: draw it on the bank".to_string(),
             },
             "building" => {
-                let inn = self.place.as_deref().map(|p| format!(" in {p}")).unwrap_or_default();
+                // (A castle or site by itself is its own place.)
+                let inn = self.place.as_deref().filter(|p| self.name.as_deref() != Some(p)).map(|p| format!(" in {p}")).unwrap_or_default();
                 let mut m = format!("that overlaps {}{with_id}{inn}{}", self.name.as_deref().unwrap_or("a building"), at.replacen(" at", ", at", 1));
                 if clear && !self.removable {
                     m += &format!("; it is drawn by hand: remove {id} first");
