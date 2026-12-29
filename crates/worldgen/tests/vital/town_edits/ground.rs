@@ -392,7 +392,11 @@ pub(in super::super) fn ground_edits(base: &World) {
         };
         // (And a shore with 50 ft clear of buildings behind it, for the inlet below.)
         let built = |q: usize| c.building[q] != 0 || matches!(c.urban[q], worldgen::battlemap::URBAN_WALL | worldgen::battlemap::URBAN_TOWER | worldgen::battlemap::URBAN_DECK);
-        let room = (10..SQ - 10).filter_map(|j| (40..SQ - 30).map(|i| j * SQ + i).find(|&q| !wet(&c, q) && (1..=16).all(|d| wet(&c, q + d)))).any(|q| (q - 10..=q).all(|q| !built(q)));
+        let room = (10..SQ - 10).filter_map(|j| (40..SQ - 30).map(|i| j * SQ + i).find(|&q| !wet(&c, q) && (1..=16).all(|d| wet(&c, q + d)))).any(|q| {
+            // (With a front: that very shore's inlet meets it, a front's own deck aside, which gives way.)
+            let fronts = |q: usize| c.urban[q] == worldgen::battlemap::URBAN_DECK && city_fronts.iter().any(|f| worldgen::town::geom::poly_gap(f, &[centre(&k, q % SQ, q / SQ)]) < 4.0 || worldgen::town::geom::contains(f, centre(&k, q % SQ, q / SQ)));
+            (!front || meets_at(centre(&k, q % SQ, q / SQ))) && (q - 10..=q).all(|q| !built(q) || front && c.building[q] == 0 && fronts(q))
+        });
         (room && rows.len() >= 3 && (!front || rows.iter().any(|&k2| meets_at(centre(&k, k2 % SQ, k2 / SQ)))) && rows.iter().any(|&k2| isle(k2))).then_some((k, rows))
     };
     let chunks: Vec<TileKey> = settlements.iter().map(|s| TileKey::surface(lvl, (s.x / size) as u32, (s.y / size) as u32)).collect();

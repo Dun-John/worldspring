@@ -1074,8 +1074,9 @@ void main() {
     }
     // The bank: a strip of damp bare earth by the water's edge.
     else if (surf <= 9 && surf != 3 && surf != 4 && !onRoad) col = mix(col, vec3(0.40, 0.34, 0.24), 0.45 * smoothstep(-1.6, -0.2, depth + (vnoise(w * 1.4 + 61.0) - 0.5) * 0.8));
-    float fwh = max(fwidth(h), 1e-3);
-    float shore = 1.0 - smoothstep(0.0, 1.5, abs(depth) / fwh);
+    // (None on dead level ground at the water's own height, a lake's shelf: all of it would be the line.)
+    float rise = fwidth(h);
+    float shore = (1.0 - smoothstep(0.0, 1.5, abs(depth) / max(rise, 1e-4))) * smoothstep(5e-5, 3e-4, rise);
     col = mix(col, INK, shore * 0.8 * step(-3.0, depth));
     // Where a swamp's water meets a river's: a faint ink line along the murk's edge.
     if (depth > 0.0 && murkRaw > 0.0) col = mix(col, INK, (1.0 - smoothstep(0.0, 1.5, abs(murkRaw - 0.5) / murkW)) * 0.28 * smoothstep(0.1, 0.4, depth));

@@ -33,6 +33,9 @@ pub struct PlanGround<'a> {
 /// levels interpolate the same nodes.
 pub const VALLEY_CELL: f64 = 50.0;
 
+/// How far under a lake or the sea its bed lies at least where a river's valley runs out into it (ft).
+const MOUTH_BED_FT: f64 = 3.0;
+
 impl<'a> PlanGround<'a> {
     /// Ground nodes over `ground_rect` and valley nodes every `cell` ft over `valley_rect`
     /// (x0, y0, x1, y1 world ft).
@@ -91,6 +94,11 @@ impl<'a> PlanGround<'a> {
             let (qx, qy) = (i as f64 * self.cell, j as f64 * self.cell);
             let h = self.ground(qx, qy, true);
             let v = if inside { self.chords.valley(h, qx, qy) } else { self.t0.rivers.valley(h, qx, qy) };
+            // (A river's valley runs on past its mouth, cut down to the lake's or the sea's own level: out there it
+            // is their bed, under the water, not ground level with it that is neither wet nor dry. The valley's
+            // sides, higher, stay.)
+            let (level, mask) = if v < h { self.t0.sample_lake(qx, qy) } else { (0.0, 0.0) };
+            let v = if mask >= 0.5 && v <= level as f64 + 0.5 { v.min(level as f64 - MOUTH_BED_FT) } else { v };
             (v - h) as f32
         };
         let (a, b) = (i - ci0, j - cj0);

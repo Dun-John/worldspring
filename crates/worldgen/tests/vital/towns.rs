@@ -223,7 +223,9 @@ fn towns_meet_roads_and_water() {
             // (To a quarter of a foot on this coarse ground: a flat shore's water is as shallow. The drawn ground, below.)
             let c = geom::centroid(pier);
             let shallow = t0.sample_water(c[0], c[1]) as f64 > t0.ground_at(c[0], c[1], world.geom.spacing_ft(world.geom.first_refine_level - 1)) - 0.25;
-            assert!(wet(c) || shallow, "settlement {i}: a pier at {:?} is not over water", geom::centroid(pier));
+            // (Or over a lake's bed where a river runs out into it: the ground the town is planned on lies lower there.)
+            let drawn = worldgen::lod::plan_ground::Shore::new(world, t0, [c[0] - 5.0, c[1] - 5.0, c[0] + 5.0, c[1] + 5.0]);
+            assert!(wet(c) || shallow || drawn.wet(c), "settlement {i}: a pier at {:?} is not over water", geom::centroid(pier));
             piers_checked += 1;
         }
     }

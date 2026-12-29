@@ -687,8 +687,10 @@ void main() {
     // (lakes are land to the coast distance, so their shores stay). Out at sea, an island's
     // line is all on its dry side, twice as wide.
     float offshore = smoothstep(9000.0, 18000.0, coastFt);
-    float fwh = max(fwidth(h), 1e-4) * (wet ? 1.0 : 1.0 + offshore);
-    float shore = (1.0 - smoothstep(0.6, 1.6, abs(depth) / fwh)) * (1.0 - smoothstep(1500.0, 3000.0, abs(depth)));
+    // (None on dead level ground at the water's own height, a lake's shelf: all of it would be the line.)
+    float rise = fwidth(h);
+    float fwh = max(rise, 1e-4) * (wet ? 1.0 : 1.0 + offshore);
+    float shore = (1.0 - smoothstep(0.6, 1.6, abs(depth) / fwh)) * (1.0 - smoothstep(1500.0, 3000.0, abs(depth))) * smoothstep(5e-5, 3e-4, rise);
     if (wet) shore *= 1.0 - offshore;
 #if AFAR
     // (From afar the ground climbs hundreds of feet a pixel and that line breaks up: there it is where
