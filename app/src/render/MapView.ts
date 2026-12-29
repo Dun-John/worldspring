@@ -151,6 +151,8 @@ function createdFeature(c: Created, population?: number): Feature {
 
 /** Label extents (mi) of the villages and towns added by hand, as the world's own have them. */
 const MADE_EXTENT_MI: Record<string, number> = { village: 5, town: 12 };
+/** How far one of the world's own castles reaches from its middle, its lane left out (ft). */
+const CASTLE_REACH_FT = 700;
 /** Screenshots for agents (`render_view`): pixels. */
 const CAPTURE_W = 1536;
 const CAPTURE_H = 1024;
@@ -1541,6 +1543,11 @@ export class MapView {
       if (this.interior?.interior.id.startsWith(pre)) pieceHere = true;
     }
     const createdChanged = d.createdChanged;
+    // (A building drawn on the way down of one of the world's own ruined castles moves it elsewhere in the yard: the castle whole.)
+    for (const [x0, y0, x1, y1] of d.createdRects)
+      for (const f of this.baseOverlay?.features ?? [])
+        if (f.kind === 'castle' && f.x > x0 - CASTLE_REACH_FT && f.x < x1 + CASTLE_REACH_FT && f.y > y0 - CASTLE_REACH_FT && f.y < y1 + CASTLE_REACH_FT)
+          rects.push([f.x - CASTLE_REACH_FT, f.y - CASTLE_REACH_FT, f.x + CASTLE_REACH_FT, f.y + CASTLE_REACH_FT]);
     if (createdChanged) this.createdWays(after);
     if (createdChanged && this.baseOverlay) {
       const created = after.filter((c) => !c.removed).map((c) => createdFeature(c, this.made.find((m) => m.id === c.id)?.population));

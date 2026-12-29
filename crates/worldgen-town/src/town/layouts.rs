@@ -123,7 +123,9 @@ pub fn layout(world: &World, t0: &T0, index: usize) -> Rc<Layout> {
     let lava = lava_fingerprint(world, base.bbox);
     // (0.68 cities: a district's roofs chosen by hand.)
     let roofs: Vec<_> = if world.file.edits.roofs.is_empty() { Vec::new() } else { super::roof::chosen(world, index).filter(|c| c.0 < base.quarters.len()).collect() };
-    if world.file.edits.buildings.is_empty() && roads.is_none() && look.is_none() && added.is_none() && lava.is_none() && roofs.is_empty() {
+    // (A building drawn by hand on a ruined castle's way down: it lies elsewhere in the yard.)
+    let on_stair = super::sites::drawn_on_stair(world, t0, &base);
+    if world.file.edits.buildings.is_empty() && roads.is_none() && look.is_none() && added.is_none() && lava.is_none() && roofs.is_empty() && on_stair.is_none() {
         return base;
     }
     let key = index as u32;
@@ -131,7 +133,7 @@ pub fn layout(world: &World, t0: &T0, index: usize) -> Rc<Layout> {
         (Some(f), Some(r)) => crate::core::rng::hash2(f, r as i64, 0x9a75),
         (Some(f), None) => f,
         (None, Some(r)) => crate::core::rng::hash2(world.hash, r as i64, 0x9a76),
-        (None, None) if look.is_some() || added.is_some() || lava.is_some() || !roofs.is_empty() => world.hash,
+        (None, None) if look.is_some() || added.is_some() || lava.is_some() || !roofs.is_empty() || on_stair.is_some() => world.hash,
         (None, None) => return base,
     };
     let fp = roofs.iter().fold(fp, |fp, &(q, m)| hash2(fp, (q as i64) << 8 | m as i64, 0x400f));
@@ -139,6 +141,7 @@ pub fn layout(world: &World, t0: &T0, index: usize) -> Rc<Layout> {
         Some(v) => hash2(fp, v as i64, 0x1a7a),
         None => fp,
     };
+    let fp = on_stair.iter().flatten().flatten().flatten().fold(fp, |fp, v| hash2(fp, v.to_bits() as i64, 0x57a1));
     let fp = match look {
         Some(k) => hash2(fp, k.fingerprint() as i64, 0x100c),
         None => fp,
@@ -162,6 +165,9 @@ pub fn layout(world: &World, t0: &T0, index: usize) -> Rc<Layout> {
     let mut l = if edits_fingerprint(world, key).is_some() || roads.is_some() { apply_building_edits(world, t0, &base) } else { (*base).clone() };
     if let Some(k) = look {
         k.apply(&mut l);
+    }
+    if let Some(drawn) = on_stair {
+        l.entrances = super::sites::stair_clear_of(world, t0, &base, &drawn).into_iter().collect();
     }
     l.roof_chosen = roofs.iter().map(|&(q, m)| (super::roof::district_key(&base.quarters[q]) & !3, m)).collect();
     // (The town's own streets, before any added by hand: those get their bridges in `added::apply`.)

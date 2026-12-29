@@ -445,7 +445,7 @@ fn underground_guarantee() {
     ruined_castles();
 }
 
-/// Every castle in ruins has a way down (the world's own, each kind placed, one drawn by hand): in its yard on dry
+/// Every castle in ruins has a way down, and some of those half fallen (the world's own, each kind placed, one drawn by hand): in its yard on dry
 /// ground, clear of walls, towers and buildings, walked to from outside, into a site whose way in is under it.
 fn ruined_castles() {
     use worldgen::town::{self, geom};
@@ -502,19 +502,49 @@ fn ruined_castles() {
     let found = in_parallel(1..=4u32, |seed| {
         let world = World::from_json(&world_json(seed)).unwrap();
         let t0 = made_t0(&world);
-        let mut n = 0;
+        let (mut n, mut halves) = (0usize, [0usize; 2]);
         for c in worldgen::lod::crags::all(&world, &t0) {
             let li = t0.settlements.len() + c.poi;
             let l = town::layout(&world, &t0, li);
-            if l.buildings.iter().all(|b| b.structure == town::Structure::Ruin) {
-                way(&format!("seed {seed}, castle {li} ({:?})", c.kind), &world, &t0, li);
-                n += 1;
+            let whole = l.buildings.iter().all(|b| b.structure == town::Structure::Ruin);
+            // (Some of those half fallen, their keep still roofed, have one too.)
+            let half = !whole && c.kind == worldgen::lod::crags::CragKind::Patched;
+            if half {
+                halves[l.entrances.is_empty() as usize] += 1;
+            }
+            if whole || (half && !l.entrances.is_empty()) {
+                let tag = format!("seed {seed}, castle {li} ({:?})", c.kind);
+                way(&tag, &world, &t0, li);
+                n += whole as usize;
+                // A building drawn by hand on the way down: it lies elsewhere in the yard, clear of that too (a hold's gate and
+                // an abbey's crypt stay where they were cut); one drawn elsewhere moves nothing.
+                use worldgen::lod::crags::CragKind;
+                if !matches!(c.kind, CragKind::Face | CragKind::Abbey) {
+                    let was = l.entrances[0].at;
+                    let hut = |p: [f64; 2]| Created { id: "c:0".into(), kind: "building".into(), name: "Hut".into(), x: p[0], y: p[1], poly: vec![[p[0] - 10.0, p[1] - 8.0], [p[0] + 10.0, p[1] - 8.0], [p[0] + 10.0, p[1] + 8.0], [p[0] - 10.0, p[1] + 8.0]], ..Default::default() };
+                    let with = |p: [f64; 2]| {
+                        let mut f = world.file.clone();
+                        f.edits.created.push(hut(p));
+                        World::new(f).unwrap()
+                    };
+                    let on = with(was);
+                    // (One half fallen goes without when its yard has no other good room.)
+                    if half && town::layout(&on, &t0, li).entrances.is_empty() {
+                        continue;
+                    }
+                    way(&format!("{tag}, built on"), &on, &t0, li);
+                    let e = town::layout(&on, &t0, li).entrances[0].at;
+                    let p = &on.file.edits.created[0].poly;
+                    assert!(!geom::contains(p, e) && (0..4).all(|k| geom::seg_dist(e, p[k], p[(k + 1) % 4]) >= 9.0), "{tag}: the way down at {e:?} is in a building drawn by hand");
+                    assert_eq!(town::layout(&with([was[0] + 60.0, was[1]]), &t0, li).entrances[0].at, was, "{tag}: a building drawn elsewhere moved the way down");
+                }
             }
         }
-        n
+        (n, halves)
     });
-    eprintln!("ruined castles by seed, each with a way down: {found:?}");
-    assert!(found.iter().sum::<usize>() > 0, "no castle in ruins");
+    eprintln!("ruined castles by seed, each with a way down, and those half fallen with and without one: {found:?}");
+    assert!(found.iter().map(|f| f.0).sum::<usize>() > 0, "no castle in ruins");
+    assert!((0..2).all(|k| found.iter().map(|f| f.1[k]).sum::<usize>() > 0), "of the castles half fallen, some have a way down and some none: {found:?}");
     // Placed and drawn: each kind, a plain one, one without a keep on an uneven outline, the smallest.
     let world = World::from_json(&world_json(1)).unwrap();
     let t0 = made_t0(&world);

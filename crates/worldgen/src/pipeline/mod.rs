@@ -216,6 +216,11 @@ pub fn det_report(world_json: &str) -> Result<String, String> {
         for b in &l.buildings {
             h.write(format!("{} {:?} {:?} {} {:?} {}", b.id, b.poly, b.func, b.floors, b.name, b.pad_ft).as_bytes());
         }
+        // (A ruined one's way down and the site it leads to.)
+        for e in &l.entrances {
+            h.write(format!("{:?}", (e.at, e.dir, e.kind as u8, e.id)).as_bytes());
+            h.write(crate::interior::generate_id(&ex.world, &ex.t0, &format!("u:{li}:{}", e.id)).map(|it| serde_json::to_string(&it).unwrap_or_default()).unwrap_or_default().as_bytes());
+        }
         let json = crate::interior::generate_id(&ex.world, &ex.t0, &format!("t:{li}:0")).map(|it| serde_json::to_string(&it).unwrap_or_default()).unwrap_or_default();
         let size = ex.world.geom.tile_size_ft(max_level);
         let key = TileKey::surface(max_level, (at[0] / size) as u32, (at[1] / size) as u32);
