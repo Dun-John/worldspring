@@ -25,17 +25,17 @@ pub(super) struct Halo<'a> {
 pub(super) struct Stairs {
     pub(super) at: Vec<u8>,
     walls: Vec<([f64; 2], [f64; 2])>,
+    /// Those near enough that a crown in the chunk may reach over them: their lines, and half their widths.
+    near: Vec<(Vec<[f64; 2]>, f64)>,
 }
 
 /// Lays stair `st`: the squares whose middles are on it stand at the treads' line, whatever the ground does (which is
-/// drawn as it lies: `lift`), and its parts that reach the chunk are shapes. (Where ground shaped by hand has levelled one of its
-/// flights the whole stair is gone: a street again.)
+/// drawn as it lies: `lift`), and its parts that reach the chunk are shapes.
 pub(super) fn lay(
     st: &StoneStair,
     h: Halo,
     out: &mut Stairs,
     shapes: &mut Vec<VectorShape>,
-    shaped: Option<&dyn Fn([f64; 2], f64) -> f64>,
     plain: impl Fn(usize, usize) -> f32,
     center: impl Fn(usize, usize) -> [f64; 2],
     range: impl Fn((f64, f64, f64, f64)) -> (usize, usize, f64, f64),
@@ -51,11 +51,6 @@ pub(super) fn lay(
     };
     let all = bound(&st.line);
     if !overlaps(all) {
-        return;
-    }
-    if let Some(z) = shaped
-        && st.parts.iter().filter(|q| q.treads > 0).any(|q| z(st.at(q.s[1]).0, q.z[1]) - z(st.at(q.s[0]).0, q.z[0]) < 0.5 * (q.z[1] - q.z[0]))
-    {
         return;
     }
     let (i0, j0, i1, j1) = range(all);
@@ -85,7 +80,7 @@ pub(super) fn lay(
     }
     let last = st.parts.len() - 1;
     for (k, q) in st.parts.iter().enumerate() {
-        let line = st.stretch(q.s[0], q.s[1]);
+        let mut line = st.stretch(q.s[0], q.s[1]);
         if !overlaps(bound(&line)) {
             continue;
         }
@@ -94,7 +89,13 @@ pub(super) fn lay(
         }
         let sq = |ft: f64| (ft / SQUARE_FT) as f32;
         let ends = (k == 0) as u8 + 2 * (k == last) as u8;
-        let mut pts = vec![[q.treads as f32, ends as f32], [sq(st.wall), owns(geom::lerp(line[0], line[line.len() - 1], 0.5)) as u8 as f32], q.drop[0].map(|d| sq(d as f64)), q.drop[1].map(|d| sq(d as f64))];
+        // (A flight that dips on the way up is drawn from its own bottom.)
+        let mut drop = q.drop;
+        if q.treads > 0 && q.down() {
+            line.reverse();
+            drop = [[drop[1][1], drop[1][0]], [drop[0][1], drop[0][0]]];
+        }
+        let mut pts = vec![[q.treads as f32, ends as f32], [sq(st.wall), owns(geom::lerp(line[0], line[line.len() - 1], 0.5)) as u8 as f32], drop[0].map(|d| sq(d as f64)), drop[1].map(|d| sq(d as f64))];
         pts.extend(line.iter().map(&local));
         shapes.push(VectorShape { kind: ShapeKind::StoneStair, size: sq(st.width), pts });
     }
@@ -108,7 +109,7 @@ impl Stairs {
     /// Each square of the chunk a wall runs over, but the treads' and landings' own.
     pub(super) fn each_wall(&self, ox: f64, oy: f64, f: &mut dyn FnMut(usize)) {
         for &(a, b) in &self.walls {
-            let n = (crate::town::geom::dist(a, b) / 1.25).ceil().max(1.0) as usize;
+            let n = crate::core::ceil(crate::town::geom::dist(a, b) / 1.25).max(1.0) as usize;
             for j in 0..=n {
                 let p = crate::town::geom::lerp(a, b, j as f64 / n as f64);
                 let (x, y) = (crate::core::floor((p[0] - ox) / SQUARE_FT), crate::core::floor((p[1] - oy) / SQUARE_FT));
@@ -117,6 +118,19 @@ impl Stairs {
                 }
             }
         }
+    }
+
+    pub(super) fn any_near(&self) -> bool {
+        !self.near.is_empty()
+    }
+
+    pub(super) fn near(&mut self, st: &StoneStair) {
+        self.near.push((st.line.clone(), st.reach()));
+    }
+
+    /// Whether something `r` ft about `p` reaches over a stair.
+    pub(super) fn over(&self, p: [f64; 2], r: f64) -> bool {
+        self.near.iter().any(|(line, reach)| line.windows(2).any(|s| crate::town::geom::seg_dist(p, s[0], s[1]) < reach + r))
     }
 
     /// Whether anything of a stair is near the chunk.
