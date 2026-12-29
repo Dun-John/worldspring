@@ -11,6 +11,7 @@
   import { kindIcon, kindLabel, listedName, SETTLEMENT_KINDS, SITE_KINDS, unnamed } from './gazetteer';
   import Icon from './Icon.svelte';
   import NoteEditor from './NoteEditor.svelte';
+  import { tabs } from './roving';
   import { dropTyped } from './typed';
   import type { Here } from './Notebook.svelte';
   import type { AsideEntry, AsideGroup } from '../world/setaside';
@@ -86,16 +87,6 @@
     { key: 'sites', label: 'Sites', kinds: SITE_KINDS },
   ];
   const STRIP = [...TABS.map(({ key, label }) => ({ key, label })), { key: 'notes', label: 'With notes' }];
-  let strip = $state<HTMLElement>();
-  function tabKey(e: KeyboardEvent) {
-    const i = STRIP.findIndex((t) => t.key === tab);
-    const to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? STRIP.length - 1 : null;
-    if (to === null) return;
-    e.preventDefault();
-    const k = (to + STRIP.length) % STRIP.length;
-    tab = STRIP[k].key;
-    strip?.querySelectorAll<HTMLElement>('[role=tab]')[k]?.focus();
-  }
   /** What a layout's names are grouped under. */
   const CHILD_GROUPS: [string, string][] = [
     ['district', 'Districts'],
@@ -547,9 +538,9 @@
   {:else}
     <!-- (Stays put while the list scrolls under it.) -->
     <div class="find" bind:clientHeight={findH}>
-      <div class="ws-seg" role="tablist" aria-label="What to list" tabindex="-1" bind:this={strip} onkeydown={tabKey}>
+      <div class="ws-seg" role="tablist" aria-label="What to list" use:tabs>
         {#each STRIP as t (t.key)}
-          <button role="tab" id="gaz-tab-{t.key}" aria-selected={tab === t.key} aria-controls="gaz-tabpanel" tabindex={tab === t.key ? 0 : -1} class:on={tab === t.key} onclick={() => (tab = t.key)}>{t.label}</button>
+          <button role="tab" id="gaz-tab-{t.key}" aria-selected={tab === t.key} aria-controls="gaz-tabpanel" class:on={tab === t.key} onclick={() => (tab = t.key)}>{t.label}</button>
         {/each}
       </div>
       <input class="ws-input" type="search" placeholder={withNotes ? 'Find notes…' : 'Find a name or note…'} bind:value={q} aria-label={withNotes ? 'Find notes' : 'Find a name or note'} />

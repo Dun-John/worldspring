@@ -8,6 +8,7 @@
   import Icon from './Icon.svelte';
   import type { IconName } from './icons';
   import { foldOpen, setFold, shell } from './shell/layout.svelte';
+  import { radios } from './roving';
 
   interface Props {
     settings: GroundSettings;
@@ -78,9 +79,9 @@
 </script>
 
 <div class="ground">
-  <div class="ws-seg modes" role="radiogroup" aria-label="Tool">
+  <div class="ws-seg modes" role="radiogroup" use:radios aria-label="Tool">
     {#each MODES as m (m.key)}
-      <button class:on={settings.mode === m.key} aria-pressed={settings.mode === m.key} onclick={() => (settings.mode = m.key)} title="{m.label} ({m.kbd})"><Icon name={m.icon} size={16} />{m.label}</button>
+      <button class:on={settings.mode === m.key} role="radio" aria-checked={settings.mode === m.key} onclick={() => (settings.mode = m.key)} title="{m.label} ({m.kbd})"><Icon name={m.icon} size={16} />{m.label}</button>
     {/each}
   </div>
   {#if inside}
@@ -133,9 +134,9 @@
         </div>
       </details>
     {:else if settings.mode === 'hill'}
-      <div class="ws-seg" role="radiogroup" aria-label="Profile">
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Profile">
         {#each PROFILES as h (h.key)}
-          <button class:on={settings.hillProfile === h.key} aria-pressed={settings.hillProfile === h.key} onclick={() => (settings.hillProfile = h.key)} title={h.title}>{h.label}</button>
+          <button class:on={settings.hillProfile === h.key} role="radio" aria-checked={settings.hillProfile === h.key} onclick={() => (settings.hillProfile = h.key)} title={h.title}>{h.label}</button>
         {/each}
       </div>
       <label class="ws-slider">

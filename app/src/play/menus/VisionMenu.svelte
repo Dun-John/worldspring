@@ -6,6 +6,7 @@
   import type { HiddenItem, PlayController } from '../controller';
   import { FOG_COLORS, type Sight } from '../state';
   import Icon from '../../ui/Icon.svelte';
+  import { radios } from '../../ui/roving';
 
   interface Props {
     play: PlayController;
@@ -78,7 +79,7 @@
   {#if v.settings.fog}
     <div class="ws-opt choice">
       <span class="ws-opt-text"><span>Players see</span></span>
-      <div class="ws-seg tight" role="radiogroup" aria-label="Players see">
+      <div class="ws-seg tight" role="radiogroup" use:radios={{ hold: true }} aria-label="Players see">
         {#each SIGHT_OPTS as o (o.key)}
           <button class:on={v.settings.sight === o.key} role="radio" aria-checked={v.settings.sight === o.key} title={o.sub} onclick={() => play.setSettingsHere({ sight: o.key })}>{o.label}</button>
         {/each}
@@ -97,13 +98,13 @@
   {#if v.settings.fog}
     <div class="ws-opt" title="How the fog shows to the players here: a colour, or the map blurred so its rough layout shows">
       <span class="ws-opt-text"><span>Fog look</span></span>
-      <div class="ws-seg" role="group" aria-label="Fog look">
+      <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Fog look">
         {#each FOG_COLORS as c (c.color)}
-          <button class="swatch" aria-pressed={v.settings.look === c.color} title={c.name} aria-label={c.name} onclick={() => play.setSettingsHere({ look: c.color })}>
+          <button class="swatch" role="radio" aria-checked={v.settings.look === c.color} title={c.name} aria-label={c.name} onclick={() => play.setSettingsHere({ look: c.color })}>
             <span style:background={`#${c.color.toString(16).padStart(6, '0')}`}></span>
           </button>
         {/each}
-        <button aria-pressed={v.settings.look === 'blur'} title="The map blurred: its rough layout shows, no detail" onclick={() => play.setSettingsHere({ look: 'blur' })}>Blur</button>
+        <button role="radio" aria-checked={v.settings.look === 'blur'} title="The map blurred: its rough layout shows, no detail" onclick={() => play.setSettingsHere({ look: 'blur' })}>Blur</button>
       </div>
     </div>
   {/if}

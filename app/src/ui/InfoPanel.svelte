@@ -15,6 +15,7 @@
   import NoteEditor from './NoteEditor.svelte';
   import type { CardTab } from '../editor/tools/streets.svelte';
   import type { ComponentProps } from 'svelte';
+  import { menu, radios, tabs as tabKeys } from './roving';
 
   type Note = { text: string; tags?: string[]; at?: [number, number] };
   type Ref = { id: string; name: string };
@@ -171,43 +172,13 @@
     void [id, shown];
     body?.scrollTo(0, 0);
   });
-  let strip = $state<HTMLElement>();
-  function tabKey(e: KeyboardEvent) {
-    const i = tabs.findIndex((t) => t.key === shown);
-    const to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
-    if (to === null) return;
-    e.preventDefault();
-    const k = (to + tabs.length) % tabs.length;
-    onTab?.(tabs[k].key);
-    strip?.querySelectorAll<HTMLElement>('[role=tab]')[k]?.focus();
-  }
 
   const hasMenu = $derived(!!(settle?.onMove || settle?.onSketch || onHide || onDelete || onRestore || onRemove || onUnsettle));
-  let menuButton = $state<HTMLButtonElement>();
   function openMenu() {
     more = !more;
     confirmDelete = false;
     // (It hangs below the head: a phone's strip has no room for it.)
     if (more && docked && shell.snap === 'peek') shell.snap = 'half';
-  }
-  /** The menu opened: its first row takes the focus. */
-  const focusFirst = (el: HTMLElement) => el.querySelector<HTMLElement>('[role=menuitem]')?.focus();
-  function menuKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      more = false;
-      menuButton?.focus();
-      return;
-    }
-    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
-    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=menuitem]')];
-    rows[(rows.indexOf(document.activeElement as HTMLElement) + step + rows.length) % rows.length]?.focus();
-  }
-  /** Focus gone elsewhere (or a click outside): the menu shuts. */
-  function menuOut(e: FocusEvent) {
-    if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) more = confirmDelete = false;
   }
 
   const mi = (ft: number) => (ft / 5280).toFixed(1);
@@ -261,10 +232,10 @@
   {#if onUnsettle}<button class="ws-btn quiet" {role} onclick={() => ((more = false), onUnsettle())} title="Make the world again without it (a remake). What was made on it is set aside in Notes"><Icon name="trash" size={16} /> Delete</button>{/if}
 {/snippet}
 {#snippet tabStrip()}
-  <div class="ws-strip" role="tablist" aria-label="About {name}" tabindex="-1" bind:this={strip} onkeydown={tabKey}>
+  <div class="ws-strip" role="tablist" aria-label="About {name}" use:tabKeys>
     {#each tabs as t (t.key)}
       {@const waiting = waits(t.key)}
-      <button role="tab" id="place-tab-{t.key}" aria-selected={shown === t.key} aria-controls="place-tabpanel" tabindex={shown === t.key ? 0 : -1} onclick={() => onTab?.(t.key)}>
+      <button role="tab" id="place-tab-{t.key}" aria-selected={shown === t.key} aria-controls="place-tabpanel" onclick={() => onTab?.(t.key)}>
         <span>{t.label}{#if t.key === 'notes' && noted}<span class="badge" title="Notes, people and plots here"> {noted}</span>{/if}{#if waiting}<i class="dot" role="img" aria-label=", {waiting}" title={waiting}></i>{/if}</span>
       </button>
     {/each}
@@ -285,10 +256,10 @@
         <button class="name" title="Rename" aria-label="{name}: rename" onclick={startEdit}>{name}<span class="pen"><Icon name="pencil" size={14} /></span></button>
       {/if}
       {#if hasMenu && !play}
-        <div class="more-wrap" onfocusout={menuOut}>
-          <button bind:this={menuButton} class="ws-icon-btn" onclick={openMenu} aria-label="More" title="More" aria-haspopup="menu" aria-expanded={more}><Icon name="more" /></button>
+        <div class="more-wrap">
+          <button class="ws-icon-btn" onclick={openMenu} aria-label="More" title="More" aria-haspopup="menu" aria-expanded={more}><Icon name="more" /></button>
           {#if more}
-            <div class="menu ws-panel" role="menu" tabindex="-1" aria-label="More for {name}" onkeydown={menuKey} use:focusFirst>
+            <div class="menu ws-panel" role="menu" tabindex="-1" aria-label="More for {name}" use:menu={() => (more = confirmDelete = false)}>
               {@render menuRows('menuitem')}
             </div>
           {/if}
@@ -382,7 +353,7 @@
   {#snippet roofRow()}
     <div class="ws-field">
       Most roofs
-      <div class="roofs" role="radiogroup" aria-label="Most roofs">
+      <div class="roofs" role="radiogroup" use:radios={{ hold: true }} aria-label="Most roofs">
         <button class="ws-chip" class:on={!roof} role="radio" aria-checked={!roof} onclick={() => onRoof?.(null)} title="As its people and wealth have it">Auto</button>
         {#each ROOF_MATERIALS as m, i (m)}
           {@const name = m.replace(/_/g, ' ')}

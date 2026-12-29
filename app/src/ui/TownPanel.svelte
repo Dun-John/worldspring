@@ -19,6 +19,7 @@
   import { HAND_BRUSH_FT, isDrawMode, type StreetPick } from '../editor/streets';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons';
+  import { menu, radios } from './roving';
 
   interface Props {
     plan: TownPlan | null;
@@ -264,7 +265,7 @@
     </div>
   {/if}
   <div class="tools">
-    <div class="ws-seg modes" role="radiogroup" aria-label="Tool">
+    <div class="ws-seg modes" role="toolbar" aria-label="Tool">
       <button class:on={mode === choose.key || (!hand && isDrawMode(mode))} aria-pressed={mode === choose.key} onclick={() => ((reshapeOpen = drawOpen = false), onMode(choose.key))} title="{choose.label} ({choose.kbd})"><Icon name={choose.icon} size={16} />{choose.label}</button>
       {#if hand}
         <button class:on={!!drawing} aria-pressed={!!drawing} aria-haspopup="menu" aria-expanded={drawOpen} onclick={() => ((reshapeOpen = false), (drawOpen = !drawOpen))} title="Draw a street, paint open ground, or draw the town's wall"><Icon name={drawing?.icon ?? 'road'} size={16} />{drawing?.label ?? 'Draw'} ▾</button>
@@ -276,14 +277,14 @@
       {/if}
     </div>
     {#if drawOpen && hand}
-      <div class="menu ws-panel" role="menu" aria-label="Draw">
+      <div class="menu ws-panel" role="menu" aria-label="Draw" use:menu={() => (drawOpen = false)}>
         {#each DRAWS.filter((d) => (d.key === 'wall') === walls_) as m (m.key)}
           <button class="ws-btn quiet" class:on={mode === m.key} role="menuitem" onclick={() => ((drawOpen = false), onMode(m.key))}><Icon name={m.icon} size={16} /><span class="ws-grow">{m.label}</span><kbd>{m.kbd}</kbd></button>
         {/each}
       </div>
     {/if}
     {#if reshapeOpen}
-      <div class="menu ws-panel" role="menu" aria-label="Reshape">
+      <div class="menu ws-panel" role="menu" aria-label="Reshape" use:menu={() => (reshapeOpen = false)}>
         {#each reshape as m (m.key)}
           <button class="ws-btn quiet" class:on={mode === m.key} role="menuitem" onclick={() => ((reshapeOpen = false), onMode(m.key))}><Icon name={m.icon} size={16} /><span class="ws-grow">{m.label}</span><kbd>{m.kbd}</kbd></button>
         {/each}
@@ -304,9 +305,9 @@
   {#if streets && isDrawMode(mode)}
     <div class="row draw">
       {#if mode === 'street'}
-        <div class="ws-seg" role="radiogroup" aria-label="Street">
+        <div class="ws-seg" role="radiogroup" use:radios aria-label="Street">
           {#each DRAW_CLASSES as c (c)}
-            <button class:on={streetClass === c} aria-pressed={streetClass === c} onclick={() => (streetClass = c)} title="Draw a {CLASS_LABEL[c].toLowerCase()}">{c === 'main' ? 'Main' : 'Street'}</button>
+            <button class:on={streetClass === c} role="radio" aria-checked={streetClass === c} onclick={() => (streetClass = c)} title="Draw a {CLASS_LABEL[c].toLowerCase()}">{c === 'main' ? 'Main' : 'Street'}</button>
           {/each}
         </div>
       {:else if mode === 'area'}
@@ -402,10 +403,10 @@
         {#if selected.ward === 'park'}
           <div class="ws-field">
             Laid out as
-            <div class="ws-seg" role="radiogroup" aria-label="Laid out as">
-              <button class:on={!selected.park_by_hand} aria-pressed={!selected.park_by_hand} disabled={busy} onclick={() => set([{ patch: selected.patch, park: 'auto' }], 'park')} title="As the town has it: formal by the castle and the nobles, a common elsewhere">Auto</button>
+            <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Laid out as">
+              <button class:on={!selected.park_by_hand} role="radio" aria-checked={!selected.park_by_hand} disabled={busy} onclick={() => set([{ patch: selected.patch, park: 'auto' }], 'park')} title="As the town has it: formal by the castle and the nobles, a common elsewhere">Auto</button>
               {#each PARK_KINDS as k (k)}
-                <button class:on={!!selected.park_by_hand && selected.park === k} aria-pressed={!!selected.park_by_hand && selected.park === k} disabled={busy} onclick={() => set([{ patch: selected.patch, park: k }], 'park')} title={PARK_LABEL[k]}>{PARK_SHORT[k]}</button>
+                <button class:on={!!selected.park_by_hand && selected.park === k} role="radio" aria-checked={!!selected.park_by_hand && selected.park === k} disabled={busy} onclick={() => set([{ patch: selected.patch, park: k }], 'park')} title={PARK_LABEL[k]}>{PARK_SHORT[k]}</button>
               {/each}
             </div>
             {#if selected.park}<span class="ws-muted">{PARK_LABEL[selected.park]}: {PARK_HINT[selected.park]}</span>{/if}
@@ -413,10 +414,10 @@
         {:else}
           <div class="ws-field">
             <span title="How big a piece of ground each building stands on">Lot size</span>
-            <div class="ws-seg" role="radiogroup" aria-label="Lot size">
-              <button class:on={!selected.lots} aria-pressed={!selected.lots} disabled={busy} onclick={() => set([{ patch: selected.patch, lots: 'auto' }], 'lots')} title="As usual for its kind of area">Auto</button>
+            <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Lot size">
+              <button class:on={!selected.lots} role="radio" aria-checked={!selected.lots} disabled={busy} onclick={() => set([{ patch: selected.patch, lots: 'auto' }], 'lots')} title="As usual for its kind of area">Auto</button>
               {#each LOT_SIZES as l (l)}
-                <button class:on={selected.lots === l} aria-pressed={selected.lots === l} disabled={busy} onclick={() => set([{ patch: selected.patch, lots: l }], 'lots')}>{LOT_LABEL[l]}</button>
+                <button class:on={selected.lots === l} role="radio" aria-checked={selected.lots === l} disabled={busy} onclick={() => set([{ patch: selected.patch, lots: l }], 'lots')}>{LOT_LABEL[l]}</button>
               {/each}
             </div>
           </div>

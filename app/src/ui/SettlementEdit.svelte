@@ -30,6 +30,7 @@
   import { PIN_KINDS } from '../editor/sketcher';
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
+  import { radios } from './roving';
 
   interface Props {
     /** The tab shown (what is asked on one waits there while the other is looked at). */
@@ -239,7 +240,7 @@
       {@render after('economy')}
       <div class="row">
         <span class="key">Size</span>
-        <div class="ws-seg ws-grow" role="radiogroup" aria-label="Size">
+        <div class="ws-seg ws-grow" role="radiogroup" use:radios={{ hold: true }} aria-label="Size">
           {#each ['village', 'town'] as t (t)}
             <button role="radio" aria-checked={chosen('size', tier) === t} class:on={chosen('size', tier) === t} disabled={busy} onclick={() => (tier === t ? drop() : void change('size', t, { tier: t as 'village' | 'town' }, `Will lay it out anew as a ${t}.`))}>{cap(t)}</button>
           {/each}
@@ -270,7 +271,7 @@
         </label>
         <div class="row stack">
           <span class="key">Size{@render later(own.changed?.tier)}</span>
-          <div class="ws-seg four" role="radiogroup" aria-label="Size">
+          <div class="ws-seg four" role="radiogroup" use:radios={{ hold: true }} aria-label="Size">
             {#each TIERS as t (t)}
               <button role="radio" aria-checked={own.tier === t} class:on={own.tier === t} disabled={busy} onclick={() => own.tier !== t && void waitFor({ tier: t })}>{cap(t)}</button>
             {/each}

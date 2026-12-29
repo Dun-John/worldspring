@@ -4,6 +4,7 @@
   import type { WaterKind } from '../../gen/protocol';
   import { LAVA_WIDTHS, type LavaSettings } from '../../editor/water';
   import ToolPanel from './ToolPanel.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     lava: LavaSettings;
@@ -27,9 +28,9 @@
 
 <ToolPanel title="Lava" {near} {peek} zoomText="draw it" {onZoomIn} changing={waterPicked ? changing : undefined} onRemove={onWaterRemove} {onDone}>
   {#if !waterPicked}
-    <div class="ws-seg" role="radiogroup" aria-label="Shape">
-      <button class:on={lava.brush} aria-pressed={lava.brush} onclick={() => (lava = { ...lava, brush: true })} title="Paint a river of lava along a stroke">Lava river</button>
-      <button class:on={!lava.brush} aria-pressed={!lava.brush} onclick={() => (lava = { ...lava, brush: false })} title="Outline a pit of lava">Lava pit</button>
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Shape">
+      <button class:on={lava.brush} role="radio" aria-checked={lava.brush} onclick={() => (lava = { ...lava, brush: true })} title="Paint a river of lava along a stroke">Lava river</button>
+      <button class:on={!lava.brush} role="radio" aria-checked={!lava.brush} onclick={() => (lava = { ...lava, brush: false })} title="Outline a pit of lava">Lava pit</button>
     </div>
   {/if}
   {#if lavaLine}

@@ -11,6 +11,7 @@
   import { shell } from '../ui/shell/layout.svelte';
   import Icon from '../ui/Icon.svelte';
   import type { IconName } from '../ui/icons';
+  import { radios } from '../ui/roving';
 
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 
@@ -117,28 +118,28 @@
       <div class="bar">
         <div class="modes">
           {#if v.tool === 'token'}
-            <div class="ws-seg roles" role="radiogroup" aria-label="New token's role">
+            <div class="ws-seg roles" role="radiogroup" use:radios aria-label="New token's role">
               {#each ROLES as [k, label, title] (k)}<button class:on={draftRole(v.draft) === k} role="radio" aria-checked={draftRole(v.draft) === k} {title} onclick={() => setDraftRole(k)}>{label}</button>{/each}
             </div>
           {:else if v.tool === 'shape'}
-            <div class="ws-seg" role="radiogroup" aria-label="Shape">
+            <div class="ws-seg" role="radiogroup" use:radios aria-label="Shape">
               {#each SHAPES as [s, icon, label] (s)}
                 <button class="icon" class:on={v.shapeKind === s} role="radio" aria-checked={v.shapeKind === s} aria-label={label} title={label} onclick={() => setShape(s, null)}><Icon name={icon} size={16} /></button>
               {/each}
             </div>
-            <div class="swatches" role="radiogroup" aria-label="Colour">
+            <div class="swatches" role="radiogroup" use:radios aria-label="Colour">
               {#each SHAPE_COLORS as c, i (c)}
                 {@const name = COLOR_NAMES[i] ?? 'Colour'}
                 <button class="sw" class:on={v.shapeColor === c} role="radio" aria-checked={v.shapeColor === c} style:background={hex(c)} aria-label={name} title={name} onclick={() => setShape(null, c)}></button>
               {/each}
             </div>
           {:else if fog}
-            <div class="ws-seg" role="radiogroup" aria-label="What the brush does">
+            <div class="ws-seg" role="radiogroup" use:radios aria-label="What the brush does">
               <button role="radio" aria-checked={paintReveal} class:on={paintReveal} title="The brush reveals (shift-drag hides)" onclick={() => setPaint(true)}><Icon name="eye" size={16} />Reveal</button>
               <button role="radio" aria-checked={!paintReveal} class:on={!paintReveal} title="The brush hides (shift-drag reveals)" onclick={() => setPaint(false)}><Icon name="eye-off" size={16} />Hide</button>
             </div>
             {#if v.surface || v.tool === 'hex'}
-              <div class="ws-seg" role="radiogroup" aria-label="Fog brush">
+              <div class="ws-seg" role="radiogroup" use:radios aria-label="Fog brush">
                 <button role="radio" aria-checked={v.tool === 'fog'} class:on={v.tool === 'fog'} onclick={() => onTool('fog')} title="Reveal or hide any area ({PLAY_TOOL.fog.kbd})">Area</button>
                 <button role="radio" aria-checked={v.tool === 'hex'} class:on={v.tool === 'hex'} onclick={() => onTool('hex')} title="Explore hexes, for a hex crawl ({PLAY_TOOL.hex.kbd})">Hexes</button>
               </div>

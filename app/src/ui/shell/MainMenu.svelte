@@ -8,6 +8,7 @@
   import Icon from '../Icon.svelte';
   import { theme, type ThemePref } from '../theme.svelte';
   import { shell } from './layout.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     world: WorldFile;
@@ -77,7 +78,7 @@
     <div class="blk">Display</div>
     <div class="look">
       <Icon name="moon" /> Look
-      <div class="ws-seg" role="radiogroup" aria-label="Look">
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Look">
         {#each LOOKS as [v, label, tip] (v)}
           <button role="radio" aria-checked={theme.pref === v} class:on={theme.pref === v} title={tip} onclick={() => theme.set(v)}>{label}</button>
         {/each}

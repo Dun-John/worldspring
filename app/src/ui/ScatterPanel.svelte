@@ -17,6 +17,7 @@
   import InHand from './InHand.svelte';
   import ItemPicker, { type PickItem } from './ItemPicker.svelte';
   import { foldOpen, setFold, shell } from './shell/layout.svelte';
+  import { radios } from './roving';
 
   interface Props {
     settings: ScatterSettings;
@@ -184,8 +185,8 @@
     </div>
     <div class="ws-field">
       Cover
-      <div class="ws-seg">
-        {#each COVER as c, i (c)}<button class:on={form.meta.cover === i} onclick={() => form && (form.meta.cover = i)}>{c === 'Three-quarters' ? '¾' : c}</button>{/each}
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Cover">
+        {#each COVER as c, i (c)}<button class:on={form.meta.cover === i} role="radio" aria-checked={form.meta.cover === i} onclick={() => form && (form.meta.cover = i)}>{c === 'Three-quarters' ? '¾' : c}</button>{/each}
       </div>
     </div>
     <label class="switch"><span class="ws-grow">Blocks movement</span><input type="checkbox" class="ws-switch" bind:checked={form.meta.blocks_move} /></label>
@@ -199,9 +200,9 @@
   </div>
 {:else}
   <div class="scatter">
-    <div class="ws-seg" role="radiogroup" aria-label="Mode">
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Mode">
       {#each MODES as [m, label, ic, key] (m)}
-        <button class:on={settings.mode === m} aria-pressed={settings.mode === m} title="{label} ({key})" onclick={() => setMode(m)}><Icon name={ic} size={16} />{label}</button>
+        <button class:on={settings.mode === m} role="radio" aria-checked={settings.mode === m} title="{label} ({key})" onclick={() => setMode(m)}><Icon name={ic} size={16} />{label}</button>
       {/each}
     </div>
     {#if inside}

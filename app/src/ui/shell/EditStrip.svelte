@@ -6,6 +6,7 @@
   import Icon from '../Icon.svelte';
   import { EDIT_TOOLS, GROUPS, TOOL, type GroupKey, type ToolKey } from './editTools';
   import { shell } from './layout.svelte';
+  import { radios, tabs } from '../roving';
 
   interface Props {
     /** The tool open. */
@@ -51,16 +52,16 @@
       <Icon name={TOOL[tool].icon} size={16} /><b>{TOOL[tool].label}</b><span class="ws-grow"></span><span class="ws-muted">Change tool</span><Icon name="chevron-down" size={16} />
     </button>
   {:else}
-  <div class="ws-strip groups" role="tablist" aria-label="What to change">
+  <div class="ws-strip groups" role="tablist" aria-label="What to change" use:tabs>
     {#each GROUPS as g (g.key)}
       <button role="tab" aria-selected={lit === g.key} class:has={openGroup === g.key} title={g.label} onclick={() => pick(g.key)}>
         <Icon name={g.icon} size={16} /><span>{g.label}</span>
       </button>
     {/each}
   </div>
-  <div class="ws-seg tools" class:idle={selecting && !tapped} role="radiogroup" aria-label={GROUPS.find((g) => g.key === shell.group)?.label}>
+  <div class="ws-seg tools" class:idle={selecting && !tapped} role="radiogroup" use:radios={{ hold: true }} aria-label={GROUPS.find((g) => g.key === shell.group)?.label}>
     {#each tools as t (t.key)}
-      <button class:on={tool === t.key} aria-pressed={tool === t.key} class:off={!!off[t.key] && tool !== t.key} aria-disabled={!!off[t.key] && tool !== t.key} title={tip(t.key)} onclick={() => onTool(t.key)}>
+      <button class:on={tool === t.key} role="radio" aria-checked={tool === t.key} class:off={!!off[t.key] && tool !== t.key} aria-disabled={!!off[t.key] && tool !== t.key} title={tip(t.key)} onclick={() => onTool(t.key)}>
         <Icon name={t.icon} size={16} /><span>{t.short}</span>
       </button>
     {/each}

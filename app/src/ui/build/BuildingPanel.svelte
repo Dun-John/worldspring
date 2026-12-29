@@ -9,6 +9,7 @@
   import type { IconName } from '../icons';
   import BuildingOptions from './BuildingOptions.svelte';
   import ToolPanel from './ToolPanel.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     settings: BuildSettings;
@@ -40,9 +41,9 @@
 {#snippet changing()}Editing <b>{editing}</b>{/snippet}
 
 <ToolPanel title="Building" {near} {peek} {onZoomIn} changing={editing ? changing : undefined} {onDone}>
-  <div class="ws-seg" role="radiogroup" aria-label="Shape">
+  <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Shape">
     {#each SHAPES as s (s.key)}
-      <button class:on={settings.shape === s.key} aria-pressed={settings.shape === s.key} onclick={() => shape(s.key)} title="{s.label} ({s.kbd})"><Icon name={s.icon} size={16} />{s.label}</button>
+      <button class:on={settings.shape === s.key} role="radio" aria-checked={settings.shape === s.key} onclick={() => shape(s.key)} title="{s.label} ({s.kbd})"><Icon name={s.icon} size={16} />{s.label}</button>
     {/each}
   </div>
   <!-- (What it is and its storeys show; its roof and the rest fold.) -->

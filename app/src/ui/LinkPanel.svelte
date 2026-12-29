@@ -7,6 +7,7 @@
   import { LINK_WAYS, type LinkEdit } from '../gen/protocol';
   import Icon from './Icon.svelte';
   import { WAY_ICONS } from './icons';
+  import { radios } from './roving';
 
   interface Props {
     /** The place and level in view ("" on the surface). */
@@ -40,7 +41,7 @@
     {#if onRooms}<button class="ws-btn quiet" onclick={onRooms} title="Back to the rooms (J)"><Icon name="room" size={16} /> Rooms</button>{/if}
     <b class="grow">Stairs &amp; passages</b>
   </div>
-  <div class="ws-seg tight" role="radiogroup" aria-label="Way">
+  <div class="ws-seg tight" role="radiogroup" use:radios={{ hold: true }} aria-label="Way">
     {#each LINK_WAYS as w (w)}
       <button class:on={(chosen?.link.way ?? way) === w} role="radio" aria-checked={(chosen?.link.way ?? way) === w} title={cap(w)} onclick={() => (chosen ? onChange(chosen.id, { way: w }) : (way = w))}><Icon name={WAY_ICONS[w]} size={16} /><span class="w">{cap(w)}</span></button>
     {/each}

@@ -5,6 +5,7 @@
   // small ✎ opens the designer.
   import type { InteriorState } from '../render/MapView';
   import Icon from './Icon.svelte';
+  import { radios } from './roving';
 
   interface Props {
     state: InteriorState;
@@ -30,7 +31,7 @@
     <div class="ws-muted level" title={state.id.startsWith('w:') ? 'The sewers run on wherever you look; tap a ladder, grate or shaft for the ways on' : undefined}>{current?.name ?? ''}</div>
     {#if current?.way}<div class="ws-muted level" title="The way to {current.way.replace(/^(up|down) to /, '')} on this level">{current.way}</div>{/if}
   </div>
-  <div class="levels" role="radiogroup">
+  <div class="levels" role="radiogroup" use:radios={{ hold: true }} aria-label="Level">
     {#each order as l (l.i)}
       <button role="radio" aria-checked={l.i === state.level} class:on={l.i === state.level} onclick={() => onLevel(l.i)} title="{l.name} ({l.i > state.level ? ']' : '['})">{label(l.z)}</button>
     {/each}

@@ -11,6 +11,7 @@
   import { KIND_LABEL, tracer } from './trace/tracer.svelte';
   import { TRACE_KINDS, type TraceKind } from './trace/types';
   import { PIN_KINDS, type EditTool, type PinTier, type Sketcher, type ToolSettings } from './sketcher';
+  import { radios } from '../ui/roving';
 
   interface Props {
     sketcher: Sketcher;
@@ -193,9 +194,9 @@
 </script>
 
 <div class="sketch">
-  <div class="ws-strip" role="toolbar" aria-label="Sketch tools">
+  <div class="ws-strip" role="radiogroup" use:radios aria-label="Sketch tools">
     {#each TOOLS as [id, icon, label, key] (id)}
-      <button aria-pressed={settings.tool === id} title="{label} ({key})" aria-label={label} onclick={() => (settings.tool = id)}><Icon name={icon} size={18} /></button>
+      <button role="radio" aria-checked={settings.tool === id} title="{label} ({key})" aria-label={label} onclick={() => (settings.tool = id)}><Icon name={icon} size={18} /></button>
     {/each}
   </div>
   {#if !peek}
@@ -223,19 +224,19 @@
       </label>
     {/if}
     {#if settings.tool === 'volcano'}
-      <div class="ws-seg" role="radiogroup" aria-label="Kind of volcano">
-        {#each VOLCANOES as [k, label] (k)}<button class:on={settings.volcano === k} onclick={() => (settings.volcano = k)}>{label}</button>{/each}
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Kind of volcano">
+        {#each VOLCANOES as [k, label] (k)}<button class:on={settings.volcano === k} role="radio" aria-checked={settings.volcano === k} onclick={() => (settings.volcano = k)}>{label}</button>{/each}
       </div>
-      <div class="ws-seg" role="radiogroup" aria-label="Activity">
-        {#each ACTIVITY as [a, label] (a)}<button class:on={settings.activity === a} onclick={() => (settings.activity = a)}>{label}</button>{/each}
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Activity">
+        {#each ACTIVITY as [a, label] (a)}<button class:on={settings.activity === a} role="radio" aria-checked={settings.activity === a} onclick={() => (settings.activity = a)}>{label}</button>{/each}
       </div>
     {/if}
     {#if settings.tool === 'lake'}
       <div class="ws-field">
         Water level
-        <div class="ws-seg" role="radiogroup" aria-label="Water level">
-          <button class:on={settings.level === null} onclick={() => (settings.level = null)}>Natural</button>
-          <button class:on={settings.level !== null} onclick={() => (settings.level ??= 500)}>Set</button>
+        <div class="ws-seg" role="radiogroup" use:radios aria-label="Water level">
+          <button class:on={settings.level === null} role="radio" aria-checked={settings.level === null} onclick={() => (settings.level = null)}>Natural</button>
+          <button class:on={settings.level !== null} role="radio" aria-checked={settings.level !== null} onclick={() => (settings.level ??= 500)}>Set</button>
         </div>
       </div>
       {#if settings.level !== null}
@@ -253,23 +254,23 @@
           {#each PAINT_BIOMES as [id, label] (id)}<option value={id}>{label}</option>{/each}
         </select>
       </label>
-      <div class="ws-seg" role="radiogroup" aria-label="How it paints">
-        <button class:on={!settings.fill} onclick={() => (settings.fill = false)}>Brush</button>
-        <button class:on={settings.fill} onclick={() => (settings.fill = true)}>Fill outline</button>
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="How it paints">
+        <button class:on={!settings.fill} role="radio" aria-checked={!settings.fill} onclick={() => (settings.fill = false)}>Brush</button>
+        <button class:on={settings.fill} role="radio" aria-checked={settings.fill} onclick={() => (settings.fill = true)}>Fill outline</button>
       </div>
     {/if}
     {#if hasEdges}
       <div class="ws-field">
         Edges
-        <div class="ws-seg" role="radiogroup" aria-label="Edges">
-          <button class:on={!settings.hard} onclick={() => (settings.hard = false)}>Natural</button>
-          <button class:on={settings.hard} onclick={() => (settings.hard = true)}>Exact</button>
+        <div class="ws-seg" role="radiogroup" use:radios aria-label="Edges">
+          <button class:on={!settings.hard} role="radio" aria-checked={!settings.hard} onclick={() => (settings.hard = false)}>Natural</button>
+          <button class:on={settings.hard} role="radio" aria-checked={settings.hard} onclick={() => (settings.hard = true)}>Exact</button>
         </div>
       </div>
     {/if}
     {#if settings.tool === 'pin'}
-      <div class="ws-seg" role="radiogroup" aria-label="Settlement size">
-        {#each TIERS as [t, label] (t)}<button class:on={settings.tier === t} onclick={() => (settings.tier = t)}>{label}</button>{/each}
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Settlement size">
+        {#each TIERS as [t, label] (t)}<button class:on={settings.tier === t} role="radio" aria-checked={settings.tier === t} onclick={() => (settings.tier = t)}>{label}</button>{/each}
       </div>
       <label class="ws-field">
         Economy
@@ -299,9 +300,9 @@
     {/if}
     {#if settings.tool === 'region'}
       <input class="ws-input" placeholder="Name" bind:value={settings.name} aria-label="Name" />
-      <div class="ws-seg" role="radiogroup" aria-label="How it names">
-        <button class:on={!settings.regionOutline} onclick={() => (settings.regionOutline = false)}>Click</button>
-        <button class:on={settings.regionOutline} onclick={() => (settings.regionOutline = true)}>Draw round</button>
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="How it names">
+        <button class:on={!settings.regionOutline} role="radio" aria-checked={!settings.regionOutline} onclick={() => (settings.regionOutline = false)}>Click</button>
+        <button class:on={settings.regionOutline} role="radio" aria-checked={settings.regionOutline} onclick={() => (settings.regionOutline = true)}>Draw round</button>
       </div>
       <label class="ws-field">
         {settings.regionOutline ? 'A region of' : 'Names'}
@@ -311,8 +312,8 @@
       </label>
     {/if}
     {#if settings.tool === 'road'}
-      <div class="ws-seg" role="radiogroup" aria-label="Kind of road">
-        {#each ROADS as [k, label] (k)}<button class:on={settings.road === k} onclick={() => (settings.road = k)}>{label}</button>{/each}
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Kind of road">
+        {#each ROADS as [k, label] (k)}<button class:on={settings.road === k} role="radio" aria-checked={settings.road === k} onclick={() => (settings.road = k)}>{label}</button>{/each}
       </div>
     {/if}
     {#if NAMED[settings.tool] && !(settings.tool === 'road' && settings.road === 'none')}

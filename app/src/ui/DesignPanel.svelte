@@ -24,6 +24,7 @@
   import ItemPicker, { type PickItem } from './ItemPicker.svelte';
   import { remember, remembered, shell } from './shell/layout.svelte';
   import { sentence } from './gazetteer';
+  import { radios } from './roving';
 
   interface Props {
     designer: SiteDesigner;
@@ -210,11 +211,11 @@
 <div class="design">
   {#if !peek}<div class="site">Designing <b>{name}</b> <span class="ws-muted">· {building ? (lv?.name ?? '') : `level ${level + 1} of ${draft?.levels.length ?? 1}`}</span></div>{/if}
   <!-- (Each with its name; folded down to one row of icons, the name of the one chosen under them.) -->
-  <div class="tools" class:row={peek} role="toolbar" aria-label="Design tools" style:--tools={tools.length + (onLinks ? 1 : 0)}>
+  <div class="tools" class:row={peek} role="radiogroup" use:radios aria-label="Design tools" style:--tools={tools.length + (onLinks ? 1 : 0)}>
     {#each tools as t (t.key)}
-      <button class="ws-icon-btn" aria-pressed={settings.mode === t.key} title="{t.label} ({t.kbd})" aria-label={t.label} onclick={() => (settings = { ...settings, mode: t.key })}><Icon name={t.icon} size={peek ? 20 : 16} />{#if !peek}<span>{t.label}</span>{/if}</button>
+      <button class="ws-icon-btn" role="radio" aria-checked={settings.mode === t.key} title="{t.label} ({t.kbd})" aria-label={t.label} onclick={() => (settings = { ...settings, mode: t.key })}><Icon name={t.icon} size={peek ? 20 : 16} />{#if !peek}<span>{t.label}</span>{/if}</button>
     {/each}
-    {#if onLinks}<button class="ws-icon-btn" aria-pressed="false" title="Stairs & passages (J): stairs, ladders, passages to another level or place below ground" aria-label="Stairs & passages" onclick={onLinks}><Icon name="link" size={peek ? 20 : 16} />{#if !peek}<span>Passages</span>{/if}</button>{/if}
+    {#if onLinks}<button class="ws-icon-btn" title="Stairs & passages (J): stairs, ladders, passages to another level or place below ground" aria-label="Stairs & passages" onclick={onLinks}><Icon name="link" size={peek ? 20 : 16} />{#if !peek}<span>Passages</span>{/if}</button>{/if}
   </div>
   {#if peek}<div class="ws-muted">{tool?.label}</div>{/if}
   {#if settings.mode === 'prop' && (held || settings.prop)}
@@ -267,8 +268,8 @@
     {#if settings.mode === 'room' || settings.mode === 'corridor' || settings.mode === 'rock'}
       <div class="ws-field">
         Brush
-        <div class="ws-seg">
-          {#each [1, 2, 3] as w (w)}<button class:on={settings.width === w} onclick={() => (settings.width = w)}>{w} square{w > 1 ? 's' : ''}</button>{/each}
+        <div class="ws-seg" role="radiogroup" use:radios aria-label="Brush">
+          {#each [1, 2, 3] as w (w)}<button class:on={settings.width === w} role="radio" aria-checked={settings.width === w} onclick={() => (settings.width = w)}>{w} square{w > 1 ? 's' : ''}</button>{/each}
         </div>
       </div>
     {/if}
@@ -278,19 +279,19 @@
     {#if settings.mode === 'door'}
       <div class="ws-field">
         Kind
-        <div class="ws-seg">
-          <button class:on={!settings.portcullis} title="Doors (again: a secret door)" onclick={() => (settings.portcullis = false)}>Door</button>
-          <button class:on={!!settings.portcullis} title="An iron grate: shut, it stops a step but not the eye; in play the DM raises and lowers it" onclick={() => (settings.portcullis = true)}>Portcullis</button>
+        <div class="ws-seg" role="radiogroup" use:radios aria-label="Kind of door">
+          <button class:on={!settings.portcullis} role="radio" aria-checked={!settings.portcullis} title="Doors (again: a secret door)" onclick={() => (settings.portcullis = false)}>Door</button>
+          <button class:on={!!settings.portcullis} role="radio" aria-checked={!!settings.portcullis} title="An iron grate: shut, it stops a step but not the eye; in play the DM raises and lowers it" onclick={() => (settings.portcullis = true)}>Portcullis</button>
         </div>
       </div>
     {/if}
     {#if settings.mode === 'door'}
       <div class="ws-field">
         Lock
-        <div class="ws-seg locks">
-          <button class:on={settings.lock === 0} title="Plain and secret doors" onclick={() => (settings.lock = 0)}>None</button>
+        <div class="ws-seg locks" role="radiogroup" use:radios aria-label="Lock">
+          <button class:on={settings.lock === 0} role="radio" aria-checked={settings.lock === 0} title="Plain and secret doors" onclick={() => (settings.lock = 0)}>None</button>
           {#each LOCKS as c (c)}
-            <button class:on={settings.lock === c} title="{lookName('key', c)} lock: its key is the {lookName('key', c).toLowerCase()} one" aria-label="{lookName('key', c)} lock" onclick={() => (settings.lock = c)}>
+            <button class:on={settings.lock === c} role="radio" aria-checked={settings.lock === c} title="{lookName('key', c)} lock: its key is the {lookName('key', c).toLowerCase()} one" aria-label="{lookName('key', c)} lock" onclick={() => (settings.lock = c)}>
               <span class="swatch" style:background={'#' + lockColor(c).toString(16).padStart(6, '0')}></span>
             </button>
           {/each}
@@ -301,11 +302,13 @@
     {#if settings.mode === 'terrain' && !building}
       <div class="ws-field">
         Paint
-        {#each TERRAINS as row, r (r)}
-          <div class="ws-seg">
-            {#each row as [k, label] (k)}<button class:on={settings.terrain === k} onclick={() => (settings.terrain = k)}>{label}</button>{/each}
-          </div>
-        {/each}
+        <div class="rows" role="radiogroup" use:radios aria-label="Paint">
+          {#each TERRAINS as row, r (r)}
+            <div class="ws-seg" role="presentation">
+              {#each row as [k, label] (k)}<button class:on={settings.terrain === k} role="radio" aria-checked={settings.terrain === k} onclick={() => (settings.terrain = k)}>{label}</button>{/each}
+            </div>
+          {/each}
+        </div>
         {#if settings.terrain && SPANS.has(settings.terrain)}<span class="ws-hint">Lies over water or a chasm (or bare floor): walkable.</span>
         {:else if settings.terrain && TERRAIN.has(settings.terrain)}<span class="ws-hint">{settings.terrain === 'water_deep' || settings.terrain === 'chasm' ? 'Blocks movement, not sight.' : settings.terrain === 'lava' ? 'Burns whoever steps in (10d10 fire); nothing else stands on it.' : 'Walkable, difficult going.'}</span>{/if}
       </div>
@@ -348,8 +351,8 @@
         {#if !building}
           <div class="ws-field">
             Floor
-            <div class="ws-seg">
-              {#each [0, 5, 10] as f (f)}<button class:on={room.raise_ft === f} onclick={() => designer.setRoom(ri, { raise_ft: f })}>{f ? `Raised ${f} ft` : 'Level'}</button>{/each}
+            <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Floor">
+              {#each [0, 5, 10] as f (f)}<button class:on={room.raise_ft === f} role="radio" aria-checked={room.raise_ft === f} onclick={() => designer.setRoom(ri, { raise_ft: f })}>{f ? `Raised ${f} ft` : 'Level'}</button>{/each}
             </div>
           </div>
           <label class="switch">
@@ -431,6 +434,11 @@
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 2px;
+  }
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
   .look {
     max-width: 16em;

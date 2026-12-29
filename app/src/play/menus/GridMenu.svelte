@@ -7,6 +7,7 @@
   import type { PlayController } from '../controller';
   import type { Hex } from '../../render/hex';
   import HexSettings from '../../ui/HexSettings.svelte';
+  import { radios } from '../../ui/roving';
 
   interface Props {
     play: PlayController;
@@ -74,7 +75,7 @@
   </label>
   <div class="ws-opt">
     <span class="ws-opt-text">Players see</span>
-    <div class="ws-seg" role="radiogroup" aria-label="The hexes the players see">
+    <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="The hexes the players see">
       {#each HEX_MODES as [m, label, title] (m)}<button role="radio" aria-checked={v.hexMode === m} class:on={v.hexMode === m} {title} onclick={() => play.setHexMode(m)}>{label}</button>{/each}
     </div>
   </div>

@@ -9,6 +9,7 @@
   import { OPEN_COLOURS, fillColour, type StreetPick } from '../editor/streets';
   import { WARD_COLOURS } from '../editor/town';
   import Icon from './Icon.svelte';
+  import { radios } from './roving';
 
   interface Props {
     streets: StreetPlan;
@@ -153,9 +154,9 @@
 {#if street}
   <section class="card" aria-label="Street">
     <div class="title"><span class="ws-grow"><b>{CLASS_LABEL[street.class]}</b><span class="ws-muted"> · {ft(street.width)} wide, set back {ft(street.set_l)} and {ft(street.set_r)}{street.bridge ? ', a bridge' : ''}</span></span></div>
-    <div class="ws-seg" role="radiogroup" aria-label="Class">
+    <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Class">
       {#each CLASSES as c (c)}
-        <button class:on={street.class === c} aria-pressed={street.class === c} disabled={busy} onclick={() => street.class !== c && onStreet({ op: 'set_street', street: street.id, class: c }, 'class')}>{CLASS_SHORT[c]}</button>
+        <button class:on={street.class === c} role="radio" aria-checked={street.class === c} disabled={busy} onclick={() => street.class !== c && onStreet({ op: 'set_street', street: street.id, class: c }, 'class')}>{CLASS_SHORT[c]}</button>
       {/each}
     </div>
     <div class="nums">
@@ -172,9 +173,9 @@
           <button class="ws-icon-btn" disabled={busy} onclick={() => onStreet({ op: 'remove_row', row: r.id }, 'row')} title="Delete this row" aria-label="Delete this row"><Icon name="trash" size={16} /></button>
         </div>
       {/each}
-      <div class="ws-seg" role="radiogroup" aria-label="Side">
+      <div class="ws-seg" role="radiogroup" use:radios aria-label="Side">
         {#each [['l', 'Left'], ['r', 'Right'], ['both', 'Both']] as [k, label] (k)}
-          <button class:on={rowSide === k} aria-pressed={rowSide === k} onclick={() => (rowSide = k as typeof rowSide)} title={k === 'both' ? 'Both sides of the street' : `The ${label.toLowerCase()} side, going the way it was drawn`}>{label}</button>
+          <button class:on={rowSide === k} role="radio" aria-checked={rowSide === k} onclick={() => (rowSide = k as typeof rowSide)} title={k === 'both' ? 'Both sides of the street' : `The ${label.toLowerCase()} side, going the way it was drawn`}>{label}</button>
         {/each}
       </div>
       <div class="nums">
@@ -212,11 +213,11 @@
       <span class="ws-grow" title="A block: the ground between streets"><b>{fillLabel(block.fill)}</b>{#if block.district}<span class="ws-muted"> · {names[block.district] ?? block.district}</span>{/if}</span>
     </div>
     {#if block.kept}<span class="ws-muted">Its buildings as they were laid out, until its streets or fill change.</span>{/if}
-    <div class="ws-seg" role="radiogroup" aria-label="Fill">
-      <button class:on={block.fill.kind === 'generated'} aria-pressed={block.fill.kind === 'generated'} disabled={busy} onclick={() => fillKind('generated')} title="Lots and buildings laid out for you, by the kind of area">Buildings</button>
-      <button class:on={block.fill.kind === 'hand'} aria-pressed={block.fill.kind === 'hand'} disabled={busy} onclick={() => fillKind('hand')} title="Left empty, for buildings drawn in Build">By hand</button>
-      <button class:on={block.fill.kind === 'open'} aria-pressed={block.fill.kind === 'open'} disabled={busy} onclick={() => fillKind('open')} title="Open ground: a square, a park, a market, a cemetery…">Open</button>
-      <button class:on={block.fill.kind === 'castle'} aria-pressed={block.fill.kind === 'castle'} disabled={busy} onclick={() => fillKind('castle')} title="A castle on the block's outline: curtain, towers, keep and yard">Castle</button>
+    <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Fill">
+      <button class:on={block.fill.kind === 'generated'} role="radio" aria-checked={block.fill.kind === 'generated'} disabled={busy} onclick={() => fillKind('generated')} title="Lots and buildings laid out for you, by the kind of area">Buildings</button>
+      <button class:on={block.fill.kind === 'hand'} role="radio" aria-checked={block.fill.kind === 'hand'} disabled={busy} onclick={() => fillKind('hand')} title="Left empty, for buildings drawn in Build">By hand</button>
+      <button class:on={block.fill.kind === 'open'} role="radio" aria-checked={block.fill.kind === 'open'} disabled={busy} onclick={() => fillKind('open')} title="Open ground: a square, a park, a market, a cemetery…">Open</button>
+      <button class:on={block.fill.kind === 'castle'} role="radio" aria-checked={block.fill.kind === 'castle'} disabled={busy} onclick={() => fillKind('castle')} title="A castle on the block's outline: curtain, towers, keep and yard">Castle</button>
     </div>
     {#if block.fill.kind === 'generated'}
       {@const f = block.fill}
@@ -229,19 +230,19 @@
       </label>
       <div class="ws-field">
         <span title="How big a piece of ground each building stands on">Lot size</span>
-        <div class="ws-seg" role="radiogroup" aria-label="Lot size">
-          <button class:on={!f.lots} aria-pressed={!f.lots} disabled={busy} onclick={() => f.lots && setFill({ ...f, lots: undefined })} title="As usual for its kind of area">Auto</button>
+        <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Lot size">
+          <button class:on={!f.lots} role="radio" aria-checked={!f.lots} disabled={busy} onclick={() => f.lots && setFill({ ...f, lots: undefined })} title="As usual for its kind of area">Auto</button>
           {#each LOT_SIZES as l (l)}
-            <button class:on={f.lots === l} aria-pressed={f.lots === l} disabled={busy} onclick={() => f.lots !== l && setFill({ ...f, lots: l })}>{LOT_LABEL[l]}</button>
+            <button class:on={f.lots === l} role="radio" aria-checked={f.lots === l} disabled={busy} onclick={() => f.lots !== l && setFill({ ...f, lots: l })}>{LOT_LABEL[l]}</button>
           {/each}
         </div>
       </div>
       <div class="ws-field">
         Height
-        <div class="ws-seg" role="radiogroup" aria-label="Height">
+        <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Height">
           {#each HEIGHTS as h (h)}
             {@const on = (f.height ?? 'usual') === h}
-            <button class:on aria-pressed={on} disabled={busy} title={HEIGHT_HINT[h]} onclick={() => !on && setFill({ ...f, height: h === 'usual' ? undefined : h })}>{HEIGHT_LABEL[h]}</button>
+            <button class:on role="radio" aria-checked={on} disabled={busy} title={HEIGHT_HINT[h]} onclick={() => !on && setFill({ ...f, height: h === 'usual' ? undefined : h })}>{HEIGHT_LABEL[h]}</button>
           {/each}
         </div>
       </div>
@@ -253,19 +254,19 @@
       {#if !block.kept}
         <div class="ws-field">
           Keep
-          <div class="ws-seg" role="radiogroup" aria-label="Keep">
+          <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Keep">
             {#each [['', 'Auto'], ['square', 'Square'], ['round', 'Round']] as [k, label] (k)}
               {@const on = (f.keep_shape ?? '') === k}
-              <button class:on aria-pressed={on} disabled={busy} onclick={() => !on && setFill({ ...f, keep_shape: (k || undefined) as 'square' | 'round' | undefined })}>{label}</button>
+              <button class:on role="radio" aria-checked={on} disabled={busy} onclick={() => !on && setFill({ ...f, keep_shape: (k || undefined) as 'square' | 'round' | undefined })}>{label}</button>
             {/each}
           </div>
         </div>
         <div class="ws-field">
           Moat
-          <div class="ws-seg" role="radiogroup" aria-label="Moat">
+          <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Moat">
             {#each [['', 'Auto'], ['none', 'None'], ['dry', 'Dry'], ['wet', 'Wet']] as [k, label] (k)}
               {@const on = (f.moat ?? '') === k}
-              <button class:on aria-pressed={on} disabled={busy} onclick={() => !on && setFill({ ...f, moat: (k || undefined) as 'none' | 'dry' | 'wet' | undefined })}>{label}</button>
+              <button class:on role="radio" aria-checked={on} disabled={busy} onclick={() => !on && setFill({ ...f, moat: (k || undefined) as 'none' | 'dry' | 'wet' | undefined })}>{label}</button>
             {/each}
           </div>
         </div>

@@ -6,6 +6,7 @@
   import ToolPanel from './ToolPanel.svelte';
   import { PATH_KINDS, PATH_WIDTH } from '../../editor/paths';
   import { WARDS, categoriesOf, label } from './util';
+  import { radios } from '../roving';
 
   interface Props {
     row: RowSettings;
@@ -36,9 +37,9 @@
 </script>
 
 <ToolPanel title="Row" {near} {peek} {onZoomIn} startOver {onDrop} {quick} place="Place the row" {onPlace}>
-  <div class="ws-seg" role="radiogroup" aria-label="Side">
+  <div class="ws-seg" role="radiogroup" use:radios aria-label="Side">
     {#each SIDES as s (s.key)}
-      <button class:on={row.side === s.key} aria-pressed={row.side === s.key} onclick={() => (row.side = s.key)}>{s.label}</button>
+      <button class:on={row.side === s.key} role="radio" aria-checked={row.side === s.key} onclick={() => (row.side = s.key)}>{s.label}</button>
     {/each}
   </div>
   <label class="switch">
@@ -46,9 +47,9 @@
     <input type="checkbox" class="ws-switch" bind:checked={row.road.on} />
   </label>
   {#if row.road.on}
-    <div class="ws-seg" role="radiogroup" aria-label="Road kind">
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Road kind">
       {#each PATH_KINDS as k (k.key)}
-        <button class:on={row.road.kind === k.key} aria-pressed={row.road.kind === k.key} onclick={() => (row.road = { ...row.road, kind: k.key, width: k.width })}>{k.label}</button>
+        <button class:on={row.road.kind === k.key} role="radio" aria-checked={row.road.kind === k.key} onclick={() => (row.road = { ...row.road, kind: k.key, width: k.width })}>{k.label}</button>
       {/each}
     </div>
     <div class="ws-hint">In a town it becomes one of its streets.</div>
@@ -99,9 +100,9 @@
       <span>Gaps</span><output>{Math.round(row.gaps * 100)}%</output>
       <input type="range" min="0" max="0.5" step="0.05" bind:value={row.gaps} />
     </label>
-    <div class="ws-seg" role="radiogroup" aria-label="Facing">
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Facing">
       {#each FACINGS as f (f.label)}
-        <button class:on={stamp.facing === f.deg} aria-pressed={stamp.facing === f.deg} onclick={() => (stamp.facing = f.deg)} title={f.deg == null ? 'Front toward the nearest street' : `Front toward the ${f.label.toLowerCase()}`}>{f.label}</button>
+        <button class:on={stamp.facing === f.deg} role="radio" aria-checked={stamp.facing === f.deg} onclick={() => (stamp.facing = f.deg)} title={f.deg == null ? 'Front toward the nearest street' : `Front toward the ${f.label.toLowerCase()}`}>{f.label}</button>
       {/each}
     </div>
     <label class="switch">

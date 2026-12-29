@@ -2,6 +2,7 @@
   // The overland hex grid's settings (a fold, or bare on Layers' own page for them): size, tops, line, opacity, colour, numbers and the
   // offset. They are the world's, so they change as edits (Layers, Play's Grid menu).
   import { HEX_OFFSET_MI, HEX_OPACITY, HEX_SIZE_MI, HEX_WIDTH_PX, type Hex } from '../render/hex';
+  import { radios } from './roving';
 
   interface Props {
     /** The world's hex grid, and whether it was ever set. */
@@ -49,9 +50,9 @@
   <div class="two">
     <div class="ws-field">
       Tops
-      <div class="ws-seg">
-        <button aria-pressed={hg.flat} onclick={() => commit({ flat: true })}>Flat</button>
-        <button aria-pressed={!hg.flat} onclick={() => commit({ flat: false })}>Pointy</button>
+      <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Tops">
+        <button role="radio" aria-checked={hg.flat} onclick={() => commit({ flat: true })}>Flat</button>
+        <button role="radio" aria-checked={!hg.flat} onclick={() => commit({ flat: false })}>Pointy</button>
       </div>
     </div>
     <label class="ws-field">

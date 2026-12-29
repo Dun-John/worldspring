@@ -20,6 +20,7 @@
   import type { NotesTab } from './shell/layout.svelte';
   import { dropTyped, flushTyped, typed } from './typed';
   import Icon from './Icon.svelte';
+  import { menu, radios } from './roving';
 
   type Tab = 'npcs' | 'plots';
 
@@ -263,9 +264,9 @@
         <span class="ws-grow"></span>
         {#if npc.location}<button class="ws-btn" onclick={() => onGo(id)} title="Go to where they are"><Icon name="target" size={16} /> Go to</button>{/if}
         <div class="more-wrap">
-          <button class="ws-icon-btn" onclick={() => ((more = !more), (confirmDelete = false))} aria-label="More" aria-expanded={more}><Icon name="more" /></button>
+          <button class="ws-icon-btn" onclick={() => ((more = !more), (confirmDelete = false))} aria-label="More" aria-haspopup="menu" aria-expanded={more}><Icon name="more" /></button>
           {#if more}
-            <div class="menu ws-panel" role="menu">
+            <div class="menu ws-panel" role="menu" aria-label="More for {npc.name}" use:menu={() => (more = confirmDelete = false)}>
               {#if playing}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), onToken(id))}><Icon name="token" size={16} /> Drop as token</button>{/if}
               {#if npc.portrait}<button class="ws-btn quiet" role="menuitem" onclick={() => ((more = false), setNpc({ portrait: undefined }))}><Icon name="image" size={16} /> Remove portrait</button>{/if}
               <button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} role="menuitem" onclick={remove}><Icon name="trash" size={16} /> {confirmDelete ? 'Delete for good?' : 'Delete'}</button>
@@ -323,8 +324,8 @@
         <button class="ws-btn" class:quiet={!confirmDelete} class:danger={confirmDelete} onclick={remove}><Icon name="trash" size={16} /> {confirmDelete ? 'Delete for good?' : 'Delete'}</button>
       </div>
       {@render line(plot.title, (v, was) => savePlot(id, () => ({ title: v.trim() || was })), { label: 'Title', title: true })}
-      <div class="ws-seg" role="radiogroup" aria-label="Status">
-        {#each PLOT_STATUSES as s (s)}<button class:on={plot.status === s} onclick={() => setPlot({ status: s })}>{s.charAt(0).toUpperCase() + s.slice(1)}</button>{/each}
+      <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Status">
+        {#each PLOT_STATUSES as s (s)}<button class:on={plot.status === s} role="radio" aria-checked={plot.status === s} onclick={() => setPlot({ status: s })}>{s.charAt(0).toUpperCase() + s.slice(1)}</button>{/each}
       </div>
       <label class="ws-field">What is going on{@render lines(5, plot.text, (v) => savePlot(id, () => ({ text: v })))}</label>
       <section>

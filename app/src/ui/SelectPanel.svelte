@@ -10,6 +10,7 @@
   import Icon from './Icon.svelte';
   import ToolPanel from './build/ToolPanel.svelte';
   import { shell } from './shell/layout.svelte';
+  import { radios } from './roving';
 
   interface Props {
     sel: SelectTools;
@@ -60,7 +61,7 @@
 {/snippet}
 
 {#snippet drag()}
-  <div class="ws-seg" role="radiogroup" aria-label="Drag draws">
+  <div class="ws-seg" role="radiogroup" use:radios aria-label="Drag draws">
     <button class:on={!sel.lasso} role="radio" aria-checked={!sel.lasso} onclick={() => (sel.lasso = false)}>Box</button>
     <button class:on={sel.lasso} role="radio" aria-checked={sel.lasso} onclick={() => (sel.lasso = true)}>Lasso</button>
   </div>

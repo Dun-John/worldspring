@@ -6,6 +6,7 @@
   import Icon from '../Icon.svelte';
   import type { IconName } from '../icons';
   import ToolPanel from './ToolPanel.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     cross: CrossSettings;
@@ -64,7 +65,7 @@
 {/snippet}
 
 <ToolPanel title="Crossing" {near} {peek} zoomText="put one down" {onZoomIn} more={cross.kind === 'bridge' ? shops : undefined} changing={crossEditing ? changing : undefined} onRemove={onCrossRemove} {onDone}>
-  <div class="ws-seg" role="radiogroup" aria-label="Crossing">
+  <div class="ws-seg" role="radiogroup" use:radios aria-label="Crossing">
     {#each KINDS as k (k.key)}
       <button
         class:on={cross.kind === k.key}
@@ -75,9 +76,9 @@
     {/each}
   </div>
   {#if cross.kind === 'bridge'}
-    <div class="ws-seg" role="radiogroup" aria-label="Built of">
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Built of">
       {#each MATERIALS as m (m.key)}
-        <button class:on={cross.material === m.key} aria-pressed={cross.material === m.key} onclick={() => (cross = { ...cross, material: m.key })}>{m.label}</button>
+        <button class:on={cross.material === m.key} role="radio" aria-checked={cross.material === m.key} onclick={() => (cross = { ...cross, material: m.key })}>{m.label}</button>
       {/each}
     </div>
   {/if}

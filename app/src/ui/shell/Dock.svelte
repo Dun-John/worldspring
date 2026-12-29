@@ -23,6 +23,7 @@
   // (peek), half the screen and all of it. The body is told when only the strip shows.
   import type { Snippet } from 'svelte';
   import Icon from '../Icon.svelte';
+  import { tabs as tabKeys } from '../roving';
   import { shell, type Snap } from './layout.svelte';
 
   interface Props {
@@ -51,6 +52,8 @@
   let { title, icon, tabs, tab, onTab, onClose, back, actions, ask, waiting = null, strip, bare = false, children }: Props = $props();
 
   const peek = $derived(shell.phone ? shell.snap === 'peek' : shell.collapsed);
+  /** The tab strip shows: the body is the tab's panel. */
+  const tabbed = $derived(!!tabs?.length && !(strip && peek));
 
   // Room the dock takes, for what is anchored beside it (the right edge on wide screens, the
   // bottom on phones; the sheet's height is read once it settles).
@@ -142,11 +145,13 @@
       <button class="ws-icon-btn" onclick={onClose} aria-label="Close {title}" title="Close"><Icon name="x" /></button>
     </header>{/if}
     {#if strip}{@render strip(peek)}{/if}
-    {#if tabs?.length && !(strip && peek)}
-      <div class="ws-strip pad" role="tablist">
+    {#if tabs?.length && tabbed}
+      <div class="ws-strip pad" role="tablist" aria-label={title} use:tabKeys>
         {#each tabs as t (t.key)}
           <button
             role="tab"
+            id="dock-tab-{t.key}"
+            aria-controls="dock-tabpanel"
             aria-selected={tab === t.key}
             class:on={tab === t.key}
             disabled={t.disabled && tab !== t.key}
@@ -169,7 +174,7 @@
     {/if}
   </div>
   {#if ask}<div class="ask">{@render ask()}</div>{/if}
-  <div class="body" role="presentation" onpointerdown={bodyDown} onpointermove={move} onpointerup={up} onpointercancel={() => (drag = null)}>
+  <div class="body" role={tabbed ? 'tabpanel' : 'presentation'} id={tabbed ? 'dock-tabpanel' : undefined} aria-labelledby={tabbed ? `dock-tab-${tab}` : undefined} onpointerdown={bodyDown} onpointermove={move} onpointerup={up} onpointercancel={() => (drag = null)}>
     {@render children(peek)}
   </div>
 </aside>

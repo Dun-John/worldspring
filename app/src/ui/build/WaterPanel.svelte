@@ -4,6 +4,7 @@
   import type { WaterKind } from '../../gen/protocol';
   import { BRUSH_WIDTHS, DEPTHS, POND_BELOW_FT, type WaterSettings } from '../../editor/water';
   import ToolPanel from './ToolPanel.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     water: WaterSettings;
@@ -40,9 +41,9 @@
 
 <ToolPanel title="Water" {near} {peek} zoomText="draw it" {onZoomIn} changing={waterPicked ? changing : undefined} onRemove={onWaterRemove} {onDone}>
   {#if !waterPicked}
-    <div class="ws-seg" role="radiogroup" aria-label="Shape">
-      <button class:on={water.brush} aria-pressed={water.brush} onclick={() => (water = { ...water, brush: true })} title="Paint water along a stroke">Brush</button>
-      <button class:on={!water.brush} aria-pressed={!water.brush} onclick={() => (water = { ...water, brush: false })} title="Outline the water">Polygon</button>
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Shape">
+      <button class:on={water.brush} role="radio" aria-checked={water.brush} onclick={() => (water = { ...water, brush: true })} title="Paint water along a stroke">Brush</button>
+      <button class:on={!water.brush} role="radio" aria-checked={!water.brush} onclick={() => (water = { ...water, brush: false })} title="Outline the water">Polygon</button>
     </div>
   {/if}
   {#if waterLine}
@@ -75,9 +76,9 @@
       }}
     />
   </label>
-  <div class="ws-seg" role="radiogroup" aria-label="Shore">
-    <button class:on={!waterDug} aria-pressed={!waterDug} onclick={() => (waterPicked ? onWaterChange({ dug: false }) : (water = { ...water, dug: false }))} title="A natural curve round the points">Natural</button>
-    <button class:on={waterDug} aria-pressed={waterDug} onclick={() => (waterPicked ? onWaterChange({ dug: true }) : (water = { ...water, dug: true }))} title="Straight sides, rounded corners, a stone edge">Dug</button>
+  <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Shore">
+    <button class:on={!waterDug} role="radio" aria-checked={!waterDug} onclick={() => (waterPicked ? onWaterChange({ dug: false }) : (water = { ...water, dug: false }))} title="A natural curve round the points">Natural</button>
+    <button class:on={waterDug} role="radio" aria-checked={waterDug} onclick={() => (waterPicked ? onWaterChange({ dug: true }) : (water = { ...water, dug: true }))} title="Straight sides, rounded corners, a stone edge">Dug</button>
   </div>
   {#snippet always()}
     <!-- (On a phone's strip too: its name, and how to draw one, are all there is to it.) -->

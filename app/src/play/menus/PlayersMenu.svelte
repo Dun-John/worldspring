@@ -7,6 +7,7 @@
   import Icon from '../../ui/Icon.svelte';
   import { shell } from '../../ui/shell/layout.svelte';
   import { online } from '../../online/online.svelte';
+  import { radios } from '../../ui/roving';
 
   interface Props {
     play: PlayController;
@@ -85,7 +86,7 @@
   {/if}
   <div class="ws-opt-head">What they see</div>
   <div class="ws-opt choice">
-    <div class="ws-seg tight" role="radiogroup" aria-label="The players' view">
+    <div class="ws-seg tight" role="radiogroup" use:radios={{ hold: true }} aria-label="The players' view">
       <button class:on={v.mode === 'free'} role="radio" aria-checked={v.mode === 'free'} onclick={() => play.setFollow(false, false)} title="Players move their own view">Free</button>
       <button class:on={v.mode === 'me'} role="radio" aria-checked={v.mode === 'me'} onclick={() => play.setFollow(true, false)} title="Their view goes where you look, now and as you move">Follow me</button>
       <button class:on={v.mode === 'party'} role="radio" aria-checked={v.mode === 'party'} onclick={() => play.setFollowTarget('party')} title="Their view goes where the PCs are and keeps them all in sight">Follow party</button>

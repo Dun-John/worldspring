@@ -8,6 +8,7 @@
   import Icon from '../Icon.svelte';
   import { remember, remembered } from '../shell/layout.svelte';
   import type { WorldDraft } from './draft.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     draft: WorldDraft;
@@ -186,9 +187,9 @@
         {#if g.relief}
           <div class="ws-field">
             Local relief
-            <div class="ws-seg" role="group" aria-label="Local relief" aria-describedby="gen-relief">
-              <button aria-pressed={!legacyRelief} onclick={() => (draft.p.legacy_relief = false)}>Rolling</button>
-              <button aria-pressed={legacyRelief} onclick={() => (draft.p.legacy_relief = true)}>Classic knolls</button>
+            <div class="ws-seg" role="radiogroup" use:radios aria-label="Local relief" aria-describedby="gen-relief">
+              <button role="radio" aria-checked={!legacyRelief} onclick={() => (draft.p.legacy_relief = false)}>Rolling</button>
+              <button role="radio" aria-checked={legacyRelief} onclick={() => (draft.p.legacy_relief = true)}>Classic knolls</button>
             </div>
             <div class="ws-hint" id="gen-relief">The small rises and dips on battlemaps. Classic knolls scatters separate mounds and hollows, as older worlds had, instead of rolling ground.</div>
           </div>
@@ -196,9 +197,9 @@
         {#if g.tree}
           <div class="ws-field">
             Great tree
-            <div class="ws-seg" role="group" aria-label="Great tree" aria-describedby="gen-tree">
-              <button aria-pressed={greatTrees} onclick={() => (draft.p.great_trees = true)}>In one city</button>
-              <button aria-pressed={!greatTrees} onclick={() => (draft.p.great_trees = false)}>None</button>
+            <div class="ws-seg" role="radiogroup" use:radios aria-label="Great tree" aria-describedby="gen-tree">
+              <button role="radio" aria-checked={greatTrees} onclick={() => (draft.p.great_trees = true)}>In one city</button>
+              <button role="radio" aria-checked={!greatTrees} onclick={() => (draft.p.great_trees = false)}>None</button>
             </div>
             <div class="ws-hint" id="gen-tree">A tree as big as a castle in one of the world's cities, with houses among its roots.</div>
           </div>
@@ -206,9 +207,9 @@
         {#if g.roads}
           <div class="ws-field">
             Roads
-            <div class="ws-seg" role="group" aria-label="Roads">
-              <button aria-pressed={generated} onclick={() => (draft.p.generated_roads = true)}>Generated</button>
-              <button aria-pressed={!generated} onclick={() => (draft.p.generated_roads = false)}>Only drawn</button>
+            <div class="ws-seg" role="radiogroup" use:radios aria-label="Roads">
+              <button role="radio" aria-checked={generated} onclick={() => (draft.p.generated_roads = true)}>Generated</button>
+              <button role="radio" aria-checked={!generated} onclick={() => (draft.p.generated_roads = false)}>Only drawn</button>
             </div>
           </div>
           {#if !generated}<div class="ws-hint">
@@ -218,8 +219,8 @@
         {#if g.wind}
           <div class="ws-field">
             Winds
-            <div class="ws-seg" role="group" aria-label="Winds">
-              {#each WINDS as [w, label] (w)}<button aria-pressed={p.wind === w} onclick={() => (draft.p.wind = w)}>{label}</button>{/each}
+            <div class="ws-seg" role="radiogroup" use:radios aria-label="Winds">
+              {#each WINDS as [w, label] (w)}<button role="radio" aria-checked={p.wind === w} onclick={() => (draft.p.wind = w)}>{label}</button>{/each}
             </div>
           </div>
         {/if}

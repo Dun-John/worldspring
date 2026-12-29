@@ -7,6 +7,7 @@
   import type { QuickInfo } from '../BuildPanel.svelte';
   import BuildingOptions from './BuildingOptions.svelte';
   import ToolPanel from './ToolPanel.svelte';
+  import { radios } from '../roving';
 
   interface Props {
     stamp: StampSettings;
@@ -33,9 +34,9 @@
 
 <!-- (What it is and Place it show; its storeys, roof and the rest fold.) -->
 <ToolPanel title="Stamp" {near} {peek} {onZoomIn} {quick} place="Place it" {onPlace}>
-  <div class="ws-seg" role="radiogroup" aria-label="Size">
+  <div class="ws-seg" role="radiogroup" use:radios aria-label="Size">
     {#each STAMP_SIZES as z (z.key)}
-      <button class:on={stamp.size === z.key} aria-pressed={stamp.size === z.key} onclick={() => (stamp.size = z.key)}>{z.label}</button>
+      <button class:on={stamp.size === z.key} role="radio" aria-checked={stamp.size === z.key} onclick={() => (stamp.size = z.key)}>{z.label}</button>
     {/each}
   </div>
   {#if !peek}<BuildingOptions bind:settings {funcs} {editing} {onSave} part="main" floors="rest" />{/if}

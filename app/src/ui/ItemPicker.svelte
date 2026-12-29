@@ -32,6 +32,7 @@
   import { paintThumb, type ThumbSheet } from '../render/thumbs';
   import Icon from './Icon.svelte';
   import { store, stored } from './shell/layout.svelte';
+  import { radios } from './roving';
 
   interface Props {
     items: PickItem[];
@@ -171,14 +172,14 @@
 <div class="picker">
   <div class="top">
     <input class="ws-input ws-grow" type="search" placeholder="Find…" bind:value={find} onkeydown={keydown} aria-label="Find by name or group (Enter takes the first)" />
-    <div class="ws-seg" role="radiogroup" aria-label="Show as">
-      <button class:on={view === 'pictures'} aria-pressed={view === 'pictures'} title="Pictures in groups" aria-label="Pictures" onclick={() => setView('pictures')}><Icon name="grid" size={16} /></button>
-      <button class:on={view === 'az'} aria-pressed={view === 'az'} title="One list, A–Z" aria-label="A to Z" onclick={() => setView('az')}><Icon name="list" size={16} /></button>
+    <div class="ws-seg" role="radiogroup" use:radios aria-label="Show as">
+      <button class:on={view === 'pictures'} role="radio" aria-checked={view === 'pictures'} title="Pictures in groups" aria-label="Pictures" onclick={() => setView('pictures')}><Icon name="grid" size={16} /></button>
+      <button class:on={view === 'az'} role="radio" aria-checked={view === 'az'} title="One list, A–Z" aria-label="A to Z" onclick={() => setView('az')}><Icon name="list" size={16} /></button>
     </div>
   </div>
-  <div class="chips">
+  <div class="chips" role="radiogroup" use:radios aria-label="Which to show">
     {#each chips as g (g)}
-      <button class="ws-chip" class:on={filter === g} aria-pressed={filter === g} onclick={() => (filter = g)}>{g}</button>
+      <button class="ws-chip" class:on={filter === g} role="radio" aria-checked={filter === g} onclick={() => (filter = g)}>{g}</button>
     {/each}
   </div>
 
