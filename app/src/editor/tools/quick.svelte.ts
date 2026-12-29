@@ -1,6 +1,7 @@
 // Edit › Build › Stamp, Row, Plot, and castles and walls: the menus' state, the ghosts and the
 // changes they make (one undo step each). Build passes in the mode, the armed tools and its own
 // menu's settings (`QuickHost`) and re-exports the fields App reads.
+import { STAMP_FT_PER_PX } from '../reach';
 import { untrack } from 'svelte';
 import type { Created, Edits, BlockFill, RowRoadAnswer } from '../../gen/protocol';
 import { fillColour } from '../streets';
@@ -110,6 +111,7 @@ export function quickTools(app: BuildHost, host: QuickHost) {
   async function stampPlace(at: Pt | null = stampLast) {
     const tool = host.armed()?.stamp;
     if (!at || !tool) return;
+    if (1 / app.view.cam.ppf >= STAMP_FT_PER_PX) return void app.toast('Zoom in closer to put a building down');
     const r = await app.view.gen.stamp(stampAsk(at[0], at[1]));
     if (!r || 'error' in r) return app.toast(r ? sentence(r.error) : 'The map could not answer: try again');
     const id = `c:${(app.edits.created ?? []).length}`;

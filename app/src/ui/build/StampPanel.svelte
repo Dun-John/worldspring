@@ -34,7 +34,7 @@
 </script>
 
 <!-- (What it is and Place it show; its storeys, roof and the rest fold.) -->
-<ToolPanel title="Stamp" {near} {peek} {onZoomIn} {quick} place="Place it" {onPlace}>
+<ToolPanel title="Stamp" {near} {peek} zoomText="put one down" {onZoomIn} {quick} place="Place it" {onPlace}>
   <div class="ws-seg" role="radiogroup" use:radios aria-label="Size">
     {#each STAMP_SIZES as z (z.key)}
       <button class:on={stamp.size === z.key} role="radio" aria-checked={stamp.size === z.key} onclick={() => (stamp.size = z.key)}>{z.label}</button>
@@ -46,7 +46,7 @@
   {/snippet}
   {#snippet more()}
     <label class="switch">
-      <span class="ws-grow">Clear the way<span class="ws-muted"> · the town’s own buildings under it go</span></span>
+      <span class="ws-grow">Clear the way<span class="ws-muted">{' · '}the town’s own buildings under it go</span></span>
       <input type="checkbox" class="ws-switch" bind:checked={stamp.clear} />
     </label>
     <BuildingOptions bind:settings {funcs} {editing} {onSave} part="rest" floors="rest" />

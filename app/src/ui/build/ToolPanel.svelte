@@ -15,7 +15,7 @@
     near: boolean;
     /** Only the strip (the panel is folded down). */
     peek?: boolean;
-    /** What the tool does once close enough (the "Zoom in" line: "Zoom in to L14 or a battlemap to {zoomText}."). */
+    /** What the tool does once close enough (the "Zoom in" line: "Zoom in closer to {zoomText}."; not while something is being changed: its options work from anywhere). */
     zoomText?: string;
     onZoomIn: () => void;
     /** What is being changed (the line's words), else nothing is. */
@@ -74,9 +74,9 @@
   </div>
 {/if}
 {@render children?.()}
-{#if !near}
+{#if !near && !changing}
   <div class="zoom">
-    <span class="ws-grow">Zoom in to {shell.reachWhere()} to {zoomText}.</span>
+    <span class="ws-grow">Zoom in closer to {zoomText}.</span>
     <button class="ws-btn" onclick={onZoomIn}><Icon name="plus" size={16} /> Zoom in</button>
   </div>
 {/if}

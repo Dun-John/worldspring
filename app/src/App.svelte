@@ -5,7 +5,7 @@
   import type { Conflict, Created, Edits, Feature, NamedPlaces, NameEntry, Note, Npc, Overlay, Plateau, Plot, StreetRequest, Stroke, TownRequest, WorldFile, WorldParams, GenIslet, Thing, Water } from './gen/protocol';
   import { townUnderlay, underlay } from './editor/trace/underlay.svelte';
   import { tracer } from './editor/trace/tracer.svelte';
-  import { BUILD_FT_PER_PX, reachOf, type ReachKind } from './editor/reach';
+  import { BUILD_FT_PER_PX, reachOf, STAMP_FT_PER_PX, type ReachKind } from './editor/reach';
   import { Sketcher, drawsLand, scaleStrokes, type ToolSettings } from './editor/sketcher';
   import ShortcutsHelp from './ui/shell/ShortcutsHelp.svelte';
   import AccountDialog from './ui/shell/AccountDialog.svelte';
@@ -126,7 +126,6 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   const progress = $derived(hud?.progress ?? null);
   const status = $derived(hud?.status ?? '');
   /** Close enough to draw buildings. */
-  const near = $derived((hud?.ftPerPx ?? 99) < BUILD_FT_PER_PX);
   const battlemapTier = $derived(hud?.tier === 'Battlemap');
   let bench = $state<BenchResult | null>(null);
   let benchRunning = $state(false);
@@ -2240,7 +2239,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     view.flyTo({ cx, cy, zoom: clampZoom(Math.max(view.cam.zoom, reachNow().zoom)) });
   }
   /** The open Edit tool can't act yet (the map is too far out): the pointer says so over the map. */
-  const outOfReach = $derived((buildOn && B.buildMode !== 'select' && !near) || (groundOn && !inside && !G.groundNear));
+  const outOfReach = $derived((buildOn && B.buildMode !== 'select' && !B.buildEditing && !B.worksEditing && !near) || (groundOn && !inside && !G.groundNear));
   $effect(() => {
     container?.classList.toggle('ws-noreach', outOfReach);
   });
@@ -2250,11 +2249,10 @@ import { pocketTools } from './editor/tools/pockets.svelte';
   const editTool = $derived<ToolKey | null>(
     shell.section === 'edit' ? toolOf({ tab: shell.tabs.edit, buildMode: B.buildMode, townPart: T.townPart, selectPurpose: Sel.purpose, linkOn: L.linkOn }) : null,
   );
-  /** Edit's header: the tool open, or the group looked at while its own is another. */
+  /** Edit's header: the tool open (whose panel is under it, whatever group is looked at). */
   const editTitle = $derived.by(() => {
     if (!editTool || editTool === 'select') return 'Edit';
-    const { group, label } = TOOL[editTool];
-    return group === shell.group ? label : (GROUPS.find((g) => g.key === shell.group)?.label ?? label);
+    return TOOL[editTool].label;
   });
   shell.toolNow = () => editTool;
   $effect(() => {

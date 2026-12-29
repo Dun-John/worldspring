@@ -88,7 +88,7 @@
     <div class="zoom"><span class="ws-grow">Go back out to shape the ground.</span></div>
   {:else if !near}
     <div class="zoom">
-      <span class="ws-grow">Zoom in to {shell.reachWhere()} to {settings.mode === 'hill' ? 'raise a hill' : settings.mode === 'select' ? 'choose a hill' : 'shape the ground'}.</span>
+      <span class="ws-grow">Zoom in closer to {settings.mode === 'hill' ? 'raise a hill' : settings.mode === 'select' ? 'choose a hill' : 'shape the ground'}.</span>
       <button class="ws-btn" onclick={onZoomIn}><Icon name="plus" size={16} /> Zoom in</button>
     </div>
   {/if}

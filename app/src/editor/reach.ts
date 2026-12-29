@@ -1,8 +1,10 @@
-// How close the map must be for a tool to act: one place for the numbers, the banner's words and where Zoom in flies.
+// How close the map must be for a tool to act: one place for the numbers, the banner and where Zoom in flies.
 import { TILE_N, type Geom } from '../gen/protocol';
 
 /** Build tools (buildings, roads, water, docks, castle...) act below this many feet per pixel. */
 export const BUILD_FT_PER_PX = 2;
+/** One building set down whole needs only be seen where it lands. */
+export const STAMP_FT_PER_PX = 8;
 /** The Ground brushes need the battlemap: below this many feet per pixel. */
 export const GROUND_FT_PER_PX = 0.7;
 /** Hill also works on the map's finest levels: this many below the top. */
@@ -11,8 +13,6 @@ export const HILL_LEVELS_BELOW_TOP = 3;
 export type ReachKind = 'build' | 'ground' | 'hill';
 
 export interface Reach {
-  /** For the banner: "Zoom in to {where} to ...". */
-  where: string;
   /** The camera zoom to fly to (log2 of pixels per foot). */
   zoom: number;
 }
@@ -30,6 +30,6 @@ export function reachOf(kind: ReachKind, geom: Pick<Geom, 'domain_ft' | 'max_lev
   let level: number;
   if (kind === 'hill') level = Math.max(0, geom.max_level - HILL_LEVELS_BELOW_TOP);
   else level = Math.floor(Math.log2((geom.domain_ft * resolution) / (TILE_N * ft)));
-  if (level > geom.max_level) return { where: 'a battlemap', zoom: minZoom + 0.05 };
-  return { where: `L${level} or a battlemap`, zoom: Math.max(levelZoom(geom, resolution, level), kind === 'hill' ? -99 : minZoom) + 0.02 };
+  if (level > geom.max_level) return { zoom: minZoom + 0.05 };
+  return { zoom: Math.max(levelZoom(geom, resolution, level), kind === 'hill' ? -99 : minZoom) + 0.02 };
 }
