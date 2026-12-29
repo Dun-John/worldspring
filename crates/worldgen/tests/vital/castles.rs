@@ -584,7 +584,9 @@ fn castle_moats() {
 // v63 underground
 
 /// Castles' built stone stairs (`town::stonestair`): every square of one stands at its treads' line, open to walk and with
-/// nothing on it, no two steps apart by more than a stair climbs, and a chunk's halo is the next chunk's squares.
+/// nothing on it (no way underground either), no two steps apart by more than a stair climbs, and a chunk's halo is the
+/// next chunk's squares. Ground levelled by hand under one of its flights takes the whole of it away in every chunk, and so
+/// does its street's removal.
 #[test]
 fn castle_stairs() {
     use worldgen::battlemap::{HS, SQ, SQUARE_FT, Surface};
@@ -595,14 +597,14 @@ fn castle_stairs() {
         let n = ex.t0.settlements.len();
         let rocks = worldgen::lod::knolls::all(&ex.world, &ex.t0).iter().map(|k| k.town).collect::<Vec<_>>();
         let lone: Vec<usize> = worldgen::lod::crags::all(&ex.world, &ex.t0).iter().map(|c| n + c.poi).collect();
-        let (mut stairs, mut squares) = (0, 0);
-        for li in rocks.into_iter().chain(lone.into_iter().step_by(3)) {
+        let (mut stairs, mut squares, mut by_rock) = (0, 0, 0);
+        for li in rocks.iter().copied().chain(lone.iter().copied().step_by(3)) {
             let l = worldgen::town::layout(&ex.world, &ex.t0, li);
             for st in &l.stone_stairs {
                 let tag = format!("seed {seed} #{li}, stair at {:?}", st.line[0]);
                 assert!([5.0, 10.0, 15.0, 20.0].contains(&st.width) && st.parts.len() >= 3, "{tag}: {st:?}");
                 assert!(st.parts.windows(2).all(|q| q[0].s[1] == q[1].s[0] && q[0].z[1] == q[1].z[0]), "{tag}: its parts do not meet");
-                assert!(st.parts.iter().all(|q| q.z[1] - q.z[0] <= 1.15 * (q.s[1] - q.s[0]) && (q.treads > 0 || q.z[1] - q.z[0] < 2.5)), "{tag}: too steep, or a climb without steps");
+                assert!(st.parts.iter().all(|q| (q.z[1] - q.z[0]).abs() <= 1.15 * (q.s[1] - q.s[0]) && (q.treads > 0 || (q.z[1] - q.z[0]).abs() < 2.5)), "{tag}: too steep, or a climb without steps");
                 let b = grow(bbox(&st.line), st.reach());
                 let mut chunks = std::collections::BTreeMap::new();
                 for y in (b[1] / size) as u32..=(b[3] / size) as u32 {
@@ -632,11 +634,66 @@ fn castle_stairs() {
                         }
                     }
                 }
-                stairs += 1;
+                for e in &l.entrances {
+                    assert!(st.on(e.at).is_none(), "{tag}: a way underground on it");
+                }
+                if li < n { by_rock += 1 } else { stairs += 1 }
             }
         }
-        (stairs, squares)
+        // A stair over a chunk's edge, the ground under one of its flights levelled out of reach of one of its chunks.
+        let all = rocks.iter().chain(&lone).copied().flat_map(|li| worldgen::town::layout(&ex.world, &ex.t0, li).stone_stairs.iter().map(|st| (li, st.clone())).collect::<Vec<_>>());
+        let chunk = |p: [f64; 2]| ((p[0] / size) as u32, (p[1] / size) as u32);
+        let across: Vec<_> = all.filter_map(|(li, st)| {
+            let on: std::collections::BTreeSet<(u32, u32)> = (0..=20).map(|k| chunk(st.at(st.len() * k as f64 / 20.0).0)).collect();
+            st.parts.iter().filter(|q| q.treads > 0).find_map(|q| {
+                let b = grow(bbox(&st.stretch(q.s[0], q.s[1])), st.reach() + 2.0);
+                let far = grow(b, 2.0 * SQUARE_FT);
+                let (a, z) = (chunk([far[0], far[1]]), chunk([far[2], far[3]]));
+                on.iter().any(|c| c.0 < a.0 || c.0 > z.0 || c.1 < a.1 || c.1 > z.1).then_some((li, b, q.z[1], on.clone(), st.clone()))
+            })
+        }).take(3).collect();
+        let mut levelled = 0;
+        for (li, b, level, on, st) in across {
+            let outline = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
+            let shown = |ex: &mut Executor| {
+                on.iter().map(|&(x, y)| {
+                    let c = ex.battlemap(TileKey::surface(max, x, y));
+                    c.structures.iter().filter(|s| s.kind == worldgen::battlemap::ShapeKind::StoneStair).filter(|s| {
+                        let m = s.pts[4..].iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] as f64, a[1] + p[1] as f64]).map(|v| v / (s.pts.len() - 4) as f64 * SQUARE_FT);
+                        st.on([x as f64 * size + m[0], y as f64 * size + m[1]]).is_some()
+                    }).count()
+                }).collect::<Vec<_>>()
+            };
+            assert!(shown(&mut ex).iter().all(|k| *k > 0), "seed {seed} #{li}: a stair at {:?} not in all its chunks", st.line[0]);
+            ex.world.file.edits.plateaus.insert("h:level".into(), worldgen::ground::plateau_for(&outline, level, 0.0).unwrap());
+            assert!(shown(&mut ex).iter().all(|k| *k == 0), "seed {seed} #{li}: a stair levelled at {b:?} still in a chunk");
+            ex.world.file.edits = Default::default();
+            levelled += 1;
+        }
+        // A citadel's streets removed by hand take their stair with them.
+        let climbed = rocks.iter().copied().find(|&li| !worldgen::town::layout(&ex.world, &ex.t0, li).stone_stairs.is_empty());
+        if let Some(li) = climbed {
+            use worldgen::town::cut;
+            let l = worldgen::town::layout(&ex.world, &ex.t0, li);
+            let st = &l.stone_stairs[0];
+            let mid = st.at(0.5 * st.len()).0;
+            assert!(cut::Cut::of(&ex.world, &ex.t0, &l).is_none());
+            let s = &ex.t0.settlements[li];
+            let mut e = worldgen::world::TownEdit { at: [s.x, s.y], ..Default::default() };
+            let under = |k: usize| l.roads[k].0.windows(2).any(|w| worldgen::town::geom::seg_dist(mid, w[0], w[1]) < 0.5 * l.roads[k].2 + 0.5);
+            e.removed = cut::street_ids(&ex.world, &ex.t0, &l).into_iter().filter(|x| x.0 == cut::ROADS && under(x.1)).map(|x| format!("{:08x}", x.2)).collect();
+            assert!(!e.removed.is_empty(), "seed {seed} #{li}: no street under its stair");
+            ex.world.file.edits.towns.insert(worldgen::town::wards::key(li), e);
+            assert!(cut::Cut::of(&ex.world, &ex.t0, &l).is_some_and(|c| c.stair(&l, st)), "seed {seed} #{li}: a stair left without its street");
+            let (x, y) = chunk(mid);
+            let c = ex.battlemap(TileKey::surface(max, x, y));
+            let q = (((mid[1] - y as f64 * size) / SQUARE_FT) as usize) * SQ + ((mid[0] - x as f64 * size) / SQUARE_FT) as usize;
+            assert!(c.surface[q] != Surface::Stairs, "seed {seed} #{li}: steps left without their street");
+            ex.world.file.edits = Default::default();
+        }
+        (stairs, by_rock, levelled, squares)
     });
-    eprintln!("castles' stone stairs, and their squares, by seed: {found:?}");
-    assert!(found.iter().all(|f| f.0 > 0), "no stone stair at the castles");
+    eprintln!("stone stairs of lone castles, of citadels, levelled over a chunk's edge, squares, by seed: {found:?}");
+    let sum = found.iter().fold([0; 3], |a, f| [a[0] + f.0, a[1] + f.1, a[2] + f.2]);
+    assert!(sum.iter().all(|k| *k > 0), "no stone stair at a lone castle, at a citadel or over a chunk's edge: {sum:?}");
 }

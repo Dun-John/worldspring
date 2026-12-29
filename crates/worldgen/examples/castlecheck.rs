@@ -179,7 +179,11 @@ fn stone_stairs(seed: u32, list: bool) {
                 let o = g.tile_origin_ft(&TileKey::surface(g.max_level, x, y));
                 for t in &c.objects {
                     let p = [o.0 + t.x as f64 * SQUARE_FT, o.1 + t.y as f64 * SQUARE_FT];
-                    if st.on(p).is_some() {
+                    // (Over it with its crown too, but what stands on a tower or a wall.)
+                    let k = (t.y as usize).min(SQ - 1) * SQ + (t.x as usize).min(SQ - 1);
+                    let crown = (c.info(t).radius * t.scale) as f64 * SQUARE_FT;
+                    let over = t.kind != worldgen::battlemap::Kind::Gate && !matches!(c.urban[k], 7 | 8) && st.line.windows(2).any(|s| geom::seg_dist(p, s[0], s[1]) < st.reach() + crown);
+                    if st.on(p).is_some() || over {
                         *bad.get_mut("things on it").unwrap() += 1;
                         if list {
                             println!("      on it: {:?} at {p:?}", t.kind);
@@ -206,7 +210,7 @@ fn stone_stairs(seed: u32, list: bool) {
                 let faults: Vec<String> = bad.iter().filter(|(k, v)| before[*k] != **v).map(|(k, v)| format!("{k} {}", v - before[k])).collect();
                 let m = st.at(0.5 * long).0;
                 let steep = st.parts.iter().filter(|q| q.treads > 0).map(|q| (q.z[1] - q.z[0]) / (q.s[1] - q.s[0])).fold(0.0, f64::max);
-                println!("    #{li} steepest flight {steep:.2}, fill {fill:.1}, cut {cut:.1}, {:.0} wide, {long:.0} ft, up {:.1}, {} flights at {:.0},{:.0} {}", st.width, st.z(long) - st.z(0.0), st.parts.iter().filter(|q| q.treads > 0).count(), m[0], m[1], faults.join(", "));
+                println!("    #{li} steepest flight {steep:.2}, fill {fill:.1}, cut {cut:.1}, longest flight {:.0} ft, {:.0} wide, {long:.0} ft, up {:.1}, {} flights at {:.0},{:.0} {}", st.parts.iter().filter(|q| q.treads > 0).map(|q| q.s[1] - q.s[0]).fold(0.0, f64::max), st.width, st.z(long) - st.z(0.0), st.parts.iter().filter(|q| q.treads > 0).count(), m[0], m[1], faults.join(", "));
             }
         }
         // (A citadel's flights up its rock left as plain street steps.)
