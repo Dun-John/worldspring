@@ -27,7 +27,7 @@ import { concealed } from './concealed';
 import { LINE_ROOM } from './hiddenWays';
 import { FIELD_RES, lineWall, nearFloor, roughness, SQUARE_SITES, TERRAIN_CHANNEL, underField, type UnderField } from './underField';
 import { nearestWall, wallDistance, type WallDistance } from './wallField';
-import { drawMass, drawnDoorsOf, drawnWindows, drawOpening, drawShapedFloors, shapedWalls, massOf, WALL_OUT, fromSquares, insetParts, shapedPlanOf, shapeIndex, undergroundWalls, yurtRing, YURT_ROOMS, WALL_HALF, wallTangent, within, type Pt, type ShapedPlan } from './roomShapes';
+import { drawMass, drawnDoorsOf, drawnWindows, drawOpening, drawSlits, arcBetween, drawShapedFloors, shapedWalls, massPieces, WALL_OUT, fromSquares, insetParts, shapedPlanOf, shapeIndex, undergroundWalls, yurtRing, YURT_ROOMS, WALL_HALF, wallTangent, within, type Pt, type ShapedPlan } from './roomShapes';
 import { drawWinders, winderLinks } from './interior/winder';
 import { LAMP_ROOM, drawLampFloor, drawLampGlass, isLampTop } from './interior/lamp';
 import { PLASTER, ON_WALL, BACKED, UNDERFOOT, ALONG_RUN, setBack, sideOf, sharedKind, SCATTERED, INK, lockColor, TERRAIN_KINDS, SPAN_KINDS, hash2, IRON, padlock, keyGlyph, blob, COVER, underProgram, yardProgram, UNDER_DIM, itemAt, inOutfallWall, itemVariant, BANNERS, floorColor, floorPattern, standsColor, OPEN_TOP, itemColor, wallTone, GLASS } from './interior/look';
@@ -224,6 +224,8 @@ function noteGlyph(tag: string | null): Container {
 
 /** A parapet's merlons on the wall band (`wallTone`): lighter, outlined. */
 const MERLON = 0x7d776d;
+/** The dark in an arrow slit. */
+const SLIT = 0x14100c;
 
 /** Walls on the squares as outlined bands (`roomShapes.WALL_OUT`): every one's ink, then their
  * tone over it, one stroke a width each. */
@@ -1246,13 +1248,13 @@ export class InteriorLayer {
       // The solid wall over the furniture; the walls; then the floor through thick walls to doors
       // and windows, over them. Each a band in its tone in an ink outline: all the ink first, the
       // tone over it, so walls and mass that meet merge into one outlined band.
-      const mass = massOf(sp, lv);
+      const mass = massPieces(sp);
       // (The players' view: no gap for a secret door they haven't found.)
       const hidden = (k: number) => this.style.player && lv.doors[k].kind === 'secret' && !!this.style.doors && !this.style.doors(locKey(it.id, this.level), k).found && !this.style.doors(locKey(it.id, this.level), k).open;
       const gapped = drawn.map((d, k) => (hidden(k) ? { ...d, inner: undefined, outer: undefined, threshold: undefined } : d));
       // (A yurt's lattice and its ink on a circle: `khana`.)
       const walls = shapedWalls(sp, lv, gapped, panes);
-      const [wi, we] = [lv.roof ? 0.45 : 0.28, ring ? 0 : 0.45];
+      const [wi, we] = [lv.roof && !sp.disc ? 0.45 : 0.28, ring ? 0 : 0.45];
       drawMass(g, mass, 'ink', INK);
       walls.paint(g, wi, we, INK);
       drawMass(g, mass, 'tone', tone);
@@ -1268,8 +1270,9 @@ export class InteriorLayer {
         return r >= 0 && OPEN_TOP.has(lv.rooms[r].kind);
       };
       parapet = sp.real ? kept.filter(open) : null;
-      if (!sp.real) inkedWalls(g, lv.walls.filter((w) => w.exterior), () => 0.45, tone);
-      for (const d of gapped) if (d.threshold && d.room !== undefined) drawOpening(g, d.threshold, colorOf(d.room), INK);
+      // (On the squares, but a round wall tower's: its ring and its walks' parapets are drawn already.)
+      if (!sp.real && !sp.disc) inkedWalls(g, lv.walls.filter((w) => w.exterior), () => 0.45, tone);
+      for (const d of gapped) if (d.threshold && d.room !== undefined) drawOpening(g, d.threshold, colorOf(d.room), INK, sp.disc?.c);
       for (const w of panes) if (w.splay) drawOpening(g, w.splay, colorOf(w.room), INK);
     } else if (roof) {
       inkedWalls(g, terraceWalls(lv, nx), () => 0.26, PLASTER);
@@ -1302,6 +1305,17 @@ export class InteriorLayer {
         run -= len;
       }
       g.fill(MERLON).stroke({ width: 0.025, color: INK, join: 'miter' });
+    } else if (lv.roof && sp?.disc) {
+      // (A round wall tower's: evenly round its ring, their outer faces on its face.)
+      const { c, r } = sp.disc;
+      const [r0, r1] = [r - 0.47, r - 0.03];
+      const n = Math.round(Math.PI * 2 * r);
+      for (let k = 0; k < n; k++) {
+        const a = ((k + 0.5) / n) * Math.PI * 2;
+        const [ux, uy] = [Math.cos(a), Math.sin(a)];
+        g.poly([[r0, -0.22], [r1, -0.22], [r1, 0.22], [r0, 0.22]].flatMap(([u, v]) => [c[0] + ux * u - uy * v, c[1] + uy * u + ux * v]));
+      }
+      g.fill(MERLON).stroke({ width: 0.025, color: INK, join: 'miter' });
     } else if (lv.roof && !lv.rooms.some((r) => r.kind === TERRACE) && !isLampTop(lv)) {
       for (const w of lv.walls) {
         if (!w.exterior) continue;
@@ -1332,7 +1346,8 @@ export class InteriorLayer {
       const at: [Pt, Pt][] = sp
         ? panes.map((w) => [w.at, w.tangent])
         : lv.windows.map(([x0, y0, x1, y1]): [Pt, Pt] => [[(x0 + x1) / 2, (y0 + y1) / 2], x0 === x1 ? [0, 1] : [1, 0]]);
-      windowPanes(g, at);
+      if (sp?.disc) drawSlits(g, panes, sp.disc, MERLON, SLIT);
+      else windowPanes(g, at);
     }
     const doorState = this.style.doors;
     const loc = locKey(it.id, this.level);
@@ -1370,7 +1385,7 @@ export class InteriorLayer {
         // (In a sewer tunnel's wall: into the passage, clear of the tunnel.)
         const [vx, vy] = this.underground ? [uy, -ux] : [-uy, ux];
         const th = Math.atan2(vy, vx);
-        g.moveTo(d.a[0], d.a[1]).lineTo(d.b[0], d.b[1]).stroke({ width: 0.12, color: wood });
+        this.doorLine(g, d).stroke({ width: 0.12, color: wood });
         g.moveTo(d.a[0], d.a[1]).lineTo(d.a[0] + (vx * 0.9 + ux * 0.1) * len, d.a[1] + (vy * 0.9 + uy * 0.1) * len).stroke({ width: 0.1, color: wood });
         g.arc(d.a[0], d.a[1], 0.9 * len, th - 0.2, th).stroke({ width: 0.03, color: INK, alpha: 0.5 });
         continue;
@@ -1580,6 +1595,16 @@ export class InteriorLayer {
     box.addChild(dim);
   }
 
+  /** A shut door's line traced on a shaped room's wall or the outer wall as drawn: along the ring in a round
+   * wall tower. */
+  private doorLine(g: Graphics, d: { a: Pt; b: Pt }): Graphics {
+    const disc = this.underground ? null : shapedPlanOf(this.shown, this.level)?.disc;
+    const [from, ...rest] = disc ? arcBetween(disc.c, d.a, d.b) : [d.a, d.b];
+    g.moveTo(from[0], from[1]);
+    for (const p of rest) g.lineTo(p[0], p[1]);
+    return g;
+  }
+
   /** A door in play: shut (a slab across the gap) or open (the leaf swung back); a secret door
    * the players have not found is wall to them and a dashed line to the DM. */
   private drawPlayDoor(g: Graphics, d: InteriorLevel['doors'][number], st: DoorState, moved = false, through?: Pt[]) {
@@ -1609,8 +1634,9 @@ export class InteriorLayer {
     // (Once found, a hidden way through a tunnel's wall: the floor through it.)
     if (secret && through) drawOpening(g, through, 0x7d776a, INK);
     if (!st.open) {
-      g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 0.26, color: INK, cap: 'butt' });
-      g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 0.16, color: wood, cap: 'butt' });
+      const line = moved ? () => this.doorLine(g, d) : () => g.moveTo(ax, ay).lineTo(bx, by);
+      line().stroke({ width: 0.26, color: INK, cap: 'butt' });
+      line().stroke({ width: 0.16, color: wood, cap: 'butt' });
       return;
     }
     // Open: the leaf square to the wall from its hinge, and its swing.
