@@ -2,6 +2,7 @@
 // aside. A world remade from a changed sketch moves its edits with their places in the generator
 // (`crates/worldgen/src/remap.rs`: `follow_json`), not here.
 import type { Created, Edits, Feature, LinkEdit, Npc, Overlay, Plot, Stroke } from '../gen/protocol';
+import { middleOf } from './tools/beneath';
 import { LAYOUT_ID_FIELDS, PARKED_LAYOUT } from '../sync/ops';
 import { holdsRadius, SETTLEMENT_KINDS, SITE_KINDS, WAS_ID } from '../ui/gazetteer';
 
@@ -268,6 +269,30 @@ export function restoreLaid(edits: Edits, o: Overlay, laid: ReadonlySet<string>)
     return t === undefined ? id : `${m![1]}${t}${m![3]}`;
   });
   return r.n ? r : null;
+}
+
+/** After an upgrade (`upgradeEdits`), the ways down made in buildings drawn by hand are in them again: those buildings stand
+ * as they did, under the number their layout has now (`Created.x`, `y` of such an entrance is its building's middle). How
+ * many entries changed; null if none. */
+export function restoreHosts(edits: Edits, o: Overlay): { edits: Edits; n: number } | null {
+  const first = o.first_created;
+  if (first === undefined) return null;
+  const all = edits.created ?? [];
+  let n = 0;
+  const created = all.map((c) => {
+    if (!c.in_building || (layoutOfId(c.in_building) ?? 0) < PARKED_LAYOUT) return c;
+    let [best, off] = [-1, 5];
+    all.forEach((b, k) => {
+      if (b.kind !== 'building' || b.removed || !b.poly?.length) return;
+      const m = middleOf(b.poly);
+      const d = Math.min(Math.hypot(m[0] - c.x, m[1] - c.y), Math.hypot(b.x - c.x, b.y - c.y));
+      if (d < off) [best, off] = [k, d];
+    });
+    if (best < 0) return c;
+    n++;
+    return { ...c, in_building: `b:${first + best}:0` };
+  });
+  return n ? { edits: { ...edits, created }, n } : null;
 }
 
 /** How far a settlement or site drawn in the sketch may stand from where it was drawn (ft). */
