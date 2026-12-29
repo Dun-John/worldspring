@@ -128,6 +128,8 @@ pub struct CreatedSite {
     /// How far (ft) its layout reaches from its point (`world::Created::reach`).
     pub reach: f64,
     pub under: Option<crate::model::under::UnderKind>,
+    /// A ruin made with nothing beneath it.
+    pub bare: bool,
     /// Its site underground: size, levels, theme.
     pub spec: crate::model::under::SiteSpec,
 }
@@ -882,7 +884,7 @@ impl T0 {
                 self.made.push(made::Made { poi: self.base_pois + k, class: made::link_class(s.tier), s, track, z });
             }
             self.pois.push(settle::Poi { kind, x: c.x, y: c.y, seed, stroke: None, fall: None });
-            self.created.push(CreatedSite { removed: c.removed, reach, under, spec });
+            self.created.push(CreatedSite { removed: c.removed, reach, under, bare: c.under.as_deref() == Some(crate::world::NOTHING_UNDER), spec });
         }
         self.lanes = if world.file.edits.streets.is_empty() { Vec::new() } else { made::lanes(world, self) };
         anew
@@ -894,7 +896,7 @@ impl T0 {
         self.sketched = (0..self.base_pois)
             .filter_map(|i| {
                 let s = world.file.sketch.strokes.get(self.pois[i].stroke? as usize)?;
-                Some((i, CreatedSite { removed: false, reach: crate::model::consts::SITE_REACH_FT, under: s.under.as_deref().and_then(crate::model::under::UnderKind::parse), spec: Default::default() }))
+                Some((i, CreatedSite { removed: false, reach: crate::model::consts::SITE_REACH_FT, under: s.under.as_deref().and_then(crate::model::under::UnderKind::parse), bare: false, spec: Default::default() }))
             })
             .collect();
     }

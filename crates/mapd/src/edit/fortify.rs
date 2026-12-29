@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 use worldgen::agent;
 use worldgen::town::pieces;
+use worldgen::under::{MAX_LEVELS, SiteSize, THEMES};
 use worldgen::world::{BuildingEdit, CASTLE_MAX_FT, CASTLE_MAX_GATES, CASTLE_MIN_FT, CastlePiece, CASTLE_TYPES, Created, CreatedChecks, KEEP_SHAPES, MOATS, STRUCTURES, WALL_MAX_FT, WALL_RING_MAX_FT};
 
 use crate::tools::args::read_back;
@@ -26,7 +27,11 @@ pub fn props() -> Value {
         "keep_poly": { "type": "array", "items": pt, "minItems": 3, "maxItems": 32, "description": "A castle's keep drawn by hand: its outline, 12 ft or more inside the castle's" },
         "moat": { "type": "string", "enum": MOATS.iter().chain(&["auto"]).collect::<Vec<_>>(), "description": "A castle's moat: none, dry (a ditch) or wet; auto: by roll, wet by water on level ground (as shaped)" },
         "yard_buildings": { "type": "boolean", "default": true, "description": "Barracks, stables, a smithy... along the inside of the walls" },
-        "structure": { "type": "string", "enum": STRUCTURES, "description": "Roofed (default) or in ruins" },
+        "structure": { "type": "string", "enum": STRUCTURES, "description": "Roofed (default) or in ruins (with a way down in its yard: under, size, levels, theme)" },
+        "under": { "type": "string", "enum": ["dungeon", "crypt", "catacombs"], "description": "Beneath a castle in ruins (default dungeon); given anew, size, levels and theme left out go back to any" },
+        "size": { "type": "string", "enum": SiteSize::NAMES, "description": "The site underground" },
+        "levels": { "type": "integer", "minimum": 1, "maximum": MAX_LEVELS },
+        "theme": { "type": "string", "enum": THEMES.iter().map(|t| t.key).collect::<Vec<_>>(), "description": "Themes by kind: MCP.md" },
         "keep_func": { "type": "string", "description": "The keep's business (a list (what names) key) or home; auto: the castle itself" },
         "keep_name": { "type": "string", "description": "The keep's own name; empty: the castle's" },
         "pts": { "type": "array", "items": pt, "minItems": 2, "maxItems": 256, "description": format!("A wall's line: corners in order, sides 10 ft or more, {WALL_MAX_FT} ft in all ({WALL_RING_MAX_FT} closed)") },
@@ -47,7 +52,7 @@ pub fn list() -> Vec<Value> {
         m.insert("id".into(), json!({ "type": "string", "description": "A castle or wall drawn by hand (its created id c:<n>)" }));
         m.insert("name".into(), json!({ "type": "string" }));
     }
-    vec![json!({ "name": "update_fortification", "title": "Change a castle or wall", "description": "Change a castle or wall made with create_feature: outline (poly or rect), line (pts), gate or gates, keep, keep_shape, keep_poly, keep_func, keep_name, yard_buildings, moat, structure, closed, name. Fields left out stay; checked like a new one. delete_feature takes it away.", "inputSchema": schema(update, &["id"]) })]
+    vec![json!({ "name": "update_fortification", "title": "Change a castle or wall", "description": "Change a castle or wall made with create_feature: outline (poly or rect), line (pts), gate or gates, keep, keep_shape, keep_poly, keep_func, keep_name, yard_buildings, moat, structure (in ruins also under, size, levels, theme), closed, name. Fields left out stay; checked like a new one. delete_feature takes it away.", "inputSchema": schema(update, &["id"]) })]
 }
 
 pub async fn call(app: &Shared, name: &str, a: &Value) -> Option<Result<Vec<Value>, String>> {
@@ -170,6 +175,21 @@ pub async fn place(app: &Shared, a: &Value, id: Option<String>, kind: Option<&st
         }
         if let Some(s) = a["structure"].as_str() {
             c.structure = Some(s.to_string()).filter(|s| s != "roofed");
+            // (Standing again: what lay beneath its ruins goes.)
+            if !c.is_ruin() {
+                (c.under, c.size, c.levels, c.theme) = (None, None, None, None);
+            }
+        }
+        if let Some(u) = a["under"].as_str() {
+            (c.under, c.size, c.levels, c.theme) = (Some(u.to_string()), None, None, None);
+        }
+        for (k, slot) in [("size", &mut c.size), ("theme", &mut c.theme)] {
+            if let Some(s) = a[k].as_str() {
+                *slot = Some(s.to_string());
+            }
+        }
+        if !a["levels"].is_null() {
+            c.levels = Some(a["levels"].as_u64().filter(|l| *l <= 255).ok_or("levels: a whole number")? as u8);
         }
         keep_args(a, &mut c)?;
     } else {

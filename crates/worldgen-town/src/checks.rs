@@ -1,7 +1,11 @@
 //! The checks of things made by hand (`Created`) against the generators' own lists: kinds,
 //! themes and sizes underground, cultures, wards, building functions, roofs.
 
+use crate::under::{MAX_LEVELS, SiteSize, THEMES, UnderKind};
 use crate::world::*;
+
+/// What can lie beneath a ruin (a castle's too): built sites.
+const BUILT: [UnderKind; 3] = [UnderKind::Dungeon, UnderKind::Crypt, UnderKind::Catacombs];
 
 /// `Created::check`, here above the model crate: it checks against the town and underground lists.
 pub trait CreatedChecks {
@@ -14,6 +18,7 @@ pub trait BuildingEditChecks {
 }
 
 trait Parts {
+    fn check_site(&self) -> Result<(), String>;
     fn check_settlement(&self) -> Result<(), String>;
     fn check_plot(&self) -> Result<(), String>;
     fn check_building(&self) -> Result<(), String>;
@@ -23,10 +28,9 @@ trait Parts {
 
 impl CreatedChecks for Created {
     /// Whether its options make sense: a kind that can be created, what lies beneath only for
-    /// ruins (built sites) and entrances, size, levels and a theme of its site's kind only
+    /// ruins, castles in ruins (built sites) and entrances, size, levels and a theme of its site's kind only
     /// where there is a site underground.
     fn check(&self) -> Result<(), String> {
-        use crate::under::{MAX_LEVELS, SiteSize, THEMES, UnderKind};
         if CREATED_SETTLEMENTS.contains(&self.kind.as_str()) {
             return self.check_settlement();
         }
@@ -49,11 +53,11 @@ impl CreatedChecks for Created {
             return Err("footprint, floors, function, roof, tint and structure are for buildings; gates, keep and lines for castles and walls".into());
         }
         if let Some(u) = &self.under {
-            let built = [UnderKind::Dungeon, UnderKind::Crypt, UnderKind::Catacombs];
             match (self.kind.as_str(), UnderKind::parse(u)) {
-                ("ruin", Some(k)) if built.contains(&k) => {}
+                ("ruin", Some(k)) if BUILT.contains(&k) => {}
+                ("ruin", None) if u == NOTHING_UNDER => {}
                 ("entrance", Some(_)) => {}
-                ("ruin", _) => return Err("under a ruin: dungeon, crypt or catacombs".into()),
+                ("ruin", _) => return Err("under a ruin: dungeon, crypt, catacombs or none".into()),
                 ("entrance", _) => return Err(format!("under an entrance: {}", UnderKind::CREATABLE.map(|k| k.key()).join(", "))),
                 _ => return Err("'under' is for ruins and entrances".into()),
             }
@@ -69,6 +73,13 @@ impl CreatedChecks for Created {
                 return Err("way: stairs or trapdoor".into());
             }
         }
+        self.check_site()
+    }
+}
+
+impl Parts for Created {
+    /// Its site underground: size, levels and a theme of its kind, only where there is one.
+    fn check_site(&self) -> Result<(), String> {
         let site = self.under_kind();
         if site.is_none() && (self.size.is_some() || self.levels.is_some() || self.theme.is_some()) {
             return Err(format!("a {} has nothing underground: no size, levels or theme", self.kind));
@@ -89,9 +100,7 @@ impl CreatedChecks for Created {
         }
         Ok(())
     }
-}
 
-impl Parts for Created {
     /// A settlement's options: a culture and what it lives by (not by the shore), nothing else.
     fn check_settlement(&self) -> Result<(), String> {
         let shaped = !self.poly.is_empty() || !self.pts.is_empty() || !self.gates.is_empty() || self.closed;
@@ -187,9 +196,16 @@ impl Parts for Created {
     /// keep's shape (a drawn one inside the outline), its moat; ruined or not.
     fn check_castle(&self) -> Result<(), String> {
         use crate::core::geom::obb;
-        if self.under.is_some() || self.size.is_some() || self.levels.is_some() || self.theme.is_some() || self.floors.is_some() || self.func.is_some() || self.roof.is_some() || self.tint.is_some() || self.material.is_some() || self.shape.is_some() || self.shade.is_some() {
-            return Err("a castle takes its outline (poly), gate or gates, keep, castle_type, keep_shape, keep_poly, moat, yard_buildings and structure".into());
+        if self.floors.is_some() || self.func.is_some() || self.roof.is_some() || self.tint.is_some() || self.material.is_some() || self.shape.is_some() || self.shade.is_some() {
+            return Err("a castle takes its outline (poly), gate or gates, keep, castle_type, keep_shape, keep_poly, moat, yard_buildings and structure; in ruins, under, size, levels and theme".into());
         }
+        if !self.is_ruin() && (self.under.is_some() || self.size.is_some() || self.levels.is_some() || self.theme.is_some()) {
+            return Err("under, size, levels and theme are for a castle in ruins (structure ruin): a standing one's dungeon is its keep's".into());
+        }
+        if self.under.as_deref().is_some_and(|u| !UnderKind::parse(u).is_some_and(|k| BUILT.contains(&k))) {
+            return Err("under a ruined castle: dungeon, crypt or catacombs".into());
+        }
+        self.check_site()?;
         if !self.pts.is_empty() || self.closed {
             return Err("pts and closed are for walls: a castle has an outline (poly)".into());
         }

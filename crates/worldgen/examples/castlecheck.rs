@@ -71,7 +71,7 @@ fn faults(world: &World, t0: &T0, c: &crags::Crag, li: usize) {
     }
     println!("      {}", counts.iter().map(|c| format!("{} {}", c.0, c.1)).collect::<Vec<_>>().join(", "));
     if l.buildings.iter().any(|b| b.structure == town::Structure::Ruin) {
-        println!("      in ruins");
+        println!("      in ruins, ways down {:?}", l.entrances.iter().map(|e| (e.kind.name(), [e.at[0].round(), e.at[1].round()])).collect::<Vec<_>>());
     }
     let over = worldgen::lod::bluffs::Over::rect(world, t0, [c.at[0] - 900.0, c.at[1] - 900.0, c.at[0] + 900.0, c.at[1] + 900.0]);
     let lattice = world.geom.spacing_ft(world.geom.first_refine_level - 1);

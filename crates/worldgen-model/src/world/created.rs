@@ -390,6 +390,8 @@ pub const ROOFS: [&str; 3] = ["hip", "battlements", "cone"];
 /// Roof colours (as the battlemap's `ROOF_TINTS`).
 pub const TINTS: [&str; 5] = ["terracotta", "slate", "thatch", "shingle", "moss"];
 pub const STRUCTURES: [&str; 2] = ["roofed", "ruin"];
+/// What a small ruin with nothing beneath it has for `Created::under`.
+pub const NOTHING_UNDER: &str = "none";
 pub const MAX_FLOORS: u8 = 8;
 /// How far a building's corners may lie from its point (ft): its layout reaches
 /// `town::sites::SITE_REACH_FT`.
@@ -424,17 +426,25 @@ impl Created {
         other.under_kind() == self.under_kind() && (near([self.x, self.y]) || near(asked))
     }
 
-    /// The kind of site underground (none for towers, camps and inns).
+    /// The kind of site underground (none for towers, camps and inns, nor a standing castle).
     pub fn under_kind(&self) -> Option<crate::model::under::UnderKind> {
         use crate::model::under::UnderKind;
         match self.kind.as_str() {
+            "ruin" if self.under.as_deref() == Some(NOTHING_UNDER) => None,
             "ruin" => Some(self.under.as_deref().and_then(UnderKind::parse).unwrap_or(UnderKind::Dungeon)),
+            // (Every ruined castle has a way down.)
+            "castle" if self.is_ruin() => Some(self.under.as_deref().and_then(UnderKind::parse).unwrap_or(UnderKind::Dungeon)),
             "entrance" => Some(self.under.as_deref().and_then(UnderKind::parse).unwrap_or(UnderKind::Dungeon)),
             "cave" => Some(UnderKind::Cave),
             "mine" => Some(UnderKind::Mine),
             "lava_tube" => Some(UnderKind::LavaTube),
             _ => None,
         }
+    }
+
+    /// Whether it was made in ruins (a building's or a castle's `structure`).
+    pub fn is_ruin(&self) -> bool {
+        self.structure.as_deref() == Some("ruin")
     }
 
     /// Whether this is a settlement added by hand (`CREATED_SETTLEMENTS`).

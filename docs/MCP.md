@@ -410,7 +410,7 @@ More: `set_feature {id, name}` below.
 
 ### set_site
 
-*Make or change a site* (edit). Without id, make one (kind): ruin (under: dungeon, crypt, catacombs), tower, camp, waystation, cave, mine, lava_tube, entrance (in_building, way); underground ones take size, levels, theme; castle (poly or rect) or wall (path or around_patches), with gates, keep, moat... (remove_in_way removes buildings in the way). With id: a castle's or wall's outline and parts, an entrance's in_building and way, any site's name.
+*Make or change a site* (edit). Without id, make one (kind): ruin (under: dungeon, crypt, catacombs, none), tower, camp, waystation, cave, mine, lava_tube, entrance (in_building, way); underground ones take size, levels, theme; castle (poly or rect) or wall (path or around_patches), with gates, keep, moat, structure ruin (under too)... (remove_in_way removes buildings in the way). With id: a castle's or wall's outline and parts, an entrance's in_building and way, any site's name.
 
 | Argument | Type | Description |
 |---|---|---|
@@ -439,9 +439,9 @@ More: `set_feature {id, name}` below.
 | `size` | `small` \| `medium` \| `large` \| `huge` | The site underground |
 | `snap` | boolean, default `true` | Snap to the 5-ft grid |
 | `street_gates` | boolean, default `false` | A gate on every street crossing the wall (else only roads and main streets) |
-| `structure` | `roofed` \| `ruin` | Roofed (default) or in ruins |
+| `structure` | `roofed` \| `ruin` | Roofed (default) or in ruins (with a way down in its yard: under, size, levels, theme) |
 | `theme` | `dungeon` \| `prison` \| `temple` \| `wizard_lair` \| `bandit_hideout` \| `dwarven_hall` \| `goblin_warren` \| `flooded_vault` \| `cult_sanctum` \| `labyrinth` \| `collapsed_fortress` \| `crypt` … | Themes by kind: MCP.md |
-| `under` | `dungeon` \| `crypt` \| `catacombs` \| `cave` \| `mine` \| `lava_tube` | Beneath a ruin (dungeon, crypt, catacombs) or an entrance (any) |
+| `under` | `dungeon` \| `crypt` \| `catacombs` \| `cave` \| `mine` \| `lava_tube` \| `none` | Beneath a ruin (dungeon, crypt, catacombs, none), a castle in ruins (dungeon, crypt, catacombs) or an entrance (any but none) |
 | `way` | `stairs` \| `trapdoor` |  |
 | `yard_buildings` | boolean, default `true` | Barracks, stables, a smithy... along the inside of the walls |
 
@@ -1575,7 +1575,7 @@ battlemap chunk). When that moves it more than 5 ft the result says so: `moved: 
 | `kind` | string | required | `ruin`, `tower`, `camp`, `waystation`, `cave`, `mine`, `lava_tube`, `entrance`; `castle`, `wall` (drawn by their shape: see *Castles and walls* below) |
 | `at` | id, `{x_ft, y_ft}` or `[x_ft, y_ft]` | required | Where to put it. With an `id`, the site goes at that feature's position. |
 | `name` | string | optional | If left out, it is named in the local culture's style. |
-| `under` | string | optional | What lies beneath: for a ruin `dungeon`, `crypt` or `catacombs`; for an entrance any of those or `cave`, `mine`, `lava_tube` (default `dungeon`). |
+| `under` | string | optional | What lies beneath: for a ruin `dungeon`, `crypt` or `catacombs`, or `none` for nothing; for a castle in ruins `dungeon`, `crypt` or `catacombs`; for an entrance any of those or `cave`, `mine`, `lava_tube` (default `dungeon`). |
 | `size` | string | optional | The site underground: `small`, `medium`, `large`, `huge`. |
 | `levels` | integer | optional | Levels underground, 1 to 6. |
 | `theme` | string | optional | The site's theme, one of its kind's (below). |
@@ -1724,11 +1724,20 @@ The last answers (cut short) `{"id": "c:0", "closed": true, "corners": 19, "leng
 "towers": 42, "around": {"settlement": "city:6c30c809", "patches": [...], "plan_corners": [0, 10, 13, ...]}}`.
 > *"Build a castle on the hill west of Bulol with its gate toward the road."* · *"Wall off the north side of Agentholm."* · *"A ruined fort, keep only."*
 
+A castle with `structure: "ruin"` always has a way down, a broken stair in its yard clear of walls, towers and buildings:
+its `u:<layout>:0` in `underground`. `under` (`dungeon` by default, `crypt`, `catacombs`), `size`, `levels` and `theme`
+choose the site, as for a `ruin`; on a standing castle they are refused, and `structure: "roofed"` drops them. Every one
+of the world's own castles in ruins has such a way down too.
+
+```json
+{ "name": "set_site", "arguments": { "kind": "castle", "castle_type": "spire", "structure": "ruin", "under": "crypt", "levels": 3, "rect": { "x_ft": 2912600, "y_ft": 1052800, "width_ft": 280, "depth_ft": 280 } } }
+```
+
 ### `set_site {id}` (a castle or wall)
 `id` (a castle's or wall's `c:` id) and any of `set_site`'s castle or wall fields: a new outline or line
 (`path`, or `settlement` and `around_patches`: the ring laid anew on the plan as it stands, its gates with it), its
 gate or gates (a castle's: its sides), `street_gates`, `keep`, `keep_shape`, `keep_poly`, `yard_buildings`, `moat`,
-`structure`, `closed`, `name`. Fields left out stay; the result is checked
+`structure`, for a castle in ruins `under`, `size`, `levels`, `theme` (`under` given anew puts the others left out back to any), `closed`, `name`. Fields left out stay; the result is checked
 like a new one (`remove_in_way` as there). `remove` takes it away.
 
 ### `set_feature` (several fields) and `set_site {id}` (an entrance)

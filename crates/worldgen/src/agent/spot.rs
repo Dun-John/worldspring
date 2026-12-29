@@ -35,6 +35,10 @@ pub fn created_detail(c: &crate::world::Created) -> String {
             },
             c.keep_shape.as_deref().or((!c.keep_poly.is_empty()).then_some("drawn")).map(|k| format!("a {k} keep")),
             c.moat.as_deref().map(|m| if m == "none" { "no moat".to_string() } else { format!("a {m} moat") }),
+            c.under_kind().map(|k| format!("over a {}", k.name())),
+            c.theme.as_ref().map(|t| t.replace('_', " ")),
+            c.size.clone(),
+            c.levels.map(|l| format!("{l} level{}", if l == 1 { "" } else { "s" })),
         ]
         .into_iter()
         .flatten()
@@ -54,7 +58,7 @@ pub fn created_detail(c: &crate::world::Created) -> String {
         return format!("created wall ({}{} ft{gates})", if c.closed { "a ring, " } else { "" }, length.round());
     }
     let mut s = if c.kind == "village" || c.kind == "town" { format!("{} (added by hand)", c.kind) } else { format!("created {}", c.kind.replace('_', " ")) };
-    if let Some(u) = &c.under {
+    if let Some(u) = c.under.as_ref().filter(|u| *u != crate::world::NOTHING_UNDER) {
         s += &format!(" over a {}", u.replace('_', " "));
     }
     if let Some(f) = c.fill.as_ref().filter(|_| c.kind == "plot") {

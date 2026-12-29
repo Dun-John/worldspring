@@ -442,6 +442,141 @@ fn underground_guarantee() {
     assert!((0.3..=0.5).contains(&rate), "sewer pockets in {pockets} of {sections} sections");
     assert!(designed > 0, "no site to design");
     assert!(shaped_rooms > 100, "too few shaped rooms built ({shaped_rooms})");
+    ruined_castles();
+}
+
+/// Every castle in ruins has a way down (the world's own, each kind placed, one drawn by hand): in its yard on dry
+/// ground, clear of walls, towers and buildings, walked to from outside, into a site whose way in is under it.
+fn ruined_castles() {
+    use worldgen::town::{self, geom};
+    use worldgen::world::{CASTLE_TYPES, Created};
+    use worldgen::{agent, interior};
+    let way = |tag: &str, world: &World, t0: &worldgen::t0::T0, li: usize| -> interior::Interior {
+        let l = town::layout(world, t0, li);
+        let e = *l.entrances.first().unwrap_or_else(|| panic!("{tag}: no way down"));
+        let edge = |p: &[[f64; 2]], q: [f64; 2]| (0..p.len()).map(|k| geom::seg_dist(q, p[k], p[(k + 1) % p.len()])).fold(f64::MAX, f64::min);
+        let towers = interior::towers(&l);
+        let wall = |q: [f64; 2]| l.walls.iter().flat_map(|w| w.windows(2)).map(|s| geom::seg_dist(q, s[0], s[1])).fold(f64::MAX, f64::min);
+        let free = |q: [f64; 2], by: f64| wall(q) >= by && towers.iter().all(|t| geom_dist(q, t.0) >= t.1 + by - 4.0) && l.buildings.iter().all(|b| !geom::contains(&b.poly, q) && edge(&b.poly, q) >= by - 4.0);
+        assert!(free(e.at, 9.0), "{tag}: the way down at {:?} is in a wall, tower or building: {:.1} ft from a wall, towers {:?}, buildings {:?}", e.at, wall(e.at), towers.iter().map(|t| geom_dist(e.at, t.0) - t.1).fold(f64::MAX, f64::min), l.buildings.iter().map(|b| (geom::contains(&b.poly, e.at), edge(&b.poly, e.at).round(), b.poly.len(), geom::bbox(&b.poly).map(|v| v.round()))).collect::<Vec<_>>());
+        // Walked out from it, on 5-ft squares: round walls, towers and buildings, and off its ways, stairs and decks neither up
+        // a cliff (over 45 degrees), through water nor over its moat.
+        let r = l.radius + 80.0;
+        let n = (2.0 * r / 5.0) as i64;
+        let at = |k: i64| [l.center[0] - r + (k % n) as f64 * 5.0, l.center[1] - r + (k / n) as f64 * 5.0];
+        let start = (((e.at[1] - l.center[1] + r) / 5.0).round() as i64) * n + ((e.at[0] - l.center[0] + r) / 5.0).round() as i64;
+        let rect = [l.center[0] - r, l.center[1] - r, l.center[0] + r, l.center[1] + r];
+        let shore = town::Shore::new(world, t0, rect);
+        let over = worldgen::lod::bluffs::Over::rect(world, t0, rect);
+        let lattice = world.geom.spacing_ft(world.geom.first_refine_level - 1);
+        let ground = |q: [f64; 2]| t0.ground_at(q[0], q[1], lattice) + over.at(q[0], q[1]);
+        let way = |q: [f64; 2]| {
+            let on = |pts: &[[f64; 2]], w: f64| pts.windows(2).any(|s| geom::seg_dist(q, s[0], s[1]) <= (0.5 * w).max(3.6));
+            l.roads.iter().any(|r| on(&r.0, r.2)) || l.stairs.iter().any(|s| on(&s.pts, s.width)) || l.bridges.iter().any(|b| geom::contains(b, q)) || l.moats.iter().any(|m| m.bridged(q))
+        };
+        // (A water hold's islet is raised out of its lake.)
+        let dry = |q: [f64; 2]| way(q) || ((!shore.wet(q) || over.at(q[0], q[1]) > 2.0) && !l.moats.iter().any(|m| m.spot(q).is_some_and(|s| s.inside())));
+        assert!(dry(e.at), "{tag}: the way down at {:?} is under water", e.at);
+        let (mut seen, mut stack, mut out) = (vec![false; (n * n) as usize], vec![start], false);
+        while let Some(k) = stack.pop() {
+            let (i, j) = (k % n, k / n);
+            if i == 0 || j == 0 || i == n - 1 || j == n - 1 {
+                out = true;
+                break;
+            }
+            for q in [k - 1, k + 1, k - n, k + n] {
+                let (a, b) = (at(k), at(q));
+                if !seen[q as usize] && free(b, 4.0) && dry(b) && ((ground(a) - ground(b)).abs() <= 5.0 || (way(a) && way(b))) {
+                    seen[q as usize] = true;
+                    stack.push(q);
+                }
+            }
+        }
+        assert!(out, "{tag}: the way down at {:?} is shut in ({} squares reached)", e.at, seen.iter().filter(|s| **s).count());
+        let it = interior::generate_id(world, t0, &format!("u:{li}:{}", e.id)).unwrap_or_else(|| panic!("{tag}: its way down leads nowhere"));
+        let top = &it.levels[it.entry_level];
+        let up = top.furniture.iter().find(|f| f.kind == "exit").unwrap_or_else(|| panic!("{tag}: no way back up"));
+        assert!(geom_dist(interior::to_world(&it, up.x as f64 + 0.5, up.y as f64 + 0.5), e.at) < 8.0, "{tag}: the way up is not under the way down");
+        it
+    };
+    let found = in_parallel(1..=4u32, |seed| {
+        let world = World::from_json(&world_json(seed)).unwrap();
+        let t0 = made_t0(&world);
+        let mut n = 0;
+        for c in worldgen::lod::crags::all(&world, &t0) {
+            let li = t0.settlements.len() + c.poi;
+            let l = town::layout(&world, &t0, li);
+            if l.buildings.iter().all(|b| b.structure == town::Structure::Ruin) {
+                way(&format!("seed {seed}, castle {li} ({:?})", c.kind), &world, &t0, li);
+                n += 1;
+            }
+        }
+        n
+    });
+    eprintln!("ruined castles by seed, each with a way down: {found:?}");
+    assert!(found.iter().sum::<usize>() > 0, "no castle in ruins");
+    // Placed and drawn: each kind, a plain one, one without a keep on an uneven outline, the smallest.
+    let world = World::from_json(&world_json(1)).unwrap();
+    let t0 = made_t0(&world);
+    let make = |k: usize, p: [f64; 2]| -> Created {
+        let sq = |h: f64| vec![[p[0] - h, p[1] - h], [p[0] + h, p[1] - h], [p[0] + h, p[1] + h], [p[0] - h, p[1] + h]];
+        let mut c = Created { id: "c:0".into(), kind: "castle".into(), name: "Broken Hold".into(), x: p[0], y: p[1], structure: Some("ruin".into()), poly: sq(150.0), ..Default::default() };
+        match k {
+            0..8 => {
+                // (As Places puts each kind down: `placedCastle` in the app's `editor/works.ts`.)
+                let bx = |w: f64, h: f64| vec![[-w, -h], [w, -h], [w, h], [-w, h]];
+                let round = |r: f64, c: f64| vec![[-c, -r], [c, -r], [r, -c], [r, c], [c, r], [-c, r], [-r, c], [-r, -c]];
+                c.poly = match CASTLE_TYPES[k] {
+                    "ridge" => bx(90.0, 170.0),
+                    "ringed" => round(210.0, 85.0),
+                    "abbey" => bx(160.0, 150.0),
+                    "spire" | "water" => round(145.0, 60.0),
+                    _ => bx(145.0, 125.0),
+                };
+                c.gate = (CASTLE_TYPES[k] == "ridge").then_some(2);
+                c.poly.iter_mut().for_each(|q| *q = [q[0] + p[0], q[1] + p[1]]);
+                c.castle_type = Some(CASTLE_TYPES[k].into());
+            }
+            8 => (c.under, c.size, c.levels, c.theme) = (Some("crypt".into()), Some("small".into()), Some(2), Some("tomb".into())),
+            9 => (c.keep, c.poly) = (Some(false), vec![[p[0] - 140.0, p[1] - 90.0], [p[0] + 60.0, p[1] - 130.0], [p[0] + 150.0, p[1] + 20.0], [p[0] + 10.0, p[1] + 60.0], [p[0] - 60.0, p[1] + 150.0]]),
+            _ => c.poly = sq(40.0),
+        }
+        c
+    };
+    let spots: Vec<[f64; 2]> = t0.settlements.iter().flat_map(|s| [[s.x + 9_000.0, s.y], [s.x, s.y + 9_000.0], [s.x - 9_000.0, s.y]]).collect();
+    in_parallel(0..11usize, |k| {
+        let c = make(k, spots[0]);
+        c.check().unwrap_or_else(|e| panic!("castle {k}: {e}"));
+        let free = spots.iter().cycle().skip(7 * k).take(spots.len()).filter(|p| agent::works_spot(&world, &t0, &make(k, **p), "c:0", None).is_ok_and(|s| s.in_way.is_empty())).take(3);
+        let mut stood = 0;
+        for p in free {
+            stood += 1;
+            let mut f = world.file.clone();
+            f.edits.created.push(make(k, *p));
+            let ex = executor(World::new(f.clone()).unwrap());
+            let li = ex.t0.settlements.len() + ex.t0.base_pois;
+            // (This thread's layouts are kept by number: the last castle's is another's.)
+            town::forget_from(li);
+            let it = way(&format!("placed castle {k} at {p:?}"), &ex.world, &ex.t0, li);
+            if k == 8 {
+                assert!(it.levels.len() == 2 && it.theme == Some("tomb"), "a ruined castle's crypt is not as asked: {} levels, {:?}", it.levels.len(), it.theme);
+            }
+        }
+        assert!(stood > 0, "castle {k} could be placed nowhere");
+    });
+    // Standing it has none; and a small ruin may have nothing beneath it.
+    let mut c = make(1, spots[0]);
+    c.structure = None;
+    assert!(c.check().is_ok() && c.under_kind().is_none());
+    c.under = Some("crypt".into());
+    assert!(c.check().is_err(), "a standing castle takes a crypt");
+    let mut f = world.file.clone();
+    f.edits.created.push(Created { id: "c:0".into(), kind: "ruin".into(), x: spots[0][0], y: spots[0][1], under: Some("none".into()), ..Default::default() });
+    assert!(f.edits.created[0].check().is_ok());
+    let ex = executor(World::new(f).unwrap());
+    town::forget_from(ex.t0.settlements.len() + ex.t0.base_pois);
+    let l = town::layout(&ex.world, &ex.t0, ex.t0.settlements.len() + ex.t0.base_pois);
+    assert!(l.entrances.is_empty() && !l.buildings.is_empty(), "a ruin with nothing beneath it has a way down");
 }
 
 /// Links put down by hand (`Edits::links`): between a site's deepest level and a sewer section,

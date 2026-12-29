@@ -45,6 +45,12 @@ pub fn entrance_style(world: &World, t0: &T0, l: &Layout, e: &Entrance) -> Optio
         let carved = crate::lod::crags::spec_of(t0, l.index as usize - t0.settlements.len()).theme.is_some();
         return if carved { Some(STYLE_RUNE_GATE) } else { (e.kind == UnderKind::Crypt).then_some(2) };
     }
+    // (A ruined castle's in its yard: a broken stair, but for a cliff's own gate and an abbey's crypt.)
+    let poi = l.index as usize - t0.settlements.len();
+    let castle = t0.pois.get(poi).is_some_and(|p| p.kind == crate::t0::settle::PoiKind::Castle);
+    if castle && crate::lod::crags::of_poi(world, t0, poi).is_none_or(|c| !matches!(c.kind, crate::lod::crags::CragKind::Face | crate::lod::crags::CragKind::Abbey)) {
+        return Some(1);
+    }
     let ruin = l.buildings.iter().all(|b| b.structure == town::Structure::Ruin);
     let t = theme_at(world, t0, l.index as usize, e.id as usize, e.kind, ruin);
     match t.key {

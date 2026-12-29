@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use worldgen::agent;
 use worldgen::under::design::SiteDesignOps;
 use worldgen::under::{MAX_LEVELS, SiteSize, THEMES, UnderKind};
-use worldgen::world::{CREATABLE, Created, CreatedChecks, Edits, Note};
+use worldgen::world::{CREATABLE, Created, CreatedChecks, Edits, NOTHING_UNDER, Note};
 
 use crate::Shared;
 
@@ -53,10 +53,10 @@ pub(crate) fn own() -> Vec<Value> {
     let v = json!([
         { "name": "rename_feature", "title": "Rename", "description": "Rename anything named: a feature, building, district, tower, site, a site's level (l:<site>:<level>) or room (r:<site>:<level>:<room>), a road stretch (rd:) or crossing (v:). Empty restores the original.", "inputSchema": schema(json!({ "id": { "type": "string" }, "name": { "type": "string" } }), &["id", "name"]) },
         { "name": "annotate_feature", "title": "Add notes", "description": "Set (or append to) a feature's notes: lore, hooks, secrets, with tags. A building drawn by hand is one place: either of its ids.", "inputSchema": schema(json!({ "id": { "type": "string" }, "notes": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } }, "remove_tags": { "type": "array", "items": { "type": "string" }, "description": "Tags to take off (notes may be left out when tags or remove_tags is given)" }, "append": { "type": "boolean", "default": false } }), &["id"]) },
-        { "name": "create_feature", "title": "Create a site", "description": "Add a site on dry land: ruin (over a dungeon, crypt or catacombs), tower, camp, waystation, cave, mine, lava_tube, entrance (a way down); underground ones take size, levels and theme. Or a castle (poly/rect) or wall (pts or around_patches), drawn not placed; buildings in the way are named (remove_in_way removes them). Returns its id and underground ways.", "inputSchema": schema(merge(merge(place_props(), crate::edit::fortify::props()), json!({
+        { "name": "create_feature", "title": "Create a site", "description": "Add a site on dry land: ruin (over a dungeon, crypt, catacombs or none), tower, camp, waystation, cave, mine, lava_tube, entrance (a way down); underground ones take size, levels and theme. Or a castle (poly/rect) or wall (pts or around_patches), drawn not placed; buildings in the way are named (remove_in_way removes them). Returns its id and underground ways.", "inputSchema": schema(merge(merge(place_props(), crate::edit::fortify::props()), json!({
             "kind": { "type": "string", "enum": CREATABLE.iter().filter(|k| **k != "building").collect::<Vec<_>>() },
             "name": { "type": "string" },
-            "under": { "type": "string", "enum": UnderKind::CREATABLE.map(|k| k.key()), "description": "Beneath a ruin (dungeon, crypt, catacombs) or an entrance (any)" },
+            "under": { "type": "string", "enum": UnderKind::CREATABLE.iter().map(|k| k.key()).chain([NOTHING_UNDER]).collect::<Vec<_>>(), "description": "Beneath a ruin (dungeon, crypt, catacombs, none), a castle in ruins (dungeon, crypt, catacombs) or an entrance (any but none)" },
             "size": { "type": "string", "enum": SiteSize::NAMES, "description": "The site underground" },
             "levels": { "type": "integer", "minimum": 1, "maximum": MAX_LEVELS },
             "theme": { "type": "string", "enum": THEMES.iter().map(|t| t.key).collect::<Vec<_>>(), "description": "Themes by kind: MCP.md" },
