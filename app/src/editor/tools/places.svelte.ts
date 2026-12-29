@@ -9,12 +9,13 @@ import { shell, type Ask, type Remake } from '../../ui/shell/layout.svelte';
 import type { SiteChoice } from '../../ui/PlacePanel.svelte';
 import { MI } from '../units';
 import { pinStroke, type PinTier } from '../sketcher';
+import { placedCastle } from '../works';
 import { madeCount, madeOn, type MadeOn } from '../reanchor';
 import { tokensIn, type Carried } from '../../play/carry';
 import type { PlayState } from '../../play/state';
 import { diffEdits } from '../../sync/ops';
 import { sentence, SETTLEMENT_KINDS, type Selection } from '../../ui/gazetteer';
-import { existingSite, GEN_VERSION } from '../../world/world';
+import { existingSite, GEN_VERSION, underOf } from '../../world/world';
 import { belowKind, beneathTools, type Way } from './beneath';
 import type { Waiting } from './pending.svelte';
 
@@ -160,7 +161,8 @@ export function placeTools(host: PlacesHost) {
     placeLabel = label;
     placeMove = move;
     // A settlement's ring: about how far it reaches, at a middling size for its tier.
-    const reach = c.settlement ? SETTLEMENT_REACH_FT[c.settlement.tier] : 0;
+    // (A castle's: to its farthest corner.)
+    const reach = c.settlement ? SETTLEMENT_REACH_FT[c.settlement.tier] : c.castle_type ? Math.max(...placedCastle(c.castle_type, 0, 0).poly.map((p) => Math.hypot(...p))) : 0;
     const showRing = (x: number, y: number) => {
       const [sx, sy] = host.view.cam.worldToPage(x, y);
       const b = host.container.getBoundingClientRect();
@@ -411,9 +413,33 @@ export function placeTools(host: PlacesHost) {
     return () => void removeSettlement({ id, li, name, stroke, a: null });
   }
 
+  /** Put a ruined castle of a kind down with its middle at (x, y), where the generator allows one (as one drawn). */
+  async function createCastle(c: SiteChoice, x: number, y: number) {
+    const { name, ...opts } = c;
+    const draft: Created = { id: `c:${(host.edits.created ?? []).length}`, x, y, name: '', ...opts, ...placedCastle(c.castle_type!, x, y) };
+    const spot = await host.view.gen.worksSpot(draft);
+    if (!spot) return host.toast('The map could not answer: try again');
+    if ('error' in spot) return host.toast(sentence(spot.error));
+    const n = spot.in_way.length;
+    if (n) return host.toast(`${n === 1 ? 'A building stands' : `${n} buildings stand`} in the way: put the castle on open ground`);
+    const site: Created = { ...draft, id: `c:${(host.edits.created ?? []).length}`, x: spot.x, y: spot.y, name: name ?? spot.name };
+    if (existingSite(host.edits, site, [x, y])) return host.toast('That is already here');
+    addSite(site, 'ruined castle');
+  }
+
+  /** `site` added to the edits, selected, and said in Places. */
+  function addSite(site: Created, kind: string) {
+    host.applyEdits({ ...host.edits, created: [...(host.edits.created ?? []), site] }, { tool: 'create_feature', id: site.id, kind, name: site.name }, 'user');
+    const f = host.overlay?.features.find((g) => g.id === site.id);
+    if (f) host.selection = { kind: 'feature', feature: f };
+    placedName = site.name;
+    placedId = site.id;
+  }
+
   /** Create a site near (x, y), where the generator allows (dry land, out of rivers), named
    * locally unless a name was given; then select it. A site underground on a building goes beneath it. */
   async function createSite(c: SiteChoice, x: number, y: number) {
+    if (c.kind === 'castle') return createCastle(c, x, y);
     const bid = belowKind(c) ? await below.buildingAt(x, y) : null;
     if (bid) {
       const r = await below.addBelow(c, bid, placeWay);
@@ -442,11 +468,7 @@ export function placeTools(host: PlacesHost) {
     const id = `c:${(host.edits.created ?? []).length}`;
     const site: Created = { id, ...opts, x: spot.x, y: spot.y, name: name ?? spot.name };
     if (again(site)) return;
-    host.applyEdits({ ...host.edits, created: [...(host.edits.created ?? []), site] }, { tool: 'create_feature', id, kind: c.kind === 'entrance' ? (c.under ?? 'dungeon').replace(/_/g, ' ') : c.kind.replace(/_/g, ' '), name: site.name }, 'user');
-    const f = host.overlay?.features.find((g) => g.id === id);
-    if (f) host.selection = { kind: 'feature', feature: f };
-    placedName = site.name;
-    placedId = id;
+    addSite(site, (c.kind === 'entrance' ? (c.under ?? 'dungeon') : c.kind).replace(/_/g, ' '));
   }
 
   /** The info panel's actions for a created site: hide or show it, delete it, go down into its
@@ -467,7 +489,7 @@ export function placeTools(host: PlacesHost) {
           : {};
     const hiddenNow = host.placeHidden.includes(id);
     // (A hideout's cave is one look of three: found on the map, not from its card.)
-    const under = !['tower', 'camp', 'waystation', 'building', 'castle', 'wall', 'village', 'town', 'hag_hut', 'druid_grove', 'hideout', 'monastery', 'hermitage'].includes(c.kind);
+    const under = !!underOf(c) || c.kind === 'mausoleum';
     return {
       ...drawn,
       hidden: hiddenNow,

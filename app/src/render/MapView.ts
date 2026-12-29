@@ -1,5 +1,6 @@
 // The map: Pixi application, camera, input (wheel/drag/pinch/keys with inertia), fly-to,
 // and per-frame styling (zoom-adaptive hillshade and contour interval).
+import { underOf } from '../world/world';
 import { Application, Container, Graphics } from 'pixi.js';
 import { GenClient, type Ready } from '../gen/client';
 import type { KindInfo } from '../gen/client';
@@ -121,6 +122,10 @@ function createdDetail(c: Created): string {
       c.moat && (c.moat === 'none' ? 'no moat' : `a ${c.moat} moat`),
       sides.length === 1 && `gate on side ${sides[0]}`,
       sides.length > 1 && `gates on sides ${sides.join(', ')}`,
+      underOf(c) && `over a ${underOf(c)}`,
+      c.theme && words(c.theme),
+      c.size,
+      c.levels && `${c.levels} level${c.levels === 1 ? '' : 's'}`,
     ].filter(Boolean);
     return `created castle${opts.length ? ` (${opts.join(', ')})` : ''}`;
   }
@@ -130,7 +135,7 @@ function createdDetail(c: Created): string {
   }
   if (isMade(c)) return `${c.kind} (added by hand)`;
   const opts = [c.theme && words(c.theme), c.size, c.levels && `${c.levels} level${c.levels === 1 ? '' : 's'}`].filter(Boolean);
-  return `created ${words(c.kind)}${c.under ? ` over a ${words(c.under)}` : ''}${opts.length ? ` (${opts.join(', ')})` : ''}`;
+  return `created ${words(c.kind)}${c.under && c.under !== 'none' ? ` over a ${words(c.under)}` : ''}${opts.length ? ` (${opts.join(', ')})` : ''}`;
 }
 
 /** A created site as a named feature (as `worldgen::agent::features` lists it). */

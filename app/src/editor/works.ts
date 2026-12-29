@@ -8,12 +8,58 @@
 // generator (dry land, clear of walls and drawn buildings; the town's own buildings in the way
 // can go with it).
 import type { Graphics } from 'pixi.js';
-import { CASTLE_MAX_FT, CASTLE_MIN_FT, WALL_MAX_FT, WALL_RING_MAX_FT, type CastleType, type Created, type KeepShape, type Moat } from '../gen/protocol';
+import { CASTLE_MAX_FT, CASTLE_MIN_FT, WALL_MAX_FT, WALL_RING_MAX_FT, type CastleType, type Created, type KeepShape, type Moat, type SiteSize } from '../gen/protocol';
 import type { Camera } from '../render/camera';
 import type { PointerTool } from '../render/MapView';
 import type { Pt } from './build';
 
 export type CastleShape = 'rect' | 'poly';
+
+/** The kinds of castle, as the menus name them ('plain': none of the world's own kinds). */
+export const CASTLE_KINDS: { key: CastleType | 'plain'; label: string; about: string }[] = [
+  { key: 'plain', label: 'Plain castle', about: 'A curtain wall, a keep and ranges of buildings.' },
+  { key: 'spire', label: 'Spire castle', about: 'Crowded gothic towers. Best on a crag.' },
+  { key: 'ridge', label: 'Ridge castle', about: 'A great tower behind a tower house. Best long and narrow.' },
+  { key: 'twin', label: 'Twin-tower stronghold', about: 'Two huge towers and the hall between them, on the side away from the gate.' },
+  { key: 'face', label: 'Cliff-face hold', about: 'Its hall stands in the back wall. Draw it against a cliff.' },
+  { key: 'water', label: 'Water castle', about: 'A round great tower inside a wide wet moat.' },
+  { key: 'ringed', label: 'Great ringed fortress', about: 'A ring within a ring, their gates out of line. Best 400 ft across or more.' },
+  { key: 'abbey', label: 'Fortified abbey', about: 'A great temple and its cloister in a light wall. Best 300 ft across or more.' },
+  { key: 'patched', label: 'Old, patched castle', about: 'Mismatched towers, a roofless range and a fallen corner.' },
+];
+
+/** What can lie beneath a ruin (a castle's too). */
+export const RUIN_UNDER = [
+  { key: 'dungeon', label: 'Dungeon' },
+  { key: 'crypt', label: 'Crypt' },
+  { key: 'catacombs', label: 'Catacombs' },
+];
+
+/** The outline of a castle of a kind put down with one click (world ft, on the 5-ft grid; its gate's side, where its shape
+ * asks for one: else toward the road). */
+export function placedCastle(type: CastleType, x: number, y: number): { poly: Pt[]; gate?: number } {
+  const at = (px: number, py: number): Pt => [snap(x) + px, snap(y) + py];
+  const box = (w: number, h: number) => [at(-w / 2, -h / 2), at(w / 2, -h / 2), at(w / 2, h / 2), at(-w / 2, h / 2)];
+  /** Eight sides, `r` ft from the middle to each. */
+  const round = (r: number) => {
+    const c = snap(r * 0.414);
+    return [at(-c, -r), at(c, -r), at(r, -c), at(r, c), at(c, r), at(-c, r), at(-r, c), at(-r, -c)];
+  };
+  switch (type) {
+    // (Long and narrow, entered at one end.)
+    case 'ridge':
+      return { poly: box(180, 340), gate: 2 };
+    case 'ringed':
+      return { poly: round(210) };
+    case 'abbey':
+      return { poly: box(320, 300) };
+    case 'spire':
+    case 'water':
+      return { poly: round(145) };
+    default:
+      return { poly: box(290, 250) };
+  }
+}
 
 /** The Castle and Wall modes' choices. */
 export interface WorksSettings {
@@ -27,6 +73,11 @@ export interface WorksSettings {
   moat: Moat | 'auto';
   yardBuildings: boolean;
   ruin: boolean;
+  /** In ruins: the site beneath (`RUIN_UNDER`), its size, levels (0: any) and theme ('': any). */
+  under: string;
+  size: SiteSize | '';
+  levels: number;
+  theme: string;
   /** A wall drawn as a ring. */
   closed: boolean;
   /** '' named for the place. */
@@ -36,7 +87,7 @@ export interface WorksSettings {
   hill: boolean;
 }
 
-export const defaultWorks = (): WorksSettings => ({ castleShape: 'rect', keep: true, castleType: 'plain', keepShape: 'auto', moat: 'auto', yardBuildings: true, ruin: false, closed: false, name: '', hill: false });
+export const defaultWorks = (): WorksSettings => ({ castleShape: 'rect', keep: true, castleType: 'plain', keepShape: 'auto', moat: 'auto', yardBuildings: true, ruin: false, under: 'dungeon', size: '', levels: 0, theme: '', closed: false, name: '', hill: false });
 
 /** A castle's gates, its sides (`gate` first, then `gates`, as `Created::castle_gates`). */
 export function castleGates(c: Created): number[] {

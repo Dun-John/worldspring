@@ -2329,6 +2329,17 @@ import { pocketTools } from './editor/tools/pockets.svelte';
     return c >= 0 ? firstCreated + c : -1;
   }
 
+  /** The site underground of one of the world's own places in the wild (a ruin's, a ruined castle's), for its card. */
+  let wildDown = $state.raw<{ id: string; site: string } | null>(null);
+  $effect(() => {
+    const f = selection?.kind === 'feature' ? selection.feature : null;
+    if (!f || f.id.startsWith('c:') || !SITE_KINDS.includes(f.kind)) return;
+    const li = untrack(() => layoutIndexOf(f.id));
+    if (li < 0) return;
+    const site = `u:${li}:0`;
+    void view.gen.place(site).then((p) => p && selection?.kind === 'feature' && selection.feature.id === f.id && (wildDown = { id: f.id, site }));
+  });
+
   /** The feature of a settlement's or site's layout index (null if none, or deleted). */
   function layoutFeature(li: number): Feature | null {
     const n = settlements.length;
@@ -3660,6 +3671,7 @@ import { pocketTools } from './editor/tools/pockets.svelte';
       {plotsHere}
       onOpen={openNotebook}
       onAdd={addHere}
+      onDown={sel.kind === 'feature' && wildDown?.id === sel.feature.id ? () => void view.enterBuilding(wildDown!.site) : undefined}
       {...sel.kind === 'feature' && sel.feature.id.startsWith('c:')
         ? P.createdActions(sel.feature.id)
         : sel.kind === 'building' && drawnBuilding(sel.hit.id)

@@ -3,21 +3,11 @@
   // (more gates, its keep's shape and its moat while changing it); a wall, a line of corners (a
   // ring if closed), gates on the corners clicked twice.
   import type { CastleType, KeepShape, Moat } from '../../gen/protocol';
-  import type { WorksSettings } from '../../editor/works';
+  import { CASTLE_KINDS, RUIN_UNDER, type WorksSettings } from '../../editor/works';
   import Icon from '../Icon.svelte';
+  import UnderOptions from '../UnderOptions.svelte';
   import ToolPanel from './ToolPanel.svelte';
 
-  const TYPES: { key: CastleType | 'plain'; label: string; about: string }[] = [
-    { key: 'plain', label: 'Plain castle', about: 'A curtain wall, a keep and ranges of buildings.' },
-    { key: 'spire', label: 'Spire castle', about: 'Crowded gothic towers. Best on a crag.' },
-    { key: 'ridge', label: 'Ridge castle', about: 'A great tower behind a tower house. Best long and narrow.' },
-    { key: 'twin', label: 'Twin-tower stronghold', about: 'Two huge towers and the hall between them, on the side away from the gate.' },
-    { key: 'face', label: 'Cliff-face hold', about: 'Its hall stands in the back wall. Draw it against a cliff.' },
-    { key: 'water', label: 'Water castle', about: 'A round great tower inside a wide wet moat.' },
-    { key: 'ringed', label: 'Great ringed fortress', about: 'A ring within a ring, their gates out of line. Best 400 ft across or more.' },
-    { key: 'abbey', label: 'Fortified abbey', about: 'A great temple and its cloister in a light wall. Best 300 ft across or more.' },
-    { key: 'patched', label: 'Old, patched castle', about: 'Mismatched towers, a roofless range and a fallen corner.' },
-  ];
   const KEEP_SHAPES: { key: KeepShape | 'auto'; label: string; title: string }[] = [
     { key: 'auto', label: 'Any keep', title: 'A keep of the castle’s own kind (now and then a shell keep on a mound)' },
     { key: 'square', label: 'Square', title: 'A keep of square towers and halls' },
@@ -67,10 +57,10 @@
     <label class="ws-field">
       Type
       <select class="ws-input" bind:value={works.castleType}>
-        {#each TYPES as t (t.key)}<option value={t.key}>{t.label}</option>{/each}
+        {#each CASTLE_KINDS as t (t.key)}<option value={t.key}>{t.label}</option>{/each}
       </select>
     </label>
-    <div class="ws-hint">{TYPES.find((t) => t.key === works.castleType)?.about}</div>
+    <div class="ws-hint">{CASTLE_KINDS.find((t) => t.key === works.castleType)?.about}</div>
   {/if}
   {#snippet hint()}
     <div class="ws-hint">
@@ -110,9 +100,19 @@
         <input type="checkbox" class="ws-switch" bind:checked={works.yardBuildings} />
       </label>
       <label class="switch">
-        <span class="ws-grow">In ruins<span class="ws-muted"> · broken walls, roofless</span></span>
+        <span class="ws-grow">In ruins<span class="ws-muted"> · broken walls, a way down in the yard</span></span>
         <input type="checkbox" class="ws-switch" bind:checked={works.ruin} />
       </label>
+      {#if works.ruin}
+        <div class="ws-field">
+          Beneath
+          <div class="ws-seg" role="radiogroup" aria-label="Beneath the ruins">
+            {#each RUIN_UNDER as u (u.key)}<button class:on={works.under === u.key} role="radio" aria-checked={works.under === u.key} onclick={() => ((works.under = u.key), (works.theme = ''))}>{u.label}</button>{/each}
+          </div>
+        </div>
+        <UnderOptions kind={works.under} show="size" bind:size={works.size} bind:levels={works.levels} bind:theme={works.theme} />
+        <UnderOptions kind={works.under} show="depth" bind:size={works.size} bind:levels={works.levels} bind:theme={works.theme} />
+      {/if}
       <label class="switch" title="A hill of its own: choose it in Edit › Ground to change it or take it away">
         <span class="ws-grow">Raise a hill under it<span class="ws-muted"> · round, 60–120 ft, its top flat</span></span>
         <input type="checkbox" class="ws-switch" bind:checked={works.hill} />

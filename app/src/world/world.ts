@@ -94,7 +94,10 @@ export function sameSketch(a: WorldFile['sketch'], b: WorldFile['sketch']): bool
 const SAME_SPOT_FT = 300;
 
 /** What lies beneath a created site, as `world.rs` `Created::under_kind` has it. */
-export function underOf(c: Pick<Created, 'kind' | 'under'>): string | null {
+export function underOf(c: Pick<Created, 'kind' | 'under' | 'structure'>): string | null {
+  if (c.kind === 'ruin' && c.under === 'none') return null;
+  // (Every ruined castle has a way down.)
+  if (c.kind === 'castle') return c.structure === 'ruin' ? (c.under ?? 'dungeon') : null;
   if (c.kind === 'ruin' || c.kind === 'entrance') return c.under ?? 'dungeon';
   return ['cave', 'mine', 'lava_tube'].includes(c.kind) ? c.kind : null;
 }

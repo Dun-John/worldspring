@@ -362,7 +362,13 @@ export function quickTools(app: BuildHost, host: QuickHost) {
     const o: Partial<Created> = {};
     if (!works.keep) o.keep = false;
     if (!works.yardBuildings) o.yard_buildings = false;
-    if (works.ruin) o.structure = 'ruin';
+    if (works.ruin) {
+      o.structure = 'ruin';
+      o.under = works.under;
+      if (works.size) o.size = works.size;
+      if (works.levels) o.levels = works.levels;
+      if (works.theme) o.theme = works.theme;
+    }
     if (works.castleType !== 'plain') o.castle_type = works.castleType;
     else if (works.keep && works.keepShape !== 'auto') o.keep_shape = works.keepShape;
     if (works.moat !== 'auto') o.moat = works.moat;
@@ -382,7 +388,7 @@ export function quickTools(app: BuildHost, host: QuickHost) {
     const id = editing?.id ?? `c:${(app.edits.created ?? []).length}`;
     const opts: Partial<Created> =
       keepOpts && editing
-        ? { keep: editing.keep, castle_type: editing.castle_type, keep_shape: editing.keep_shape, keep_poly: editing.keep_poly, yard_buildings: editing.yard_buildings, moat: editing.moat, structure: editing.structure, closed: editing.closed }
+        ? { keep: editing.keep, castle_type: editing.castle_type, keep_shape: editing.keep_shape, keep_poly: editing.keep_poly, yard_buildings: editing.yard_buildings, moat: editing.moat, structure: editing.structure, under: editing.under, size: editing.size, levels: editing.levels, theme: editing.theme, closed: editing.closed }
         : worksOptions(shape.kind);
     const draft = { id, x: 0, y: 0, name: '', ...opts, ...shape } as Created;
     for (const k of Object.keys(draft) as (keyof Created)[]) if (draft[k] === undefined) delete draft[k];
@@ -435,7 +441,7 @@ export function quickTools(app: BuildHost, host: QuickHost) {
     if (!c) return;
     const problem = c.kind === 'castle' && c.poly ? castleProblem(c.poly, works.castleType) : null;
     if (problem) return app.toast(problem);
-    const { keep: _k, castle_type: _ct, keep_shape: _ks, keep_poly: kp, yard_buildings: _y, moat: _m, structure: _s, closed: _c, ...rest } = c;
+    const { keep: _k, castle_type: _ct, keep_shape: _ks, keep_poly: kp, yard_buildings: _y, moat: _m, structure: _s, under: _u, size: _sz, levels: _l, theme: _t, closed: _c, ...rest } = c;
     // (A drawn keep keeps its outline while it stays drawn.)
     const drawn = works.castleType === 'plain' && works.keep && works.keepShape === 'drawn' && kp?.length ? { keep_poly: kp } : {};
     void placeWorks({ ...rest, ...drawn, ...worksOptions(c.kind), kind: c.kind as 'castle' | 'wall' });
@@ -456,6 +462,10 @@ export function quickTools(app: BuildHost, host: QuickHost) {
       moat: c.moat ?? 'auto',
       yardBuildings: c.yard_buildings !== false,
       ruin: c.structure === 'ruin',
+      under: c.under ?? 'dungeon',
+      size: c.size ?? '',
+      levels: c.levels ?? 0,
+      theme: c.theme ?? '',
       closed: !!c.closed,
       name: '',
       // (On while a hill stands under it; turned on, Save raises one.)
