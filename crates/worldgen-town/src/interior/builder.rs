@@ -260,11 +260,11 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                         let held: Vec<usize> = frames.iter().flat_map(|f| super::winder::shy(below, nx, ny, *f)).collect();
                         let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, 0x300 + lj as i64);
                         if let Some(who) = who {
-                            super::divide::divide(below, nx, ny, stairs, who, below.z, &held, None, &[], seed);
-                        }
-                        furnish_rooms(below, nx, ny, stairs, None, Some(&floor), &held, &[], thrones, faith, &mut Pcg32::new(seed, 79));
-                        if let Some(who) = who {
-                            super::divide::fill(below, nx, ny, stairs, who, &held, Some(&floor), None, &[], seed);
+                            let at = super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) };
+                            super::divide::divide(below, &at, who, below.z, None, &[], seed);
+                            super::divide::dress(below, &at, who, thrones, None, &[], seed);
+                        } else {
+                            furnish_rooms(below, nx, ny, stairs, None, Some(&floor), &held, &[], thrones, faith, &mut Pcg32::new(seed, 79));
                         }
                     }
                     if below.z == -1 {
@@ -335,7 +335,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         let cut_seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, zf as i64);
         let early = winding && wind.is_none();
         if let Some(who) = who.filter(|_| !early) {
-            super::divide::divide(&mut lvl, nx, ny, stairs, who, zf, &held, None, &drums, cut_seed);
+            super::divide::divide(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, who, zf, None, &drums, cut_seed);
         }
         // (A temple's apse, a chapter house's octagon: drawn so while its squares are the shape's.)
         for ri in 0..lvl.rooms.len() {
@@ -375,7 +375,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         let open_hall = lvl.rooms.iter().any(|r| r.kind == OPEN_BELOW && r.squares > 0);
         let galleries: Vec<i16> = (0..lvl.rooms.len() as i16).filter(|&ri| open_hall && lvl.rooms[ri as usize].kind == "minstrels' gallery").collect();
         let skip: Vec<i16> = halls.iter().map(|h| h.0).chain(galleries.iter().copied()).chain(drums.iter().copied()).collect();
-        if !(sands && z == 0) {
+        if let Some(who) = who.filter(|_| !early) {
+            super::divide::dress(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, who, thrones, None, &skip, cut_seed);
+        } else if !(sands && z == 0) {
             furnish_rooms(&mut lvl, nx, ny, stairs, None, Some(&floor), &held, &skip, thrones, faith, &mut rng);
         }
         if yurt {
@@ -408,6 +410,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             {
                 f = g;
             }
+            if matches!(style, hall::Style::Castle { .. }) && who.is_some() {
+                super::divide::seat_hall(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, ri);
+            }
             // (A shrine whose god's statue fits nowhere in its frame (a slanted lot's): furnished by its
             // rules instead, its pieces in the god's look.)
             if let hall::Style::Shrine { god } = style
@@ -438,9 +443,6 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         }
         for &ri in &galleries {
             hall::furnish_gallery(&mut lvl, nx, ny, ri);
-        }
-        if let Some(who) = who.filter(|_| !early) {
-            super::divide::fill(&mut lvl, nx, ny, stairs, who, &held, Some(&floor), None, &skip, cut_seed);
         }
         // (Laid out by zones: nothing stands on an open top (a platform, a walk).)
         if let Some(p) = &plan {
@@ -492,16 +494,16 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             }
             let (first, z) = (lvl.rooms.len() as i16, lvl.z);
             let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, 0x100 + z as i64);
-            let mut drng = Pcg32::new(seed, 79);
             if let Some(who) = who {
-                super::divide::divide(lvl, nx, ny, stairs, who, z, &held, Some(&drums), &[], seed);
-            }
-            drums.extend(first..lvl.rooms.len() as i16);
-            for &ri in &drums {
-                furnish_rooms(lvl, nx, ny, stairs, Some(ri), Some(&floor), &held, &[], thrones, faith, &mut drng);
-            }
-            if let Some(who) = who {
-                super::divide::fill(lvl, nx, ny, stairs, who, &held, Some(&floor), Some(&drums), &[], seed);
+                let at = super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) };
+                super::divide::divide(lvl, &at, who, z, Some(&drums), &[], seed);
+                drums.extend(first..lvl.rooms.len() as i16);
+                super::divide::dress(lvl, &at, who, thrones, Some(&drums), &[], seed);
+            } else {
+                let mut drng = Pcg32::new(seed, 79);
+                for &ri in &drums {
+                    furnish_rooms(lvl, nx, ny, stairs, Some(ri), Some(&floor), &held, &[], thrones, faith, &mut drng);
+                }
             }
         }
     }

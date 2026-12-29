@@ -658,7 +658,14 @@ pub fn furnish(d: &mut SiteDesign, world: &World, t0: &T0, id: &str, level: usiz
             let sh = Shell::of(l, b);
             if (sh.nx, sh.ny) == (nx, ny) { super::winder::frames(b, &sh).into_iter().flat_map(|f| super::winder::shy(&lvl, nx, ny, f)).collect() } else { Vec::new() }
         });
-        furnish_rooms(&mut lvl, nx, ny, st, Some(room as i16), None, &held, &[], thrones, faith, &mut rng);
+        let who = found.as_ref().and_then(|(_, _, b)| super::divide::use_of(b));
+        match who {
+            Some(who) => {
+                let floor = found.as_ref().map(|(_, l, b)| Shell::of(l, b).whole_by(-0.4)).filter(|f| f.len() == nx * ny);
+                super::divide::dress(&mut lvl, &super::divide::Site { nx, ny, st, held: &held, whole: floor.as_deref() }, who, thrones, Some(&[room as i16]), &[], rng.next_u32() as u64);
+            }
+            None => furnish_rooms(&mut lvl, nx, ny, st, Some(room as i16), None, &held, &[], thrones, faith, &mut rng),
+        }
     }
     // (`furnish_rooms` and `furnish_hall` keep what was there first, in order.)
     let lv = &mut d.levels[level];
