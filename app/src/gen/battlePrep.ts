@@ -532,6 +532,7 @@ export function stairPart(s: Shape) {
     treads: Math.round(q[0] / PX),
     first: (ends & 1) !== 0,
     last: (ends & 2) !== 0,
+    worn: (ends & 4) !== 0,
     half: s.size / 2,
     wall: q[2],
     drawn: q[3] > 0,

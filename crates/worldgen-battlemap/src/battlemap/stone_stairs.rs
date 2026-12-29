@@ -92,7 +92,7 @@ pub(super) fn lay(
             out.walls.extend(w.windows(2).map(|s| (s[0], s[1])));
         }
         let sq = |ft: f64| (ft / SQUARE_FT) as f32;
-        let ends = (k == 0) as u8 + 2 * (k == last) as u8;
+        let ends = (k == 0) as u8 + 2 * (k == last) as u8 + 4 * st.worn as u8;
         // (A flight that dips on the way up is drawn from its own bottom.)
         let mut drop = q.drop;
         if q.treads > 0 && q.down() {

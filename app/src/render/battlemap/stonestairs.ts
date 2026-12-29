@@ -202,6 +202,40 @@ function walls(g: Graphics, p: Part, st: Ramp, rnd: () => number) {
   }
 }
 
+/** What a ruined castle's flight has lost, over it: a tread in five or so broken away part of its width, a stretch of a side wall fallen. */
+function broken(g: Graphics, p: Part, st: Ramp, rnd: () => number) {
+  const [a, b] = [p.line[0], p.line[p.line.length - 1]];
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const [ux, uy] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+  const at = (t: number, o: number): P => [a[0] + ux * t - uy * o, a[1] + uy * t + ux * o];
+  const d = len / p.treads;
+  // Rubble from `t0` to `t1` up and `o0` to `o1` across: a hollow with a ragged edge, stones lying in it.
+  const rubble = (t0: number, t1: number, o0: number, o1: number, stones: number) => {
+    const j = (v: number) => (rnd() - 0.5) * v;
+    const [w, h] = [o1 - o0, t1 - t0];
+    const edge = [[0, 0], [0, 0.35], [0, 0.7], [0, 1], [0.5, 1], [1, 1], [1, 0.6], [1, 0.3], [1, 0], [0.5, 0]];
+    const pts = edge.flatMap(([x, y]) => at(t0 + y * h + j(0.12) * h, o0 + x * w + j(0.2) * Math.min(w, 0.5 * PX)));
+    g.poly(pts).fill(mix(st.dark, 0x000000, 0.2)).stroke({ width: LINE, color: INK, alpha: 0.85, join: 'round' });
+    for (let i = 0; i < stones; i++) {
+      const c = at(t0 + (0.15 + 0.7 * rnd()) * h, o0 + (0.15 + 0.7 * rnd()) * w);
+      const r = (0.045 + 0.05 * rnd()) * PX;
+      const turn = rnd() * 6;
+      const stone = [0, 1, 2, 3, 4].flatMap((k) => [c[0] + r * Math.cos(turn + k * 1.257) * (0.8 + 0.3 * rnd()), c[1] + r * Math.sin(turn + k * 1.257)]);
+      g.poly(stone).fill(rnd() < 0.5 ? st.mid : st.light).stroke({ width: LINE * 0.8, color: INK, alpha: 0.8, join: 'round' });
+    }
+  };
+  for (let i = 1; i + 1 < p.treads; i++) {
+    if (rnd() > 0.22) continue;
+    const w = (0.25 + 0.35 * rnd()) * 2 * p.half;
+    const o = rnd() < 0.5 ? -p.half : p.half - w;
+    rubble((i + 0.05) * d, (i + 0.95) * d, o, o + w, 2 + Math.round((2 * w) / PX));
+  }
+  if (len < 1.5 * PX) return;
+  const [t, s, long] = [(0.2 + 0.4 * rnd()) * len, rnd() < 0.5 ? 1 : -1, (0.6 + 0.5 * rnd()) * PX];
+  const o = [s * (p.half - 0.03 * PX), s * (p.half + p.wall + 0.05 * PX)].sort((x, y) => x - y);
+  rubble(t, Math.min(0.92 * len, t + long), o[0], o[1], 7);
+}
+
 /** The square blocks the walls end in, and those at a broad stair's landings. */
 function blocks(g: Graphics, p: Part, st: Ramp) {
   const n = p.line.length;
@@ -244,6 +278,7 @@ export function drawStoneStairs(g: Graphics, grid: Graphics, shapes: Shape[], to
     if (p.treads) flight(g, p, ramp, rnd);
     else landing(g, p, ramp, rnd);
     walls(g, p, ramp, rnd);
+    if (p.worn && p.treads) broken(g, p, ramp, rnd);
     // (The treads are the finer lines: no grid across them, as on a street's steps.)
     for (let i = 0; !p.treads && i + 1 < p.line.length; i++) deckGrid(grid, { kind: 3, size: 2 * p.half, pts: [...p.line[i], ...p.line[i + 1]] });
     // (The first step up from the ground.)

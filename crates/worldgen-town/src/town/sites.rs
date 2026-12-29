@@ -1029,6 +1029,7 @@ fn shaped_level(ground: &Open, block: &[P], width: f64) -> Option<bool> {
 /// A ruin's works: every building a roofless shell (the keep still the castle), some stretches
 /// of wall and some towers fallen.
 fn ruin_works(l: &mut Layout, rng: &mut Pcg32) {
+    l.stone_stairs.iter_mut().for_each(|st| st.worn = true);
     for b in &mut l.buildings {
         b.structure = Structure::Ruin;
         if b.func.is_none_or(|f| catalog::CATALOG[f as usize].key != "castle") {

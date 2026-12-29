@@ -64,6 +64,8 @@ pub struct StoneStair {
     pub width: f64,
     pub wall: f64,
     pub parts: Vec<Part>,
+    /// A ruined castle's: treads and walls broken away.
+    pub worn: bool,
 }
 
 impl StoneStair {
@@ -228,7 +230,7 @@ fn landing(width: f64) -> f64 {
 }
 
 fn stair(line: Vec<P>, width: f64, stretches: Vec<([f64; 2], [f64; 2])>, height: &dyn Fn(P) -> f64) -> StoneStair {
-    let mut out = StoneStair { line, width, wall: wall_of(width), parts: Vec::new() };
+    let mut out = StoneStair { line, width, wall: wall_of(width), parts: Vec::new(), worn: false };
     let aside = out.reach() + BESIDE;
     for (s, z) in stretches.into_iter().filter(|q| q.0[1] - q.0[0] > 1e-6) {
         let long = s[1] - s[0];
@@ -311,7 +313,7 @@ pub fn climbs_of(p: &Profile, prm: &StairParams) -> Vec<[f64; 2]> {
 
 /// Steps cut in the rock up a climb (`climbs_of`) as it lies.
 pub fn hewn(p: &Profile, climb: [f64; 2], width: f64, height: &dyn Fn(P) -> f64) -> StoneStair {
-    let mut out = StoneStair { line: p.line.clone(), width, wall: 0.0, parts: Vec::new() };
+    let mut out = StoneStair { line: p.line.clone(), width, wall: 0.0, parts: Vec::new(), worn: false };
     out.line = out.stretch(climb[0], climb[1]);
     if height(out.line[0]) > height(out.line[out.line.len() - 1]) {
         out.line.reverse();
@@ -404,7 +406,7 @@ fn laid(p: &Profile, prm: &StairParams, [from, to]: [f64; 2], [mut foot, mut hea
     if to - from < foot + head + deep {
         return None;
     }
-    let whole = StoneStair { line: p.line.clone(), width, wall: 0.0, parts: Vec::new() };
+    let whole = StoneStair { line: p.line.clone(), width, wall: 0.0, parts: Vec::new(), worn: false };
     let mut line = whole.stretch(from, to);
     let mut gate_at = at_gate.then_some(false);
     if height(line[0]) > height(line[line.len() - 1]) {

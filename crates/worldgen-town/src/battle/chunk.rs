@@ -240,7 +240,7 @@ pub enum ShapeKind {
     /// 4 difficult, 8 on the open sand, cover << 4). In every chunk it touches; `size` 1 in the one that draws it.
     ArenaPiece = 37,
     /// A part of a castle's built stone stair (`town::stonestair::Part`): `[treads, ends]` (0 treads: a landing; ends 1 the
-    /// stair's foot, 2 its head), `[wall, drawn]` (each side wall's thickness, squares, 0: steps cut in the rock, as the ground lies; 1 in the chunk that draws it),
+    /// stair's foot, 2 its head, 4 a ruined one), `[wall, drawn]` (each side wall's thickness, squares, 0: steps cut in the rock, as the ground lies; 1 in the chunk that draws it),
     /// `[left, right]` by its lower end then its upper (how far it stands over the ground beside it, going up; squares),
     /// then its middle line from the bottom up. In every chunk it reaches; `size` is the treads' width (squares).
     StoneStair = 38,
