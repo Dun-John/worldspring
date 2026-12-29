@@ -8,6 +8,7 @@ import { LAVA_WIDTHS, MAX_WATERS, centre, defaultWater, depthOf, flows, isDug, i
 import { MAX_PATHS, defaultPath, kindWidth, pathProblem, type PathSettings } from '../paths';
 import { newObjectId } from '../scatter';
 import type { BuildHost } from './build.svelte';
+import { sentence } from '../../ui/gazetteer';
 
 export function waterways(app: BuildHost) {
   let cross = $state<CrossSettings>(defaultCross());
@@ -35,7 +36,7 @@ export function waterways(app: BuildHost) {
   async function withShops(id: string, c: Crossing, created: Created[]): Promise<Created[] | string> {
     const r = await app.view.gen.bridgeLots(c, { depth: cross.shopDepth, frontage: SHOP_FRONT_FT, lane: cross.shopLane, vary: cross.shopVary, id });
     if (!r) return 'The map could not answer: try again';
-    if ('error' in r) return r.error.replace(/^shops: /, '').replace(/^./, (x) => x.toUpperCase());
+    if ('error' in r) return sentence(r.error.replace(/^shops: /, ''));
     const out = [...created];
     for (const lot of r.lots) {
       const x = lot.poly.reduce((s, p) => s + p[0], 0) / lot.poly.length;
@@ -61,7 +62,7 @@ export function waterways(app: BuildHost) {
       let created: Created[] | string = app.edits.created ?? [];
       if (editing && had && withShopsOn) {
         const r = await app.view.gen.followBridge(id, c, app.edits.crossings?.[id], created);
-        created = !r ? 'The map could not answer: try again' : 'error' in r ? r.error : r.created;
+        created = !r ? 'The map could not answer: try again' : 'error' in r ? sentence(r.error) : r.created;
       } else {
         if (had) created = withoutShops(id);
         if (withShopsOn) created = await withShops(id, c, created);
@@ -106,7 +107,7 @@ export function waterways(app: BuildHost) {
       let created: Created[] | string = app.edits.created ?? [];
       if (had && withShopsOn) {
         const r = await app.view.gen.followBridge(id, next, c, created);
-        created = !r ? 'The map could not answer: try again' : 'error' in r ? r.error : r.created;
+        created = !r ? 'The map could not answer: try again' : 'error' in r ? sentence(r.error) : r.created;
       } else {
         if (had) created = withoutShops(id);
         if (withShopsOn) created = await withShops(id, next, created);
@@ -314,7 +315,7 @@ export function waterways(app: BuildHost) {
     const key = newObjectId('h');
     const r = await app.view.gen.islet(key, at[0], at[1], harbour.radius, harbour.rise);
     if (!r) return app.toast('The map could not answer: try again');
-    if ('error' in r) return app.toast(cap(r.error));
+    if ('error' in r) return app.toast(sentence(r.error));
     app.applyEdits({ ...app.edits, plateaus: { ...(app.edits.plateaus ?? {}), [key]: r.plateau } }, { tool: 'raise_islet', id: key, changed: false }, 'user');
   }
 
@@ -327,7 +328,7 @@ export function waterways(app: BuildHost) {
     const lighthouse = w.kind === 'breakwater' && harbour.lighthouse;
     const r = await app.view.gen.wharfCheck(w, lighthouse);
     if (!r) return app.toast('The map could not answer: try again');
-    if ('error' in r) return app.toast(cap(r.error));
+    if ('error' in r) return app.toast(sentence(r.error));
     const id = newObjectId('q');
     const next: Edits = { ...app.edits, wharves: { ...(app.edits.wharves ?? {}), [id]: w } };
     if (r.lighthouse) {
@@ -353,7 +354,7 @@ export function waterways(app: BuildHost) {
       const r = await app.view.gen.wharfCheck(w, false);
       if (!r) return app.toast('The map could not answer: try again');
       if ('error' in r) {
-        problem ??= r.error;
+        problem ??= sentence(r.error);
         continue;
       }
       const id = newObjectId('q');

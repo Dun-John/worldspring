@@ -9,8 +9,30 @@ export type DistrictHit = Extract<Hit, { kind: 'district' }>;
 
 export type Selection = { kind: 'feature'; feature: Feature } | { kind: 'building'; hit: BuildingHit } | { kind: 'district'; hit: DistrictHit };
 
-/** A text with its first letter capital. */
-export const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** The generator's text (an error, a plan's problem) as the user reads it: no coordinates, squares
+ * or ids, which agents read in the same text, and a verb that fits a name in the plural. */
+export function plainWords(s: string): string {
+  const pair = String.raw`-?\d+(?:\.\d+)?, ?-?\d+(?:\.\d+)?`;
+  return s
+    .replace(new RegExp(String.raw` \((?:at its square|they overlap at) ${pair}\)`, 'g'), '')
+    .replace(/,? (?:at|near) x_ft -?[\d.,]*\d, y_ft -?[\d.,]*\d/g, '')
+    .replace(new RegExp(String.raw`,? at \(?${pair}\)?(?![\d%])`, 'g'), '')
+    .replace(new RegExp(String.raw`(at the landing), ${pair}`, 'g'), '$1')
+    .replace(new RegExp(String.raw`^${pair} (?=(?:is|on|already|holds) )`), 'that square ')
+    .replace(/ of [a-z]:\d+(?::[\w-]+)*(?= )/g, '')
+    .replace(/ \(variant 1-\d+\)/g, '')
+    .replace(/\bthe (\w[\w' -]*?) (is|stands|has|opens) (?=\S)/, (all, name: string, verb: string) => {
+      // (By its head word: "sacks of grain" are many, "a chest of drawers" is one.)
+      const head = name.split(/ of | with | in /)[0];
+      return /[^su]s$/.test(head) ? `the ${name} ${{ is: 'are', stands: 'stand', has: 'have', opens: 'open' }[verb]} ` : all;
+    });
+}
+
+/** The generator's text for the user (`plainWords`), its first letter capital. */
+export function sentence(s: string): string {
+  const t = plainWords(s);
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
 
 export const SETTLEMENT_KINDS = ['metropolis', 'city', 'town', 'village'];
 

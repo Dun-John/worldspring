@@ -13,7 +13,7 @@ import { PIN_KINDS, pinStroke, type PinTier } from '../sketcher';
 import type { Carried } from '../../play/carry';
 import type { Change } from '../../sync/mapd';
 import type { Step } from '../../sync/history';
-import { sentence, SETTLEMENT_KINDS, type Selection } from '../../ui/gazetteer';
+import { plainWords, sentence, SETTLEMENT_KINDS, type Selection } from '../../ui/gazetteer';
 import type { AsideGroup } from '../../world/setaside';
 import type { PlaceTools } from './places.svelte';
 
@@ -443,7 +443,7 @@ export function pendingTools(host: PendingHost) {
     const name = host.nameOf(id);
     const r = await host.view.gen.restoreMade(id, $state.snapshot(host.edits) as Edits);
     if (!r) return host.toast('The map could not answer: try again');
-    if ('error' in r) return host.toast(`Can’t restore ${name}: ${r.error}`);
+    if ('error' in r) return host.toast(`Can’t restore ${name}: ${plainWords(r.error)}`);
     host.applyEdits(r.edits, { tool: 'restore_feature', id, name, brought_back: r.back }, 'user');
   }
 

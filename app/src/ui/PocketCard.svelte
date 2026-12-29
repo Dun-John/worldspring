@@ -2,6 +2,7 @@
   // Edit › Rooms, down in a city's sewers: the "Sewer pocket" card for the section under the view: what lies in the
   // rock between the runs (kind, hidden door, a deep site below with its floors and theme), reroll, go to it.
   import type { PocketTools } from '../editor/tools/pockets.svelte';
+  import { sentence } from './gazetteer';
 
   interface Props {
     pk: PocketTools;
@@ -59,7 +60,7 @@
         {#if info.y}<button class="ws-btn" onclick={() => void pk.openDeep()} title="Go down into it: Rooms then designs it like any site">Open deep site</button>{/if}
       </div>
     {/if}
-    {#each info.problems as p, i (i)}<div class="problem">! {p.charAt(0).toUpperCase() + p.slice(1)}</div>{/each}
+    {#each info.problems as p, i (i)}<div class="problem">! {sentence(p)}</div>{/each}
     <div class="ws-row wrap">
       {#if info.source === 'edited'}<button class="ws-btn quiet" onclick={() => pk.clear()} title="Puts back what the generator made here">As generated</button>{/if}
       {#if onLinks}<button class="ws-btn quiet" onclick={onLinks} title="Stairs, ladders and passages to another level or place below ground">Stairs &amp; passages</button>{/if}
