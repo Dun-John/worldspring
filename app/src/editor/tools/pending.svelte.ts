@@ -331,7 +331,9 @@ export function pendingTools(host: PendingHost) {
   function applySettlement(p: Extract<SettlePlan, { edits: Edits }>) {
     if (p.count !== host.editCount) return host.toast('The world changed meanwhile: try again');
     host.applyEdits(p.edits, p.change, 'user');
-    reselectFeature(String(p.change.id));
+    const id = String(p.change.id);
+    // (Another place may have been chosen while it was worked out.)
+    if (host.selection?.kind === 'feature' && host.selection.feature.id === id) reselectFeature(id);
   }
 
   /** The card of a settlement shown anew (its tier or name may have changed). */

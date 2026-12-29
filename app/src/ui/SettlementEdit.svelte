@@ -76,8 +76,25 @@
     waitingOn = pending?.part ?? null;
   });
   let busy = $state(false);
-  /** The planning slider while it is dragged (changed on release). */
+  /** The planning slider while it is moved: changed once it rests, as its keys and drags come many to a change. */
   let dragging = $state<number | null>(null);
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  const REST_MS = 600;
+  function slid(to: number) {
+    dragging = to;
+    clearTimeout(rest);
+    rest = setTimeout(rested, REST_MS);
+  }
+  function rested() {
+    clearTimeout(rest);
+    const to = dragging;
+    if (to === null || !planning) return;
+    // (The last change is still being worked out: this one follows it.)
+    if (busy) return void (rest = setTimeout(rested, REST_MS));
+    dragging = null;
+    if (to !== chosen<string | number>('planning', Math.round(planning.value * 100))) void change('planning', to, { planning: to }, `Will lay its streets out anew, ${to < 30 ? 'grown over time' : to < 70 ? 'planned in part' : 'planned throughout'} (${to}%).`);
+  }
+  $effect(() => () => clearTimeout(rest));
 
   /** Inland livings (a village or town added by hand stands away from the shore). */
   const INLAND = PIN_KINDS.filter(([k]) => k && k !== 'port' && k !== 'fishing') as [string, string][];
@@ -333,14 +350,8 @@
         aria-labelledby="planned-label"
         aria-valuetext="{shownPlan}% planned"
         value={shownPlan}
-        disabled={busy}
-        oninput={(e) => (dragging = Number(e.currentTarget.value))}
-        onchange={(e) => {
-          const to = Number(e.currentTarget.value);
-          dragging = null;
-          if (to !== v) void change('planning', to, { planning: to }, `Will lay its streets out anew, ${to < 30 ? 'grown over time' : to < 70 ? 'planned in part' : 'planned throughout'} (${to}%).`);
-          else drop();
-        }}
+        oninput={(e) => slid(Number(e.currentTarget.value))}
+        onblur={rested}
       />
       <div class="ends" aria-hidden="true"><span>Grown over time</span><span>Planned in blocks</span></div>
     </div>
