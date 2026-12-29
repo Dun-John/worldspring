@@ -152,9 +152,14 @@ export class GenClient {
   }
 
   /** Where a site of `kind` can be created near (x, y), and a name for it; null if the
-   * generator could not answer. */
-  spot(kind: string, under: string | undefined, id: string, x: number, y: number): Promise<{ x: number; y: number; name: string } | { error: string } | null> {
-    return this.ask({ op: 'spot', kind, under, id, x, y }).then((j) => JSON.parse(j));
+   * generator could not answer. `inside`: in a building there (only its name is wanted). */
+  spot(kind: string, under: string | undefined, id: string, x: number, y: number, inside = false): Promise<{ x: number; y: number; name: string } | { error: string } | null> {
+    return this.ask({ op: 'spot', kind, under, id, x, y, inside }).then((j) => JSON.parse(j));
+  }
+
+  /** Why building `id`'s hand design has no room for one more way down; null if it has. */
+  wayRoom(id: string): Promise<string | null> {
+    return this.ask({ op: 'wayroom', id }).then((j) => JSON.parse(j) as string | null);
   }
 
   /** Whether a building drawn by hand can stand there (`id`: its created id), its point and a

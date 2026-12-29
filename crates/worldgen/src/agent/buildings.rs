@@ -625,9 +625,10 @@ pub(super) fn poly_seg_dist(poly: &[P], a: P, b: P) -> f64 {
     poly.iter().map(|p| geom::seg_dist(*p, a, b)).chain(to_edges).fold(f64::MAX, f64::min)
 }
 
-/// `creation_spot` as JSON: `{x, y, name}` or `{error}`. The kind `settlement` (the app's land check for a settlement put down by hand) has no overlap check.
-pub fn creation_spot_json(world: &World, t0: &T0, kind: &str, under: Option<&str>, id: &str, p: [f64; 2]) -> String {
-    let overlap = if kind == "settlement" { Overlap::Skip } else { Overlap::RefuseShort };
+/// `creation_spot` as JSON: `{x, y, name}` or `{error}`. The kind `settlement` (the app's land check for a settlement put down by hand) has no overlap check,
+/// nor has an entrance `inside` a building (asked for its name).
+pub fn creation_spot_json(world: &World, t0: &T0, kind: &str, under: Option<&str>, id: &str, p: [f64; 2], inside: bool) -> String {
+    let overlap = if inside || kind == "settlement" { Overlap::Skip } else { Overlap::RefuseShort };
     match creation_spot_with(world, t0, kind, under, id, p, overlap) {
         Ok((q, name)) => json!({ "x": q[0], "y": q[1], "name": name }),
         Err(e) => json!({ "error": e }),

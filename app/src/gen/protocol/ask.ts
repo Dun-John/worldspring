@@ -34,7 +34,9 @@ export type Ask =
   /** The towns things could join and whether a generated building may leave its town (`town::members::join_reach`); ids as a JSON array. */
   | { op: 'reach'; ids: string; within: number }
   /** Where a site can be created near (x, y), and a name for it (`agent::creation_spot`). */
-  | { op: 'spot'; kind: string; under?: string; id: string; x: number; y: number }
+  | { op: 'spot'; kind: string; under?: string; id: string; x: number; y: number; inside: boolean }
+  /** Why building `id`'s hand design has no room for one more way down (`design::room_for_way_down`), else null. */
+  | { op: 'wayroom'; id: string }
   /** Whether a building drawn by hand can stand there, its point and a name
    * (`agent::building_spot`). */
   | { op: 'building'; poly: [number, number][]; func?: string; id: string }

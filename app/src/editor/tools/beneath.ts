@@ -1,7 +1,7 @@
 // Sites underground beneath a building (a created `entrance` with `in_building` and `way`): which building a
 // point is on, whether it can take one and why not, adding one, its way down changed, and the block on the
 // building's card. The rules are mapd's (`tools/mod.rs`: `host_building`, `design_room`, `create_in_building`).
-import type { Created, DesignReply, Edits, Interior, Overlay, SiteDesign } from '../../gen/protocol';
+import type { Created, Edits, Interior, Overlay } from '../../gen/protocol';
 import { sentence, type BuildingHit, type Selection } from '../../ui/gazetteer';
 import type { SiteChoice } from '../../ui/PlacePanel.svelte';
 import { existingSite, underOf } from '../../world/world';
@@ -11,9 +11,9 @@ export type Way = 'stairs' | 'trapdoor';
 /** What can lie beneath a building (an entrance's `under`). */
 export const BELOW_KINDS = ['dungeon', 'crypt', 'catacombs', 'cave', 'mine', 'lava_tube'] as const;
 
-/** What a choice in Places puts beneath a building clicked on (null: it only stands in the open; a ruin brings its own walls). */
-export function belowKind(c: Pick<Created, 'kind' | 'under'>): string | null {
-  return c.kind === 'ruin' ? null : underOf(c);
+/** What a choice in Places puts beneath a building clicked on (null: it only stands in the open; a ruin or a castle brings its own walls). */
+export function belowKind(c: Pick<Created, 'kind' | 'under' | 'structure'>): string | null {
+  return c.kind === 'ruin' || c.kind === 'castle' ? null : underOf(c);
 }
 
 /** A footprint's middle (by area, as the generator's `geom::centroid`). */
@@ -70,26 +70,6 @@ type Host = { id: string; name: string; at: [number, number] };
 const RUINED = 'A ruined building has no cellar for a way down';
 
 const LOST = 'The map could not answer: try again';
-
-/** Whether a design's deepest cellar has a square free for one more way down: floor off its items, stairs and doorways
- * (`sitelinks::place_way` on a hand design); null: it has no cellar. */
-function cellarRoom(d: SiteDesign, it: Interior): boolean | null {
-  const cellars = it.levels.filter((l) => l.z < 0);
-  if (!cellars.length) return null;
-  const lv = cellars.reduce((a, b) => (b.z < a.z ? b : a));
-  const taken = new Set<number>();
-  const take = (x: number, y: number, w = 1, h = 1) => {
-    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (i >= 0 && j >= 0 && i < it.nx && j < it.ny) taken.add(j * it.nx + i);
-  };
-  for (const f of lv.furniture) take(f.x, f.y, f.w, f.h);
-  take(...(d.stairs ?? [0, 0, 1, 1]));
-  for (const { a, b } of lv.doors) {
-    const [x, y] = [Math.min(a[0], b[0]), Math.min(a[1], b[1])];
-    take(x, y);
-    take(x - (a[0] === b[0] ? 1 : 0), y - (a[1] === b[1] ? 1 : 0));
-  }
-  return lv.cells.some((c, k) => c >= 0 && !taken.has(k));
-}
 
 /** `way`: the way down last chosen (Places or a card), which a site added from a card takes. */
 export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: Way) => void }) {
@@ -161,13 +141,8 @@ export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: 
       return no(it.levels.length === 1 ? 'is one round room, as a yurt is: it has no cellar' : 'has no cellar for a way down');
     }
     if (designed) {
-      const r: DesignReply = await gen().design(bid);
-      // (One that no longer fits is set aside already: the generated cellar has room.)
-      if (!('error' in r) && !r.set_aside && !r.problems.some((q) => q.blocking)) {
-        const room = cellarRoom(r.design, r.interior);
-        if (room === null) return no('has rooms drawn by hand with no cellar level: add one in Rooms, then try again');
-        if (!room) return no('has rooms drawn by hand with no free square in the cellar: clear one in Rooms, then try again');
-      }
+      const lacks = await gen().wayRoom(bid);
+      if (lacks) return no(`has rooms drawn by hand, and ${lacks}: change that in Rooms, then try again`);
     }
     return { id: bid, name, at: [p.x, p.y] };
   }
@@ -175,20 +150,10 @@ export function beneathTools(host: BeneathHost, way: { get: () => Way; set: (w: 
   /** The site of this kind already beneath building `bid`: one per kind in a building. */
   const already = (bid: string, under: string) => inside(bid).find((c) => underOf(c) === under);
 
-  /** A name for a site beneath `h`, as the generator names one there. (It names an entrance only where one may stand in the
-   * open: a dungeon's, crypt's or catacombs' name comes with the land check, which looks at no buildings; a cave's, mine's or
-   * lava tube's from the nearest open spot found.) */
+  /** A name for a site beneath `h`, as the generator names one there. */
   async function nameFor(under: string, id: string, h: Host): Promise<string> {
-    if (['dungeon', 'crypt', 'catacombs'].includes(under)) {
-      const r = await gen().spot('settlement', under, id, ...h.at);
-      if (r && !('error' in r)) return r.name;
-    } else
-      for (const d of [60, 140, 260])
-        for (let k = 0; k < 6; k++) {
-          const r = await gen().spot('entrance', under, id, h.at[0] + d * Math.cos((k * Math.PI) / 3), h.at[1] + d * Math.sin((k * Math.PI) / 3));
-          if (r && !('error' in r)) return r.name;
-        }
-    return `Beneath ${h.name}`;
+    const r = await gen().spot('entrance', under, id, ...h.at, true);
+    return r && !('error' in r) ? r.name : `Beneath ${h.name}`;
   }
 
   /** Put `c` beneath building `bid`: the new site and the building's name, else null (said why). */

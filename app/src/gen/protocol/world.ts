@@ -117,6 +117,7 @@ export interface Created {
   x: number;
   y: number;
   name: string;
+  /** Beneath a ruin (dungeon, crypt, catacombs or none), a castle in ruins (dungeon, crypt or catacombs) or an entrance. */
   under?: string;
   /** Its site underground (`under::SiteSize`, 1–6 levels, an `under::THEMES` key). */
   size?: SiteSize;

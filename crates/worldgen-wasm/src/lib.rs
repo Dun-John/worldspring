@@ -366,9 +366,15 @@ impl Ctx {
     }
 
     /// Where a site of `kind` (over `under`, if given) can be created near (x, y), with a name
-    /// for it: `{x, y, name}` or `{error}` (`agent::creation_spot`).
-    pub fn creation_spot_json(&self, kind: &str, under: Option<String>, id: &str, x: f64, y: f64) -> String {
-        self.with_t0("null", |t0| worldgen::agent::creation_spot_json(&self.world, t0, kind, under.as_deref(), id, [x, y]))
+    /// for it: `{x, y, name}` or `{error}` (`agent::creation_spot`). `inside`: in a building there.
+    pub fn creation_spot_json(&self, kind: &str, under: Option<String>, id: &str, x: f64, y: f64, inside: bool) -> String {
+        self.with_t0("null", |t0| worldgen::agent::creation_spot_json(&self.world, t0, kind, under.as_deref(), id, [x, y], inside))
+    }
+
+    /// Why building `id`'s hand design has no room for one more way down, a JSON string, or `null`
+    /// (`interior::design::room_for_way_down`).
+    pub fn way_room_json(&self, id: &str) -> String {
+        self.with_t0("null", |t0| serde_json::json!(worldgen::interior::design::room_for_way_down(&self.world, t0, id).err()).to_string())
     }
 
     /// Whether a building drawn by hand (footprint `[[x, y], …]` JSON, ft) can stand there, its
