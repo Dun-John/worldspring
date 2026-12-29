@@ -37,6 +37,7 @@ import { drawBastion, drawDitchBank, drawDrawbridge, drawDrawbridgeSill, drawGra
 import { customReady, customTexture, onLoaded } from './customAtlas';
 import { noiseSource } from './noise';
 import { SQUARE_FT } from './scale';
+import { drawStoneStairs } from './battlemap/stonestairs';
 import { bridgeCells, bridgeKey, drawDais, drawStructures } from './battlemap/structures';
 import { NATURAL, groundColour, stoneTone, type PlazaGround } from './battlemap/plaza';
 import { drawBattlements } from './battlemap/keeps';
@@ -1249,6 +1250,9 @@ export class BattlemapLayer {
     // their shadows; towers stand above every chunk's walls.
     const bridgeG = new Graphics();
     const gridG = new Graphics();
+    // A castle's stone stairs, over every chunk's ground and under the walls and towers they pass between.
+    const stairG = new Graphics();
+    drawStoneStairs(stairG, gridG, c.shapes, stoneTone(c.stone));
     for (const s of c.shapes) {
       if (performance.now() - since > BUILD_SLICE_MS) {
         yield;
@@ -1333,7 +1337,7 @@ export class BattlemapLayer {
     const pathGridG = new Graphics();
     for (const s of c.shapes) topGrid(s.kind === 1 ? topGridG : s.kind === 9 ? gateGridG : s.kind === 13 || s.kind === 20 ? pathGridG : walkGridG, s);
     for (const gr of [gridG, walkGridG, topGridG, pathGridG, gateGridG, ...(sandGridG ? [sandGridG] : [])]) gr.visible = this.frame.uniforms.uGrid > 0;
-    for (const part of [roofMesh, bastionG, daisG, copingG, pathGridG, battleG, bridgeG, gridG, ...boundGs, structG, ...bridges.flatMap((b) => [b.deck, b.stub]), structHigh, walkGridG, gateG, gateGridG, towerG, topGridG, sandGridG, ...arenaGs]) {
+    for (const part of [roofMesh, bastionG, daisG, copingG, pathGridG, battleG, stairG, bridgeG, gridG, ...boundGs, structG, ...bridges.flatMap((b) => [b.deck, b.stub]), structHigh, walkGridG, gateG, gateGridG, towerG, topGridG, sandGridG, ...arenaGs]) {
       if (!part) continue;
       this.prewarm(part);
       yield;
@@ -1362,7 +1366,7 @@ export class BattlemapLayer {
     // Bridge and pier decks carry the road drawn on the ground: they show as soon as the
     // ground does (the rest fades in), under the shadows and walls.
     const decks = new Container();
-    decks.addChild(copingG, bridgeG, gridG);
+    decks.addChild(copingG, stairG, bridgeG, gridG);
     this.layers[2].addChildAt(decks, this.layers[2].getChildIndex(parts[2]));
     parts.push(decks);
     // Waterfalls on the chunk (`fallChunks`): over every chunk's ground, under the props; one

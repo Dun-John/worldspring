@@ -382,7 +382,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     hdata[k * 4 + 3] = toHalf(kind * cover);
   }
   const data = new Uint8Array(n * 4);
-  const shown = groundUnder(surface, raised);
+  const shown = groundUnder(surface, raised, stairSquares(shapes));
   const wide = rim ? widened(shown, rim) : null;
   const paveEdge = pavingEdges(shown, wide);
   // A swamp's own water and the open natural ground round it (`battle::SWAMP_WATER` in the field
@@ -501,6 +501,51 @@ function widened(shown: Uint8Array, rim: Uint8Array): Uint8Array {
   return out;
 }
 
+/** A part of a castle's built stone stair (`ShapeKind::StoneStair`, `battlemap/stone_stairs.rs`). */
+export const STONE_STAIR = 38;
+
+/** A `STONE_STAIR` shape read, in chunk px (`drop` squares: `[left, right]` by its lower end, then its upper). */
+export function stairPart(s: Shape) {
+  const q = s.pts;
+  const ends = Math.round(q[1] / PX);
+  const line: [number, number][] = [];
+  for (let i = 8; i + 1 < q.length; i += 2) line.push([q[i], q[i + 1]]);
+  return {
+    treads: Math.round(q[0] / PX),
+    first: (ends & 1) !== 0,
+    last: (ends & 2) !== 0,
+    half: s.size / 2,
+    wall: q[2],
+    drawn: q[3] > 0,
+    drop: [[q[4] / PX, q[5] / PX], [q[6] / PX, q[7] / PX]],
+    line,
+  };
+}
+
+/** The chunk's squares under castles' stone stairs and their walls (null: none here). */
+function stairSquares(shapes: Shape[]): Uint8Array | null {
+  let out: Uint8Array | null = null;
+  for (const s of shapes) {
+    if (s.kind !== STONE_STAIR) continue;
+    out ??= new Uint8Array(SQ * SQ);
+    const { line, half, wall } = stairPart(s);
+    const r = (half + wall) / PX;
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [ax, ay, bx, by] = [...line[i], ...line[i + 1]].map((v) => v / PX);
+      const len = Math.hypot(bx - ax, by - ay) || 1;
+      const [ux, uy] = [(bx - ax) / len, (by - ay) / len];
+      for (let y = Math.max(0, Math.floor(Math.min(ay, by) - r)); y <= Math.min(SQ - 1, Math.max(ay, by) + r); y++) {
+        for (let x = Math.max(0, Math.floor(Math.min(ax, bx) - r)); x <= Math.min(SQ - 1, Math.max(ax, bx) + r); x++) {
+          const [dx, dy] = [x + 0.5 - ax, y + 0.5 - ay];
+          const t = dx * ux + dy * uy;
+          if (t >= 0 && t <= len && Math.abs(dy * ux - dx * uy) <= r) out[y * SQ + x] = 1;
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /** Grounds as bits (`pavingEdges`): cobbles and dressed stone, the natural ones, a field, `Surface` 21. */
 const PAVED = (1 << 14) | (1 << 19);
 const WILD = 0x3ff | (1 << 13);
@@ -534,16 +579,16 @@ function pavingEdges(shown: Uint8Array, wide: Uint8Array | null): Uint8Array {
 }
 
 /**
- * The surfaces the ground is drawn with: a square under a building, a wall or a tower shows the
+ * The surfaces the ground is drawn with: a square under a building, a wall, a tower or a castle's stone stair shows the
  * ground of the nearest square that isn't (roofs, walls and towers are drawn as vectors on their
  * outlines, so the squares one doesn't quite cover — round a tower, along a slanted wall, either
  * side of a curtain — show the ground round them, not a plate or a fringe of stone). Play and hover
  * keep the squares' own surfaces.
  */
-function groundUnder(surface: Uint8Array, raised: Uint8Array | null): Uint8Array {
+function groundUnder(surface: Uint8Array, raised: Uint8Array | null, stairs: Uint8Array | null): Uint8Array {
   const out = surface.slice();
   // (`raised`: lift and urban code per square; 7 a wall, 8 a tower.)
-  const under = (k: number) => surface[k] === UNDER_BUILDING || (!!raised && raised[k * 2] > 0 && (raised[k * 2 + 1] === 7 || raised[k * 2 + 1] === 8));
+  const under = (k: number) => !!stairs?.[k] || surface[k] === UNDER_BUILDING || (!!raised && raised[k * 2] > 0 && (raised[k * 2 + 1] === 7 || raised[k * 2 + 1] === 8));
   const seen = new Uint8Array(SQ * SQ);
   let open = 0;
   for (let k = 0; k < SQ * SQ; k++) if (!under(k)) (seen[k] = 1), open++;
