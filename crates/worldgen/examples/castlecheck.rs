@@ -104,7 +104,7 @@ fn stone_stairs(seed: u32, list: bool) {
                 tiles.get(&t).map_or(f64::NAN, |c| c.height[k] as f64)
             };
             let long = st.len();
-            for (s, what, way) in [(0.0, "gap at the foot", -1.0), (long, "gap at the head", 1.0)] {
+            for (s, what, way) in [(0.0, "gap at the foot", -1.0), (long, "gap at the head", 1.0)].into_iter().filter(|_| !st.is_hewn()) {
                 let (p, u) = st.at(s);
                 let near = |d: f64| height(geom::add(p, geom::mul(u, way * d)));
                 // (The square past its end, and the one after, as it stands: a 5-ft square's middle is up to 3.5 ft off.)
@@ -139,8 +139,12 @@ fn stone_stairs(seed: u32, list: bool) {
                     }
                     squares += 1;
                     let ground = (c.height[k] - c.roof_lift[(k / SQ + 1) * (SQ + 2) + k % SQ + 1]) as f64;
-                    (fill, cut) = (fill.max(st.z(s) - ground), cut.max(ground - st.z(s)));
-                    *bad.get_mut("off the line").unwrap() += ((c.height[k] as f64 - st.z(s)).abs() > 0.05) as usize;
+                    if !st.is_hewn() {
+                        (fill, cut) = (fill.max(st.z(s) - ground), cut.max(ground - st.z(s)));
+                    }
+                    // (Steps cut in the rock: on the ground.)
+                    let line = if st.is_hewn() { ground } else { st.z(s) };
+                    *bad.get_mut("off the line").unwrap() += ((c.height[k] as f64 - line).abs() > 0.05) as usize;
                     if clear {
                         on.insert((i, j));
                     }
@@ -152,7 +156,7 @@ fn stone_stairs(seed: u32, list: bool) {
                     if on.contains(&(i + a, j + b)) {
                         let d = (h(i, j) - h(i + a, j + b)).abs() / SQUARE_FT;
                         grade = grade.max(d);
-                        *bad.get_mut("too steep").unwrap() += (d > 1.2) as usize;
+                        *bad.get_mut("too steep").unwrap() += (d > 1.2 && !st.is_hewn()) as usize;
                     }
                 }
             }
@@ -210,7 +214,7 @@ fn stone_stairs(seed: u32, list: bool) {
                 let faults: Vec<String> = bad.iter().filter(|(k, v)| before[*k] != **v).map(|(k, v)| format!("{k} {}", v - before[k])).collect();
                 let m = st.at(0.5 * long).0;
                 let steep = st.parts.iter().filter(|q| q.treads > 0).map(|q| (q.z[1] - q.z[0]) / (q.s[1] - q.s[0])).fold(0.0, f64::max);
-                println!("    #{li} steepest flight {steep:.2}, fill {fill:.1}, cut {cut:.1}, longest flight {:.0} ft, {:.0} wide, {long:.0} ft, up {:.1}, {} flights at {:.0},{:.0} {}", st.parts.iter().filter(|q| q.treads > 0).map(|q| q.s[1] - q.s[0]).fold(0.0, f64::max), st.width, st.z(long) - st.z(0.0), st.parts.iter().filter(|q| q.treads > 0).count(), m[0], m[1], faults.join(", "));
+                println!("    #{li} steepest flight {steep:.2}, fill {fill:.1}, cut {cut:.1}, longest flight {:.0} ft, {:.0} wide, {long:.0} ft, up {:.1}, {} flights at {:.0},{:.0} {}{}", st.parts.iter().filter(|q| q.treads > 0).map(|q| q.s[1] - q.s[0]).fold(0.0, f64::max), st.width, st.z(long) - st.z(0.0), st.parts.iter().filter(|q| q.treads > 0).count(), m[0], m[1], if st.is_hewn() { "CUT IN THE ROCK " } else { "" }, faults.join(", "));
             }
         }
         // (A citadel's flights up its rock left as plain street steps.)

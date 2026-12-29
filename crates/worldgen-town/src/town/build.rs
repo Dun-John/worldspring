@@ -1052,6 +1052,8 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
             // (The way up to a castle's gate built of stone, as broad as the castle calls for and the ground leaves.)
             let grand = s.capital || s.tier == Tier::Metropolis || site.knoll.is_some();
             let mut built = Vec::new();
+            // (The climbs no stair is built up: `hewn`.)
+            let mut left = Vec::new();
             let widths: &[f64] = if grand { &[15.0, 10.0, 5.0] } else { &[10.0, 5.0] };
             // (A street up a citadel's rock climbs all of it by steps, however steep.)
             if let Some((at, r)) = site.knoll {
@@ -1068,12 +1070,21 @@ pub(super) fn build_town(site: &Site, s: &Settlement, r: f64, plan: &TownPlan, c
                 };
                 for c in stonestair::climbs_of(p, &prm).into_iter().filter(|c| gate || up_rock(c)) {
                     let clear = |st: &stonestair::StoneStair| stonestair::clear(st, l) && !stonestair::crossed(st, l) && l.stone_stairs.iter().all(|o| !stonestair::meet(st, o));
-                    // (A narrower one rather than one without its landings.)
-                    let made = [false, true].into_iter().find_map(|bare| widths.iter().find_map(|&w| stonestair::along(p, &prm, c, (gate, bare), w, &|q| site.height(q), &clear)));
-                    if let Some(st) = made {
+                    let made = widths.iter().find_map(|&w| stonestair::along(p, &prm, c, gate, w, &|q| site.height(q), &clear));
+                    if let Some(st) = made.filter(|st| !stonestair::lost(st, l, &|q| site.height(q))) {
                         built.push((k, c));
                         l.stone_stairs.push(st);
+                    } else if up_rock(&c) {
+                        left.push((k, c));
                     }
+                }
+            }
+            for (k, c) in left {
+                let clear = |st: &stonestair::StoneStair| stonestair::clear(st, l) && l.stone_stairs.iter().all(|o| !stonestair::meet(st, o));
+                let made = widths.iter().map(|&w| stonestair::hewn(&profiles[k], c, w, &|q| site.height(q))).find(clear);
+                if let Some(st) = made {
+                    built.push((k, c));
+                    l.stone_stairs.push(st);
                 }
             }
             l.stairs = stairs::flights(&profiles, &prm, &built);

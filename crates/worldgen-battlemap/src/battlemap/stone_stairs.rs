@@ -63,6 +63,10 @@ pub(super) fn lay(
                 if h.bld_h[k] != 0 || matches!(h.urb_h[k], URBAN_WALL | URBAN_TOWER | URBAN_TOWER_FLOOR) {
                     continue;
                 }
+                if st.is_hewn() {
+                    (h.urb_h[k], out.at[k]) = (URBAN_STREET, TREADS);
+                    continue;
+                }
                 let by_hand = if h.moved.get(k) == Some(&true) { h.hh[k] - plain(i, j) } else { 0.0 };
                 let z = st.z(s) as f32 + by_hand;
                 h.lift[k] = z - h.hh[k];
@@ -84,7 +88,7 @@ pub(super) fn lay(
         if !overlaps(bound(&line)) {
             continue;
         }
-        for w in st.walls(q.s[0], q.s[1]) {
+        for w in st.walls(q.s[0], q.s[1]).into_iter().filter(|_| !st.is_hewn()) {
             out.walls.extend(w.windows(2).map(|s| (s[0], s[1])));
         }
         let sq = |ft: f64| (ft / SQUARE_FT) as f32;

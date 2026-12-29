@@ -765,7 +765,7 @@ fn pack_sites(world: &World, t0: &T0, key: &TileKey, tile: &TerrainOut, near: &[
                 for q in st.parts.iter().filter(|q| q.treads > 0) {
                     lines.extend(st.stretch(q.s[0], q.s[1]).windows(2).map(|s| vec![[s[0][0], s[0][1], st.width, 2.0], [s[1][0], s[1][1], st.width, 2.0]]));
                 }
-                lines.extend(st.walls(0.0, st.len()).iter().map(|w| w.iter().map(|p| [p[0], p[1], st.wall, 0.0]).collect::<Vec<_>>()));
+                lines.extend(st.walls(0.0, st.len()).iter().filter(|_| !st.is_hewn()).map(|w| w.iter().map(|p| [p[0], p[1], st.wall, 0.0]).collect::<Vec<_>>()));
             }
         }
     }

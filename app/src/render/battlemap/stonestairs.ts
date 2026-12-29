@@ -11,6 +11,8 @@ type Part = ReturnType<typeof stairPart>;
 
 /** A broad stair (15 ft and up): newel blocks at its landings too. */
 const BROAD = 2.9 * PX;
+/** Bare rock (as `ground.frag`'s cliffs). */
+const ROCK = 0x73695c;
 
 /** The line `pts` moved `d` px to its left, its turns mitred (as `stonestair::offset`). */
 function offset(pts: P[], d: number): P[] {
@@ -94,6 +96,59 @@ function flight(g: Graphics, p: Part, st: Ramp, rnd: () => number) {
   g.stroke({ width: LINE, color: INK, alpha: 0.88 });
 }
 
+/** Steps cut in the rock (`stonestair::hewn`): bare treads as even as a flight's, their ends ragged where the rock was left,
+ * turning with the climb. */
+function hewn(g: Graphics, p: Part, st: Ramp, rnd: () => number) {
+  const [left, right] = [offset(p.line, p.half), offset(p.line, -p.half)];
+  const cum = [0];
+  for (let i = 1; i < p.line.length; i++) cum.push(cum[i - 1] + Math.hypot(p.line[i][0] - p.line[i - 1][0], p.line[i][1] - p.line[i - 1][1]));
+  const n = p.treads;
+  // A point `t` treads up and `o` across (0 the left side, 1 the right).
+  const at = (t: number, o: number): P => {
+    const s = (Math.min(n, Math.max(0, t)) / n) * cum[cum.length - 1];
+    let i = 1;
+    while (i < cum.length - 1 && cum[i] < s) i++;
+    const f = (s - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+    const on = (e: P[], k: 0 | 1) => e[i - 1][k] + (e[i][k] - e[i - 1][k]) * f;
+    return [on(left, 0) + (on(right, 0) - on(left, 0)) * o, on(left, 1) + (on(right, 1) - on(left, 1)) * o];
+  };
+  // How far in from the climb's sides each tread was cut.
+  const most = Math.min(0.09, (0.22 * PX) / p.half);
+  const ends = Array.from({ length: n }, () => [most * rnd(), 1 - most * rnd()]);
+  const tread = (i: number, t0: number, t1: number, [a, b] = ends[i]) => g.poly([...at(i + t0, a), ...at(i + t1, a), ...at(i + t1, b), ...at(i + t0, b)]);
+  const [a, b] = [p.line[0], p.line[p.line.length - 1]];
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const front = lit((a[0] - b[0]) / len, (a[1] - b[1]) / len);
+  for (let i = 0; i < n; i++) tread(i, 0, 1, [0, 1]);
+  g.fill(mix(st.dark, st.mid, 0.25));
+  for (let i = 0; i < n; i++) {
+    tread(i, 0, 1);
+    g.fill(mix(st.mid, rnd() < 0.5 ? st.dark : st.light, rnd() * 0.32));
+  }
+  for (let i = 0; i < n; i++) tread(i, 0.7, 1);
+  g.fill({ color: st.dark, alpha: 0.65 - 0.25 * front });
+  for (let i = 0; i < n; i++) tread(i, 0, 0.2);
+  g.fill({ color: st.light, alpha: 0.7 + 0.2 * front });
+  // (Worn pale where feet go.)
+  for (let i = 0; i < n; i++) tread(i, 0.05, 0.62, [0.3 + 0.08 * rnd(), 0.62 + 0.08 * rnd()]);
+  g.fill({ color: st.sun, alpha: 0.2 });
+  for (let i = 0; i < n; i++) {
+    if (rnd() > 0.55) continue;
+    const o = 0.12 + 0.76 * rnd();
+    g.moveTo(...at(i + 0.04, o)).lineTo(...at(i + 0.4, o + 0.03 * (rnd() - 0.5))).lineTo(...at(i + 0.95, o + 0.08 * (rnd() - 0.5)));
+  }
+  g.stroke({ width: LINE * 0.7, color: st.joint, alpha: 0.8 });
+  for (let i = 0; i <= n; i++) {
+    const [o0, o1] = ends[Math.min(i, n - 1)];
+    g.moveTo(...at(i, o0)).lineTo(...at(i, o1));
+  }
+  g.stroke({ width: LINE, color: INK, alpha: 0.8 });
+  for (const side of [0, 1]) {
+    for (let i = 0; i < n; i++) (i ? g.lineTo(...at(i, ends[i][side])) : g.moveTo(...at(0, ends[0][side]))).lineTo(...at(i + 1, ends[i][side]));
+    g.stroke({ width: LINE, color: INK, alpha: 0.8, join: 'round' });
+  }
+}
+
 /** A landing: broad flags in courses across it. */
 function landing(g: Graphics, p: Part, st: Ramp, rnd: () => number) {
   g.poly(band(offset(p.line, p.half), offset(p.line, -p.half))).fill(mix(st.light, st.sun, 0.25));
@@ -171,13 +226,17 @@ function blocks(g: Graphics, p: Part, st: Ramp) {
 }
 
 /**
- * Castles' built stone stairs (`ShapeKind::StoneStair`, a flight or a landing each): cut treads between low coped walls,
+ * Castles' built stone stairs (`ShapeKind::StoneStair`, a flight or a landing each): cut treads between low coped walls
+ * (those with none cut in the rock),
  * those of `shapes` this chunk draws, whole; the 5-ft grid over the landings in `grid`.
  */
 export function drawStoneStairs(g: Graphics, grid: Graphics, shapes: Shape[], tone: ArrayLike<number>) {
-  const parts = shapes.filter((s) => s.kind === STONE_STAIR).map(stairPart).filter((p) => p.drawn);
-  if (!parts.length) return;
+  const all = shapes.filter((s) => s.kind === STONE_STAIR).map(stairPart).filter((p) => p.drawn);
+  if (!all.length) return;
   const st = stoneRamp(tone);
+  const rock = Object.fromEntries(Object.entries(st).map(([k, c]) => [k, mix(c, ROCK, 0.12)])) as Ramp;
+  for (const p of all) if (!p.wall) hewn(g, p, rock, rngAt(p.line[0][0], p.line[0][1]));
+  const parts = all.filter((p) => p.wall);
   const ramp = { ...st, dark: mul(st.dark, 0.95) };
   for (const p of parts) sides(g, p, ramp);
   for (const p of parts) {
