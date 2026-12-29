@@ -46,7 +46,7 @@
     <label class="ws-slider"><span>{settings.mode === 'random' ? 'Heavier' : 'Strength'}</span><output>{Math.round(settings.strength * 100)}%</output><input type="range" min="0.05" max="1" step="0.05" value={settings.strength} oninput={(e) => onChange({ strength: Number(e.currentTarget.value) })} /></label>
   {/if}
   {#if settings.mode === 'random'}
-    <div class="row">
+    <div class="row pace">
       <span class="text">Changes</span>
       <div class="ws-seg tight" role="radiogroup" use:radios={{ hold: true }} aria-label="Pace">
         {#each PACES as [p, label] (p)}
@@ -78,6 +78,17 @@
   }
   .text {
     flex: 1;
+  }
+  /* (Whole words on the buttons: Roll now goes under them when there is no room beside.) */
+  .pace {
+    flex-wrap: wrap;
+  }
+  .pace .tight > button {
+    flex: none;
+    padding: 0 8px;
+  }
+  .pace > :last-child {
+    margin-left: auto;
   }
   .readout {
     margin: 2px 0 0;

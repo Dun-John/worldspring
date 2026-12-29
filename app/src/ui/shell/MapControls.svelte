@@ -201,7 +201,8 @@
   }
   /* The Layers popup over the readout (the scale bar sits beside it on phones). */
   .controls:has(.pop) {
-    z-index: calc(var(--z-hud) + 1);
+    /* (And over an open panel, which it can reach across.) */
+    z-index: calc(var(--z-dock) + 1);
   }
   .ctl {
     display: flex;
