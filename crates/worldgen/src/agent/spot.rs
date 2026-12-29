@@ -265,12 +265,27 @@ fn creation_spot_inner(world: &World, t0: &T0, kind: &str, under: Option<&str>, 
         _ => None,
     };
     // (Named apart from the world's features, which it never changes: `Namer` is its own.)
-    let mut n = namer.name(nk, culture);
+    // (Beneath a building stands no ruin: the place's own cellars, vaults or tombs.)
+    let cellars: Option<&[&str]> = (nk == NameKind::Ruin && kind == "entrance" && overlap == Overlap::Skip).then(|| match under.and_then(UnderKind::parse) {
+        Some(UnderKind::Crypt) => &["Crypt", "Tombs", "Burial Vault"][..],
+        Some(UnderKind::Catacombs) => &["Catacombs", "Bone Halls"][..],
+        _ => &["Vaults", "Undercroft", "Depths", "Lower Halls"][..],
+    });
+    let mut k = crate::core::hash::fnv64(id.as_bytes()) ^ world.seed;
+    let mut next = || match cellars {
+        Some(nouns) => {
+            k = k.wrapping_add(1);
+            let of = namer.name(NameKind::Settlement, culture);
+            format!("The {} {}", of.strip_prefix("The ").unwrap_or(&of), nouns[(crate::core::rng::hash2(k, 0xce11, 0) % nouns.len() as u64) as usize])
+        }
+        None => namer.name(nk, culture),
+    };
+    let mut n = next();
     for _ in 0..8 {
         if !named(t0, &n) {
             break;
         }
-        n = namer.name(nk, culture);
+        n = next();
     }
     Ok((p, if kind == "waystation" { format!("{n} Inn") } else { n }))
 }

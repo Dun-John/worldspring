@@ -1067,6 +1067,28 @@ fn entrance_in_a_cellar_links_both_ways() {
     let openings = |ex: &mut Executor| ex.battlemap(key).structures.iter().filter(|s| s.kind == ShapeKind::Entrance).count();
     let (a, p) = (openings(&mut ex), openings(&mut plain));
     assert_eq!(a + 1, p, "the chunk draws {a} openings with the entrance in the building, {p} without");
+    // In a roomy cellar several ways down keep a square between them (each is drawn bigger than its square), and what is beneath a building
+    // is never named for a ruin.
+    town::forget_from(el);
+    let (bid, mid) = {
+        let l = town::layout(&ex.world, &ex.t0, li);
+        let roomy = l.buildings.iter().filter(|b| b.structure == town::Structure::Roofed && interior::has_cellar(b)).max_by(|a, b| town::geom::area(&a.poly).abs().total_cmp(&town::geom::area(&b.poly).abs())).unwrap();
+        (format!("b:{li}:{}", roomy.id), town::geom::centroid(&roomy.poly))
+    };
+    let mut f = file.clone();
+    for (k, under) in ["dungeon", "crypt", "cave"].iter().enumerate() {
+        let id = format!("c:{k}");
+        let (_, name) = worldgen::agent::creation_spot_with(&ex.world, &ex.t0, "entrance", Some(under), &id, mid, worldgen::agent::Overlap::Skip).expect("a name");
+        assert!(!name.contains("Ruin"), "a {under} beneath a building is named {name}");
+        f.edits.created.push(Created { id, kind: "entrance".into(), under: Some(under.to_string()), x: mid[0], y: mid[1], name, in_building: Some(bid.clone()), way: Some("stairs".into()), ..Default::default() });
+    }
+    let many = executor(World::new(f).unwrap());
+    let it = interior::generate_id(&many.world, &many.t0, &bid).expect("the building");
+    let ways: Vec<_> = it.levels.iter().filter(|lv| lv.z < 0).flat_map(|lv| lv.links.iter().filter(|k| k.to.starts_with("u:")).map(move |k| (lv.z, k.x, k.y))).collect();
+    assert!(ways.len() >= 3, "{} ways down of 3", ways.len());
+    for (i, a) in ways.iter().enumerate() {
+        assert!(ways[..i].iter().all(|b| a.0 != b.0 || a.1.abs_diff(b.1).max(a.2.abs_diff(b.2)) > 1), "two ways down side by side: {ways:?}");
+    }
 }
 
 // R5 world

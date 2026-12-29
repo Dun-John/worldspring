@@ -2579,7 +2579,9 @@ export class InteriorLayer {
           const room = lv.cells[f.y * nx + f.x];
           let open = true;
           for (let j = f.y - 1; j <= f.y + 1; j++) for (let i = f.x - 1; i <= f.x + 1; i++) open &&= i >= 0 && j >= 0 && i < nx && j < ny && lv.cells[j * nx + i] === room;
-          this.wayItems.set(f, open ? WAY_SCALE : WAY_SCALE_TIGHT);
+          // (Another way on the next square, in a cellar too small to part them: each keeps to its own.)
+          const beside = lv.links!.some((o) => (o.x !== k.x || o.y !== k.y) && Math.abs(o.x - k.x) <= 1 && Math.abs(o.y - k.y) <= 1);
+          this.wayItems.set(f, beside ? 1 : open ? WAY_SCALE : WAY_SCALE_TIGHT);
         }
       }
     }

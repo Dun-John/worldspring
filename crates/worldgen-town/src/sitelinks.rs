@@ -179,16 +179,21 @@ pub fn place_way(lvl: &mut Level, nx: usize, ny: usize, st: [usize; 4], at: [f64
         let (dx, dy) = ((k % nx) as f64 + 0.5 - p[0], (k / nx) as f64 + 0.5 - p[1]);
         dx * dx + dy * dy
     };
-    let nearest = |ks: &mut dyn Iterator<Item = usize>, p: [f64; 2]| ks.min_by(|&a, &b| dist(a, p).total_cmp(&dist(b, p)).then(a.cmp(&b)));
+    // (Not on the next square to another way where the room has any other: each is drawn bigger than its square.)
+    let ways: Vec<(i64, i64)> = lvl.furniture.iter().filter(|f| matches!(f.kind, "link_down" | "trapdoor" | "exit")).map(|f| (f.x as i64, f.y as i64)).collect();
+    let beside = |k: usize| ways.iter().any(|w| ((k % nx) as i64 - w.0).abs() <= 1 && ((k / nx) as i64 - w.1).abs() <= 1);
+    let nearest = |ks: &mut dyn Iterator<Item = usize>, p: [f64; 2]| ks.min_by(|&a, &b| beside(a).cmp(&beside(b)).then(dist(a, p).total_cmp(&dist(b, p))).then(a.cmp(&b)));
     let mut best = nearest(&mut (0..nx * ny).filter(|&k| free(&taken, k) && room_round(&taken, k) == 8), at);
     if best.is_none() {
         // The largest room's middle, as clear as it gets.
         let big = lvl.rooms.iter().enumerate().max_by(|a, b| a.1.squares.cmp(&b.1.squares).then(b.0.cmp(&a.0)));
         if let Some((ri, r)) = big {
             let mid = [r.center[0] as f64, r.center[1] as f64];
-            let most = (0..nx * ny).filter(|&k| free(&taken, k) && lvl.cells[k] == ri as i16).map(|k| room_round(&taken, k)).max();
+            let apart = (0..nx * ny).any(|k| free(&taken, k) && lvl.cells[k] == ri as i16 && !beside(k));
+            let fits = |k: usize| free(&taken, k) && lvl.cells[k] == ri as i16 && !(apart && beside(k));
+            let most = (0..nx * ny).filter(|&k| fits(k)).map(|k| room_round(&taken, k)).max();
             if let Some(m) = most {
-                best = nearest(&mut (0..nx * ny).filter(|&k| free(&taken, k) && lvl.cells[k] == ri as i16 && room_round(&taken, k) == m), mid);
+                best = nearest(&mut (0..nx * ny).filter(|&k| fits(k) && room_round(&taken, k) == m), mid);
             }
         }
     }
