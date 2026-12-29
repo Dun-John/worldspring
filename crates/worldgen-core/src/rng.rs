@@ -44,6 +44,7 @@ pub fn stream(seed: u64, name: &str) -> u64 {
 }
 
 /// PCG32 (XSH RR) for sequential sampling inside a single generator run.
+#[derive(Clone)]
 pub struct Pcg32 {
     state: u64,
     inc: u64,

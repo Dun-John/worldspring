@@ -334,6 +334,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         let drums = drums_of(&lvl);
         let cut_seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, zf as i64);
         let early = winding && wind.is_none();
+        // (A keep's floors above draw on from here: its rooms' draws are still made, on the floor uncut,
+        // or its doors upstairs would move.)
+        let mut uncut = (arch == Arch::Keep && li + 1 < zs.len() && (who.is_some() || !drums.is_empty())).then(|| lvl.clone());
         if let Some(who) = who.filter(|_| !early) {
             super::divide::divide(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, who, zf, None, &drums, cut_seed);
         }
@@ -347,6 +350,9 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         // corner towers' storey a guardroom, stores, an armory and a garrison, as on its floors.)
         if let Some(p) = plan.as_ref().filter(|_| hubbed.is_none()) {
             p.finish_shared(&mut lvl);
+            if let Some(uncut) = &mut uncut {
+                p.finish_shared(uncut);
+            }
         }
         // (Its great hall furnished as a whole, in the frame its zones gave it or one found in its
         // squares; a castle's minstrels' gallery over an open hall, its musicians' corner.)
@@ -374,11 +380,16 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         }
         let open_hall = lvl.rooms.iter().any(|r| r.kind == OPEN_BELOW && r.squares > 0);
         let galleries: Vec<i16> = (0..lvl.rooms.len() as i16).filter(|&ri| open_hall && lvl.rooms[ri as usize].kind == "minstrels' gallery").collect();
-        let skip: Vec<i16> = halls.iter().map(|h| h.0).chain(galleries.iter().copied()).chain(drums.iter().copied()).collect();
+        let mut skip: Vec<i16> = halls.iter().map(|h| h.0).chain(galleries.iter().copied()).collect();
+        let mut own = rng.clone();
+        if let Some(uncut) = &mut uncut {
+            furnish_rooms(uncut, nx, ny, stairs, None, Some(&floor), &[], &skip, thrones, faith, &mut rng);
+        }
+        skip.extend(&drums);
         if let Some(who) = who.filter(|_| !early) {
             super::divide::dress(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, who, thrones, None, &skip, cut_seed);
         } else if !(sands && z == 0) {
-            furnish_rooms(&mut lvl, nx, ny, stairs, None, Some(&floor), &held, &skip, thrones, faith, &mut rng);
+            furnish_rooms(&mut lvl, nx, ny, stairs, None, Some(&floor), &held, &skip, thrones, faith, if uncut.is_some() { &mut own } else { &mut rng });
         }
         if yurt {
             // (Its door on the ring's first side, where the battlemap draws it: `battlePrep.yurtDoor`;
