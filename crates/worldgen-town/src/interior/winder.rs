@@ -104,12 +104,13 @@ pub(super) fn plan(levels: &[&Level], ground: usize, total: usize, inside: &[boo
 }
 
 /// The winding stair round `ring` (`ring_of`) through `total` levels (`levels` the ones built so
-/// far), its foot on level `ground` beside square `door` if given: each run about half a turn,
-/// shorter (down to a square) where that keeps every doorway and link off the runs and wells; and
-/// whether it does (none may, as round a keep tower with a door on every floor).
+/// far), its foot on level `ground` beside square `door` if given: each run about half a turn, no
+/// longer than 12 squares, shorter (down to a square) where that keeps every doorway and link off
+/// the runs and wells; and whether it does (none may, as round a keep tower with a door on every floor).
 pub(super) fn plan_ring(ring: Vec<usize>, levels: &[&Level], ground: usize, total: usize, door: Option<usize>, nx: usize, ny: usize) -> (Winder, bool) {
     let n = ring.len();
-    let step = n / 2;
+    // (A big ring's shorter: 60 ft of steps are enough for a storey, and leave its wall free.)
+    let step = (n / 2).min(12);
     let total = total.max(1);
     // (Per level, each ring square: 0 free, 1 a doorway, 2 a link's.)
     let avoid: Vec<Vec<u8>> = (0..total)
