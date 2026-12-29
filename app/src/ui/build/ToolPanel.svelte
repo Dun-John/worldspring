@@ -17,6 +17,8 @@
     peek?: boolean;
     /** What the tool does once close enough (the "Zoom in" line: "Zoom in closer to {zoomText}."; not while something is being changed: its options work from anywhere). */
     zoomText?: string;
+    /** Too far out, it does nothing (the others still work, only less easily). */
+    refuses?: boolean;
     onZoomIn: () => void;
     /** What is being changed (the line's words), else nothing is. */
     changing?: Snippet;
@@ -44,7 +46,7 @@
     onPlace?: () => void;
   }
 
-  let { title, near, peek = false, zoomText = 'draw', onZoomIn, changing, onRemove, onDone, children, always, hint, peekHint, main, more, finish, startOver = false, startExtra, onDrop, quick, place, onPlace }: Props = $props();
+  let { title, near, peek = false, zoomText = 'draw', refuses = false, onZoomIn, changing, onRemove, onDone, children, always, hint, peekHint, main, more, finish, startOver = false, startExtra, onDrop, quick, place, onPlace }: Props = $props();
 
   const key = $derived(`ws-fold:tool:${shell.toolNow() ?? title}`);
   function readOpen(k: string): boolean {
@@ -76,7 +78,7 @@
 {@render children?.()}
 {#if !near && !changing}
   <div class="zoom">
-    <span class="ws-grow">Zoom in closer to {zoomText}.</span>
+    <span class="ws-grow">{refuses ? `Zoom in closer to ${zoomText}.` : `It is easier to ${zoomText} closer in.`}</span>
     <button class="ws-btn" onclick={onZoomIn}><Icon name="plus" size={16} /> Zoom in</button>
   </div>
 {/if}

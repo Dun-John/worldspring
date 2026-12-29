@@ -76,7 +76,7 @@
     waitingOn = pending?.part ?? null;
   });
   let busy = $state(false);
-  /** The planning slider while it is moved: changed once it rests, as its keys and drags come many to a change. */
+  /** The planning slider while it is moved: changed once it rests or is let go, as its keys and drags come many to a change. */
   let dragging = $state<number | null>(null);
   let rest: ReturnType<typeof setTimeout> | undefined;
   const REST_MS = 600;
@@ -351,6 +351,8 @@
         aria-valuetext="{shownPlan}% planned"
         value={shownPlan}
         oninput={(e) => slid(Number(e.currentTarget.value))}
+        onpointerup={rested}
+        ontouchend={rested}
         onblur={rested}
       />
       <div class="ends" aria-hidden="true"><span>Grown over time</span><span>Planned in blocks</span></div>
