@@ -148,10 +148,10 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
     let mut wind: Option<super::winder::Winder> = None;
     let who = super::divide::use_of(b);
     let frames = super::winder::frames(b, &sh);
-    // (A keep's round towers' rooms on a level: cut up and furnished once their winding stairs are
-    // laid. One made part of the room beside it is that room's; an open top holds nothing.)
+    // (A keep's round towers' rooms on a level: never cut up, and above ground furnished once their
+    // winding stairs are laid. One made part of the room beside it is that room's; an open top holds nothing.)
     let drums_of = |lvl: &Level| -> Vec<i16> {
-        if arch != Arch::Keep || lvl.z < 0 {
+        if arch != Arch::Keep {
             return Vec::new();
         }
         let own = |&(r, n): &(i16, usize)| r >= 0 && lvl.rooms[r as usize].squares == n && !matches!(lvl.rooms[r as usize].kind, "battlements" | "wall walk");
@@ -254,14 +254,13 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                 wind = super::winder::plan(&known, li, zs.len(), inside, nx, ny);
                 for (lj, below) in levels.iter_mut().enumerate() {
                     if let Some(w) = &wind {
-                        // (A cellar cut up and furnished again, round the stair now in it.)
+                        // (A cellar furnished again, round the stair now in it.)
                         below.furniture.clear();
                         w.lay(below, nx, ny, lj);
                         let held: Vec<usize> = frames.iter().flat_map(|f| super::winder::shy(below, nx, ny, *f)).collect();
                         let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, 0x300 + lj as i64);
                         if let Some(who) = who {
                             let at = super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) };
-                            super::divide::divide(below, &at, who, below.z, None, &[], seed);
                             super::divide::dress(below, &at, who, thrones, None, &[], seed);
                         } else {
                             furnish_rooms(below, nx, ny, stairs, None, Some(&floor), &held, &[], thrones, faith, &mut Pcg32::new(seed, 79));
@@ -305,13 +304,13 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             push_item(&mut lvl.furniture, "spiral_stair", sp % nx, sp / nx);
         }
         // A keep built of pieces: a spiral stair in the middle of each of its towers; their rooms
-        // round in round towers.
-        if arch == Arch::Keep && zf >= 0 {
+        // round in round towers, in the cellar too.
+        if arch == Arch::Keep {
             for (sq, round, mid) in &sh.towers {
                 let r = lvl.cells[*mid];
                 if r >= 0 {
                     // (A round one's stair winds up its wall: laid once every floor is built.)
-                    if !*round {
+                    if !*round && zf >= 0 {
                         push_item(&mut lvl.furniture, "spiral_stair", mid % nx, mid / nx);
                     }
                     if *round && sq.iter().all(|&k| lvl.cells[k] == r) && shape::fits(&lvl.cells, nx, r, shape::ROUND) {
@@ -329,16 +328,25 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             }
         }
         // A castle keep's and a wizard's tower's big rooms cut up (`divide`), all but the keep's round
-        // towers' (their stairs not laid yet: below) and a winding stair's cellar (above).
+        // towers' and a tower's with a winding stair.
         let held: Vec<usize> = frames.iter().filter(|_| winding).flat_map(|f| super::winder::shy(&lvl, nx, ny, *f)).collect();
-        let drums = drums_of(&lvl);
+        let mut drums = drums_of(&lvl);
         let cut_seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, zf as i64);
         let early = winding && wind.is_none();
         // (A keep's floors above draw on from here: its rooms' draws are still made, on the floor uncut,
         // or its doors upstairs would move.)
         let mut uncut = (arch == Arch::Keep && li + 1 < zs.len() && (who.is_some() || !drums.is_empty())).then(|| lvl.clone());
-        if let Some(who) = who.filter(|_| !early) {
-            super::divide::divide(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, who, zf, None, &drums, cut_seed);
+        if let Some(who) = who {
+            super::divide::rename(&mut lvl, who, zf);
+            if !winding {
+                // (A round tower's room, or the one it is part of.)
+                let round: Vec<i16> = sh.towers.iter().filter(|t| t.1).map(|t| lvl.cells[t.2]).collect();
+                super::divide::divide(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, who, zf, &round, cut_seed);
+            }
+        }
+        // (A cellar has no such stair: its towers' rooms are furnished with the rest.)
+        if zf < 0 {
+            drums.clear();
         }
         // (A temple's apse, a chapter house's octagon: drawn so while its squares are the shape's.)
         for ri in 0..lvl.rooms.len() {
@@ -492,22 +500,19 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
             }
         }
     }
-    // Then the rooms round those stairs: cut up where they are big, and furnished.
+    // Then the rooms round those stairs, furnished.
     if arch == Arch::Keep && !frames.is_empty() {
         for lvl in levels.iter_mut() {
             // (Where a tower's room is part of the one beside it, already furnished: off the flight.)
             let held: Vec<usize> = frames.iter().flat_map(|f| super::winder::shy(lvl, nx, ny, *f)).collect();
             super::divide::clear_off(lvl, nx, &held);
-            let mut drums = drums_of(lvl);
+            let drums = if lvl.z < 0 { Vec::new() } else { drums_of(lvl) };
             if drums.is_empty() {
                 continue;
             }
-            let (first, z) = (lvl.rooms.len() as i16, lvl.z);
-            let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, 0x100 + z as i64);
+            let seed = hash3(world.stream("interior.divide"), town::rng_key(t0, settlement), bi as i64, 0x100 + lvl.z as i64);
             if let Some(who) = who {
                 let at = super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) };
-                super::divide::divide(lvl, &at, who, z, Some(&drums), &[], seed);
-                drums.extend(first..lvl.rooms.len() as i16);
                 super::divide::dress(lvl, &at, who, thrones, Some(&drums), &[], seed);
             } else {
                 let mut drng = Pcg32::new(seed, 79);

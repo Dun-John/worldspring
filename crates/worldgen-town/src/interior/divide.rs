@@ -1,10 +1,10 @@
 //! A castle keep's and a tower's big rooms: cut up by inner walls (`divide`), and rooms furnished by
 //! what they are for (`dress`).
 //!
-//! A big room (a drum's, a wide chamber) is cut straight across, wall to wall: what is cut off is one
-//! room, or two or three side by side, each with a door back through the wall. Never a cut that crosses
-//! its stairs, the floor a winding stair's flight reaches over or a doorway, nor one that leaves either
-//! side bent or thin: then it stays whole. What is left, the biggest part, is still the room it was (its
+//! A big room of a wing is cut straight across, wall to wall: what is cut off is one room, or two or
+//! three side by side, each with a door back through the wall. Never a cut that crosses its stairs or a
+//! doorway, nor one that leaves either side bent or thin: then it stays whole. A round tower's floor is
+//! always one room. What is left, the biggest part, is still the room it was (its
 //! index, its name, its doors, its stairs), so whatever names it still finds it; the rooms cut from it
 //! come after every other.
 //!
@@ -43,6 +43,8 @@ pub(super) struct Site<'a> {
 
 /// The least squares of a room cut up.
 const LEAST: usize = 56;
+/// The least squares of a room too big for a wardrobe.
+const ROOMY: usize = 36;
 /// The least squares of a grand room.
 const GRAND: usize = 130;
 /// The least squares and the least depth of a room cut off.
@@ -60,7 +62,7 @@ fn offshoots(who: Use, main: &str, z: i8) -> Option<&'static [(&'static str, usi
         return None;
     }
     Some(match (who, z) {
-        // (A wizard's cellar alone: above, the stairs round the wall leave no way across.)
+        // (A square tower's cellar alone.)
         (Use::Wizard, _) => &[("summoning room", 12), ("storeroom", 0), ("wine cellar", 0)],
         (Use::Castle, ..=-1) => &[("armory", 16), ("wine cellar", 0), ("well room", 0), ("storeroom", 0), ("vault", 0), ("guardroom", 16)],
         (Use::Castle, 0) => &[("armory", 16), ("kitchen", 18), ("storeroom", 0), ("garrison", 18), ("officers' quarters", 14), ("pantry", 0), ("buttery", 0)],
@@ -158,25 +160,40 @@ fn plain(cells: &[i16], nx: usize, r: i16, well: &[bool]) -> bool {
     (0..cells.len()).all(|k| seen[k] || !open(k))
 }
 
-/// Cuts up `lvl`'s big rooms (those in `only`, or all of them but `skip`'s) before they are furnished.
-pub(super) fn divide(lvl: &mut Level, at: &Site, who: Use, z: i8, only: Option<&[i16]>, skip: &[i16], seed: u64) {
+/// Gives a castle's rooms on storey `z` too big for what they are called a better use: a chamber the
+/// size of a hall is no bedroom, and a whole tower's floor no wardrobe.
+pub(super) fn rename(lvl: &mut Level, who: Use, z: i8) {
+    if who != Use::Castle || z <= 0 {
+        return;
+    }
+    for ri in 0..lvl.rooms.len() {
+        let Room { kind, squares, .. } = lvl.rooms[ri];
+        let grand = squares >= GRAND && matches!(kind, "chamber" | "guest chamber" | "bedchamber" | "wardrobe" | "storeroom" | "oratory" | "study");
+        let kinds: &[&'static str] = if grand {
+            if z == 1 { &["council chamber", "solar", "library"] } else { &["solar", "library", "great chamber", "map room"] }
+        } else if kind == "wardrobe" && squares >= ROOMY {
+            &["chamber", "solar", "guest chamber"]
+        } else {
+            continue;
+        };
+        // (Another on each floor up, of those the floor has fewest of.)
+        let n = kinds.len();
+        let turn = if z == 1 { 0 } else { z as usize - 2 };
+        lvl.rooms[ri].kind = (0..n).map(|k| kinds[(k + turn) % n]).min_by_key(|k| lvl.rooms.iter().filter(|r| r.kind == *k && r.squares > 0).count()).unwrap_or(kind);
+    }
+}
+
+/// Cuts up `lvl`'s big rooms, all but `skip`'s, before they are furnished.
+pub(super) fn divide(lvl: &mut Level, at: &Site, who: Use, z: i8, skip: &[i16], seed: u64) {
     let (nx, ny) = (at.nx, at.ny);
     let big = |r: &Room| r.squares >= LEAST;
     if (who == Use::Wizard && z >= 0) || !lvl.rooms.iter().any(big) {
         return;
     }
-    // (A chamber the size of a hall is no bedroom.)
-    for ri in 0..lvl.rooms.len() {
-        let grand = lvl.rooms[ri].squares >= GRAND && z > 0 && matches!(lvl.rooms[ri].kind, "chamber" | "guest chamber" | "bedchamber" | "wardrobe" | "storeroom" | "oratory" | "study");
-        if grand && !skip.contains(&(ri as i16)) && only.is_none_or(|o| o.contains(&(ri as i16))) {
-            let kinds: &[&'static str] = if z == 1 { &["council chamber", "solar", "library"] } else { &["solar", "library", "map room", "council chamber"] };
-            lvl.rooms[ri].kind = kinds.iter().copied().min_by_key(|k| lvl.rooms.iter().filter(|r| r.kind == *k).count()).unwrap_or("solar");
-        }
-    }
     let (keep, _) = stair_squares(lvl, at);
     let first = lvl.rooms.len();
     for ri in 0..first as i16 {
-        if only.is_some_and(|o| !o.contains(&ri)) || skip.contains(&ri) || !big(&lvl.rooms[ri as usize]) {
+        if skip.contains(&ri) || !big(&lvl.rooms[ri as usize]) {
             continue;
         }
         let main = lvl.rooms[ri as usize].kind;
@@ -349,17 +366,21 @@ const SKY: Set<'static> = ((2, 2), &[("telescope", 0, 0, 2, 2)]);
 const RITUAL_5: Set<'static> = ((5, 5), &[("glyph", 1, 1, 3, 3), ("candles", 0, 0, 1, 1), ("candles", 4, 0, 1, 1), ("candles", 0, 4, 1, 1), ("candles", 4, 4, 1, 1)]);
 const RITUAL_3: Set<'static> = ((3, 3), &[("glyph", 0, 0, 3, 3)]);
 const RITUAL_2: Set<'static> = ((2, 2), &[("glyph", 0, 0, 2, 2)]);
-// Beds: at a wall; free, their heads to a screen of cases.
+// Beds, at a wall: their heads to it, or lengthways.
 const BED_4: Set<'static> = ((4, 3), &[("chest", 0, 0, 1, 1), ("bed", 1, 0, 2, 2), ("wardrobe", 3, 0, 1, 1), ("rug", 1, 2, 2, 1)]);
 const BED_3: Set<'static> = ((3, 2), &[("bed", 0, 0, 2, 2), ("chest", 2, 0, 1, 1)]);
 const BED_2: Set<'static> = ((2, 2), &[("bed", 0, 0, 1, 2), ("chest", 1, 0, 1, 1)]);
 const BED_1: Set<'static> = ((1, 2), &[("bed", 0, 0, 1, 2)]);
-const SCREENED: Set<'static> = ((4, 4), &[("bookcase", 0, 0, 2, 1), ("bookcase", 2, 0, 2, 1), ("chest", 0, 1, 1, 1), ("bed", 1, 1, 2, 2), ("washstand", 3, 1, 1, 1), ("rug", 1, 3, 2, 1)]);
-const FREE_BED: Set<'static> = ((3, 2), &[("bed", 0, 0, 2, 2), ("chest", 2, 0, 1, 1)]);
+const BED_ALONG: Set<'static> = ((2, 1), &[("bed", 0, 0, 2, 1)]);
 const COTS_5: Set<'static> = ((5, 2), &[("cot", 0, 0, 1, 2), ("chest", 1, 0, 1, 1), ("cot", 2, 0, 1, 2), ("chest", 3, 0, 1, 1), ("cot", 4, 0, 1, 2)]);
 const COTS_3: Set<'static> = ((3, 2), &[("cot", 0, 0, 1, 2), ("chest", 1, 0, 1, 1), ("cot", 2, 0, 1, 2)]);
-// Seats round a rug.
-const SITTING: Set<'static> = ((4, 3), &[("couch", 1, 0, 2, 1), ("armchair", 0, 1, 1, 1), ("rug", 1, 1, 2, 2), ("armchair", 3, 1, 1, 1)]);
+// Seats round a rug before the fire.
+const HEARTH_4: Set<'static> = ((4, 4), &[("hearth", 1, 0, 2, 1), ("rug", 1, 1, 2, 2), ("armchair", 0, 2, 1, 1), ("armchair", 3, 2, 1, 1), ("couch", 1, 3, 2, 1)]);
+const HEARTH_3: Set<'static> = ((4, 3), &[("hearth", 1, 0, 2, 1), ("rug", 1, 1, 2, 2), ("armchair", 0, 2, 1, 1), ("armchair", 3, 2, 1, 1)]);
+const HEARTH_2: Set<'static> = ((2, 1), &[("hearth", 0, 0, 2, 1)]);
+const SUPPER: Set<'static> = ((4, 3), &[("chair", 0, 0, 1, 1), ("chair", 1, 0, 1, 1), ("chair", 2, 0, 1, 1), ("chair", 3, 0, 1, 1), ("long_table", 0, 1, 4, 1), ("chair", 0, 2, 1, 1), ("chair", 1, 2, 1, 1), ("chair", 2, 2, 1, 1), ("chair", 3, 2, 1, 1)]);
+const NOOK: Set<'static> = ((3, 1), &[("armchair", 0, 0, 1, 1), ("table", 1, 0, 1, 1), ("armchair", 2, 0, 1, 1)]);
+const MUSIC: Set<'static> = ((2, 2), &[("musicians_corner", 0, 0, 2, 2)]);
 const RUG_4: Set<'static> = ((4, 3), &[("rug", 0, 0, 4, 3)]);
 const RUG_3: Set<'static> = ((3, 2), &[("rug", 0, 0, 3, 2)]);
 const RUG_2: Set<'static> = ((2, 2), &[("rug", 0, 0, 2, 2)]);
@@ -367,7 +388,6 @@ const RUG_2: Set<'static> = ((2, 2), &[("rug", 0, 0, 2, 2)]);
 const RACKS_6: Set<'static> = ((4, 5), &[("weapon_rack", 0, 0, 2, 1), ("weapon_rack", 2, 0, 2, 1), ("weapon_rack", 0, 2, 2, 1), ("weapon_rack", 2, 2, 2, 1), ("weapon_rack", 0, 4, 2, 1), ("weapon_rack", 2, 4, 2, 1)]);
 const RACKS_4: Set<'static> = ((4, 3), &[("weapon_rack", 0, 0, 2, 1), ("weapon_rack", 2, 0, 2, 1), ("weapon_rack", 0, 2, 2, 1), ("weapon_rack", 2, 2, 2, 1)]);
 const RACKS_2: Set<'static> = ((2, 3), &[("weapon_rack", 0, 0, 2, 1), ("weapon_rack", 0, 2, 2, 1)]);
-const RACK: Set<'static> = ((2, 1), &[("weapon_rack", 0, 0, 2, 1)]);
 const CRATES_4: Set<'static> = ((5, 5), &[("crate", 0, 0, 2, 2), ("crate", 3, 0, 2, 2), ("crate", 0, 3, 2, 2), ("crate", 3, 3, 2, 2)]);
 const CRATES_2: Set<'static> = ((5, 2), &[("crate", 0, 0, 2, 2), ("crate", 3, 0, 2, 2)]);
 const CRATES_1: Set<'static> = ((3, 2), &[("crate", 0, 0, 2, 2), ("barrel", 2, 0, 1, 1), ("barrel", 2, 1, 1, 1)]);
@@ -387,8 +407,12 @@ enum Step {
     Key(&'static [Set<'static>]),
     /// In the room's middle: the first of these that fits.
     One(&'static [Set<'static>]),
-    /// As `One`, where none of the `Key` before it fitted.
-    Else(&'static [Set<'static>]),
+    /// As `Key`, in a room of so many squares.
+    Big(usize, &'static [Set<'static>]),
+    /// A grand room's: pillars, the same about its middle both ways, every one or none.
+    Pillars,
+    /// A grand room's: two sets across its middle from each other, for each pair, both or neither.
+    Flank(&'static [[Set<'static>; 2]]),
     /// In the middle: a list for each part of a big one (row by row, in turn), the first of each that
     /// fits.
     Mid(&'static [&'static [Set<'static>]]),
@@ -398,13 +422,19 @@ enum Step {
 }
 
 /// How a room of `kind` is dressed, in order; None for one that goes by its rules (`furnishing`).
-/// `circle`: a vault holds the summoning circle (a wizard's without a room for it).
-fn program(kind: &str, circle: bool) -> Option<&'static [Step]> {
+/// `circle`: a vault holds the summoning circle (a wizard's without a room for it); `grand`: a grand
+/// room's, its sets in pairs across its middle.
+fn program(kind: &str, circle: bool, grand: bool) -> Option<&'static [Step]> {
     use Step::*;
     Some(match kind {
+        "guardroom" | "guard post" | "garrison" if grand => &[One(&[TABLE_4, TABLE_3]), Flank(&[[TABLE_4, TABLE_4], [COTS_5, COTS_5], [TABLE_3, TABLE_3], [RACKS_2, RACKS_2]]), Wall("weapon_rack", 2, 1, 1, 40, 6), Wall("cot", 1, 2, 1, 20, 6), Wall("chest", 1, 1, 1, 60, 4), Wall("barrel", 1, 1, 1, 60, 4)],
+        "armory" if grand => &[One(&[RACKS_6, RACKS_4]), Flank(&[[WORK_5, WORK_5], [RACKS_4, RACKS_4], [RACKS_4, RACKS_4], [CASKS, CASKS]]), Wall("weapon_rack", 2, 1, 2, 24, 8), Wall("barrel", 1, 1, 2, 60, 4), Wall("chest", 1, 1, 1, 60, 3)],
+        "storeroom" if grand => &[One(&[CRATES_4, CRATES_2]), Flank(&[[CRATES_4, CRATES_4], [CASKS, CASKS], [CRATES_2, CRATES_2], [CASKS, CASKS]]), Wall("shelf", 2, 1, 1, 20, 6), Wall("barrel", 1, 1, 2, 14, 8), Wall("crate", 1, 1, 1, 20, 4)],
+        "library" if grand => &[One(&[SUPPER, READING]), Flank(&[[STACKS_3, STACKS_3], [STACKS_2, STACKS_2], [READING, READING], [READING, READING]]), Wall("bookcase", 2, 1, 2, 10, 10), Wall("armchair", 1, 1, 1, 40, 4)],
+        "map room" if grand => &[One(&[MAPS, READING]), Flank(&[[STACKS_2, STACKS_2], [MAPS, MAPS], [READING, READING], [NOOK, NOOK]]), Wall("bookcase", 2, 1, 1, 20, 6), Wall("tapestry", 2, 1, 1, 80, 3), Wall("chest", 1, 1, 1, 30, 4)],
         "guardroom" | "guard post" => &[Mid(&[&[TABLE_4, TABLE_3, ROUND, PAIR, ONE], &[COTS_5, COTS_3, RACKS_2]]), Key(&[AT_WALL, BESIDE]), Wall("weapon_rack", 2, 1, 1, 40, 4), Wall("cot", 1, 2, 1, 20, 4), Wall("chest", 1, 1, 1, 60, 3), Wall("barrel", 1, 1, 1, 60, 3)],
         "garrison" | "servants' quarters" | "officers' quarters" => &[Wall("cot", 1, 2, 1, 8, 8), Mid(&[&[TABLE_3, PAIR, ONE], &[COTS_5, COTS_3]]), Wall("chest", 1, 1, 1, 16, 4), Wall("weapon_rack", 2, 1, 1, 0, 1)],
-        "armory" => &[Mid(&[&[RACKS_6, RACKS_4, RACKS_2, RACK], &[WORK_5, WORK_WALL]]), Key(&[WORK_WALL]), Wall("weapon_rack", 2, 1, 2, 24, 6), Wall("barrel", 1, 1, 2, 60, 4), Wall("chest", 1, 1, 1, 0, 1)],
+        "armory" => &[Mid(&[&[RACKS_6, RACKS_4, WORK_5, WORK_WALL, ONE], &[WORK_5, WORK_WALL]]), Key(&[WORK_WALL]), Wall("weapon_rack", 2, 1, 2, 24, 6), Wall("barrel", 1, 1, 2, 60, 4), Wall("chest", 1, 1, 1, 0, 1)],
         "library" => &[Mid(&[&[BOOKS_6, BOOKS_4, BOOKS_4S, READING, PAIR, ONE], &[STACKS_3, STACKS_2, READING]]), Wall("bookcase", 2, 1, 2, 10, 8), Wall("armchair", 1, 1, 1, 40, 2)],
         "study" => &[Mid(&[&[DESK_4, DESK_2, DESK], &[STACKS_2]]), Key(&[DESK_WALL, AT_WALL, BESIDE]), Wall("bookcase", 2, 1, 2, 20, 5), Wall("armchair", 1, 1, 1, 0, 1), Wall("chest", 1, 1, 1, 0, 1)],
         "office" | "archive" => &[Mid(&[&[DESK_4, DESK_2, DESK], &[STACKS_3, STACKS_2]]), Key(&[DESK_WALL, AT_WALL, BESIDE]), Wall("bookcase", 2, 1, 1, 16, 5), Wall("chest", 1, 1, 1, 30, 3)],
@@ -412,14 +442,14 @@ fn program(kind: &str, circle: bool) -> Option<&'static [Step]> {
         "laboratory" => &[Mid(&[&[LAB_5, LAB_4, LAB_3, LAB_WALL]]), Wall("shelf", 2, 1, 1, 30, 3), Wall("bookcase", 2, 1, 1, 0, 1), Wall("barrel", 1, 1, 1, 40, 2)],
         "workshop" => &[Key(&[WORK_WALL]), Mid(&[&[WORK_5, WORK_WALL], &[CRATES_1]]), Wall("shelf", 2, 1, 1, 24, 3), Wall("crate", 1, 1, 1, 24, 3)],
         "summoning room" => &[Mid(&[&[RITUAL_5, RITUAL_3, RITUAL_2]]), Wall("bookcase", 2, 1, 1, 24, 3), Wall("candles", 1, 1, 2, 0, 2), Wall("chest", 1, 1, 1, 0, 1)],
-        "vault" if circle => &[Mid(&[&[RITUAL_5, RITUAL_3, RITUAL_2]]), Wall("bookcase", 2, 1, 1, 24, 3), Wall("chest", 1, 1, 2, 20, 4)],
-        "vault" | "treasury" => &[Mid(&[&[CHESTS_6, CHESTS_2]]), Wall("shelf", 2, 1, 1, 20, 3), Wall("strongbox", 1, 1, 1, 30, 2), Wall("chest", 1, 1, 2, 16, 5)],
-        "observatory" => &[Mid(&[&[SKY_5, SKY_3, SKY]]), Key(&[DESK]), Wall("bookcase", 2, 1, 1, 24, 3), Wall("chest", 1, 1, 1, 0, 1), Wall("armchair", 1, 1, 1, 0, 1)],
+        "vault" if circle => &[Mid(&[&[RITUAL_5, RITUAL_3, RITUAL_2]]), Wall("shelf", 2, 1, 1, 24, 3), Wall("strongbox", 1, 1, 1, 40, 2), Wall("chest", 1, 1, 4, 14, 7), Wall("barrel", 1, 1, 1, 40, 2)],
+        "vault" | "treasury" => &[Mid(&[&[CHESTS_6, CHESTS_2]]), Wall("shelf", 2, 1, 1, 20, 3), Wall("strongbox", 1, 1, 1, 30, 2), Wall("chest", 1, 1, 3, 12, 6)],
+        "observatory" => &[Mid(&[&[SKY_5, SKY_3, SKY]]), Key(&[SKY]), Key(&[DESK, DESK_WALL, AT_WALL, BESIDE]), Wall("bookcase", 2, 1, 1, 24, 3), Wall("chest", 1, 1, 1, 0, 1), Wall("armchair", 1, 1, 1, 0, 1)],
         "chamber" | "bedroom" | "guest chamber" | "bedchamber" | "great chamber" => {
-            &[Key(&[BED_4, BED_3, BED_2, BED_1]), Else(&[SCREENED, FREE_BED, BED_2, BED_1]), Mid(&[&[SITTING, PAIR, RUG_3, RUG_2]]), Wall("hearth", 2, 1, 0, 24, 1), Wall("wardrobe", 1, 1, 1, 0, 1), Wall("bookcase", 2, 1, 0, 40, 2), Wall("armchair", 1, 1, 0, 24, 1)]
+            &[Key(&[BED_4, BED_3, BED_2, BED_1, BED_ALONG]), Big(48, &[HEARTH_4, HEARTH_3]), Big(GRAND, &[DESK_WALL]), Pillars, One(&[ROUND, RUG_3, NOOK, PAIR, RUG_2]), Flank(&[[NOOK, NOOK], [READING, READING], [SUPPER, SUPPER], [NOOK, NOOK]]), Wall("hearth", 2, 1, 0, 24, 1), Wall("wardrobe", 1, 1, 1, 0, 1), Wall("bookcase", 2, 1, 0, 40, 2), Wall("armchair", 1, 1, 0, 24, 1)]
         }
-        "solar" | "parlor" => &[Key(&[((2, 1), &[("hearth", 0, 0, 2, 1)])]), Mid(&[&[SITTING, PAIR, RUG_3, RUG_2], &[ROUND, PAIR]]), Wall("bookcase", 2, 1, 1, 40, 3), Wall("tapestry", 2, 1, 1, 40, 3), Wall("couch", 2, 1, 0, 50, 1)],
-        "council chamber" => &[Key(&[((1, 1), &[("chair_of_office", 0, 0, 1, 1)])]), One(&[COUNCIL_6, COUNCIL_4, MAPS, PAIR]), Wall("tapestry", 2, 1, 2, 40, 5), Wall("bench", 2, 1, 1, 50, 4), Wall("bookcase", 2, 1, 1, 40, 3)],
+        "solar" | "parlor" => &[Key(&[HEARTH_4, HEARTH_3, HEARTH_2]), One(&[SUPPER, ROUND, PAIR, RUG_3, RUG_2]), Pillars, Flank(&[[MUSIC, NOOK], [READING, READING], [ROUND, ROUND], [DESK_2, DESK_2]]), Wall("bookcase", 2, 1, 1, 40, 4), Wall("tapestry", 2, 1, 1, 40, 4), Wall("chest", 1, 1, 1, 60, 3), Wall("statue", 1, 1, 0, 100, 2), Wall("armchair", 1, 1, 1, 80, 3)],
+        "council chamber" => &[Key(&[((1, 1), &[("chair_of_office", 0, 0, 1, 1)])]), One(&[COUNCIL_6, COUNCIL_4, MAPS, PAIR]), Pillars, Flank(&[[NOOK, NOOK], [MAPS, MAPS], [READING, READING], [RUG_4, RUG_4]]), Wall("tapestry", 2, 1, 2, 40, 5), Wall("bench", 2, 1, 1, 50, 4), Wall("bookcase", 2, 1, 1, 40, 3)],
         "wardrobe" => &[Wall("wardrobe", 1, 1, 2, 12, 5), Wall("chest", 1, 1, 1, 16, 3), Mid(&[&[RUG_3, RUG_2]])],
         "storeroom" => &[Mid(&[&[CRATES_4, CRATES_2, CRATES_1], &[CRATES_2, CASKS]]), Wall("shelf", 2, 1, 1, 20, 4), Wall("barrel", 1, 1, 2, 14, 6), Wall("crate", 1, 1, 1, 20, 3)],
         "pantry" | "buttery" => &[Wall("shelf", 2, 1, 1, 12, 4), Wall("barrel", 1, 1, 2, 14, 5), Wall("crate", 1, 1, 1, 24, 2), Mid(&[&[CRATES_2, CASKS]])],
@@ -439,14 +469,14 @@ fn filler(kind: &str) -> (&'static [Set<'static>], &'static [&'static str]) {
         "guardroom" | "guard post" | "garrison" | "tower room" | "servants' quarters" | "officers' quarters" => (&[TABLE_4, TABLE_3, PAIR, CASKS], &["weapon_rack", "barrel", "chest", "crate"]),
         "armory" | "winch room" => (&[RACKS_4, RACKS_2, CASKS], &["weapon_rack", "barrel", "chest", "crate"]),
         "storeroom" | "pantry" | "buttery" | "kitchen" | "workshop" | "laboratory" | "well room" | "wine cellar" => (&[CRATES_2, CRATES_1, CASKS], &["barrel", "crate", "barrel", "crate"]),
-        "library" | "study" | "office" | "archive" | "map room" | "observatory" => (&[STACKS_2, READING, PAIR, RUG_2], &["chest", "armchair", "candles"]),
+        "library" | "study" | "office" | "archive" | "map room" | "observatory" => (&[STACKS_2, READING, NOOK, RUG_2], &["chest", "armchair", "candles"]),
         "chapel" | "oratory" => (&[((4, 1), &[("pew", 0, 0, 2, 1), ("pew", 2, 0, 2, 1)]), RUG_3, RUG_2], &["candles", "statue", "candles"]),
         "torture chamber" | "prison block" => (&[((2, 1), &[("rack", 0, 0, 2, 1)])], &["cage", "bucket", "chest"]),
         "vault" | "treasury" => (&[CHESTS_6, CHESTS_2], &["chest", "strongbox", "chest"]),
-        "council chamber" => (&[PAIR, RUG_2], &["armchair", "chest"]),
+        "council chamber" => (&[PAIR, NOOK, RUG_2], &["armchair", "chest"]),
         "entry hall" | "entrance hall" | "stair hall" | "corridor" => (&[RUG_3, RUG_2], &["statue", "candles", "chest"]),
-        "wardrobe" => (&[((2, 1), &[("chest", 0, 0, 1, 1), ("chest", 1, 0, 1, 1)])], &["wardrobe", "chest", "chest"]),
-        _ => (&[SITTING, ROUND, PAIR, RUG_3, RUG_2], &["chest", "wardrobe", "armchair"]),
+        "wardrobe" => (&[RUG_2, ((2, 1), &[("chest", 0, 0, 1, 1), ("chest", 1, 0, 1, 1)])], &["wardrobe", "chest", "chest"]),
+        _ => (&[ROUND, NOOK, RUG_3, PAIR, RUG_2], &["chest", "wardrobe", "armchair"]),
     }
 }
 
@@ -471,9 +501,14 @@ fn turned(s: &Set, q: usize, x: usize, y: usize) -> (Vec<Item>, (usize, usize)) 
         .collect();
     let items = boxes
         .iter()
-        .filter_map(|&(kind, [a, b, pw, ph])| {
+        .zip(pieces)
+        .filter_map(|(&(kind, [a, b, pw, ph]), piece)| {
             let mut it = building_item(kind, x + a, y + b, pw, ph)?;
+            let fire = pieces[0].0 == "hearth";
             it.back = match kind {
+                // (Before the fire, facing it or each other.)
+                "couch" if fire => Some((q as u8 + 2) % 4),
+                "armchair" if fire => Some((q as u8 + if piece.1 == 0 { 3 } else { 1 }) % 4),
                 // (A seat's back away from its table.)
                 "chair" | "armchair" => boxes.iter().filter(|o| TABLES.contains(&o.0)).find_map(|&(_, [c, d, tw, th])| {
                     let (over, by) = (a >= c && a < c + tw, b >= d && b < d + th);
@@ -518,6 +553,8 @@ struct Floor<'a> {
     clear: [usize; 4],
     /// Squares standing pieces may block yet.
     left: usize,
+    /// Drawn round: its sets lie about its true middle.
+    round: bool,
 }
 
 /// A level's squares nothing stands on, whatever the room (its stairs', doorways and links), and its
@@ -546,9 +583,23 @@ impl<'a> Floor<'a> {
             }
         }
         let open = room_connected(lvl, nx, ny, at.st, ri, &way, true);
-        let mut fl = Floor { at, ri, shut, stairs, taken, way, aisle: vec![false; nx * ny], spiral, entries: entry_squares(lvl, nx, ny, at.st, ri), open, box_, clear: [box_[0], box_[1], 0, 0], left: lvl.rooms[ri as usize].squares * 2 / 5 };
-        fl.clear = fl.biggest();
+        let mut fl = Floor { at, ri, shut, stairs, taken, way, aisle: vec![false; nx * ny], spiral, entries: entry_squares(lvl, nx, ny, at.st, ri), open, box_, clear: [box_[0], box_[1], 0, 0], left: lvl.rooms[ri as usize].squares * 2 / 5, round: lvl.rooms[ri as usize].shape == shape::ROUND };
+        fl.clear = fl.open_floor();
         Some(fl)
+    }
+
+    /// Where the sets in the middle go: the biggest rectangle of free floor, in a round room the biggest
+    /// about its middle (where that is no sliver).
+    fn open_floor(&self) -> [usize; 4] {
+        let ([bx, by, bw, bh], nx) = (self.box_, self.at.nx);
+        let free = |x: usize, y: usize, w: usize, h: usize| (y..y + h).all(|j| (x..x + w).all(|i| !self.shut[j * nx + i] && !self.taken[j * nx + i]));
+        let any = self.biggest();
+        if !self.round {
+            return any;
+        }
+        let about = (0..bw.div_ceil(2)).flat_map(|a| (0..bh.div_ceil(2)).map(move |b| [bx + a, by + b, bw - 2 * a, bh - 2 * b]));
+        let best = about.filter(|&[x, y, w, h]| w.min(h) >= 3 && free(x, y, w, h)).max_by_key(|&[x, y, w, h]| (w * h, w.min(h), x, y));
+        best.filter(|b| b[2] * b[3] * 3 >= any[2] * any[3]).unwrap_or(any)
     }
 
     /// The biggest rectangle of squares something may stand on: by its area, a wide one before a long
@@ -666,6 +717,9 @@ impl<'a> Floor<'a> {
                 continue;
             }
             let (items, _) = turned(s, q, 0, 0);
+            // (Which of its first row's squares a piece stands on: a wall behind those.)
+            let stood: Vec<bool> = (0..s.0.0).map(|t| s.1.iter().any(|p| p.2 == 0 && (p.1..p.1 + p.3).contains(&t))).collect();
+            let at_wall = |t: usize| stood[if q < 2 { t } else { s.0.0 - 1 - t }];
             for y in by..=by + bh - h {
                 for x in bx..=bx + bw - w {
                     // (The wall behind all its first row; before it, floor to walk on.)
@@ -680,7 +734,7 @@ impl<'a> Floor<'a> {
                     let step = |p: [isize; 2], t: usize| if q % 2 == 0 { (p[0] + t as isize, p[1]) } else { (p[0], p[1] + t as isize) };
                     let ok = (0..n).all(|t| {
                         let ((a, b), (c, d)) = (step(back, t), step(front, t));
-                        other(a, b) && !other(c, d) && !self.way[d as usize * nx + c as usize]
+                        (!at_wall(t) || other(a, b)) && !other(c, d) && !self.way[d as usize * nx + c as usize]
                     });
                     let on = |f: &Item| squares_of(f, nx).map(|k| k + y * nx + x).any(|k| self.shut[k] || self.taken[k] || (f.blocks_move && self.aisle[k]));
                     if ok && !items.iter().any(on) {
@@ -697,6 +751,24 @@ impl<'a> Floor<'a> {
             }
         }
         None
+    }
+
+    /// `s` as far from the room's middle as it fits, its first row outward.
+    fn aside(&mut self, lvl: &mut Level, s: &Set) -> bool {
+        let ([bx, by, bw, bh], mid) = (self.box_, self.middle());
+        let mut found: Vec<(i64, usize, usize, usize)> = Vec::new();
+        for q in 0..4 {
+            let (w, h) = if q % 2 == 0 { s.0 } else { (s.0.1, s.0.0) };
+            for y in by..(by + bh + 1).saturating_sub(h) {
+                for x in bx..(bx + bw + 1).saturating_sub(w) {
+                    let (a, b) = ((2 * x + w) as i64 - mid[0], (2 * y + h) as i64 - mid[1]);
+                    let out = [-b, a, b, -a][q];
+                    found.push((-(a * a + b * b) - 2 * out, q, y, x));
+                }
+            }
+        }
+        found.sort_unstable();
+        found.into_iter().any(|(_, q, y, x)| self.put(lvl, turned(s, q, x, y).0, None))
     }
 
     /// The biggest square of the room's floor with nothing on it: its corner and side.
@@ -719,48 +791,111 @@ impl<'a> Floor<'a> {
         best
     }
 
-    /// Fills what floor is still open for four squares each way: a grand room's with pillars, the same
-    /// about its middle both ways; else a set the way the room's others lie.
+    /// Puts down each of `them` (a set, its side, its corner) or none.
+    fn together(&mut self, lvl: &mut Level, them: &[(&Set, usize, [i64; 2])]) -> bool {
+        let was = (self.taken.clone(), self.way.clone(), self.aisle.clone(), self.left, lvl.furniture.len());
+        if them.iter().all(|&(s, q, c)| self.stand(lvl, s, q, c[0] as isize, c[1] as isize)) {
+            return true;
+        }
+        lvl.furniture.truncate(was.4);
+        (self.taken, self.way, self.aisle, self.left) = (was.0, was.1, was.2, was.3);
+        false
+    }
+
+    /// Fills what floor is still open for four squares each way (more in a grand room, which wants some
+    /// floor about its sets) with sets, each of its kind's in turn,
+    /// lying the way the room's others do; the same again across the room's middle where it fits.
     fn fill(&mut self, lvl: &mut Level, turn: usize) {
-        let room = &lvl.rooms[self.ri as usize];
-        let (sets, grand) = (filler(room.kind).0, room.squares >= GRAND);
+        let sets = filler(lvl.rooms[self.ri as usize].kind).0;
         let mid = self.middle();
-        for _ in 0..12 {
+        let least = match lvl.rooms[self.ri as usize].squares { ..GRAND => 4, GRAND..300 => 5, _ => 6 };
+        for n in 0..12 {
             let [x, y, d] = self.gap(lvl);
-            if d < 4 {
+            if d < least {
                 return;
             }
-            if !grand {
-                let c = [(2 * x + d) as i64, (2 * y + d) as i64];
-                let found = sets.iter().any(|s| {
-                    [turn, (turn + 2) % 4].into_iter().any(|q| {
-                        let (w, h) = if q % 2 == 0 { s.0 } else { (s.0.1, s.0.0) };
-                        self.stand(lvl, s, q, (c[0] - w as i64).div_euclid(2) as isize, (c[1] - h as i64).div_euclid(2) as isize)
-                    })
-                });
-                if !found {
-                    return;
+            let size = |s: &Set, q: usize| if q % 2 == 0 { (s.0.0 as i64, s.0.1 as i64) } else { (s.0.1 as i64, s.0.0 as i64) };
+            let found = (0..sets.len()).map(|k| &sets[(k + n) % sets.len()]).find_map(|s| {
+                [turn, (turn + 2) % 4].into_iter().find_map(|q| {
+                    let (w, h) = size(s, q);
+                    let c = [((2 * x + d) as i64 - w).div_euclid(2), ((2 * y + d) as i64 - h).div_euclid(2)];
+                    self.together(lvl, &[(s, q, c)]).then_some((s, q, [mid[0] - c[0] - w, mid[1] - c[1] - h]))
+                })
+            });
+            let Some((s, q, c)) = found else { return };
+            self.together(lvl, &[(s, (q + 2) % 4, c)]);
+        }
+    }
+
+    /// Pillars for a grand room: a ring of eight or four about a round one's middle, else two rows along
+    /// it; every one of them, clear of its stairs, or none.
+    fn pillars(&mut self, lvl: &mut Level) {
+        const PILLAR: Set<'static> = ((1, 1), &[("pillar", 0, 0, 1, 1)]);
+        let (mid, [_, _, w, h], (nx, ny)) = (self.middle(), self.clear, (self.at.nx, self.at.ny));
+        // (Steps out from the middle, along and across.)
+        let mut tries: Vec<Vec<[i64; 2]>> = Vec::new();
+        if self.round {
+            let r = (self.box_[2].min(self.box_[3]) / 2) as i64;
+            for a in [r / 2, r / 2 + 1, r / 2 - 1] {
+                if r >= 10 {
+                    tries.push(vec![[a, a / 2 - 1], [a / 2 - 1, a]]);
                 }
+                tries.push(vec![[a - 1, a - 1]]);
+            }
+        } else {
+            let (long, short) = (w.max(h) as i64 / 2, w.min(h) as i64 / 2);
+            for c in (2..short).rev() {
+                for gap in [4, 3, 5] {
+                    let row: Vec<[i64; 2]> = (0..).map(|k| gap / 2 + k * gap).take_while(|&a| a + 1 < long).map(|a| if w >= h { [a, c] } else { [c, a] }).collect();
+                    if row.len() > 1 {
+                        tries.push(row);
+                    }
+                }
+            }
+        }
+        for steps in tries {
+            let mut at: Vec<[i64; 2]> = Vec::new();
+            for [a, b] in steps {
+                let (x0, y0) = (mid[0].div_euclid(2) + a, mid[1].div_euclid(2) + b);
+                let (x1, y1) = (mid[0] - 1 - x0, mid[1] - 1 - y0);
+                at.extend([[x0, y0], [x1, y0], [x0, y1], [x1, y1]]);
+            }
+            at.sort_unstable();
+            at.dedup();
+            let by_stair = |c: &[i64; 2]| (-1..=1).any(|j| (-1..=1).any(|i| {
+                let (a, b) = (c[0] + i, c[1] + j);
+                a >= 0 && b >= 0 && (a as usize) < nx && (b as usize) < ny && self.stairs[b as usize * nx + a as usize]
+            }));
+            let close = (0..at.len()).any(|i| (0..i).any(|j| (at[i][0] - at[j][0]).abs().max((at[i][1] - at[j][1]).abs()) < 3));
+            if close || at.iter().any(by_stair) {
                 continue;
             }
-            // (A square about the gap's middle: clear of the pillars there are, in a row with one, near
-            // the room's middle; and those across from it.)
-            let there: Vec<(i64, i64)> = lvl.furniture.iter().filter(|f| f.kind == "pillar" && lvl.cells[f.y as usize * self.at.nx + f.x as usize] == self.ri).map(|f| (f.x as i64, f.y as i64)).collect();
-            let near = |a: i64, b: i64| there.iter().map(|p| (p.0 - a).abs().max((p.1 - b).abs())).min().unwrap_or(9);
-            let about = |a: usize, d: usize| if d < 8 { a + d.saturating_sub(4)..=a + 3 } else { a + d / 2 - 1..=a + d / 2 };
-            let spots = about(y, d).flat_map(|b| about(x, d).map(move |a| (a as i64, b as i64))).filter(|&(a, b)| a > x as i64 && b > y as i64 && a + 1 < (x + d) as i64 && b + 1 < (y + d) as i64);
-            let best = spots.min_by_key(|&(a, b)| (4 - near(a, b).min(4), !there.iter().any(|p| p.0 == a || p.1 == b), (2 * a + 1 - mid[0]).abs() + (2 * b + 1 - mid[1]).abs(), b, a));
-            let Some((px, py)) = best else { return };
-            let (ox, oy) = (mid[0] - 1 - px, mid[1] - 1 - py);
-            let pillar: Set = ((1, 1), &[("pillar", 0, 0, 1, 1)]);
-            if !self.stand(lvl, &pillar, 0, px as isize, py as isize) {
+            let them: Vec<(&Set, usize, [i64; 2])> = at.into_iter().map(|c| (&PILLAR, 0, c)).collect();
+            if self.together(lvl, &them) {
                 return;
             }
-            // (None beside a stair, nor close to another.)
-            let by_stair = |a: i64, b: i64| (b - 1..=b + 1).any(|j| (a - 1..=a + 1).any(|i| i >= 0 && j >= 0 && (i as usize) < self.at.nx && (j as usize) < self.at.ny && self.stairs[j as usize * self.at.nx + i as usize]));
-            let across: Vec<(i64, i64)> = [(ox, py), (px, oy), (ox, oy)].into_iter().filter(|&(a, b)| !by_stair(a, b) && near(a, b) >= 3 && ((a, b) == (px, py) || (a - px).abs().max((b - py).abs()) >= 3)).collect();
-            for (a, b) in across {
-                self.stand(lvl, &pillar, 0, a as isize, b as isize);
+        }
+    }
+
+    /// Two sets across the room's middle from each other, lying as its others do: about halfway to its
+    /// walls, along it, cornerwise, or across it: each pair (`n`th) tries another way first.
+    fn flank(&mut self, lvl: &mut Level, pair: &[Set; 2], n: usize, turn: usize) {
+        let (mid, [_, _, w, h]) = (self.middle(), self.box_);
+        let (a, b) = (w as i64, h as i64);
+        let ways = if w >= h { [[1, 0], [1, 1], [1, -1], [0, 1]] } else { [[0, 1], [1, 1], [1, -1], [1, 0]] };
+        for way in (0..4).map(|k| ways[(k + n) % 4]) {
+            for part in [62, 56, 68, 50, 74, 80] {
+                // (Doubled, as `mid` is.)
+                let part = if way[0] != 0 && way[1] != 0 { part * 7 / 10 } else { part };
+                let o = [way[0] * a * part / 100, way[1] * b * part / 100];
+                let (q0, q1) = (turn, (turn + 2) % 4);
+                let corner = |s: &Set, q: usize, t: i64| {
+                    let (sw, sh) = if q % 2 == 0 { (s.0.0, s.0.1) } else { (s.0.1, s.0.0) };
+                    [(mid[0] + t * o[0] - sw as i64).div_euclid(2), (mid[1] + t * o[1] - sh as i64).div_euclid(2)]
+                };
+                if self.together(lvl, &[(&pair[0], q0, corner(&pair[0], q0, 1)), (&pair[1], q1, corner(&pair[1], q1, -1))]) {
+                    return;
+                }
             }
         }
     }
@@ -834,29 +969,40 @@ impl<'a> Floor<'a> {
             let (c, m) = if q % 2 == 0 { ((2 * b[0] + b[2]) as i64, mid[0]) } else { ((2 * b[1] + b[3]) as i64, mid[1]) };
             (c - m).abs()
         };
-        let mut keyed = true;
         for step in steps {
             match step {
-                Step::Key(sets) => {
-                    // (Not a second desk or bench beside the one in the middle, if that has one.)
-                    let has = |kind: &str| TABLES.contains(&kind) && lvl.furniture.iter().any(|f| TABLES.contains(&f.kind) && lvl.cells[f.y as usize * self.at.nx + f.x as usize] == self.ri);
+                Step::Big(least, _) if n < *least => {}
+                Step::Key(sets) | Step::Big(_, sets) => {
+                    // (Not a second desk or telescope beside the one in the middle, if that has one.)
+                    let has = |kind: &str| (TABLES.contains(&kind) || kind == "telescope") && lvl.furniture.iter().any(|f| (f.kind == kind || TABLES.contains(&f.kind) && TABLES.contains(&kind)) && lvl.cells[f.y as usize * self.at.nx + f.x as usize] == self.ri);
                     if sets.iter().any(|s| s.1.iter().any(|p| has(p.0))) {
                         continue;
                     }
                     let first = |q: usize, b: [usize; 4]| 4 * off(q, b) + (hash3(seed, q as i64, 0, 3) % 5) as i64;
-                    keyed = sets.iter().any(|s| self.lean(lvl, s, &first).is_some());
+                    if !sets.iter().any(|s| self.lean(lvl, s, &first).is_some()) && sets.iter().any(|s| s.1[0].0 == "bed") {
+                        // (A bed goes at a wall though a corner is then reached over it alone; else, where
+                        // a stair takes them all, beside the stair.)
+                        let was = std::mem::replace(&mut self.open, false);
+                        let _ = sets.iter().any(|s| self.lean(lvl, s, &first).is_some()) || self.aside(lvl, &BED_1);
+                        self.open = was;
+                    }
                 }
                 Step::One(sets) => {
                     self.centre(lvl, sets, &[(mid, 0)], &[], turn);
                 }
-                Step::Else(sets) => {
-                    if !keyed {
-                        self.centre(lvl, sets, &[(mid, 0)], &[], turn);
+                Step::Pillars => {
+                    if n >= GRAND {
+                        self.pillars(lvl);
+                    }
+                }
+                Step::Flank(pairs) => {
+                    for (k, pair) in pairs.iter().enumerate().filter(|_| n >= GRAND) {
+                        self.flank(lvl, pair, k, turn);
                     }
                 }
                 Step::Mid(lists) => {
                     // (Of what is left clear, by now: a bed stands at a wall.)
-                    let [x, y, w, h] = if self.left * 5 < n * 2 - 4 { self.biggest() } else { [x, y, w, h] };
+                    let [x, y, w, h] = if self.left * 5 < n * 2 - 4 { self.open_floor() } else { [x, y, w, h] };
                     let (a, b) = (if w >= 16 { 3 } else if w >= 11 { 2 } else { 1 }, if h >= 16 { 3 } else if h >= 11 { 2 } else { 1 });
                     // (The parts one way differ, those the other are alike: rows.)
                     let rows = if a >= b { (a, false) } else { (b, true) };
@@ -869,6 +1015,8 @@ impl<'a> Floor<'a> {
                     }
                     self.centre(lvl, &[], &parts, lists, turn);
                 }
+                // (One fire is enough.)
+                Step::Wall("hearth", ..) if lvl.furniture.iter().any(|f| f.kind == "hearth" && lvl.cells[f.y as usize * self.at.nx + f.x as usize] == self.ri) => {}
                 &Step::Wall(kind, a, d, base, per, most) => {
                     let want = (base + n.checked_div(per).unwrap_or(0)).min(most);
                     let blocks = item_info(kind).2;
@@ -911,7 +1059,7 @@ pub(super) fn dress(lvl: &mut Level, at: &Site, who: Use, thrones: bool, only: O
         let roll = hash3(seed, ri as i64, 0x2f, 0);
         let had = lvl.furniture.len();
         let mut turn = None;
-        if let Some(steps) = program(lvl.rooms[ri as usize].kind, circle)
+        if let Some(steps) = program(lvl.rooms[ri as usize].kind, circle, lvl.rooms[ri as usize].squares >= GRAND)
             && let Some(mut fl) = Floor::of(lvl, at, base, ri)
         {
             turn = Some(fl.run(lvl, steps, roll));
