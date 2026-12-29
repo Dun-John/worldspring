@@ -422,7 +422,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
                 f = g;
             }
             if matches!(style, hall::Style::Castle { .. }) && who.is_some() {
-                super::divide::seat_hall(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, ri);
+                super::divide::seat_hall(&mut lvl, &super::divide::Site { nx, ny, st: stairs, held: &held, whole: Some(&floor) }, ri, n);
             }
             // (A shrine whose god's statue fits nowhere in its frame (a slanted lot's): furnished by its
             // rules instead, its pieces in the god's look.)
@@ -497,8 +497,7 @@ pub(super) fn build_noting(world: &World, t0: &T0, l: &Layout, settlement: usize
         for lvl in levels.iter_mut() {
             // (Where a tower's room is part of the one beside it, already furnished: off the flight.)
             let held: Vec<usize> = frames.iter().flat_map(|f| super::winder::shy(lvl, nx, ny, *f)).collect();
-            let over = |f: &Item| held.iter().any(|&k| (f.x as usize..(f.x + f.w) as usize).contains(&(k % nx)) && (f.y as usize..(f.y + f.h) as usize).contains(&(k / nx)));
-            lvl.furniture.retain(|f| matches!(f.kind, "winder" | "stair_well" | "spiral_stair") || !over(f));
+            super::divide::clear_off(lvl, nx, &held);
             let mut drums = drums_of(lvl);
             if drums.is_empty() {
                 continue;
