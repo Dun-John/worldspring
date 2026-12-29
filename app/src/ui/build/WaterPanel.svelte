@@ -35,6 +35,7 @@
   const waterWidth = $derived(waterPicked?.width ?? water.width);
   const waterDepth = $derived(waterPicked?.depth ?? water.depth);
   const waterDug = $derived(waterPicked?.dug ?? water.dug);
+  const SHORE = { natural: 'A natural curve round the points', dug: 'Straight sides, rounded corners, a stone edge' };
 </script>
 
 {#snippet changing()}Changing <b>{waterPicked?.name || 'this water'}</b>{/snippet}
@@ -77,9 +78,10 @@
     />
   </label>
   <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Shore">
-    <button class:on={!waterDug} role="radio" aria-checked={!waterDug} onclick={() => (waterPicked ? onWaterChange({ dug: false }) : (water = { ...water, dug: false }))} title="A natural curve round the points">Natural</button>
-    <button class:on={waterDug} role="radio" aria-checked={waterDug} onclick={() => (waterPicked ? onWaterChange({ dug: true }) : (water = { ...water, dug: true }))} title="Straight sides, rounded corners, a stone edge">Dug</button>
+    <button class:on={!waterDug} role="radio" aria-checked={!waterDug} onclick={() => (waterPicked ? onWaterChange({ dug: false }) : (water = { ...water, dug: false }))} title={SHORE.natural}>Natural</button>
+    <button class:on={waterDug} role="radio" aria-checked={waterDug} onclick={() => (waterPicked ? onWaterChange({ dug: true }) : (water = { ...water, dug: true }))} title={SHORE.dug}>Dug</button>
   </div>
+  {#if !peek}<div class="ws-hint">{waterDug ? SHORE.dug : SHORE.natural}.</div>{/if}
   {#snippet always()}
     <!-- (On a phone's strip too: its name, and how to draw one, are all there is to it.) -->
     {#if waterPicked}

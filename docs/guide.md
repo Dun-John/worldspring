@@ -1,6 +1,7 @@
 # Worldspring guide
 
 How to get around a world, change it, play on it and keep it. In the app, `?` lists every keyboard shortcut.
+In a panel, Tab goes from one control to the next and the arrows move along a row of choices or tabs.
 
 ## What's in a world
 
@@ -34,7 +35,7 @@ The app has four sections, top right, or keys `1` to `4`:
 |---|---|
 | World (`1`) | Settings makes a world from a seed, a size and a climate (and says whether one of its cities grows round a great tree); tectonic plates, erosion and latitudes are under Advanced. Sketch draws the continent you want, and the generator follows it. Library saves, opens, backs up and shares your worlds. |
 | Edit (`2`) | Changes the world. See [Editing](#editing). |
-| Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. An NPC's page asks for a name, an attitude, a place and notes; status, goals, looks, manner and tags are under More about them. What you type is saved when you leave the field, the page or the panel. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see (its With notes tab lists them). What you deleted, and what was set aside, is folded at the foot of the list. |
+| Notes (`3`) | Your campaign's NPCs and plots, pinned to the map. An NPC's page asks for a name, an attitude, a place and notes; status, goals, looks, manner and tags are under More about them. What you type is saved a moment after you stop typing, and when you leave the field; Undo takes back all you typed in a field at once. The Gazetteer lists every name in the world (each settlement with the places in it) to rename, hides places from the map, and keeps the notes only you see (its With notes tab lists them). What you deleted, and what was set aside, is folded at the foot of the list. |
 | Play (`4`) | Runs a session. See [Playing](#playing). |
 
 ## Editing
@@ -43,7 +44,8 @@ Edit starts on Select (`A`). Click anything on the map to see what it is, or dra
 (hold Shift for a lasso). A town, place, district or building opens its own card, the one a click outside Edit
 shows: Edit changes it, and the ⋯ menu moves or deletes what can be moved or deleted. Roads, streets, lanes, paths, fences and water, generated
 or your own, are changed and deleted in Select's panel, as is everything in the box. Where several things lie under
-the click, the panel lists them to choose from. `Delete` deletes the one chosen and `Esc` lets it go.
+the click, the panel lists them to choose from. `Delete` deletes the one chosen, or says why it can't,
+and `Esc` lets it go.
 
 A town's card has all its settings, on tabs. Overview sets its culture, economy, size and what it is known for: a
 canal city, a terraced one, a citadel over the lower town, a ruined quarter, a stepped quarry, a great tree and so on.
@@ -74,7 +76,7 @@ brings back something deleted, and Defaults sets a tool's or a setting's startin
 | Land › Ground (`M`) | Shapes a battlemap's ground. Raise, lower or smooth it with a brush, or put it back As generated, draw a plateau, a cliff or a pit (for a castle on a cliff) and change its level later, or raise a hill up to 300 ft, which shows on the map if it's big. Buildings, streets and walls stand on the ground, and a city street that climbs steeply turns to steps. |
 | Land › Fences & hedges (`F`) | Draws hedgerows, clipped hedges, stone walls, rails, wattle, pickets, iron railings, stockades and high walls, and puts gates in them. It also erases a stretch of any fence, including generated ones. |
 | Land › Props (`C`) | Places objects on a battlemap one at a time, to turn, pick up and move again, or brushes them on and erases them. You can upload your own pictures to use as objects. Props here go outdoors, and the ghost turns red where a roof would hide one. Furniture, props and traps inside a building or underground go in Inside › Rooms. |
-| Inside › Rooms (`D`) | Designs a building, dungeon, cave or mine room by room: walls, doors, stairs, storeys, cellars, and furniture and props placed as on the battlemap. The kinds of room are listed in groups. While something breaks a rule, the problems are counted and listed over Save: click one to go to it. Stairs & passages (`J`) joins a square below ground to another level or another place. In a city's sewers, Rooms shows the Sewer pocket card for the section under the view: what lies in the rock between the tunnels (kind, hidden door, a deep site below with its floors and theme), Reroll, Go to pocket and Open deep site; Select (`A`) on a pocket's rooms offers Edit pocket. |
+| Inside › Rooms (`D`) | Designs a building, dungeon, cave or mine room by room, with the plan centred beside the panel when you start: walls, doors, stairs, storeys, cellars, and furniture and props placed as on the battlemap. The kinds of room are listed in groups. While something breaks a rule, the problems are counted and listed over Save: click one to go to it. Stairs & passages (`J`) joins a square below ground to another level or another place. In a city's sewers, Rooms shows the Sewer pocket card for the section under the view: what lies in the rock between the tunnels (kind, hidden door, a deep site below with its floors and theme), Reroll, Go to pocket and Open deep site; Select (`A`) on a pocket's rooms offers Edit pocket. |
 
 Sketch (World › Sketch) works at the scale of the continent, and generating from it remakes the world to fit.
 You can draw coastlines, land and sea, mountain ranges, massifs, rivers, lakes, biomes, volcanoes, towns and

@@ -69,7 +69,8 @@
     {#each KINDS as k (k.key)}
       <button
         class:on={cross.kind === k.key}
-        aria-pressed={cross.kind === k.key}
+        role="radio"
+        aria-checked={cross.kind === k.key}
         onclick={() => (cross = { ...cross, kind: k.key, width: crossEditing ? cross.width : k.width })}
         title="{k.label} (X again)"><Icon name={k.icon} size={16} />{k.label}</button
       >
@@ -82,9 +83,10 @@
       {/each}
     </div>
   {/if}
+  {#if !peek}<div class="ws-hint">{kindLook}</div>{/if}
   {#snippet hint()}
     <div class="ws-hint">
-      {crossEditing ? 'Click both banks again to move it. ' : 'Click one bank, then the other; click one put down earlier to change it. '}{kindLook}
+      {crossEditing ? 'Click both banks again to move it. ' : 'Click one bank, then the other; click one put down earlier to change it.'}
     </div>
   {/snippet}
   {#snippet main()}

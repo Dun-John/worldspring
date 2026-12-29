@@ -34,6 +34,12 @@
   const WARD_LABEL: Partial<Record<TownWard, string>> = { temple: 'Temple', merchant: 'Merchants', craft: 'Craftsmen', noble: 'Nobles', common: 'Common folk', slum: 'Slums', docks: 'Docks', military: 'Barracks', farm: 'Farms' };
   const LOT_LABEL: Record<LotSize, string> = { small: 'Small', medium: 'Medium', large: 'Large', huge: 'Huge' };
   const HEIGHT_LABEL: Record<Height, string> = { low: 'Low', usual: 'Usual', tall: 'Tall' };
+  const FILL_HINT: Record<BlockFill['kind'], string> = {
+    generated: 'Lots and buildings laid out for you, by the kind of area.',
+    hand: 'Left empty, for buildings you draw.',
+    open: 'Open ground: a square, a park, a market, a cemetery…',
+    castle: 'A castle on the block’s outline: curtain, towers, keep and yard.',
+  };
   const HEIGHT_HINT: Record<Height, string> = { low: 'One storey each', usual: 'As usual for its kind of area', tall: 'One storey more than usual' };
   const SQUARE_LABEL: Record<SquareKind | 'none', string> = { crossroads: 'Widened crossroads', well: 'Well square', fountain: 'Fountain square', green: 'Small green', none: 'No square' };
   const SIDE_LABEL: Record<string, string> = { l: 'left', r: 'right' };
@@ -214,11 +220,12 @@
     </div>
     {#if block.kept}<span class="ws-muted">Its buildings as they were laid out, until its streets or fill change.</span>{/if}
     <div class="ws-seg" role="radiogroup" use:radios={{ hold: true }} aria-label="Fill">
-      <button class:on={block.fill.kind === 'generated'} role="radio" aria-checked={block.fill.kind === 'generated'} disabled={busy} onclick={() => fillKind('generated')} title="Lots and buildings laid out for you, by the kind of area">Buildings</button>
-      <button class:on={block.fill.kind === 'hand'} role="radio" aria-checked={block.fill.kind === 'hand'} disabled={busy} onclick={() => fillKind('hand')} title="Left empty, for buildings drawn in Build">By hand</button>
-      <button class:on={block.fill.kind === 'open'} role="radio" aria-checked={block.fill.kind === 'open'} disabled={busy} onclick={() => fillKind('open')} title="Open ground: a square, a park, a market, a cemetery…">Open</button>
-      <button class:on={block.fill.kind === 'castle'} role="radio" aria-checked={block.fill.kind === 'castle'} disabled={busy} onclick={() => fillKind('castle')} title="A castle on the block's outline: curtain, towers, keep and yard">Castle</button>
+      <button class:on={block.fill.kind === 'generated'} role="radio" aria-checked={block.fill.kind === 'generated'} disabled={busy} onclick={() => fillKind('generated')} title={FILL_HINT.generated}>Buildings</button>
+      <button class:on={block.fill.kind === 'hand'} role="radio" aria-checked={block.fill.kind === 'hand'} disabled={busy} onclick={() => fillKind('hand')} title={FILL_HINT.hand}>By hand</button>
+      <button class:on={block.fill.kind === 'open'} role="radio" aria-checked={block.fill.kind === 'open'} disabled={busy} onclick={() => fillKind('open')} title={FILL_HINT.open}>Open</button>
+      <button class:on={block.fill.kind === 'castle'} role="radio" aria-checked={block.fill.kind === 'castle'} disabled={busy} onclick={() => fillKind('castle')} title={FILL_HINT.castle}>Castle</button>
     </div>
+    <div class="ws-hint">{FILL_HINT[block.fill.kind]}</div>
     {#if block.fill.kind === 'generated'}
       {@const f = block.fill}
       <label class="ws-field">
@@ -245,6 +252,7 @@
             <button class:on role="radio" aria-checked={on} disabled={busy} title={HEIGHT_HINT[h]} onclick={() => !on && setFill({ ...f, height: h === 'usual' ? undefined : h })}>{HEIGHT_LABEL[h]}</button>
           {/each}
         </div>
+        {#if f.height}<span class="ws-hint">{HEIGHT_HINT[f.height]}.</span>{/if}
       </div>
       <div class="row">
         <button class="ws-btn" disabled={busy} onclick={() => onStreet({ op: 'set_block', block: block.id, reroll: true }, 'reroll')} title="Its lots and buildings laid out another way"><Icon name="dice" size={16} /> Lay out again</button>

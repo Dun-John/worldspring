@@ -139,6 +139,7 @@
           <button class:on={settings.hillProfile === h.key} role="radio" aria-checked={settings.hillProfile === h.key} onclick={() => (settings.hillProfile = h.key)} title={h.title}>{h.label}</button>
         {/each}
       </div>
+      <div class="ws-hint">{PROFILES.find((h) => h.key === settings.hillProfile)?.title}.</div>
       <label class="ws-slider">
         <span>Height</span><output>{settings.hillPeak.toLocaleString('en')} ft{settings.hillPeak > 300 ? ' (if big enough)' : ''}</output>
         <input type="range" min="10" max={profilePeak(settings.hillProfile)} step="10" bind:value={settings.hillPeak} />

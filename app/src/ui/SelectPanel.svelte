@@ -137,7 +137,7 @@
                   {:else if t.kind !== 'pocket'}
                     <span class="ws-muted">can't be deleted yet</span>
                   {/if}
-                  {#if sel.changeable(t)}<button class="ws-btn" onclick={() => void sel.change(t)}><Icon name="pencil" size={16} /> Change</button>{/if}
+                  {#if sel.changeable(t)}<button class="ws-btn" onclick={() => void sel.change(t)}><Icon name="pencil" size={16} /> {t.kind === 'street' || t.kind === 'district' ? 'Change in Streets' : 'Change'}</button>{/if}
                   {#if t.kind === 'pocket' && links.editPocket}<button class="ws-btn" onclick={() => links.editPocket?.(t)} title="Its card in Rooms: kind, hidden, deep site"><Icon name="pencil" size={16} /> Edit pocket</button>{/if}
                   {#if links.info && links.hasInfo?.(t)}<button class="ws-btn quiet" onclick={() => links.info?.(t)} title="Its card, as a click outside Edit shows it"><Icon name="info" size={16} /> Info</button>{/if}
                 </div>

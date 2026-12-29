@@ -82,6 +82,15 @@
   /** Inland livings (a village or town added by hand stands away from the shore). */
   const INLAND = PIN_KINDS.filter(([k]) => k && k !== 'port' && k !== 'fishing') as [string, string][];
   const livingWord = (k: string | null) => (k ? (PIN_KINDS.find(([x]) => x === k)?.[1] ?? k.replace(/_/g, ' ')) : 'from its land');
+  /** Each pattern in a line, shown for the one chosen. */
+  const PATTERN_LOOK: Record<string, string> = {
+    grid: 'Straight streets in blocks, turned to the chief road.',
+    rings: 'Ring streets round the middle, with lanes between them.',
+    radial: 'Main streets fanning out from the market square.',
+    linear: 'One long high street with back lanes.',
+    castrum: 'A square town on two streets that cross in the middle.',
+    culdesac: 'Few through streets; the rest are lanes ending in courts.',
+  };
   const patternName = (p: string) => (p === 'culdesac' ? 'Cul-de-sac' : cap(p));
   /** The generated economy in words ("river town"), from its description ("river town metropolis"). */
   const landWord = $derived((livesBy ?? '').replace(/\s*\b(village|town|city|metropolis)( \(.*\))?$/, '').trim());
@@ -203,7 +212,7 @@
     {@render after('culture')}
     {#if signature}
       <label class="row">
-        <span class="key" title="The one idea the town is built round. Only what its land allows is listed">Known for</span>
+        <span class="key">Known for</span>
         <select
           class="ws-input"
           value={chosen('signature', signature.set ?? 'auto')}
@@ -219,6 +228,7 @@
           {#each signature.can as s (s.name)}<option value={s.name}>{s.label}</option>{/each}
         </select>
       </label>
+      <div class="ws-hint">What the town is built round, of what its land allows.</div>
       {@render after('signature')}
     {/if}
     {#if made}
@@ -337,7 +347,7 @@
     {@render after('planning')}
     {#if pattern}
       <label class="row">
-        <span class="key" title="How its streets are laid out. Castrum is a square town on two crossing streets; cul-de-sac has lanes ending in courts">Pattern</span>
+        <span class="key">Pattern</span>
         <select
           class="ws-input"
           aria-label="Street pattern"
@@ -352,6 +362,8 @@
           {#each STREET_PATTERNS as p (p)}<option value={p}>{patternName(p)}</option>{/each}
         </select>
       </label>
+      {@const look = PATTERN_LOOK[String(chosen('pattern', pattern.set ?? 'auto'))] ?? (pattern.auto ? PATTERN_LOOK[pattern.pattern] : undefined)}
+      {#if look}<div class="ws-hint">{look}</div>{/if}
       {@render after('pattern')}
     {/if}
   </div>

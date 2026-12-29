@@ -53,6 +53,13 @@
     const cam = play.view.cam;
     play.view.flyTo({ cx, cy, zoom: 5 * cam.ppf < 8 ? Math.log2(40 / 5) : cam.zoom });
   }
+  /** What each kind of view does, shown for the one chosen. */
+  const VIEW_HINT = {
+    free: 'Players move their own view',
+    me: 'Their view goes where you look, now and as you move',
+    party: 'Their view goes where the PCs are and keeps them all in sight',
+    lock: 'Their view goes where you look, and they can’t move it',
+  };
 </script>
 
 <div class="ws-opts">
@@ -87,11 +94,12 @@
   <div class="ws-opt-head">What they see</div>
   <div class="ws-opt choice">
     <div class="ws-seg tight" role="radiogroup" use:radios={{ hold: true }} aria-label="The players' view">
-      <button class:on={v.mode === 'free'} role="radio" aria-checked={v.mode === 'free'} onclick={() => play.setFollow(false, false)} title="Players move their own view">Free</button>
-      <button class:on={v.mode === 'me'} role="radio" aria-checked={v.mode === 'me'} onclick={() => play.setFollow(true, false)} title="Their view goes where you look, now and as you move">Follow me</button>
-      <button class:on={v.mode === 'party'} role="radio" aria-checked={v.mode === 'party'} onclick={() => play.setFollowTarget('party')} title="Their view goes where the PCs are and keeps them all in sight">Follow party</button>
-      <button class:on={v.mode === 'lock'} role="radio" aria-checked={v.mode === 'lock'} onclick={() => play.setFollow(true, true)} title="Their view goes where you look, and they can't move it"><Icon name="lock" size={14} /> Locked</button>
+      <button class:on={v.mode === 'free'} role="radio" aria-checked={v.mode === 'free'} onclick={() => play.setFollow(false, false)} title={VIEW_HINT.free}>Free</button>
+      <button class:on={v.mode === 'me'} role="radio" aria-checked={v.mode === 'me'} onclick={() => play.setFollow(true, false)} title={VIEW_HINT.me}>Follow me</button>
+      <button class:on={v.mode === 'party'} role="radio" aria-checked={v.mode === 'party'} onclick={() => play.setFollowTarget('party')} title={VIEW_HINT.party}>Follow party</button>
+      <button class:on={v.mode === 'lock'} role="radio" aria-checked={v.mode === 'lock'} onclick={() => play.setFollow(true, true)} title={VIEW_HINT.lock}><Icon name="lock" size={14} /> Locked</button>
     </div>
+    {#if v.mode in VIEW_HINT}<span class="ws-opt-sub">{VIEW_HINT[v.mode as keyof typeof VIEW_HINT]}</span>{/if}
   </div>
   {#if v.following !== null}
     <div class="ws-opt">
