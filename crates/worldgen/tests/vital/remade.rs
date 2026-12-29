@@ -315,6 +315,13 @@ fn a_pin_takes_only_the_changes_at_its_spot() {
         edits.renames.insert(k.into(), n.into());
         edits.notes.insert(k.into(), Note { text: n.into(), ..Default::default() });
     }
+    // An entrance in a building goes with its town's number (`Created::in_building`).
+    edits.created.push(worldgen::world::Created { id: "c:0".into(), kind: "entrance".into(), in_building: Some("b:0:4".into()), ..Default::default() });
+    let renumbered = Places { features: vec![place("town:o", "town", -900_000.0, 12.0), before.features[0].clone(), before.features[1].clone()], first_created: Some(3), layout_ids: Some(vec![9, 7, 8]), ..Default::default() };
+    let numbered = Places { first_created: Some(2), layout_ids: Some(vec![7, 8]), ..before.clone() };
+    let r = remap::follow(&edits, &numbered, &renumbered, &|a, b| b == a + 1, &[]).expect("a renumbered town's changes followed");
+    assert_eq!(r.edits.created[0].in_building.as_deref(), Some("b:1:4"), "the entrance stayed under the wrong building");
+    edits.created.clear();
     let f = remap::follow(&edits, &before, &after, &|_, _| false, &[]).expect("the village's changes moved");
     assert!(!f.edits.renames.contains_key("town:n") && !f.edits.notes.contains_key("town:n"), "a pin 25 mi off took a vanished town's changes");
     let kept_as = |id: &str| f.vanished.iter().find(|v| v.id == id).map(|v| v.at.clone()).unwrap_or_default();

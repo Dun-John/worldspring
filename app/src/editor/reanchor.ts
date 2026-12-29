@@ -1,7 +1,7 @@
 // What the edits hold on a place, where a layout stands, and an upgraded world's edits set
 // aside. A world remade from a changed sketch moves its edits with their places in the generator
 // (`crates/worldgen/src/remap.rs`: `follow_json`), not here.
-import type { Edits, Feature, LinkEdit, Npc, Overlay, Plot, Stroke } from '../gen/protocol';
+import type { Created, Edits, Feature, LinkEdit, Npc, Overlay, Plot, Stroke } from '../gen/protocol';
 import { LAYOUT_ID_FIELDS, PARKED_LAYOUT } from '../sync/ops';
 import { holdsRadius, SETTLEMENT_KINDS, SITE_KINDS, WAS_ID } from '../ui/gazetteer';
 
@@ -20,6 +20,7 @@ function eachId(edits: Edits, f: (id: string) => void) {
         f(`t:${k}`);
         for (const id of [...(m.add ?? []), ...(m.remove ?? [])]) f(id);
       }
+    else if (where === 'created') for (const c of v as Created[]) c.in_building && f(c.in_building);
     else if (where === 'npcs') for (const n of Object.values(v as Record<string, Npc>)) n.location && f(n.location.id);
     else if (where === 'links') for (const l of Object.values(v as Record<string, LinkEdit>)) {
       f(l.a.level);
@@ -101,6 +102,7 @@ function renamed(edits: Edits, rename: (id: string, bare?: boolean) => string): 
         return [k, anchors.some((x, i) => x !== p.anchors[i]) ? { ...p, anchors } : p];
       }),
     );
+  if (edits.created?.some((c) => c.in_building)) out.created = edits.created.map((c) => (c.in_building ? { ...c, in_building: to(c.in_building) } : c));
   if (edits.links)
     out.links = Object.fromEntries(
       Object.entries(edits.links).map(([k, l]) => {

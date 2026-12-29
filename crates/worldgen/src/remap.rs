@@ -46,6 +46,8 @@ pub enum IdsIn {
     /// Its keys are bare layout numbers (a town's, seen as `t:<n>`) and its values hold ids
     /// (`add`/`remove`: `c:<n>`, `b:<layout>:<id>`).
     Members,
+    /// The building an entrance made by hand is in (`in_building`); the entries' own ids (`c:`) stay.
+    Created,
 }
 
 /// Every edits field that names a place, and how: layout-local ids (`b:<layout>:…`, `d:`, `t:`,
@@ -73,6 +75,7 @@ pub const LAYOUT_ID_FIELDS: &[(&str, IdsIn)] = &[
     ("links", IdsIn::Links),
     ("wharves", IdsIn::HandWharves),
     ("members", IdsIn::Members),
+    ("created", IdsIn::Created),
 ];
 
 /// Settlement kinds, as the app's labels have them (`SETTLEMENT_KINDS` in `ui/gazetteer.ts`).
@@ -245,6 +248,7 @@ fn each_id(edits: &Edits, mut f: impl FnMut(&str)) {
                 f(&format!("t:{k}"));
                 m.add.iter().chain(&m.remove).for_each(|id| f(id));
             }),
+            "created" => edits.created.iter().filter_map(|c| c.in_building.as_ref()).for_each(|id| f(id)),
             _ => unreachable!("a layout-id field each_id doesn't read"),
         }
     }
@@ -290,6 +294,9 @@ fn renamed(edits: &Edits, mut rename: impl FnMut(&str, bool) -> String) -> (Edit
         for a in p.anchors.iter_mut() {
             *a = to(a, false);
         }
+    }
+    for id in out.created.iter_mut().filter_map(|c| c.in_building.as_mut()) {
+        *id = to(id, false);
     }
     for l in out.links.values_mut() {
         for e in [&mut l.a, &mut l.b] {
