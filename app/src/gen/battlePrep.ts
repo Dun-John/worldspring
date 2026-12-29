@@ -160,6 +160,8 @@ export interface PreparedChunk {
   rimmed: Uint8Array | null;
   hdata: Uint16Array;
   heights: Float32Array;
+  /** `heights` as one stands on them, on a castle's stone stairs (`standing`; null: the same). */
+  stand: Float32Array | null;
   tier: Int16Array;
   surface: Uint8Array;
   raised: Uint8Array | null;
@@ -457,6 +459,7 @@ export function prepareChunk(buf: ArrayBuffer, cx: number, cy: number, kinds: Ki
     rimmed,
     hdata,
     heights: heights.slice(),
+    stand: standing(heights, raised),
     tier: tier.slice(),
     surface: surface.slice(),
     raised,
@@ -497,6 +500,21 @@ function widened(shown: Uint8Array, rim: Uint8Array): Uint8Array {
       const s = inside ? 255 : rim[r++];
       out[q] = s === 255 ? shown[own(y) * SQ + own(x)] : s;
     }
+  }
+  return out;
+}
+
+/** `raised`'s code of a street's squares (`URBAN_STREET`). */
+const STREET = 1;
+
+/** The halo heights as one stands on them: a castle's stone stair at its treads, over the ground drawn there or cut into
+ * it (`stair_lift`: a quarter foot each from 80). Null: the ground's own everywhere. */
+function standing(heights: Float32Array, raised: Uint8Array | null): Float32Array | null {
+  let out: Float32Array | null = null;
+  for (let k = 0; raised && k < SQ * SQ; k++) {
+    if (raised[k * 2 + 1] !== STREET || !raised[k * 2]) continue;
+    out ??= heights.slice();
+    out[(Math.floor(k / SQ) + 1) * HS + (k % SQ) + 1] += (raised[k * 2] - 80) / 4;
   }
   return out;
 }
@@ -711,6 +729,7 @@ function arenaFlags(f: Uint8Array, shapes: PreparedChunk['shapes']): Uint8Array 
 export function chunkTransfer(c: PreparedChunk): Transferable[] {
   const t: Transferable[] = [c.flags.buffer, c.data.buffer, c.hdata.buffer, c.heights.buffer, c.tier.buffer, c.surface.buffer, c.objs.buffer];
   if (c.raised) t.push(c.raised.buffer);
+  if (c.stand) t.push(c.stand.buffer);
   if (c.rimmed) t.push(c.rimmed.buffer);
   if (c.lava) t.push(c.lava.buffer);
   if (c.roofMesh) t.push(c.roofMesh.pos.buffer, c.roofMesh.color.buffer, c.roofMesh.roof.buffer, c.roofMesh.index.buffer);

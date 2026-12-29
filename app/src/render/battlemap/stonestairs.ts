@@ -172,7 +172,7 @@ function blocks(g: Graphics, p: Part, st: Ramp) {
 
 /**
  * Castles' built stone stairs (`ShapeKind::StoneStair`, a flight or a landing each): cut treads between low coped walls,
- * those of `shapes` this chunk draws, whole; the 5-ft grid over them in `grid`.
+ * those of `shapes` this chunk draws, whole; the 5-ft grid over the landings in `grid`.
  */
 export function drawStoneStairs(g: Graphics, grid: Graphics, shapes: Shape[], tone: ArrayLike<number>) {
   const parts = shapes.filter((s) => s.kind === STONE_STAIR).map(stairPart).filter((p) => p.drawn);
@@ -185,7 +185,8 @@ export function drawStoneStairs(g: Graphics, grid: Graphics, shapes: Shape[], to
     if (p.treads) flight(g, p, ramp, rnd);
     else landing(g, p, ramp, rnd);
     walls(g, p, ramp, rnd);
-    for (let i = 0; i + 1 < p.line.length; i++) deckGrid(grid, { kind: 3, size: 2 * p.half, pts: [...p.line[i], ...p.line[i + 1]] });
+    // (The treads are the finer lines: no grid across them, as on a street's steps.)
+    for (let i = 0; !p.treads && i + 1 < p.line.length; i++) deckGrid(grid, { kind: 3, size: 2 * p.half, pts: [...p.line[i], ...p.line[i + 1]] });
     // (The first step up from the ground.)
     for (const [end, on] of [[0, p.first], [p.line.length - 1, p.last]] as const) {
       if (!on) continue;

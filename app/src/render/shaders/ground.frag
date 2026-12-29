@@ -1094,8 +1094,8 @@ void main() {
     float fr = fract(t);
     // Horizontal distance (squares) to the nearest line drawn.
     float distSq = min(fr, 1.0 - fr) * 5.0 * stride / max(slope, 0.02) / 5.0;
-    // Steps climb steeper ground before it is a cliff.
-    float steep = onStair ? smoothstep(1.0, 1.4, slope) : smoothstep(0.45, 0.8, slope);
+    // (Steps are cut into whatever they climb, a citadel's rock too: never a cliff, no ledge across them.)
+    float steep = onStair ? 0.0 : smoothstep(0.45, 0.8, slope);
     // (Soft relief: no face, and the gentle slopes' dashed contour; blended by `softW`.)
     float face = steep * (1.0 - softW);
     steep = face;

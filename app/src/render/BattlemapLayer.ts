@@ -123,6 +123,8 @@ interface ChunkView {
   tier: Int16Array;
   surface: Uint8Array;
   heights: Float32Array;
+  /** `PreppedChunk.stand`. */
+  stand: Float32Array | null;
   /** Per square: height (ft) of what stands on the drawn ground, and its `URBAN_*` kind. */
   raised: Uint8Array | null;
   sea: number;
@@ -683,7 +685,7 @@ export class BattlemapLayer {
     const lift = c.raised ? c.raised[k * 2] : 0;
     const on = c.raised ? RAISED[c.raised[k * 2 + 1]] : undefined;
     return {
-      elevationFt: Math.round(c.heights[(Math.floor(sy) + 1) * HS + Math.floor(sx) + 1] - c.sea + (on ? lift : 0)),
+      elevationFt: Math.round((c.stand ?? c.heights)[(Math.floor(sy) + 1) * HS + Math.floor(sx) + 1] - c.sea + (on ? lift : 0)),
       tier: c.tier[k],
       surface: on && lift > 0 ? on : (SURFACES[c.surface[k]] ?? 'ground'),
       object,
@@ -749,7 +751,7 @@ export class BattlemapLayer {
       elev: (i, j) => {
         const [cx, cy] = [Math.floor(i / SQ), Math.floor(j / SQ)];
         const c = at(cx, cy);
-        return c ? c.heights[(j - cy * SQ + 1) * HS + i - cx * SQ + 1] : NaN;
+        return c ? (c.stand ?? c.heights)[(j - cy * SQ + 1) * HS + i - cx * SQ + 1] : NaN;
       },
       wallW: () => false,
       wallN: () => false,
@@ -771,7 +773,7 @@ export class BattlemapLayer {
             if (c) {
               flags.set(c.flags.subarray(ly * SQ + lx, ly * SQ + lx + run), o);
               const r = (ly + 1) * HS + lx + 1;
-              elev.set(c.heights.subarray(r, r + run), o);
+              elev.set((c.stand ?? c.heights).subarray(r, r + run), o);
             } else {
               flags.fill(UNKNOWN, o, o + run);
               elev.fill(NaN, o, o + run);
@@ -1496,6 +1498,7 @@ export class BattlemapLayer {
       tier: c.tier,
       surface: c.surface,
       heights: c.heights,
+      stand: c.stand,
       raised: c.raised,
       sea: c.sea,
       objs,
